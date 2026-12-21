@@ -1,0 +1,219 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/pipeline"
+	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/seclog"
+)
+
+func (d *Docs) document(r *Registry) {
+	r.Handle("GET", "/api/documents/{id}", authz.View, d.get)
+	r.Handle("GET", "/api/documents/{id}/text", authz.View, d.text)
+	r.Handle("GET", "/api/documents/{id}/pages/{n}", authz.View, d.pageImage)
+	r.Handle("GET", "/api/documents/{id}/download", authz.Download, d.download)
+	r.Handle("PATCH", "/api/documents/{id}", authz.Edit, d.edit)
+	r.Handle("POST", "/api/documents/{id}/rerun", authz.Edit, d.rerun)
+	r.Handle("POST", "/api/documents/{id}/no-date", authz.Edit, d.noDate)
+	r.Handle("POST", "/api/documents/{id}/trash", authz.Trash, d.trashOne)
+	r.Handle("POST", "/api/documents/{id}/restore", authz.Restore, d.restoreOne)
+	r.Handle("DELETE", "/api/documents/{id}", authz.EmptyTrash, d.deleteForever)
+	r.Handle("POST", "/api/history/{hid}/undo", 0, d.undo)
+}
+
+func docsNotFound(w http.ResponseWriter) { Error(w, http.StatusNotFound, "not found") }
+
+func (d *Docs) get(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	doc, err := d.Store.Get(r.Context(), docsPrincipal(r), id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) text(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	page := 1
+	if s := r.URL.Query().Get("page"); s != "" {
+		var err error
+		if page, err = strconv.Atoi(s); err != nil {
+			Error(w, http.StatusBadRequest, "bad page")
+			return
+		}
+	}
+	out, err := d.Store.PageText(r.Context(), docsPrincipal(r), id, page)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	if q := r.URL.Query().Get("q"); q != "" {
+		text, ranges, err := search.PageRanges(r.Context(), d.DB.R, id, out.Page, q)
+		if err != nil {
+			docsFail(w, err)
+			return
+		}
+		// The index holds the same text as the page; use its copy only when it matched.
+		if len(ranges) > 0 {
+			out.Text, out.Ranges = text, ranges
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) edit(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	var req api.PatchRequest
+	if !docsDecode(w, r, &req) {
+		return
+	}
+	doc, err := d.Store.Edit(r.Context(), docsPrincipal(r), id, req)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) undo(w http.ResponseWriter, r *http.Request) {
+	hid, ok := docsID(r, "hid")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	doc, err := d.Store.Undo(r.Context(), docsPrincipal(r), hid)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func docsWhat(s string) bool { return s == "text" || s == "classify" || s == "retry" }
+
+func (d *Docs) noDate(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	doc, err := d.Store.NoDate(r.Context(), docsPrincipal(r), id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) rerun(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	var req api.RerunRequest
+	if !docsDecode(w, r, &req) {
+		return
+	}
+	if !docsWhat(req.What) {
+		Error(w, http.StatusBadRequest, `what must be "text", "classify" or "retry"`)
+		return
+	}
+	p := docsPrincipal(r)
+	doc, err := d.Store.Get(r.Context(), p, id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	if doc.InTrash {
+		docsNotFound(w)
+		return
+	}
+	if doc.Status == "processing" {
+		Error(w, http.StatusConflict, "already being read")
+		return
+	}
+	if err := d.Rerun.Rerun(r.Context(), p, id, req.What); err != nil {
+		if errors.Is(err, pipeline.ErrBusy) {
+			Error(w, http.StatusConflict, "This document is being processed; try again shortly.")
+			return
+		}
+		docsFail(w, err)
+		return
+	}
+	doc, err = d.Store.Get(r.Context(), p, id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) trashOne(w http.ResponseWriter, r *http.Request) {
+	d.move(w, r, d.Store.MoveToTrash)
+}
+
+func (d *Docs) restoreOne(w http.ResponseWriter, r *http.Request) {
+	d.move(w, r, d.Store.Restore)
+}
+
+func (d *Docs) move(w http.ResponseWriter, r *http.Request, do func(context.Context, authz.Principal, int64) error) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	if err := do(r.Context(), docsPrincipal(r), id); err != nil {
+		docsFail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *Docs) deleteForever(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	p := docsPrincipal(r)
+	// Scope and Trash are checked before the grant is spent, so a wrong id burns nothing.
+	doc, err := d.Store.Get(r.Context(), p, id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	if !doc.InTrash {
+		docsNotFound(w)
+		return
+	}
+	if !d.consumeStepUp(w, r, p, passkey.ActionDeletePrefix+strconv.FormatInt(id, 10)) {
+		return
+	}
+	if err := d.Store.DeleteForever(r.Context(), p, id, true); err != nil {
+		docsFail(w, err)
+		return
+	}
+	d.audit(r, seclog.DeletedForever, map[string]any{"document": id})
+	w.WriteHeader(http.StatusNoContent)
+}

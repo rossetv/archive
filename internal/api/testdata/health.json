@@ -1,0 +1,6 @@
+{"parts": [
+  {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"},
+  {"key": "ai", "title": "AI providers", "state": "bad", "summary": "OpenAI key failing; Anthropic working", "link": "#/settings/ai"},
+  {"key": "claude", "title": "Claude connector", "state": "ok", "summary": "Connected for Alex and Sam", "link": "#/settings/claude"},
+  {"key": "users", "title": "Users and groups", "state": "info", "summary": "4 people, 1 invite waiting", "link": "#/settings/users"}
+]}

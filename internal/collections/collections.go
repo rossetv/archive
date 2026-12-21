@@ -1,0 +1,123 @@
+// Package collections decides which collection a new document belongs to.
+//
+// Rules run in the order an admin set. Received-at and brought-by rules are
+// matched here; plain-language rules are put to the classifier as candidates.
+// The first rule that matches by position wins, else the default collection.
+package collections
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/rossetv/archive/internal/db"
+)
+
+// Rule kinds as stored.
+const (
+	ReceivedAt = "received_at"
+	BroughtBy  = "brought_by"
+	AI         = "ai"
+)
+
+// ErrNoDefault means no collection is marked as the default.
+var ErrNoDefault = errors.New("collections: no default collection")
+
+// Rule is one collection rule. For BroughtBy, Value is a user id.
+type Rule struct {
+	ID           int64
+	Kind         string
+	Value        string
+	CollectionID int64
+}
+
+// Set is the rules in order, and the default collection.
+type Set struct {
+	Rules   []Rule
+	Default int64
+}
+
+// Doc is what the fixed rules look at.
+type Doc struct {
+	ReceivedAt string // address the mail came in on, empty if not mail
+	BroughtBy  int64  // user who uploaded or sent it, 0 if unknown
+}
+
+// Candidate is a plain-language rule the classifier is asked about.
+type Candidate struct {
+	RuleID       int64
+	CollectionID int64
+	Text         string
+}
+
+// Load reads the rules in order and the default collection.
+func Load(ctx context.Context, d *db.DB) (Set, error) {
+	var s Set
+	err := d.R.QueryRowContext(ctx, `SELECT id FROM collections WHERE is_default = 1 ORDER BY id LIMIT 1`).Scan(&s.Default)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Set{}, ErrNoDefault
+	}
+	if err != nil {
+		return Set{}, err
+	}
+	rows, err := d.R.QueryContext(ctx, `SELECT id, kind, value, collection_id FROM collection_rules ORDER BY position, id`)
+	if err != nil {
+		return Set{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var r Rule
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Value, &r.CollectionID); err != nil {
+			return Set{}, err
+		}
+		s.Rules = append(s.Rules, r)
+	}
+	return s, rows.Err()
+}
+
+func (r Rule) fixedMatch(d Doc) bool {
+	v := strings.TrimSpace(r.Value)
+	switch r.Kind {
+	case ReceivedAt:
+		return v != "" && strings.EqualFold(v, strings.TrimSpace(d.ReceivedAt))
+	case BroughtBy:
+		id, err := strconv.ParseInt(v, 10, 64)
+		return err == nil && d.BroughtBy != 0 && id == d.BroughtBy
+	}
+	return false
+}
+
+// Candidates returns the plain-language rules that could still decide the
+// collection: those ahead of the first fixed rule that matches.
+func (s Set) Candidates(d Doc) []Candidate {
+	var out []Candidate
+	for _, r := range s.Rules {
+		if r.Kind == AI {
+			if t := strings.TrimSpace(r.Value); t != "" {
+				out = append(out, Candidate{RuleID: r.ID, CollectionID: r.CollectionID, Text: t})
+			}
+			continue
+		}
+		if r.fixedMatch(d) {
+			break
+		}
+	}
+	return out
+}
+
+// Resolve returns the collection id: the first rule by position that matches,
+// where matchedAI holds the plain-language rule ids the classifier said apply.
+func (s Set) Resolve(d Doc, matchedAI []int64) int64 {
+	hit := make(map[int64]bool, len(matchedAI))
+	for _, id := range matchedAI {
+		hit[id] = true
+	}
+	for _, r := range s.Rules {
+		if (r.Kind == AI && hit[r.ID]) || (r.Kind != AI && r.fixedMatch(d)) {
+			return r.CollectionID
+		}
+	}
+	return s.Default
+}

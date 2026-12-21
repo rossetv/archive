@@ -1,0 +1,8 @@
+{
+  "anthropic_key": {"set": true, "set_at": "2026-11-03T08:00:00Z", "needs_reentry": false, "last_status": "Last call worked · 10:21 today"},
+  "openai_key": {"set": true, "set_at": "2026-12-12T11:10:00Z", "needs_reentry": false, "last_status": "Last call failed: the key was rejected (401) at 09:58"},
+  "read": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+  "classify": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
+  "embed": {"provider": "openai", "model": "text-embedding-3-small"},
+  "reindex": {"running": false, "percent": 100}
+}

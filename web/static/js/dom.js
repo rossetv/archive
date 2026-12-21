@@ -1,0 +1,77 @@
+// The only way pages are built: elements and text nodes, never markup strings.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+
+// Browsers ignore whitespace and control characters inside a URL scheme, so strip them before looking.
+function unsafeURL(attr, value) {
+  const u = String(value).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
+  return u.startsWith('javascript:') || (attr.endsWith('href') && u.startsWith('data:'));
+}
+
+// The page's CSP blocks a style attribute, so styles go through the CSSOM.
+function setStyle(el, v) {
+  const decls = typeof v === 'string'
+    ? v.split(';').map((d) => { const i = d.indexOf(':'); return i < 0 ? null : [d.slice(0, i), d.slice(i + 1)]; })
+    : Object.entries(v);
+  for (const d of decls) {
+    if (!d || d[1] == null || d[1] === false) continue;
+    const name = d[0].trim();
+    const value = String(d[1]).trim();
+    if (name) el.style.setProperty(/^--|-/.test(name) ? name : name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), value);
+  }
+}
+
+function apply(el, attrs) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (/^on/i.test(k)) {
+      if (typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (k === 'style') setStyle(el, v);
+    else if (URL_ATTRS.has(k.toLowerCase()) && unsafeURL(k.toLowerCase(), v)) continue;
+    else if (k === 'class') el.setAttribute('class', Array.isArray(v) ? v.filter(Boolean).join(' ') : v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+}
+
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+}
+
+export function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  apply(el, attrs);
+  append(el, children);
+  return el;
+}
+
+export function svg(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  apply(el, attrs);
+  append(el, children);
+  return el;
+}
+
+export function clear(el) {
+  el.replaceChildren();
+  return el;
+}
+
+// Ranges are [start, end) offsets in code points (runes), as the API sends them.
+export function mark(text, ranges) {
+  const runes = Array.from(String(text ?? ''));
+  const out = [];
+  let at = 0;
+  for (const [s, e] of [...(ranges || [])].sort((a, b) => a[0] - b[0])) {
+    const start = Math.max(s, at), end = Math.min(e, runes.length);
+    if (end <= start) continue;
+    if (start > at) out.push(runes.slice(at, start).join(''));
+    out.push(h('mark', null, runes.slice(start, end).join('')));
+    at = end;
+  }
+  if (at < runes.length) out.push(runes.slice(at).join(''));
+  return out;
+}

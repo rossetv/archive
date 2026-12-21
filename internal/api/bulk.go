@@ -1,0 +1,23 @@
+package api
+
+// BulkRequest is the body of POST /api/bulk (web cap 500 ids). Op is one of
+// add_tag, remove_tag (Value), set_type, set_sender, set_person (Value),
+// set_collection (Value.ID), rerun (What "text" or "classify"), trash. Needs
+// the perm of the operation (edit, or trash); ids outside the caller's scope
+// are skipped and not counted.
+type BulkRequest struct {
+	IDs   []int64 `json:"ids"`
+	Op    string  `json:"op"`
+	Value *SetRef `json:"value,omitempty"`
+	What  string  `json:"what,omitempty"`
+}
+
+// BulkResponse answers POST /api/bulk and POST /api/bulk/{batch}/undo (perm
+// edit or trash, as the batch). Count is how many documents changed or were
+// restored; Batch is the id to undo with. Undoable is false when the call
+// cannot be undone (a rerun); it is left out otherwise.
+type BulkResponse struct {
+	Batch    string `json:"batch"`
+	Count    int    `json:"count"`
+	Undoable *bool  `json:"undoable,omitempty"`
+}

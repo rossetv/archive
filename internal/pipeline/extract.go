@@ -1,0 +1,156 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/textcheck"
+)
+
+// ocrPayload tells the OCR job which pages to read. No pages means all of
+// them. Replace holds the new text back until every page is read, so a failed
+// re-read leaves the old text in place.
+type ocrPayload struct {
+	Pages   []int `json:"pages,omitempty"`
+	Replace bool  `json:"replace,omitempty"`
+}
+
+// extract reads the text layer of a stored PDF page by page. Pages with a
+// usable layer keep it; the rest, and every page of a forced re-read, go to
+// OCR. Photos go to OCR whole.
+func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
+	d, ok, err := p.load(ctx, job.DocumentID)
+	if err != nil || !ok {
+		return err
+	}
+	var pl struct {
+		ForceOCR bool `json:"force_ocr"`
+	}
+	payloadOf(job, &pl)
+	if err := p.setStep(ctx, d.id, stepReading); err != nil {
+		return err
+	}
+	if strings.HasPrefix(d.mime, "image/") {
+		return p.finishExtract(ctx, d.id, 1, nil, nil, pl.ForceOCR)
+	}
+
+	path, err := p.Files.Path(d.sha)
+	if err != nil {
+		return fileProblem(err)
+	}
+	doc, err := p.PDF.Open(ctx, path)
+	switch {
+	case errors.Is(err, pdf.ErrEncrypted):
+		return p.needsLook(ctx, d.id, "Password protected", "")
+	case errors.Is(err, pdf.ErrTooManyPages):
+		return p.needsLook(ctx, d.id, "Too many pages", "")
+	case errors.Is(err, pdf.ErrInvalid):
+		return p.needsLook(ctx, d.id, "Could not be read as a PDF", "")
+	case err != nil:
+		return err // the engine failing to start does not name the file
+	}
+	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
+
+	texts := make([]string, doc.Pages)
+	for n := 1; n <= doc.Pages; n++ {
+		if texts[n-1], err = doc.PageText(ctx, n); err != nil {
+			return fileProblem(err)
+		}
+	}
+	layer := map[int]string{}
+	var unread []int
+	var need []bool
+	if !pl.ForceOCR {
+		// A page that cannot be checked is read: the check failing says nothing
+		// is wrong with the file.
+		need = textcheck.NeedsReading(texts, func(i int) bool {
+			has, err := p.hasImage(ctx, doc, i+1)
+			return has || err != nil
+		})
+	}
+	for n := 1; n <= doc.Pages; n++ {
+		if pl.ForceOCR || need[n-1] {
+			unread = append(unread, n)
+		} else {
+			layer[n] = texts[n-1]
+		}
+	}
+	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pl.ForceOCR)
+}
+
+// finishExtract stores the pages whose text layer is good, records the page
+// count and queues OCR for the pages in unread, or classification when none
+// are left. A photo is passed with no pages and read whole. On a forced
+// re-read nothing is stored here: the old pages stay until OCR has the new ones.
+func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, force bool) error {
+	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
+		if !force {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ? AND (page > ? OR source = 'layer')`, id, pages); err != nil {
+				return err
+			}
+			for n, t := range layer {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'layer')
+					ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text, source = 'layer'`, id, n, t); err != nil {
+					return err
+				}
+			}
+			if len(unread) == 0 && len(layer) > 0 {
+				if err := p.indexStored(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET pages = ?, updated_at = ? WHERE id = ?`, pages, p.Now().Unix(), id); err != nil {
+			return err
+		}
+		if len(unread) == 0 && len(layer) > 0 {
+			return p.next(ctx, tx, id, KindClassify, nil)
+		}
+		return p.next(ctx, tx, id, KindOCR, ocrPayload{Pages: unread, Replace: force})
+	})
+	if err == nil {
+		p.Queue.Wake()
+	}
+	return err
+}
+
+// indexStored rebuilds the document's search rows from the stored pages.
+func (p *Pipeline) indexStored(ctx context.Context, tx *sql.Tx, id int64) error {
+	pt, err := storedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	return search.IndexPages(ctx, tx, id, pt)
+}
+
+// storedPages reads the document's pages in order.
+func storedPages(ctx context.Context, tx *sql.Tx, id int64) ([]search.PageText, error) {
+	return pagesFrom(ctx, tx, "pages", id)
+}
+
+// stagedPages reads the pages a re-read has staged, in order.
+func stagedPages(ctx context.Context, tx *sql.Tx, id int64) ([]search.PageText, error) {
+	return pagesFrom(ctx, tx, "reread_pages", id)
+}
+
+func pagesFrom(ctx context.Context, tx *sql.Tx, table string, id int64) ([]search.PageText, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT page, text FROM `+table+` WHERE document_id = ? ORDER BY page`, id) //nolint:gosec // table names are fixed by the callers
+	if err != nil {
+		return nil, err
+	}
+	var pt []search.PageText
+	for rows.Next() {
+		var t search.PageText
+		if err := rows.Scan(&t.Page, &t.Text); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		pt = append(pt, t)
+	}
+	return pt, errors.Join(rows.Err(), rows.Close())
+}

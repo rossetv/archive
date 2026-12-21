@@ -1,0 +1,15 @@
+#!/bin/sh
+# Looks for secrets in the commits of a git range (all history when none is given): in the files
+# they change and in their messages.
+set -eu
+set -f
+cd "$(git rev-parse --show-toplevel)"
+range="${1:-}"
+flags="--redact --no-banner --log-level warn --verbose"
+
+if [ -n "$range" ]; then
+	gitleaks git $flags --log-opts "$range"
+else
+	gitleaks git $flags
+fi
+git log --format='%B' $range | gitleaks stdin $flags

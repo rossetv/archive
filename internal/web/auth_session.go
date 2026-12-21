@@ -1,0 +1,238 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+// SessionDeps is what the session routes need on top of AuthDeps.
+type SessionDeps struct {
+	AuthDeps
+	// Health supplies the warnings shown to people who manage settings; nil means none.
+	Health *health.Registry
+	// ActivityCount counts documents processing or needing a look in the
+	// principal's scope; nil means zero.
+	ActivityCount func(context.Context, authz.Principal) (int, error)
+}
+
+// SessionArea registers /api/me, the session list and sign-out. All of them
+// work in a recovery session, which has to load the Account page.
+func SessionArea(d SessionDeps) Area {
+	return func(r *Registry) {
+		r.HandleRecovery("GET", "/api/me", authz.Perm(0), d.me)
+		r.HandleRecovery("POST", "/api/logout", authz.Perm(0), d.logout)
+		r.HandleRecovery("GET", "/api/sessions", authz.Perm(0), d.sessions)
+		r.HandleRecovery("DELETE", "/api/sessions/{id}", authz.Perm(0), d.endSession)
+	}
+}
+
+// healthPartInfo says how a health part is shown: its card key, title and settings link.
+var healthPartInfo = map[string][3]string{
+	health.Mail:        {"email", "Email inbox", "#/settings/email"},
+	health.AIAnthropic: {"ai", "AI provider", "#/settings/ai"},
+	health.AIOpenAI:    {"ai", "AI provider", "#/settings/ai"},
+	health.Connector:   {"claude", "Claude connection", "#/settings/claude"},
+	health.SignIn:      {"signin", "Sign-in", "#/settings/signin"},
+}
+
+// WarningTitle is the human title of a health part, or the part name when it has none.
+func WarningTitle(part string) string {
+	if info, ok := healthPartInfo[part]; ok {
+		return info[1]
+	}
+	return part
+}
+
+func authInitials(name string) string {
+	var out []rune
+	for _, w := range strings.Fields(name) {
+		out = append(out, []rune(strings.ToUpper(w))[0])
+		if len(out) == 2 {
+			break
+		}
+	}
+	return string(out)
+}
+
+func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := IdentityFrom(ctx)
+	p := id.Principal
+	u, err := d.Auth.GetUser(ctx, p.UserID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	groups, err := d.groupNames(ctx, u.GroupIDs)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	cols, err := d.collections(ctx, p)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	mode, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	out := api.MeResponse{
+		User:           api.User{ID: u.ID, Name: u.Name, Email: u.Email, Initials: authInitials(u.Name), Groups: groups},
+		Perms:          p.Perms.Names(),
+		AllCollections: p.AllCollections,
+		Collections:    cols,
+		Mode:           "own",
+		Warnings:       []api.HealthPart{},
+		Recovery:       id.Recovery,
+		LinkSession:    id.Link,
+	}
+	if mode.Mode == settings.ModeCloudflare {
+		out.Mode = "sso"
+	}
+	if d.Health != nil && p.Admin() {
+		for _, s := range d.Health.Warnings() {
+			info, ok := healthPartInfo[s.Part]
+			if !ok {
+				info = [3]string{s.Part, s.Part, "#/settings"}
+			}
+			out.Warnings = append(out.Warnings, api.HealthPart{Key: info[0], Title: info[1], State: "bad", Summary: s.Message, Link: info[2]})
+		}
+	}
+	if d.ActivityCount != nil && !id.Recovery {
+		if out.ActivityCount, err = d.ActivityCount(ctx, p); err != nil {
+			Fail(w, err)
+			return
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, error) {
+	out := []string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	all, err := d.Auth.ListGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range all {
+		for _, id := range ids {
+			if g.ID == id {
+				out = append(out, g.Name)
+			}
+		}
+	}
+	return out, nil
+}
+
+// collections lists the collections the principal's groups grant.
+func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {
+	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []api.Ref{}
+	for rows.Next() {
+		var c api.Ref
+		if err := rows.Scan(&c.ID, &c.Name); err != nil {
+			return nil, err
+		}
+		if p.AllCollections || inIDs(p.Collections, c.ID) {
+			out = append(out, c)
+		}
+	}
+	return out, rows.Err()
+}
+
+func inIDs(ids []int64, id int64) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *SessionDeps) sessions(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	list, err := d.Auth.ListSessions(r.Context(), id.Principal.UserID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	out := api.SessionsResponse{Sessions: []api.SessionInfo{}}
+	for _, s := range list {
+		out.Sessions = append(out.Sessions, api.SessionInfo{ID: s.ID, Current: s.ID == id.SessionID, Device: deviceName(s.UserAgent),
+			IP: s.IP, CreatedAt: authISO(s.CreatedAt), LastSeenAt: authISO(s.LastSeen)})
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *SessionDeps) endSession(w http.ResponseWriter, r *http.Request) {
+	sid, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusNotFound, "not found")
+		return
+	}
+	id, _ := IdentityFrom(r.Context())
+	if err := d.Auth.RevokeSession(r.Context(), sid, id.Principal.UserID); err != nil {
+		if errors.Is(err, auth.ErrNotFound) {
+			Error(w, http.StatusNotFound, "not found")
+			return
+		}
+		Fail(w, err)
+		return
+	}
+	d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": sid == id.SessionID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	if id.SessionID != 0 {
+		if err := d.Auth.RevokeSession(r.Context(), id.SessionID, id.Principal.UserID); err != nil && !errors.Is(err, auth.ErrNotFound) {
+			Fail(w, err)
+			return
+		}
+	}
+	setAuthCookie(w, SessionCookie, "", -1)
+	if id.SessionID != 0 {
+		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": true})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// device names a browser and system from its User-Agent, as far as it can tell.
+func deviceName(ua string) string {
+	pick := func(pairs [][2]string, def string) string {
+		for _, p := range pairs {
+			if strings.Contains(ua, p[0]) {
+				return p[1]
+			}
+		}
+		return def
+	}
+	browser := pick([][2]string{{"Edg/", "Edge"}, {"Firefox/", "Firefox"}, {"Chrome/", "Chrome"}, {"Safari/", "Safari"}}, "")
+	system := pick([][2]string{{"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Android", "Android"}, {"Mac OS X", "macOS"}, {"Windows", "Windows"}, {"Linux", "Linux"}}, "")
+	switch {
+	case browser != "" && system != "":
+		return browser + " on " + system
+	case browser != "" || system != "":
+		return browser + system
+	}
+	return "Unknown device"
+}

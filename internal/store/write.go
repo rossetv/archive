@@ -1,0 +1,542 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/search"
+)
+
+const (
+	maxTitleRunes = 300
+	maxNoteRunes  = 2000
+	maxNameRunes  = 200
+)
+
+// nameRef is how history and the search index hold a taxonomy value.
+type nameRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (r nameRef) json() any {
+	if r.ID == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(r)
+	return string(b)
+}
+
+func tagsJSON(l []nameRef) any {
+	if l == nil {
+		l = []nameRef{}
+	}
+	b, _ := json.Marshal(l)
+	return string(b)
+}
+
+func jsonString(s string) any {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// spec ties a history field to its column, its set_by_person bit and, for
+// taxonomy values, its table.
+type spec struct {
+	col   string
+	bit   classify.Field
+	table string
+}
+
+var specs = map[string]spec{
+	"title":      {"title", classify.FieldTitle, ""},
+	"date":       {"doc_date", classify.FieldDate, ""},
+	"sender":     {"sender_id", classify.FieldSender, "senders"},
+	"type":       {"type_id", classify.FieldType, "types"},
+	"person":     {"person_id", classify.FieldPerson, "people"},
+	"note":       {"note", classify.FieldNote, ""},
+	"collection": {"collection_id", classify.FieldCollection, "collections"},
+}
+
+// specsByTable maps a taxonomy table to the documents column that holds it.
+var specsByTable = map[string]string{"senders": "sender_id", "types": "type_id", "people": "person_id"}
+
+// docState is a document as the editor reads it inside the transaction.
+type docState struct {
+	id         int64
+	collection int64
+	title      string
+	date       sql.NullString
+	ids        map[string]sql.NullInt64 // sender, type, person
+	note       string
+	bits       classify.Field
+	status     string
+	step       string
+}
+
+// editor does the writes of one transaction.
+type editor struct {
+	ctx   context.Context
+	tx    *sql.Tx
+	p     authz.Principal
+	now   int64
+	batch string
+}
+
+func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
+	return &editor{ctx: ctx, tx: tx, p: p, now: s.Now().Unix(), batch: batch}
+}
+
+func invalid(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+}
+
+// need checks that p may act at all (View, else the document looks missing)
+// and holds perm (else forbidden).
+func need(p authz.Principal, perm authz.Perm) error {
+	if !p.Has(authz.View) {
+		return ErrNotFound
+	}
+	if !p.Has(perm) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (e *editor) canSeeCollection(id int64) bool {
+	return e.p.AllCollections || slices.Contains(e.p.Collections, id)
+}
+
+// load reads a document p may see, live or in the Trash.
+func (e *editor) load(id int64, which authz.Which) (*docState, error) {
+	vis, args := authz.Visible(e.p, "d", which)
+	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
+	var s, t, pe sql.NullInt64
+	var bits int64
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step
+		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.ids["sender"], d.ids["type"], d.ids["person"] = s, t, pe
+	d.bits = classify.Field(bits)
+	return d, nil
+}
+
+// usable reports whether the caller may pass the value id of table: it is
+// unused, or used on a document the caller can see. A value that lives only on
+// documents out of scope looks the same as one that does not exist.
+func (e *editor) usable(table string, id int64) (bool, error) {
+	var usage string
+	switch table {
+	case "tags":
+		usage = "SELECT dt.document_id AS did FROM document_tags dt WHERE dt.tag_id = ?"
+	case "senders", "types", "people":
+		usage = "SELECT d.id AS did FROM documents d WHERE d." + specsByTable[table] + " = ?" //nolint:gosec // columns come from a fixed map
+	default:
+		return true, nil
+	}
+	live, la := authz.Visible(e.p, "v", authz.Live)
+	trash, ta := authz.Visible(e.p, "v", authz.InTrash)
+	var used, seen bool
+	err := e.tx.QueryRowContext(e.ctx, //nolint:gosec // usage and scope come from fixed text
+		"SELECT COUNT(*) > 0, COALESCE(SUM("+live+" OR "+trash+"), 0) > 0 FROM ("+usage+") u LEFT JOIN documents v ON v.id = u.did",
+		append(append(la, ta...), id)...).Scan(&used, &seen)
+	return !used || seen, err
+}
+
+// resolve finds the value r names in table. A value passed by id must exist
+// and be usable (see usable), else it is refused like a missing one. A value
+// passed by name is reused when it exists and created when not, and no usage
+// is returned either way; the older id and stored spelling it hands back do
+// reveal that the name is used somewhere, even only on documents the caller
+// cannot see, but nothing about which documents use it.
+func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
+	if r.ID != 0 {
+		out := nameRef{ID: r.ID}
+		err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", r.ID).Scan(&out.Name) //nolint:gosec // tables come from a fixed map
+		if errors.Is(err, sql.ErrNoRows) {
+			return nameRef{}, invalid("unknown value")
+		}
+		if err != nil {
+			return nameRef{}, err
+		}
+		ok, err := e.usable(table, r.ID)
+		if err != nil {
+			return nameRef{}, err
+		}
+		if !ok {
+			return nameRef{}, invalid("unknown value")
+		}
+		return out, nil
+	}
+	return e.upsert(table, r.Name)
+}
+
+func (e *editor) upsert(table, name string) (nameRef, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
+		return nameRef{}, invalid("bad name")
+	}
+	if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?) ON CONFLICT(name) DO NOTHING", name); err != nil { //nolint:gosec // tables come from a fixed map
+		return nameRef{}, err
+	}
+	out := nameRef{}
+	err := e.tx.QueryRowContext(e.ctx, "SELECT id, name FROM "+table+" WHERE name = ?", name).Scan(&out.ID, &out.Name) //nolint:gosec // tables come from a fixed map
+	return out, err
+}
+
+// refFor returns the value with this id, or the zero ref for none.
+func (e *editor) refFor(table string, id sql.NullInt64) (nameRef, error) {
+	if !id.Valid {
+		return nameRef{}, nil
+	}
+	out := nameRef{ID: id.Int64}
+	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", id.Int64).Scan(&out.Name) //nolint:gosec // tables come from a fixed map
+	return out, err
+}
+
+func (e *editor) tags(id int64) ([]nameRef, error) {
+	rs, err := e.tx.QueryContext(e.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rs.Close() }()
+	out := []nameRef{}
+	for rs.Next() {
+		var r nameRef
+		if err := rs.Scan(&r.ID, &r.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rs.Err()
+}
+
+func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
+	var user, batch any
+	if e.p.UserID != 0 {
+		user = e.p.UserID
+	}
+	if e.batch != "" {
+		batch = e.batch
+	}
+	_, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch)
+	return err
+}
+
+// fieldSettled marks, in the history, that the latest entry of a field settled a
+// needs-a-look; it is bookkeeping and never shown.
+const fieldSettled = "settled"
+
+// logSettled records that the newest history entry of field settled the document.
+func (e *editor) logSettled(doc int64, field string) error {
+	var hid sql.NullInt64
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?", doc, field).Scan(&hid); err != nil {
+		return err
+	}
+	if !hid.Valid {
+		return nil
+	}
+	_, err := e.tx.ExecContext(e.ctx, "INSERT INTO history (document_id, at, user_id, via_claude, field, new) VALUES (?, ?, NULL, 0, ?, ?)",
+		doc, e.now, fieldSettled, hid.Int64)
+	return err
+}
+
+// setColumn writes one column and marks the field as person-set.
+func (e *editor) setColumn(d *docState, field string, val any) error {
+	sp := specs[field]
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET "+sp.col+" = ? WHERE id = ?", val, d.id); err != nil { //nolint:gosec // columns come from a fixed map
+		return err
+	}
+	d.bits |= sp.bit
+	return nil
+}
+
+func (e *editor) setTags(d *docState, list []nameRef) error {
+	if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM document_tags WHERE document_id = ?", d.id); err != nil {
+		return err
+	}
+	for _, t := range list {
+		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)", d.id, t.ID); err != nil {
+			return err
+		}
+	}
+	d.bits |= classify.FieldTags
+	return nil
+}
+
+// finish saves the mask and refreshes the search row after a change.
+func (e *editor) finish(d *docState) error {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = ?, updated_at = ? WHERE id = ?", int64(d.bits), e.now, d.id); err != nil {
+		return err
+	}
+	return reindex(e.ctx, e.tx, d.id)
+}
+
+// Reindex rewrites the search row of each document from its current fields,
+// inside the caller's transaction. Documents that no longer exist are skipped.
+func Reindex(ctx context.Context, tx *sql.Tx, ids []int64) error {
+	for _, id := range ids {
+		if err := reindex(ctx, tx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	return nil
+}
+
+// reindex rewrites the search row that holds a document's fields.
+func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
+	var title, note string
+	var sender sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, s.name FROM documents d LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, id).
+		Scan(&title, &note, &sender); err != nil {
+		return err
+	}
+	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name`, id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rs.Close() }()
+	var names []string
+	for rs.Next() {
+		var n string
+		if err := rs.Scan(&n); err != nil {
+			return err
+		}
+		names = append(names, n)
+	}
+	if err := rs.Err(); err != nil {
+		return err
+	}
+	_ = rs.Close()
+	return search.IndexMeta(ctx, tx, id, title, sender.String, names, note)
+}
+
+// edit applies r to one live document and reports whether anything changed.
+func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
+	d, err := e.load(id, authz.Live)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	var gaveDate, gaveSender bool
+	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
+		if in == nil {
+			return nil
+		}
+		v := strings.TrimSpace(*in)
+		if (nonEmpty && v == "") || utf8.RuneCountInString(v) > max {
+			return invalid("bad %s", field)
+		}
+		if v == cur {
+			return nil
+		}
+		changed = true
+		if err := e.setColumn(d, field, v); err != nil {
+			return err
+		}
+		return e.log(id, field, jsonString(cur), jsonString(v))
+	}
+	if err := text("title", r.Title, d.title, maxTitleRunes, true); err != nil {
+		return false, err
+	}
+	if err := text("note", r.Note, d.note, maxNoteRunes, false); err != nil {
+		return false, err
+	}
+	if r.Date != nil {
+		v := strings.TrimSpace(*r.Date)
+		if v != "" {
+			if _, err := time.Parse(time.DateOnly, v); err != nil {
+				return false, invalid("bad date")
+			}
+		}
+		if v != d.date.String {
+			changed = true
+			var oldJSON, newJSON, arg any
+			if d.date.Valid {
+				oldJSON = jsonString(d.date.String)
+			}
+			if v != "" {
+				newJSON, arg = jsonString(v), v
+				gaveDate = true
+			}
+			if err := e.setColumn(d, "date", arg); err != nil {
+				return false, err
+			}
+			if err := e.log(id, "date", oldJSON, newJSON); err != nil {
+				return false, err
+			}
+		}
+	}
+	for _, f := range []struct {
+		field string
+		in    *api.SetRef
+	}{{"sender", r.Sender}, {"type", r.Type}, {"person", r.Person}} {
+		if f.in == nil {
+			continue
+		}
+		table := specs[f.field].table
+		var nv nameRef
+		if f.in.ID != 0 || strings.TrimSpace(f.in.Name) != "" {
+			if nv, err = e.resolve(table, *f.in); err != nil {
+				return false, err
+			}
+		}
+		cur := d.ids[f.field]
+		if nv.ID == cur.Int64 {
+			continue
+		}
+		if f.field == "sender" && nv.ID != 0 {
+			gaveSender = true
+		}
+		old, err := e.refFor(table, cur)
+		if err != nil {
+			return false, err
+		}
+		changed = true
+		var arg any
+		if nv.ID != 0 {
+			arg = nv.ID
+		}
+		if err := e.setColumn(d, f.field, arg); err != nil {
+			return false, err
+		}
+		if err := e.log(id, f.field, old.json(), nv.json()); err != nil {
+			return false, err
+		}
+	}
+	if r.Collection != nil && *r.Collection != d.collection {
+		if !e.canSeeCollection(*r.Collection) {
+			return false, invalid("unknown collection")
+		}
+		nv, err := e.resolve("collections", api.SetRef{ID: *r.Collection})
+		if err != nil {
+			return false, err
+		}
+		old, err := e.refFor("collections", sql.NullInt64{Int64: d.collection, Valid: true})
+		if err != nil {
+			return false, err
+		}
+		changed = true
+		if err := e.setColumn(d, "collection", nv.ID); err != nil {
+			return false, err
+		}
+		if err := e.log(id, "collection", old.json(), nv.json()); err != nil {
+			return false, err
+		}
+	}
+	if len(r.AddTags) > 0 || len(r.RemoveTags) > 0 {
+		before, err := e.tags(id)
+		if err != nil {
+			return false, err
+		}
+		after := slices.DeleteFunc(slices.Clone(before), func(t nameRef) bool { return slices.Contains(r.RemoveTags, t.ID) })
+		for _, in := range r.AddTags {
+			t, err := e.resolve("tags", in)
+			if err != nil {
+				return false, err
+			}
+			if !slices.ContainsFunc(after, func(x nameRef) bool { return x.ID == t.ID }) {
+				after = append(after, t)
+			}
+		}
+		if len(after) != len(before) || !slices.EqualFunc(after, before, func(a, b nameRef) bool { return a.ID == b.ID }) {
+			slices.SortFunc(after, func(a, b nameRef) int {
+				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+			})
+			changed = true
+			if err := e.setTags(d, after); err != nil {
+				return false, err
+			}
+			if err := e.log(id, "tags", tagsJSON(before), tagsJSON(after)); err != nil {
+				return false, err
+			}
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	// An edit settles a document waiting on a date or sender only by supplying that field.
+	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender) {
+		if err := e.markReady(id); err != nil {
+			return false, err
+		}
+		if err := e.logSettled(id, d.step); err != nil {
+			return false, err
+		}
+	}
+	return true, e.finish(d)
+}
+
+func (e *editor) markReady(id int64) error {
+	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id)
+	return err
+}
+
+// noDateMark is the history value of "this document has no date".
+const noDateMark = "no date"
+
+// NoDate settles a document waiting on a date by recording that it has none.
+func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.DocumentResponse, error) {
+	if err := need(p, authz.Edit); err != nil {
+		return api.DocumentResponse{}, err
+	}
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		e := s.newEditor(ctx, tx, p, "")
+		d, err := e.load(id, authz.Live)
+		if err != nil {
+			return err
+		}
+		if d.status != "needs_look" || d.step != "date" {
+			return invalid("this document is not waiting on a date")
+		}
+		if err := e.markReady(id); err != nil {
+			return err
+		}
+		d.bits |= classify.FieldDate
+		if err := e.log(id, "date", nil, jsonString(noDateMark)); err != nil {
+			return err
+		}
+		if err := e.logSettled(id, "date"); err != nil {
+			return err
+		}
+		return e.finish(d)
+	})
+	if err != nil {
+		return api.DocumentResponse{}, err
+	}
+	return s.Get(ctx, p, id)
+}
+
+// Edit changes the fields of one live document that r names, records each
+// change in its history and marks the fields as set by a person.
+func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.PatchRequest) (api.DocumentResponse, error) {
+	if err := need(p, authz.Edit); err != nil {
+		return api.DocumentResponse{}, err
+	}
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := s.newEditor(ctx, tx, p, "").edit(id, r)
+		return err
+	})
+	if err != nil {
+		return api.DocumentResponse{}, err
+	}
+	return s.Get(ctx, p, id)
+}

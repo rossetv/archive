@@ -1,0 +1,212 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+func TestFreshInstallSavesAKeyAloneAndKeepsTheSteps(t *testing.T) {
+	e := newSettingsEnv(t)
+	out := e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-one"}`)
+	var got api.AISettingsResponse
+	if err := json.Unmarshal([]byte(out), &got); err != nil || !got.AnthropicKey.Set {
+		t.Fatalf("key not saved: %s (%v)", out, err)
+	}
+	if got.Read.Provider != "" {
+		t.Fatalf("steps changed by a key-only save: %+v", got.Read)
+	}
+	step := `{"provider":"anthropic","model":"m"}`
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":`+step+`,"classify":`+step+`,"embed":{"provider":"openai","model":"e"}}`)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-two"}`)
+	cfg, _ := e.f.Settings.AI(t.Context())
+	if cfg.OCR.Model != "m" || cfg.Embed.Model != "e" {
+		t.Fatalf("a key-only save lost the steps: %+v", cfg)
+	}
+}
+
+func TestMeaningSearchIsOptional(t *testing.T) {
+	e := newSettingsEnv(t)
+	step := `{"provider":"anthropic","model":"m"}`
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":`+step+`,"classify":`+step+`}`)
+	cfg, _ := e.f.Settings.AI(t.Context())
+	if cfg.Embed.Provider != "" || cfg.OCR.Provider != "anthropic" {
+		t.Fatalf("config = %+v", cfg)
+	}
+	e.ok(t, 400, "PUT", "/api/settings/ai", `{"read":`+step+`}`)
+}
+
+func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one"}`)
+	e.health.Set(health.AIOpenAI, false, "401 invalid_api_key sk-one")
+	e.health.Set(health.Mail, false, "dial tcp 10.0.0.5:993: refused")
+
+	overview := e.ok(t, 200, "GET", "/api/health", "")
+	if strings.Contains(overview, "refused") || strings.Contains(overview, "invalid_api_key") {
+		t.Fatalf("overview shows raw detail: %s", overview)
+	}
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(overview), &h); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Parts) != 9 {
+		t.Fatalf("%d cards, want 9", len(h.Parts))
+	}
+	for _, p := range h.Parts {
+		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email inbox can't connect") {
+			t.Errorf("email card = %+v", p)
+		}
+	}
+	page := e.ok(t, 200, "GET", "/api/settings/ai", "")
+	if !strings.Contains(page, "invalid_api_key") {
+		t.Fatalf("the AI page lost the raw detail: %s", page)
+	}
+}
+
+func TestOverviewCardsHaveRealContent(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000}}
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]api.HealthPart{}
+	for _, p := range h.Parts {
+		got[p.Key] = p
+	}
+	if got["ai"].Summary != "No key saved" || got["claude"].State != "ok" || !strings.HasPrefix(got["claude"].Summary, "Connected for ") ||
+		!strings.Contains(got["signin"].Summary, "passkey") || !strings.Contains(got["users"].Summary, "people") {
+		t.Fatalf("cards = %+v", got)
+	}
+}
+
+func TestConnectorAddressWaitsForAPublicAddress(t *testing.T) {
+	e := newSettingsEnv(t)
+	var k api.ConnectorResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &k); err != nil || k.URL != "" {
+		t.Fatalf("connector = %+v (%v)", k, err)
+	}
+	if err := e.f.Settings.Put(t.Context(), settings.KeyPublicURL, "https://archive.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &k); err != nil || k.URL != "https://archive.example.com/mcp" {
+		t.Fatalf("connector = %+v (%v)", k, err)
+	}
+}
+
+func TestClaudeRecentListsWhoClaudeActedForLately(t *testing.T) {
+	e := newSettingsEnv(t)
+	s := &settingsAPI{e.deps}
+	add := func(user, at int64, viaClaude int) {
+		t.Helper()
+		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field, new) VALUES (?, ?, ?, ?, 'type', '"Bill"')`, e.f.AlexDoc, at, user, viaClaude); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Unix()
+	add(e.f.Alex, now-60, 1)
+	add(e.f.Sam, now-60, 0)
+	add(e.f.Sam, now-90*24*3600, 1)
+	got, err := s.claudeRecent(t.Context())
+	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
+		t.Fatalf("recent = %+v (%v)", got, err)
+	}
+}
+
+func TestAICardSaysKeySavedUntilATestPasses(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one"}`)
+	card := func() api.HealthPart {
+		t.Helper()
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range h.Parts {
+			if p.Key == "ai" {
+				return p
+			}
+		}
+		t.Fatal("no ai card")
+		return api.HealthPart{}
+	}
+	if c := card(); c.State != "info" || !strings.HasPrefix(c.Summary, "Key saved") {
+		t.Fatalf("before any test: %+v", c)
+	}
+	e.health.Set(health.AIOpenAI, true, "")
+	if c := card(); c.State != "ok" || !strings.HasPrefix(c.Summary, "Working") {
+		t.Fatalf("after a pass: %+v", c)
+	}
+	e.health.Set(health.AIOpenAI, false, "401")
+	if c := card(); c.State != "bad" || c.Summary != "Needs attention" {
+		t.Fatalf("after a failure: %+v", c)
+	}
+}
+
+func TestMailCardWarnsWhileEmailsFailToFile(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.com","port":993,"login":"a@example.com","accept_for":"docs@example.com","password":"pw"}`)
+	e.health.Set(health.Mail, true, "checked")
+	e.mail.status = mail.Status{State: "error", Message: "2 emails couldn't be filed and will be tried again", Failing: 2}
+
+	card := e.mailCard(t)
+	if card.State != "warn" || card.Summary != "2 emails couldn't be filed and will be tried again" {
+		t.Fatalf("email card = %+v", card)
+	}
+}
+
+func TestMailCardAsksForThePasswordAgain(t *testing.T) {
+	e := newSettingsEnv(t)
+	ctx := context.Background()
+	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.com","port":993,"login":"a@example.com","accept_for":"docs@example.com","password":"pw"}`)
+	e.health.Set(health.Mail, false, "authentication failed")
+	var other secrets.Key
+	other[0] = 9
+	lost, err := secrets.New(ctx, e.f.DB, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.Secrets = lost
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+
+	card := e.mailCard(t)
+	if card.State != "bad" || card.Summary != "Enter the mail password again." {
+		t.Fatalf("email card = %+v", card)
+	}
+}
+
+func TestMailCardAsksForThePasswordWhenNoneIsSaved(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.com","port":993,"login":"a@example.com","accept_for":"docs@example.com"}`)
+	e.health.Set(health.Mail, false, "mail password")
+
+	card := e.mailCard(t)
+	if card.State != "bad" || card.Summary != "Enter the mail password again." {
+		t.Fatalf("email card = %+v", card)
+	}
+}
+
+func (e *settingsEnv) mailCard(t *testing.T) api.HealthPart {
+	t.Helper()
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range h.Parts {
+		if p.Key == "email" {
+			return p
+		}
+	}
+	t.Fatal("no email card")
+	return api.HealthPart{}
+}

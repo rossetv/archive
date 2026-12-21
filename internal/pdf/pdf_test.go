@@ -1,0 +1,426 @@
+package pdf
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/limits"
+)
+
+// build assembles a PDF from object bodies (object i+1 is objs[i]) with a
+// correct xref table. trailerExtra is added to the trailer dictionary.
+func build(objs []string, trailerExtra string) []byte {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offs := make([]int, len(objs))
+	for i, o := range objs {
+		offs[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R %s>>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, trailerExtra, x)
+	return b.Bytes()
+}
+
+func stream(dict, body string) string {
+	return fmt.Sprintf("<< %s /Length %d >>\nstream\n%s\nendstream", dict, len(body), body)
+}
+
+// textPDF has one page per string, each showing that text.
+func textPDF(pages ...string) []byte {
+	kids := ""
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
+	for i, t := range pages {
+		kids += fmt.Sprintf("%d 0 R ", 4+2*i)
+		objs = append(objs,
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>", 5+2*i),
+			stream("", fmt.Sprintf("BT /F1 18 Tf 50 700 Td (%s) Tj ET", t)))
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids, len(pages))
+	return build(objs, "")
+}
+
+// imagePDF is one page with a 2x2 grey image and no text, of the given size.
+func imagePDF(w, h int) []byte {
+	return build([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>", w, h),
+		stream("", fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im Do Q", w, h)),
+		stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x00\x80\xc0\xff"),
+	}, "")
+}
+
+// encryptedPDF declares standard encryption with made-up keys, so opening
+// without the password fails.
+func encryptedPDF() []byte {
+	o := strings.Repeat("0", 64)
+	return build([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+		fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /P -4 /O <%s> /U <%s> >>", o, o),
+	}, "/Encrypt 4 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>] ")
+}
+
+func write(t *testing.T, data []byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "in.pdf")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func newEngine(t *testing.T, idle time.Duration) *Engine {
+	t.Helper()
+	e := New(WithIdle(idle))
+	t.Cleanup(func() { _ = e.Close() })
+	return e
+}
+
+func TestTextPDFGivesItsTextAndRendersToCap(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	d, err := e.Open(ctx, write(t, textPDF("Hello Archive", "Second page")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close(ctx)
+	if d.Pages != 2 {
+		t.Fatalf("pages = %d", d.Pages)
+	}
+	for i, want := range []string{"Hello Archive", "Second page"} {
+		got, err := d.PageText(ctx, i+1)
+		if err != nil || !strings.Contains(got, want) {
+			t.Fatalf("page %d text = %q, %v", i+1, got, err)
+		}
+	}
+	data, w, h, err := d.RenderPage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != w || b.Dy() != h || max(w, h) != limits.PageRenderLongSide {
+		t.Fatalf("rendered %dx%d (decoded %v), want long side %d", w, h, b, limits.PageRenderLongSide)
+	}
+	if _, err := d.PageText(ctx, 3); err == nil {
+		t.Fatal("page past the end was accepted")
+	}
+}
+
+func TestHugePageIsRenderedWithinThePixelCap(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	d, err := e.Open(ctx, write(t, imagePDF(14400, 7200)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close(ctx)
+	if txt, err := d.PageText(ctx, 1); err != nil || strings.TrimSpace(txt) != "" {
+		t.Fatalf("image-only text = %q, %v", txt, err)
+	}
+	_, w, h, err := d.RenderPage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w != limits.PageRenderLongSide || h != limits.PageRenderLongSide/2 {
+		t.Fatalf("rendered %dx%d", w, h)
+	}
+}
+
+func TestOpenErrors(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	pages := make([]string, limits.MaxPages+1)
+	for i := range pages {
+		pages[i] = "x"
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+		want error
+	}{
+		{"password protected", encryptedPDF(), ErrEncrypted},
+		{"not a pdf", []byte("just some text, not a pdf"), ErrInvalid},
+		{"truncated", textPDF("Hello")[:40], ErrInvalid},
+		{"too many pages", textPDF(pages...), ErrTooManyPages},
+	} {
+		if _, err := e.Open(ctx, write(t, c.data)); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+	// The engine still works after the failures, and leaked no open document.
+	d, err := e.Open(ctx, write(t, textPDF("ok")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close(ctx)
+	if e.docs != 0 {
+		t.Fatalf("open documents = %d", e.docs)
+	}
+}
+
+func TestEngineStartsLazilyClosesIdleAndRestarts(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(t, 100*time.Millisecond)
+	if e.Running() {
+		t.Fatal("engine running before first use")
+	}
+	path := write(t, textPDF("again"))
+	d, err := e.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.Running() {
+		t.Fatal("engine not running after open")
+	}
+	// An open document keeps the engine loaded past the idle time.
+	time.Sleep(400 * time.Millisecond)
+	if !e.Running() {
+		t.Fatal("engine closed with a document open")
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for e.Running() {
+		if time.Now().After(deadline) {
+			t.Fatal("engine did not close when idle")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	d, err = e.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open after idle close: %v", err)
+	}
+	// Closing the engine under an open document is reported, not a crash.
+	_ = e.Close()
+	if _, err := d.PageText(ctx, 1); !errors.Is(err, ErrClosed) {
+		t.Fatalf("err = %v, want ErrClosed", err)
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d, err = e.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open after Close: %v", err)
+	}
+	_ = d.Close(ctx)
+}
+
+func TestCacheDirKeepsCompiledCodeForTheNextStart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	e := New(WithCacheDir(dir))
+	t.Cleanup(func() { _ = e.Close() })
+	path := write(t, textPDF("cached"))
+	for range 2 {
+		d, err := e.Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "cached") {
+			t.Fatalf("text %q, %v", text, err)
+		}
+		_ = d.Close(ctx)
+		_ = e.Close()
+		if len(cacheFiles(t, dir)) == 0 {
+			t.Fatal("no compiled code was written into the cache folder")
+		}
+	}
+}
+
+// cacheFiles lists the files wazero wrote below the version folders of dir.
+func cacheFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestDamagedCacheEntryIsRebuiltAtTheNextStart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := write(t, textPDF("rebuilt"))
+	e := New(WithCacheDir(dir))
+	t.Cleanup(func() { _ = e.Close() })
+	d, err := e.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close(ctx)
+	_ = e.Close()
+	files := cacheFiles(t, dir)
+	if len(files) == 0 {
+		t.Fatal("no cache entry to damage")
+	}
+	for _, f := range files {
+		if err := os.Truncate(f, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err = e.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open with a damaged cache: %v", err)
+	}
+	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "rebuilt") {
+		t.Fatalf("text %q, %v", text, err)
+	}
+	_ = d.Close(ctx)
+	_ = e.Close()
+	if len(cacheFiles(t, dir)) == 0 {
+		t.Fatal("the damaged cache was removed and not rebuilt")
+	}
+	for _, f := range cacheFiles(t, dir) {
+		if fi, err := os.Stat(f); err != nil || fi.Size() <= 10 {
+			t.Fatalf("cache entry %s was not rebuilt: %v", f, err)
+		}
+	}
+}
+
+func TestStartRemovesCacheFoldersOfOtherVersions(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	old := filepath.Join(dir, "wazero-v0.0.1-old-os")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := New(WithCacheDir(dir))
+	t.Cleanup(func() { _ = e.Close() })
+	d, err := e.Open(ctx, write(t, textPDF("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close(ctx)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("old version folder still there: %v", err)
+	}
+	if len(cacheFiles(t, dir)) == 0 {
+		t.Fatal("the current cache was removed too")
+	}
+}
+
+func TestFitLongSide(t *testing.T) {
+	for _, c := range []struct {
+		pw, ph float64
+		w, h   int
+	}{
+		{612, 792, 1236, 1600},
+		{14400, 7200, 1600, 800},
+		{1, 1000, 2, 1600},
+		{10, 100000, 1, 1600},
+		{0, 5, 0, 0},
+	} {
+		if w, h := fitLongSide(c.pw, c.ph, 1600); w != c.w || h != c.h {
+			t.Errorf("fit(%v,%v) = %dx%d, want %dx%d", c.pw, c.ph, w, h, c.w, c.h)
+		}
+	}
+}
+
+func TestSharedHeavySlotBlocksOpenUntilContextEnds(t *testing.T) {
+	h := imaging.NewHeavy()
+	e := New(WithHeavy(h))
+	t.Cleanup(func() { _ = e.Close() })
+	_ = h.Acquire(context.Background()) // an image decode holds the slot
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := e.Open(ctx, write(t, textPDF("hello"))); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	h.Release()
+	d, err := e.Open(context.Background(), write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d.Close(context.Background())
+}
+
+func TestIdleTimerFiringWhileSlotBusyStillClosesEngine(t *testing.T) {
+	ctx := context.Background()
+	h := imaging.NewHeavy()
+	e := New(WithHeavy(h), WithIdle(100*time.Millisecond))
+	t.Cleanup(func() { _ = e.Close() })
+	d, err := e.Open(ctx, write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// An image decode holds the slot past the idle time and re-arms nothing.
+	_ = h.Acquire(ctx)
+	time.Sleep(300 * time.Millisecond)
+	h.Release()
+	time.Sleep(500 * time.Millisecond)
+	if e.Running() {
+		t.Fatal("engine still loaded after the slot was freed")
+	}
+}
+
+// scanPDF is one 612x792 page with the given content operators over a 2x2
+// grey image /Im and a form /Fm that draws /Im across its unit box.
+func scanPDF(content string) []byte {
+	img := stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", "\x00\x80\xc0\xff")
+	form := stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im 5 0 R >> >>", "q 1 0 0 1 0 0 cm /Im Do Q")
+	return build([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R /Fm 6 0 R >> >> >>",
+		stream("", content),
+		img,
+		form,
+	}, "")
+}
+
+func TestHasImageCountsOnlyImagesCoveringHalfThePage(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{"full-page image", "q 612 0 0 792 0 0 cm /Im Do Q", true},
+		{"small signature image", "q 120 0 0 40 400 100 cm /Im Do Q", false},
+		{"full-page image inside a form", "q 612 0 0 792 0 0 cm /Fm Do Q", true},
+		{"small image inside a form", "q 120 0 0 40 400 100 cm /Fm Do Q", false},
+		{"two images that together cover half", "q 612 0 0 250 0 0 cm /Im Do Q q 612 0 0 250 0 300 cm /Im Do Q", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEngine(t, time.Minute)
+			d, err := e.Open(context.Background(), write(t, scanPDF(c.content)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := d.HasImage(context.Background(), 1)
+			if err != nil || got != c.want {
+				t.Errorf("HasImage = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+}

@@ -1,0 +1,5 @@
+{"results": [
+  {"name": "scan-0042.pdf", "document_id": 1904},
+  {"name": "aqua-dec.pdf", "document_id": 1899, "duplicate": true},
+  {"name": "notes.txt", "error": "only PDF, JPEG, PNG and HEIC files are accepted"}
+]}

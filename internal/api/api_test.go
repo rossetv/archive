@@ -1,0 +1,217 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// golden maps each testdata file to a fresh value of the struct it must fit.
+var golden = map[string]func() any{
+	"error.json":                    func() any { return new(Error) },
+	"me.json":                       func() any { return new(MeResponse) },
+	"sessions.json":                 func() any { return new(SessionsResponse) },
+	"documents.json":                func() any { return new(DocumentsResponse) },
+	"facets.json":                   func() any { return new(FacetsResponse) },
+	"arrivals.json":                 func() any { return new(ArrivalsResponse) },
+	"upload.json":                   func() any { return new(UploadResponse) },
+	"values.json":                   func() any { return new(ValuesResponse) },
+	"document.json":                 func() any { return new(DocumentResponse) },
+	"document_text.json":            func() any { return new(TextResponse) },
+	"document_patch_request.json":   func() any { return new(PatchRequest) },
+	"document_rerun_request.json":   func() any { return new(RerunRequest) },
+	"bulk_request.json":             func() any { return new(BulkRequest) },
+	"bulk_rerun_request.json":       func() any { return new(BulkRequest) },
+	"bulk.json":                     func() any { return new(BulkResponse) },
+	"activity.json":                 func() any { return new(ActivityResponse) },
+	"held_accept_request.json":      func() any { return new(AcceptHeldRequest) },
+	"held_allow_request.json":       func() any { return new(AllowHeldRequest) },
+	"trash.json":                    func() any { return new(TrashResponse) },
+	"trash_empty.json":              func() any { return new(EmptyTrashResponse) },
+	"passkey_link_info.json":        func() any { return new(PasskeyLinkInfoResponse) },
+	"setup_info.json":               func() any { return new(SetupInfoResponse) },
+	"setup_request.json":            func() any { return new(SetupRequest) },
+	"enrol.json":                    func() any { return new(EnrolResponse) },
+	"enrol_totp.json":               func() any { return new(EnrolResponse) },
+	"invite_info.json":              func() any { return new(InviteInfoResponse) },
+	"invite_accept_request.json":    func() any { return new(InviteAcceptRequest) },
+	"login_password_request.json":   func() any { return new(PasswordLoginRequest) },
+	"login_code_request.json":       func() any { return new(CodeLoginRequest) },
+	"password_change_request.json":  func() any { return new(PasswordChangeRequest) },
+	"login.json":                    func() any { return new(LoginResponse) },
+	"login_done.json":               func() any { return new(LoginResponse) },
+	"passkey_begin.json":            func() any { return new(PasskeyBeginResponse) },
+	"passkey_finish_request.json":   func() any { return new(PasskeyFinishRequest) },
+	"stepup_begin_request.json":     func() any { return new(StepupBeginRequest) },
+	"stepup.json":                   func() any { return new(StepupResponse) },
+	"passkeys.json":                 func() any { return new(PasskeysResponse) },
+	"totp_begin.json":               func() any { return new(TOTPBeginResponse) },
+	"totp_confirm_request.json":     func() any { return new(TOTPConfirmRequest) },
+	"signin_settings.json":          func() any { return new(SigninSettings) },
+	"groups.json":                   func() any { return new(GroupsResponse) },
+	"group_request.json":            func() any { return new(GroupRequest) },
+	"group.json":                    func() any { return new(Group) },
+	"users.json":                    func() any { return new(UsersResponse) },
+	"user_request.json":             func() any { return new(UserRequest) },
+	"user.json":                     func() any { return new(ManagedUser) },
+	"invite_request.json":           func() any { return new(InviteRequest) },
+	"link.json":                     func() any { return new(LinkResponse) },
+	"ai_settings.json":              func() any { return new(AISettingsResponse) },
+	"ai_settings_request.json":      func() any { return new(AISettingsRequest) },
+	"ai_settings_keep_request.json": func() any { return new(AISettingsRequest) },
+	"ai_test_request.json":          func() any { return new(AITestRequest) },
+	"test_result.json":              func() any { return new(TestResult) },
+	"ai_models.json":                func() any { return new(ModelsResponse) },
+	"rules.json":                    func() any { return new(RulesResponse) },
+	"rules_request.json":            func() any { return new(RulesRequest) },
+	"collections.json":              func() any { return new(CollectionsResponse) },
+	"collections_request.json":      func() any { return new(CollectionsRequest) },
+	"collection_rules.json":         func() any { return new(CollectionRulesResponse) },
+	"collection_rules_request.json": func() any { return new(CollectionRulesRequest) },
+	"mail_settings.json":            func() any { return new(MailSettingsResponse) },
+	"mail_settings_request.json":    func() any { return new(MailSettingsRequest) },
+	"taxonomy.json":                 func() any { return new(TaxonomyResponse) },
+	"taxonomy_impact.json":          func() any { return new(ImpactResponse) },
+	"taxonomy_rename_request.json":  func() any { return new(RenameRequest) },
+	"taxonomy_merge_request.json":   func() any { return new(MergeRequest) },
+	"value.json":                    func() any { return new(Value) },
+	"connector.json":                func() any { return new(ConnectorResponse) },
+	"security_log.json":             func() any { return new(SecurityLogResponse) },
+	"proxy_settings.json":           func() any { return new(ProxySettings) },
+	"maintenance.json":              func() any { return new(MaintenanceResponse) },
+	"health.json":                   func() any { return new(HealthResponse) },
+}
+
+func normalise(t *testing.T, b []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestGoldenFilesRoundTrip(t *testing.T) {
+	for name, mk := range golden {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := os.ReadFile(filepath.Join("testdata", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			v := mk()
+			if err := dec.Decode(v); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			out, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, got := normalise(t, raw), normalise(t, out)
+			if !reflect.DeepEqual(want, got) {
+				t.Errorf("round trip differs\nwant %s\ngot  %s", raw, out)
+			}
+		})
+	}
+}
+
+func TestEveryGoldenFileIsRegistered(t *testing.T) {
+	files, err := filepath.Glob("testdata/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if _, ok := golden[filepath.Base(f)]; !ok {
+			t.Errorf("%s has no entry in the golden table", f)
+		}
+	}
+	for name := range golden {
+		if !slices.Contains(files, filepath.Join("testdata", name)) {
+			t.Errorf("table lists %s, which does not exist", name)
+		}
+	}
+}
+
+// Every exported struct must be reachable from some golden body, so no shape
+// ships without an example.
+func TestEveryStructHasAGolden(t *testing.T) {
+	reached := map[string]bool{}
+	var walk func(reflect.Type)
+	walk = func(rt reflect.Type) {
+		switch rt.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array:
+			walk(rt.Elem())
+		case reflect.Struct:
+			if reached[rt.Name()] {
+				return
+			}
+			reached[rt.Name()] = true
+			for f := range rt.Fields() {
+				walk(f.Type)
+			}
+		}
+	}
+	for _, mk := range golden {
+		walk(reflect.TypeOf(mk()))
+	}
+
+	fset := token.NewFileSet()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, s := range gd.Specs {
+				ts, ok := s.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				if _, isStruct := ts.Type.(*ast.StructType); isStruct && ts.Name.IsExported() && !reached[ts.Name.Name] {
+					t.Errorf("struct %s appears in no golden file", ts.Name.Name)
+				}
+			}
+		}
+	}
+}
+
+func TestSecretUpdateKeepsRemoveReplaceApart(t *testing.T) {
+	var r AISettingsRequest
+	if err := json.Unmarshal([]byte(`{"anthropic_key":null,"openai_key":"k"}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.AnthropicKey.Present || r.AnthropicKey.Value != nil {
+		t.Errorf("null should mean remove, got %+v", r.AnthropicKey)
+	}
+	if !r.OpenAIKey.Present || r.OpenAIKey.Value == nil || *r.OpenAIKey.Value != "k" {
+		t.Errorf("string should mean replace, got %+v", r.OpenAIKey)
+	}
+	var keep AISettingsRequest
+	if err := json.Unmarshal([]byte(`{}`), &keep); err != nil {
+		t.Fatal(err)
+	}
+	if keep.AnthropicKey.Present {
+		t.Error("absent should mean keep")
+	}
+}

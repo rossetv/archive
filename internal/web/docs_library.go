@@ -1,0 +1,119 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/taxonomy"
+)
+
+const (
+	// recentCount is how many documents the Activity screen lists as recent.
+	docsRecentCount = 10
+	// valuesLimit caps the values a picker is offered.
+	docsValuesLimit = 100
+)
+
+func (d *Docs) library(r *Registry) {
+	r.Handle("GET", "/api/documents", authz.View, d.list)
+	r.Handle("GET", "/api/facets", authz.View, d.facets)
+	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
+}
+
+func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	f, err := query.Parse(v)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	srt, err := query.ParseSort(v.Get("sort"), f.Q != "")
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit := 0
+	if s := v.Get("limit"); s != "" {
+		if limit, err = strconv.Atoi(s); err != nil || limit < 1 {
+			Error(w, http.StatusBadRequest, "bad limit")
+			return
+		}
+	}
+	f.Which = authz.Live
+	out, err := d.Store.List(r.Context(), docsPrincipal(r), f, srt, v.Get("cursor"), limit)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) facets(w http.ResponseWriter, r *http.Request) {
+	f, err := query.Parse(r.URL.Query())
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	f.Which = authz.Live
+	out, err := d.Store.Facets(r.Context(), docsPrincipal(r), f)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
+	p := docsPrincipal(r)
+	out, err := d.Store.Arrivals(r.Context(), p)
+	if err == nil {
+		out.ProcessingTotal, out.NeedsLookTotal, err = d.Store.ArrivalCounts(r.Context(), p)
+	}
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) values(r *Registry) {
+	r.Handle("GET", "/api/values/{kind}", authz.View, d.valuesOf)
+}
+
+func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
+	kind, q, p := r.PathValue("kind"), strings.TrimSpace(r.URL.Query().Get("q")), docsPrincipal(r)
+	out := api.ValuesResponse{Kind: kind, Values: []api.Value{}}
+	if kind == "collection" {
+		fc, err := d.Store.Facets(r.Context(), p, query.Filter{Which: authz.Live})
+		if err != nil {
+			docsFail(w, err)
+			return
+		}
+		for _, c := range fc.Collection {
+			id, _ := strconv.ParseInt(c.Value, 10, 64)
+			if strings.Contains(strings.ToLower(c.Name), strings.ToLower(q)) {
+				out.Values = append(out.Values, api.Value{ID: id, Name: c.Name, Count: c.Count})
+			}
+		}
+		JSON(w, http.StatusOK, out)
+		return
+	}
+	vals, err := d.Taxonomy.Values(r.Context(), p, kind, q, docsValuesLimit)
+	if errors.Is(err, taxonomy.ErrBadKind) {
+		Error(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	for _, v := range vals {
+		out.Values = append(out.Values, api.Value{ID: v.ID, Name: v.Name, Count: v.Count})
+	}
+	JSON(w, http.StatusOK, out)
+}

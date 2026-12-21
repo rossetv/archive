@@ -1,0 +1,6 @@
+{"collections": [
+  {"id": 1, "name": "Household", "seen_by": ["Admins", "Family", "Household helpers"], "documents": 902},
+  {"id": 2, "name": "Alex private", "seen_by": ["Admins"], "documents": 214},
+  {"id": 3, "name": "Sam private", "seen_by": ["Admins", "Family"], "documents": 160},
+  {"id": 4, "name": "Jo", "seen_by": ["Admins", "Jo"], "documents": 8}
+], "default_id": 1}

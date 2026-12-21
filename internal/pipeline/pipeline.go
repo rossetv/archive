@@ -1,0 +1,479 @@
+// Package pipeline holds the job handlers that turn a stored file into a
+// searchable, classified document: extract, ocr, classify and embed. Each
+// handler records its result and queues the next in one transaction, and none
+// holds a transaction across an AI call or a render.
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
+)
+
+// Job kinds, in the order a document passes through them.
+const (
+	KindExtract  = "extract"
+	KindOCR      = "ocr"
+	KindClassify = "classify"
+	KindEmbed    = "embed"
+)
+
+// Processing steps shown while a document is being worked on.
+const (
+	stepReading     = "text"
+	stepClassifying = "classifying"
+	stepFiling      = "filing"
+)
+
+// What the person can fix by hand when a document needs a look.
+const (
+	fixRetry  = "retry"
+	fixDate   = "date"
+	fixSender = "sender"
+)
+
+// reasonProviderDown is shown on a document whose AI call failed for a
+// reason that may pass; the retry that follows takes it back to processing.
+const reasonProviderDown = "AI provider unavailable, will retry"
+
+// fileAttempts is how many tries a file that cannot be read gets: waiting does
+// not change it, unlike a provider outage.
+const fileAttempts = 3
+
+// errFile marks a failure of reading the stored file itself.
+var errFile = errors.New("the file could not be read")
+
+// fileProblem marks err, from opening, decoding or rendering the stored file,
+// as one that is retried only a few times. A stop, or the PDF engine having
+// been shut down, is passed through: neither names the file.
+func fileProblem(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, pdf.ErrClosed) {
+		return err
+	}
+	return jobs.Limited(fmt.Errorf("%w: %w", errFile, err), fileAttempts)
+}
+
+// ErrBusy answers a rerun of a document that is being processed.
+var ErrBusy = errors.New("pipeline: document is being processed")
+
+// ErrNoKey means no usable key or model is set for the provider asked for.
+var ErrNoKey = errors.New("pipeline: no key or model set")
+
+// PDFOpener opens a stored PDF; the PDF engine is the one implementation, and
+// a test stands in for it to make opening fail.
+type PDFOpener interface {
+	Open(ctx context.Context, path string) (*pdf.Doc, error)
+}
+
+// Deps are what the handlers need.
+type Deps struct {
+	DB       *db.DB
+	Settings *settings.Store
+	Files    *files.Store
+	PDF      PDFOpener
+	// Heavy is the one slot shared with every other image and PDF decode.
+	Heavy imaging.Heavy
+	Queue *jobs.Queue
+	// Limiter caps AI calls in flight; New makes one of 3 when nil.
+	Limiter *jobs.Limiter
+	// Client returns the client for a provider ("anthropic" or "openai"), or
+	// an error wrapping ErrNoKey when no key is set.
+	Client func(ctx context.Context, provider string) (*ai.Client, error)
+	// Health, when set, shows a provider as failing while its calls fail.
+	Health *health.Registry
+	Now    func() time.Time
+}
+
+// Pipeline runs the document jobs.
+type Pipeline struct {
+	Deps
+	// hasImage tells whether a page is a scan; a test replaces it to fail.
+	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
+}
+
+// New returns a pipeline over d.
+func New(d Deps) *Pipeline {
+	if d.Limiter == nil {
+		d.Limiter = jobs.NewLimiter(3)
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Pipeline{Deps: d, hasImage: func(ctx context.Context, doc *pdf.Doc, page int) (bool, error) {
+		return doc.HasImage(ctx, page)
+	}}
+}
+
+// Handlers returns the job handlers by kind, for jobs.Runner.
+func (p *Pipeline) Handlers() map[string]jobs.Handler {
+	return map[string]jobs.Handler{
+		KindExtract:  p.extract,
+		KindOCR:      p.ocr,
+		KindClassify: p.classify,
+		KindEmbed:    p.embed,
+	}
+}
+
+// SecretClients builds the Client dependency from the stored provider keys.
+// Options (a test server's base URL, say) go to every client made.
+func SecretClients(s *secrets.Store, opts ...ai.Option) func(context.Context, string) (*ai.Client, error) {
+	return func(ctx context.Context, provider string) (*ai.Client, error) {
+		name, host := secrets.AnthropicKey, secrets.AnthropicHost
+		switch ai.Provider(provider) {
+		case ai.Anthropic:
+		case ai.OpenAI:
+			name, host = secrets.OpenAIKey, secrets.OpenAIHost
+		default:
+			return nil, ErrNoKey
+		}
+		key, err := s.Use(ctx, name, host)
+		if errors.Is(err, secrets.ErrNeedsReentry) || errors.Is(err, secrets.ErrHostMismatch) {
+			return nil, ErrNoKey
+		}
+		if err != nil {
+			return nil, err
+		}
+		return ai.New(ai.Provider(provider), key, opts...), nil
+	}
+}
+
+// OnFailed is the jobs.Runner hook for a job that failed for good: the
+// document stays stored and shows as needing a look.
+func (p *Pipeline) OnFailed(j jobs.Job, err error) {
+	slog.Error("job failed", "kind", j.Kind, "document", j.DocumentID, "err", err)
+	ctx := context.Background()
+	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
+		return
+	}
+	reason, fix := "Processing failed after several tries", fixRetry
+	switch {
+	case errors.Is(err, jobs.ErrInterrupted):
+		reason, fix = "This file stopped Archive while processing; it was set aside", ""
+	case errors.Is(err, errFile):
+		reason = "This file could not be read"
+	}
+	if werr := p.needsLook(ctx, j.DocumentID, reason, fix); werr != nil {
+		slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)
+	}
+}
+
+// OnRetry is the jobs.Runner hook for a job that will run again.
+func (p *Pipeline) OnRetry(j jobs.Job, err error, next time.Time) {
+	slog.Warn("job will retry", "kind", j.Kind, "document", j.DocumentID, "err", err, "next", next)
+}
+
+// needsLook marks the document as needing a person and ends its processing;
+// it returns nil so a handler can return it as its result.
+func (p *Pipeline) needsLook(ctx context.Context, id int64, reason, fix string) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, updated_at = ? WHERE id = ?`,
+			fix, reason, p.Now().Unix(), id)
+		return err
+	})
+}
+
+// setStep shows which step a document is on while it is processing; it also
+// takes a document waiting on the provider back to processing.
+func (p *Pipeline) setStep(ctx context.Context, id int64, step string) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', updated_at = ?
+			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
+			step, p.Now().Unix(), id, reasonProviderDown)
+		return err
+	})
+}
+
+// next queues the following job inside the caller's transaction; the caller
+// wakes the queue after commit.
+func (p *Pipeline) next(ctx context.Context, tx *sql.Tx, id int64, kind string, payload any) error {
+	_, err := p.Queue.Enqueue(ctx, tx, id, kind, payload)
+	return err
+}
+
+// client returns the client for a configured choice, or ErrNoKey.
+func (p *Pipeline) client(ctx context.Context, c settings.AIChoice) (*ai.Client, error) {
+	if c.Provider == "" || c.Model == "" {
+		return nil, ErrNoKey
+	}
+	return p.Client(ctx, c.Provider)
+}
+
+// aiFailure turns an error from setting up or making an AI call into a job
+// result: a temporary one is returned to be retried, any other puts the
+// document in needs-a-look and ends the job.
+func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err error) error {
+	var e *ai.Error
+	// A failed re-embed of a finished document must not take it back to needs-a-look.
+	if kind == KindEmbed && !p.processing(ctx, id) {
+		if errors.Is(err, ErrNoKey) || errors.As(err, &e) && e.Kind != ai.Temporary {
+			slog.Warn("could not embed a document", "document", id, "err", err)
+			return nil
+		}
+		return err
+	}
+	switch {
+	case errors.Is(err, ErrNoKey):
+		return p.needsLook(ctx, id, "Set a model and its key in Settings", fixRetry)
+	case errors.As(err, &e) && e.Kind == ai.Auth:
+		return p.needsLook(ctx, id, "The AI key was refused; check it in Settings", fixRetry)
+	case errors.As(err, &e) && e.Kind == ai.Permanent:
+		return p.needsLook(ctx, id, e.Message, fixRetry)
+	}
+	if errors.As(err, &e) && e.Kind == ai.Temporary {
+		if werr := p.needsLook(ctx, id, reasonProviderDown, fixRetry); werr != nil {
+			return werr
+		}
+	}
+	return err
+}
+
+// processing reports whether the document is still being processed, which
+// includes waiting for the provider to return.
+func (p *Pipeline) processing(ctx context.Context, id int64) bool {
+	var one int
+	err := p.DB.R.QueryRowContext(ctx, `SELECT 1 FROM documents WHERE id = ?
+		AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`, id, reasonProviderDown).Scan(&one)
+	return err == nil
+}
+
+// withLimit runs an AI call to a provider while holding one slot of the shared
+// limiter, and reports the provider's health from the result.
+func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() error) error {
+	if err := p.Limiter.Acquire(ctx); err != nil {
+		return err
+	}
+	defer p.Limiter.Release()
+	err := call()
+	if p.Health == nil {
+		return err
+	}
+	part := health.AIOpenAI
+	if ai.Provider(provider) == ai.Anthropic {
+		part = health.AIAnthropic
+	}
+	var e *ai.Error
+	switch {
+	case err == nil:
+		p.Health.Set(part, true, "")
+	case errors.As(err, &e) && (e.Kind == ai.Temporary || e.Kind == ai.Auth):
+		p.Health.Set(part, false, e.Message)
+	}
+	return err
+}
+
+// document is the row a handler works from.
+type document struct {
+	id         int64
+	sha, mime  string
+	filename   string
+	receivedAt string
+	owner      int64
+	bits       classify.Field
+}
+
+// load reads a document; ok is false when it no longer exists.
+func (p *Pipeline) load(ctx context.Context, id int64) (d document, ok bool, err error) {
+	d.id = id
+	var owner sql.NullInt64
+	var bits int64
+	err = p.DB.R.QueryRowContext(ctx, `SELECT sha256, mime, filename, received_at_address, owner_id, set_by_person
+		FROM documents WHERE id = ?`, id).Scan(&d.sha, &d.mime, &d.filename, &d.receivedAt, &owner, &bits)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, false, nil
+	}
+	d.owner, d.bits = owner.Int64, classify.Field(bits)
+	return d, err == nil, err
+}
+
+// Resume sends documents left processing with no job to needs-a-look so they
+// can be rerun, and queues embedding for documents that have none under the
+// current model. Call it once when the app starts.
+func (p *Pipeline) Resume(ctx context.Context) error {
+	if err := p.rescueStranded(ctx); err != nil {
+		return err
+	}
+	return p.Reembed(ctx)
+}
+
+// SettingsChanged is the settings.Store OnChange hook: a new embedding model
+// re-embeds every document.
+func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
+	if key != settings.KeyAI {
+		return
+	}
+	if err := p.Resume(context.WithoutCancel(ctx)); err != nil {
+		slog.Error("could not apply the AI settings", "err", err)
+	}
+}
+
+// rescueStranded moves documents that are processing with no queued or
+// running job, which nothing else would ever finish, to needs-a-look.
+func (p *Pipeline) rescueStranded(ctx context.Context) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, updated_at = ?
+			WHERE status = 'processing' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = documents.id AND j.state IN ('queued','running'))`,
+			fixRetry, "Processing was interrupted", p.Now().Unix())
+		return err
+	})
+}
+
+// Rerun queues the pages to be read again (what "text", which then
+// classifies), the document to be classified again (what "classify") or the
+// step that failed to be run again (what "retry"; a re-read that did not
+// finish is read again, from the first page not yet staged) for each id the principal
+// may edit, and returns how many it queued and how many it refused because a
+// job of theirs is running or the document is still processing. Ids that are
+// missing, out of scope or in the Trash are skipped. Jobs still queued are
+// replaced by the new chain.
+func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, what string, limit int) (queued, busy int, err error) {
+	switch what {
+	case "text", "classify", "retry":
+	default:
+		return 0, 0, fmt.Errorf("%w: unknown rerun %q", store.ErrInvalid, what)
+	}
+	if !pr.Has(authz.View) {
+		return 0, 0, store.ErrNotFound
+	}
+	if !pr.Has(authz.Edit) {
+		return 0, 0, store.ErrForbidden
+	}
+	if limit <= 0 {
+		limit = limits.WebBulkCap
+	}
+	if len(ids) == 0 || len(ids) > limit {
+		return 0, 0, fmt.Errorf("%w: between 1 and %d ids", store.ErrInvalid, limit)
+	}
+	vis, args := authz.Visible(pr, "d", authz.Live)
+	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
+		queued, busy = 0, 0
+		now := p.Now().Unix()
+		for _, id := range ids {
+			// A document still 'processing' has a chain queued or running: a second
+			// rerun must not delete it. A queued embed alone leaves it 'ready'.
+			var running bool
+			err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')
+				FROM documents d WHERE d.id = ? AND `+vis,
+				append([]any{id}, args...)...).Scan(&running)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if running {
+				busy++
+				continue
+			}
+			kind, step, field, payload, err := p.rerunPlan(ctx, tx, id, what)
+			if err != nil {
+				return err
+			}
+			// One job chain per document: claiming runs in this same writer, so a
+			// job still queued here cannot start once it is deleted.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
+				return err
+			}
+			if what == "text" || what == "classify" {
+				if err := clearReread(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+			if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
+				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', updated_at = ? WHERE id = ?`, step, now, id); err != nil {
+				return err
+			}
+			var user any
+			if pr.UserID != 0 {
+				user = pr.UserID
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, ?, ?, ?, ?)`,
+				id, now, user, pr.ViaClaude, field); err != nil {
+				return err
+			}
+			if err := p.next(ctx, tx, id, kind, payload); err != nil {
+				return err
+			}
+			queued++
+		}
+		return nil
+	})
+	if err == nil {
+		p.Queue.Wake()
+	}
+	return queued, busy, err
+}
+
+// rerunPlan says which job starts a rerun of the document. "retry" picks the
+// step that failed: reading when the pages are missing or incomplete,
+// embedding when only that is missing, classifying otherwise.
+func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what string) (kind, step, field string, payload any, err error) {
+	switch what {
+	case "text":
+		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
+	case "classify":
+		return KindClassify, stepClassifying, "reclassify", nil, nil
+	}
+	var rereading bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reread WHERE document_id = ?)`, id).Scan(&rereading); err != nil {
+		return
+	}
+	if rereading {
+		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
+	}
+	var hasText, complete, classified bool
+	err = tx.QueryRowContext(ctx, `SELECT `+withText+`,
+			d.pages > 0 AND (SELECT COUNT(*) FROM pages g WHERE g.document_id = d.id) >= d.pages,
+			EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
+				AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled'))
+		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &complete, &classified)
+	if err != nil {
+		return
+	}
+	if !hasText || !complete {
+		return KindExtract, stepReading, "reread", nil, nil
+	}
+	if classified {
+		cfg, err := p.Settings.AI(ctx)
+		if err != nil {
+			return "", "", "", nil, err
+		}
+		if model := embedModel(cfg); model != "" {
+			var embedded bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ? AND model = ?)`,
+				id, model).Scan(&embedded); err != nil {
+				return "", "", "", nil, err
+			}
+			if !embedded {
+				return KindEmbed, stepFiling, "reclassify", nil, nil
+			}
+		}
+	}
+	return KindClassify, stepClassifying, "reclassify", nil, nil
+}
+
+// payloadOf decodes a job's payload, ignoring a missing or empty one.
+func payloadOf(j jobs.Job, v any) {
+	_ = json.Unmarshal(j.Payload, v)
+}

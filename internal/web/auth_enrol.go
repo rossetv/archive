@@ -1,0 +1,379 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"strings"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+type pendingTOTP struct {
+	UserID  int64  `json:"u"`
+	Secret  string `json:"s"`
+	Expires int64  `json:"x"`
+	// Link is the passkey link that allowed this, spent when the code is confirmed.
+	Link string `json:"l,omitempty"`
+}
+
+const totpPurpose = "totp-pending"
+
+func (d *AuthDeps) setupInfo(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	users, err := d.Auth.ListUsers(ctx)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	l, err := d.Auth.PeekLink(ctx, auth.LinkSetup, r.PathValue("token"))
+	if len(users) > 0 || errors.Is(err, auth.ErrInvalidLink) {
+		JSON(w, http.StatusOK, api.SetupInfoResponse{})
+		return
+	}
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, api.SetupInfoResponse{Valid: true, ExpiresAt: authISO(l.ExpiresAt)})
+}
+
+func validEnrol(w http.ResponseWriter, method, password string) bool {
+	switch method {
+	case "passkey":
+		return true
+	case "password":
+		if len(password) < minPassword || len(password) > maxCredential {
+			Error(w, http.StatusBadRequest, "the password must be at least 12 characters")
+			return false
+		}
+		return true
+	}
+	Error(w, http.StatusBadRequest, "method must be passkey or password")
+	return false
+}
+
+func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
+	var req api.SetupRequest
+	if !authDecode(w, r, &req) {
+		return
+	}
+	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
+	if _, err := mail.ParseAddress(req.Email); err != nil || req.Name == "" || len(req.Email) > maxCredential || len(req.Name) > maxCredential {
+		Error(w, http.StatusBadRequest, "a name and a valid email are required")
+		return
+	}
+	if !validEnrol(w, req.Method, req.Password) {
+		return
+	}
+	// Checked before the link is spent, so a refusal costs the person nothing.
+	if plainHTTPOffLoopback(r) {
+		Error(w, http.StatusBadRequest, "setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain http. Open Archive at http://localhost (an ssh tunnel or a published port works) or over https")
+		return
+	}
+	pub, ok := d.setupPublicURL(w, r, req.Method, req.PublicURL)
+	if !ok {
+		return
+	}
+	uid, err := d.Auth.CompleteSetup(r.Context(), req.Token, req.Email, req.Name)
+	switch {
+	case errors.Is(err, auth.ErrInvalidLink):
+		Error(w, http.StatusNotFound, "this link is invalid or has expired")
+		return
+	case errors.Is(err, auth.ErrSetupDone):
+		Error(w, http.StatusConflict, "setup is already done")
+		return
+	case err != nil:
+		Fail(w, err)
+		return
+	}
+	if pub != "" {
+		// The link is spent, so a failure must not strand the new admin without a session.
+		if err := d.Settings.Put(r.Context(), settings.KeyPublicURL, pub); err != nil {
+			slog.Error("web: save public address at setup", "err", err)
+		}
+	}
+	d.log(r.Context(), seclog.FirstAdmin, uid, nil)
+	d.enrol(w, r, uid, req.Method, req.Password)
+}
+
+// plainHTTPOffLoopback reports whether the browser reached Archive over plain
+// http at an address other than localhost, where it refuses the Secure
+// __Host- cookies. The Origin the browser sent says which scheme it used, so
+// it wins over what a proxy forwards; without one, TLS or a proxy header and
+// the Host decide.
+func plainHTTPOffLoopback(r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || u.Host == "" {
+			return true
+		}
+		return strings.EqualFold(u.Scheme, "http") && !loopbackHost(u.Hostname())
+	}
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return !loopbackHost(host)
+}
+
+func loopbackHost(host string) bool {
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// setupPublicURL returns the address to save ("" keeps the saved one). A
+// passkey setup needs one saved or given; a password setup may go without.
+func (d *AuthDeps) setupPublicURL(w http.ResponseWriter, r *http.Request, method, raw string) (string, bool) {
+	if strings.TrimSpace(raw) != "" {
+		pub, err := settings.NormalizePublicURL(raw)
+		if err != nil {
+			Error(w, http.StatusBadRequest, err.Error())
+			return "", false
+		}
+		return pub, true
+	}
+	if method != "passkey" {
+		return "", true
+	}
+	saved, err := d.Settings.PublicURL(r.Context())
+	if err != nil {
+		Fail(w, err)
+		return "", false
+	}
+	if saved == "" {
+		Error(w, http.StatusBadRequest, "enter the public address people will use to reach Archive")
+		return "", false
+	}
+	return "", true
+}
+
+func (d *AuthDeps) inviteInfo(w http.ResponseWriter, r *http.Request) {
+	l, err := d.Auth.PeekLink(r.Context(), auth.LinkInvite, r.PathValue("token"))
+	if errors.Is(err, auth.ErrInvalidLink) {
+		JSON(w, http.StatusOK, api.InviteInfoResponse{})
+		return
+	}
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	email, name, err := d.Auth.InviteWho(r.Context(), r.PathValue("token"))
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, api.InviteInfoResponse{Valid: true, Name: inviteeName(name, email), Email: email, ExpiresAt: authISO(l.ExpiresAt)})
+}
+
+func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
+	var req api.InviteAcceptRequest
+	if !authDecode(w, r, &req) || !validEnrol(w, req.Method, req.Password) {
+		return
+	}
+	token := r.PathValue("token")
+	email, name, err := d.Auth.InviteWho(r.Context(), token)
+	if errors.Is(err, auth.ErrInvalidLink) {
+		Error(w, http.StatusNotFound, "this link is invalid or has expired")
+		return
+	}
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	uid, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
+	if errors.Is(err, auth.ErrInvalidLink) {
+		Error(w, http.StatusNotFound, "this link is invalid or has expired")
+		return
+	}
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	d.enrol(w, r, uid, req.Method, req.Password)
+}
+
+// enrol signs the new person in and starts the chosen method; the browser
+// finishes it with /api/passkeys/finish or /api/totp/confirm.
+// inviteeName is the name the admin typed, or the one the email suggests when none.
+func inviteeName(name, email string) string {
+	if name != "" {
+		return name
+	}
+	return emailName(email)
+}
+
+func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, method, password string) {
+	ctx := r.Context()
+	// Sign in first: the link is already spent, so a failed method must leave a session to add one from.
+	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+		Fail(w, err)
+		return
+	}
+	var out api.EnrolResponse
+	if method == "password" {
+		if err := d.Auth.SetPassword(ctx, uid, password); err != nil {
+			Fail(w, err)
+			return
+		}
+		t, err := d.beginTOTP(ctx, w, uid, "")
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.TOTP = &t
+	} else {
+		opts, ceremony, err := d.Passkeys.BeginRegistration(ctx, uid, passkey.Authorization{Fresh: true})
+		if err != nil {
+			passkeyFail(w, err)
+			return
+		}
+		b, err := json.Marshal(opts)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.Passkey = &api.PasskeyBeginResponse{Ceremony: ceremony, Options: b}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// beginTOTP makes a secret and keeps it, sealed, in a cookie until the code is confirmed.
+func (d *AuthDeps) beginTOTP(ctx context.Context, w http.ResponseWriter, uid int64, link string) (api.TOTPBeginResponse, error) {
+	secret, uri, err := d.Auth.BeginTOTP(ctx, uid)
+	if err != nil {
+		return api.TOTPBeginResponse{}, err
+	}
+	sealed, err := d.sealJSON(totpPurpose, pendingTOTP{UserID: uid, Secret: secret, Expires: d.now().Add(totpTTL).Unix(), Link: link})
+	if err != nil {
+		return api.TOTPBeginResponse{}, err
+	}
+	setAuthCookie(w, totpCookie, sealed, totpTTL)
+	return api.TOTPBeginResponse{Secret: secret, URI: uri}, nil
+}
+
+// totpBegin replaces the caller's own authenticator code, so it needs the same
+// proof as a password change; a link (?link=) must be the caller's own.
+func (d *AuthDeps) totpBegin(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	link, ok := d.allowSignInChange(w, r, id, passkey.ActionResetCode)
+	if !ok {
+		return
+	}
+	t, err := d.beginTOTP(r.Context(), w, id.Principal.UserID, link)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, t)
+}
+
+func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
+	var req api.TOTPConfirmRequest
+	if !authDecode(w, r, &req) {
+		return
+	}
+	id, _ := IdentityFrom(r.Context())
+	var p pendingTOTP
+	c, err := r.Cookie(totpCookie)
+	if err != nil || !d.openJSON(totpPurpose, c.Value, &p) || p.UserID != id.Principal.UserID || p.Expires < d.now().Unix() {
+		Error(w, http.StatusBadRequest, "start again to get a new secret")
+		return
+	}
+	had := false
+	if u, uerr := d.Auth.GetUser(r.Context(), p.UserID); uerr == nil {
+		had = u.HasTOTP
+	}
+	err = d.Auth.ConfirmTOTP(r.Context(), p.UserID, p.Secret, req.Code)
+	if errors.Is(err, auth.ErrTOTPCode) {
+		Error(w, http.StatusBadRequest, "that code is not right")
+		return
+	}
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	setAuthCookie(w, totpCookie, "", -1)
+	if p.Link != "" {
+		// A link used meanwhile for a passkey is already spent; the code is set either way.
+		if _, err := d.Auth.ConsumeLink(r.Context(), auth.LinkPasskey, p.Link); err != nil && !errors.Is(err, auth.ErrInvalidLink) {
+			slog.Error("web: spend passkey link", "err", err)
+		}
+	}
+	d.log(r.Context(), seclog.AuthenticatorSet, p.UserID, map[string]any{"replaced": had})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// passwordChange needs a recent sign-in, so a stolen session cannot set a
+// password of its own.
+func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
+	var req api.PasswordChangeRequest
+	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
+		return
+	}
+	id, _ := IdentityFrom(r.Context())
+	if !id.Fresh && !id.Recovery {
+		Error(w, http.StatusForbidden, "sign in again to change your password")
+		return
+	}
+	if err := d.Auth.SetPassword(r.Context(), id.Principal.UserID, req.Password); err != nil {
+		Fail(w, err)
+		return
+	}
+	d.log(r.Context(), seclog.PasswordChanged, id.Principal.UserID, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// allowSignInChange decides whether the caller may change their own sign-in
+// (reset the code, remove a passkey). A passkey link in ?link= that is still
+// live must be the caller's own, whatever else they hold; it is returned when
+// it is what allows the change, so the caller spends it. Otherwise it takes a
+// fresh sign-in, a recovery session, or a step-up grant for action, which is
+// spent here. It answers 403 itself when the proof is missing.
+func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id Identity, action string) (link string, ok bool) {
+	ctx := r.Context()
+	uid := id.Principal.UserID
+	if tok := r.URL.Query().Get("link"); tok != "" {
+		l, err := d.Auth.PeekLink(ctx, auth.LinkPasskey, tok)
+		switch {
+		case err == nil && l.UserID != uid:
+			Error(w, http.StatusForbidden, "this link is for someone else: sign out first")
+			return "", false
+		case err == nil && !id.Recovery:
+			return tok, true
+		case err != nil && !errors.Is(err, auth.ErrInvalidLink):
+			Fail(w, err)
+			return "", false
+		}
+	}
+	if id.Fresh || id.Recovery {
+		return "", true
+	}
+	grant, nonce := StepupGrant(r)
+	err := d.Passkeys.ConsumeStepUp(ctx, grant, nonce, uid, action)
+	switch {
+	case err == nil:
+		return "", true
+	case errors.Is(err, passkey.ErrGrant):
+		Error(w, http.StatusForbidden, "sign in again to change how you sign in")
+	default:
+		Fail(w, err)
+	}
+	return "", false
+}

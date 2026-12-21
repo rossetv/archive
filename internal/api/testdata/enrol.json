@@ -1,0 +1,3 @@
+{
+  "passkey": {"ceremony": "c_5d1e", "options": {"publicKey": {"challenge": "bW9jay1jaGFsbGVuZ2U", "rp": {"name": "Archive", "id": "archive.example"}, "user": {"id": "MQ", "name": "alex@example.com", "displayName": "Alex Moreno"}, "pubKeyCredParams": [{"type": "public-key", "alg": -7}]}}}
+}

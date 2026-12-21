@@ -1,0 +1,582 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+// The sign-in screen says "own" for direct mode and "sso" for Cloudflare.
+func (s *settingsAPI) signinResponse(ctx context.Context) (api.SigninSettings, error) {
+	cfg, err := s.Store.SignIn(ctx)
+	if err != nil {
+		return api.SigninSettings{}, err
+	}
+	pub, err := s.Store.PublicURL(ctx)
+	if err != nil {
+		return api.SigninSettings{}, err
+	}
+	out := api.SigninSettings{Mode: "own", Gateway: api.Gateway{TeamName: cfg.CFTeamDomain, Audiences: []string{}},
+		Passkeys: cfg.Passkeys, PasswordCode: cfg.PasswordCode, SessionDays: cfg.SessionDays, PublicURL: pub, AllowLoopbackRedirects: cfg.AllowLoopbackRedirects}
+	if cfg.Mode == settings.ModeCloudflare {
+		out.Mode = "sso"
+	}
+	for _, a := range []string{cfg.WebAudience, cfg.MCPAudience} {
+		if a != "" {
+			out.Gateway.Audiences = append(out.Gateway.Audiences, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *settingsAPI) getSignin(w http.ResponseWriter, r *http.Request) {
+	out, err := s.signinResponse(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// gatewayProblem says what is wrong with a gateway, or "" when it can be used.
+func gatewayProblem(g api.Gateway) string {
+	if !cfaccess.ValidTeam(strings.TrimSpace(g.TeamName)) {
+		return "the team name is not a valid Cloudflare Access team domain"
+	}
+	if len(g.Audiences) == 0 || len(g.Audiences) > 2 || strings.TrimSpace(g.Audiences[0]) == "" {
+		return "add the audience of the web application, then optionally the Claude connector's"
+	}
+	return ""
+}
+
+func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
+	var req api.SigninSettings
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	if req.SessionDays < 0 || req.SessionDays > maxSessionDays {
+		settingsFail(w, settingsBad("session length must be between 1 and 365 days"))
+		return
+	}
+	if req.Mode == "own" && !req.Passkeys && !req.PasswordCode {
+		settingsFail(w, settingsBad("keep at least one way to sign in"))
+		return
+	}
+	pub := ""
+	if strings.TrimSpace(req.PublicURL) != "" { // left out: keep what is saved
+		var err error
+		if pub, err = settings.NormalizePublicURL(req.PublicURL); err != nil {
+			settingsFail(w, settingsBad(err.Error()))
+			return
+		}
+	}
+	next := settings.SignIn{Mode: settings.ModeDirect, Passkeys: req.Passkeys, PasswordCode: req.PasswordCode, SessionDays: req.SessionDays, AllowLoopbackRedirects: req.AllowLoopbackRedirects}
+	switch req.Mode {
+	case "own":
+	case "sso":
+		if msg := gatewayProblem(req.Gateway); msg != "" {
+			settingsFail(w, settingsBad(msg))
+			return
+		}
+		next.Mode, next.CFTeamDomain, next.WebAudience = settings.ModeCloudflare, strings.TrimSpace(req.Gateway.TeamName), strings.TrimSpace(req.Gateway.Audiences[0])
+		if len(req.Gateway.Audiences) > 1 {
+			next.MCPAudience = strings.TrimSpace(req.Gateway.Audiences[1])
+		}
+	default:
+		settingsFail(w, settingsBad("mode must be own or sso"))
+		return
+	}
+	cur, err := s.Store.SignIn(ctx)
+	if err == nil && next.SessionDays == 0 { // left out: keep what is saved
+		next.SessionDays = cur.SessionDays
+	}
+	if err == nil {
+		err = s.Store.Put(ctx, settings.KeySignIn, next)
+	}
+	if err == nil && pub != "" {
+		err = s.Store.Put(ctx, settings.KeyPublicURL, pub)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	if cur.Mode != next.Mode {
+		if err := s.signOutOthers(r); err != nil {
+			settingsFail(w, err)
+			return
+		}
+		if s.OAuth != nil {
+			if err := s.OAuth.RevokeAll(ctx); err != nil {
+				settingsFail(w, err)
+				return
+			}
+		}
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "signin", "mode": next.Mode})
+	s.getSignin(w, r)
+}
+
+// signOutOthers ends every other person's sessions; the caller keeps theirs.
+func (s *settingsAPI) signOutOthers(r *http.Request) error {
+	p, _ := PrincipalFrom(r.Context())
+	users, err := s.Auth.ListUsers(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if u.ID != p.UserID {
+			if err := s.Auth.RevokeAllSessions(r.Context(), u.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// testSignin checks the saved gateway's shape; it makes no network call.
+func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
+	out, err := s.signinResponse(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	res := api.TestResult{OK: true, Message: "Archive manages its own sign-in."}
+	if out.Mode == "sso" {
+		if msg := gatewayProblem(out.Gateway); msg != "" {
+			res = api.TestResult{Message: msg}
+		} else {
+			res.Message = "The gateway settings look right."
+		}
+	}
+	JSON(w, http.StatusOK, res)
+}
+
+func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cs, err := s.OAuth.Clients(ctx)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	out := api.ConnectorResponse{Clients: []api.ConnectorClient{}, Activity: []api.ConnectorActivity{}}
+	if pub := s.publicURL(ctx); pub != "" {
+		out.URL = pub + "/mcp"
+	}
+	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
+		out.Mode = "sso"
+		if out.Recent, err = s.claudeRecent(ctx); err != nil {
+			settingsFail(w, err)
+			return
+		}
+	}
+	for _, c := range cs {
+		cc := api.ConnectorClient{ID: c.ID, User: api.Ref{ID: c.UserID, Name: s.userName(ctx, c.UserID)}, Since: settingsTime(c.Since)}
+		if c.LastUsed > 0 {
+			cc.LastUsedAt = settingsTime(c.LastUsed)
+		}
+		out.Clients = append(out.Clients, cc)
+	}
+	id, _ := IdentityFrom(ctx)
+	vis, args := authz.Visible(id.Principal, "d", authz.Live)
+	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, '') FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
+	rows, err := s.DB.R.QueryContext(ctx, query, args...)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var at int64
+		var field, title, who string
+		if err := rows.Scan(&at, &field, &title, &who); err != nil {
+			settingsFail(w, err)
+			return
+		}
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: "Changed the " + field + " of " + title, For: who})
+	}
+	if err := rows.Err(); err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) revokeClient(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	if err == nil {
+		err = s.OAuth.RevokeClient(r.Context(), id)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "claude_client_revoked", "client": id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// logKind and logWhat turn a stored entry kind into the screen's group and wording.
+var logKinds = map[string][2]string{
+	seclog.SignIn:           {"signin", "Signed in"},
+	seclog.SignInFailed:     {"signin", "A sign-in failed"},
+	seclog.SettingChanged:   {"settings", "Changed a setting"},
+	seclog.UserChanged:      {"users", "Changed a user or group"},
+	seclog.UploadLinkIssued: {"upload_links", "Made an upload link"},
+	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
+	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
+	seclog.HeldDropped:      {"settings", "Dropped held mail"},
+	seclog.ClaudeConnected:  {"claude", "Connected Claude"},
+	seclog.RecoveryLink:     {"signin", "Made a recovery link"},
+	seclog.DeletedForever:   {"trash", "Deleted a document forever"},
+	seclog.PasskeyAdded:     {"signin", "Added a passkey"},
+	seclog.PasskeyRemoved:   {"signin", "Removed a passkey"},
+	seclog.AuthenticatorSet: {"signin", "Set up an authenticator code"},
+	seclog.PasswordChanged:  {"signin", "Changed a password"},
+	seclog.SessionEnded:     {"signin", "Signed out"},
+	seclog.FirstAdmin:       {"users", "Created the first admin"},
+}
+
+const logPageMax, logPagesMax = 100, 20
+
+func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 50
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		limit = min(n, logPageMax)
+	}
+	cursor, _ := strconv.ParseInt(q.Get("cursor"), 10, 64)
+	kind := q.Get("kind")
+	out := api.SecurityLogResponse{Entries: []api.LogEntry{}}
+	if s.Log == nil {
+		JSON(w, http.StatusOK, out)
+		return
+	}
+	// The log has no kind filter, so read on until the page is full.
+	more := false
+	for range logPagesMax {
+		es, next, err := s.Log.List(r.Context(), cursor, logPageMax)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		for _, e := range es {
+			group, what := logWords(e)
+			if kind != "" && kind != group {
+				continue
+			}
+			if len(out.Entries) == limit {
+				out.NextCursor = strconv.FormatInt(cursor, 10)
+				JSON(w, http.StatusOK, out)
+				return
+			}
+			who := "Unknown"
+			if e.UserID != nil {
+				who = s.userName(r.Context(), *e.UserID)
+			}
+			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: who, What: what, Kind: group, Where: e.IP})
+			cursor = e.ID
+		}
+		more = next != 0
+		if !more {
+			break
+		}
+		cursor = next
+	}
+	if more {
+		out.NextCursor = strconv.FormatInt(cursor, 10)
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// count runs a count query; a failure reads as zero so one card cannot hide the rest.
+func (s *settingsAPI) count(ctx context.Context, query string) int {
+	var n int
+	_ = s.DB.R.QueryRowContext(ctx, query).Scan(&n)
+	return n
+}
+
+// joinNames joins names as "A", "A and B" or "A, B and C".
+func joinNames(list []string) string {
+	if len(list) < 2 {
+		return strings.Join(list, "")
+	}
+	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
+}
+
+// claudeRecent lists the people Claude acted for in the last 30 days, latest first.
+func (s *settingsAPI) claudeRecent(ctx context.Context) ([]api.ConnectorRecent, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT u.id, u.name, max(h.at) AS at FROM history h JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.at > ? GROUP BY u.id ORDER BY at DESC, u.id`, s.now().Add(-30*24*time.Hour).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []api.ConnectorRecent
+	for rows.Next() {
+		var id, at int64
+		var name string
+		if err := rows.Scan(&id, &name, &at); err != nil {
+			return nil, err
+		}
+		out = append(out, api.ConnectorRecent{User: api.Ref{ID: id, Name: name}, At: settingsTime(at)})
+	}
+	return out, rows.Err()
+}
+
+// health answers the settings overview: one card for each settings page.
+func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	last := map[string]health.Status{}
+	if s.Health != nil {
+		for _, st := range s.Health.Snapshot() {
+			last[st.Part] = st
+		}
+	}
+	// failed is the fixed sentence of the first failing part, or "".
+	failed := func(parts ...string) string {
+		for _, p := range parts {
+			if st, ok := last[p]; ok && !st.OK {
+				return st.Message
+			}
+		}
+		return ""
+	}
+	seen := func(part string) bool { _, ok := last[part]; return ok }
+	card := func(key, title, state, summary string) api.HealthPart {
+		return api.HealthPart{Key: key, Title: title, State: state, Summary: summary, Link: "#/settings/" + key}
+	}
+	mailCfg, _ := s.Store.Mail(ctx)
+	email := card("email", "Email inbox", "info", "Not set up yet")
+	var mailState mail.Status
+	if s.Mail != nil {
+		mailState, _ = s.Mail.Status(ctx)
+	}
+	pw, _ := s.statusOf(ctx, secrets.MailPassword, "mail")
+	switch {
+	case mailCfg.Host != "" && !pw.Set:
+		email = card("email", "Email inbox", "bad", "Enter the mail password again.")
+	case mailCfg.Host != "" && pw.NeedsReentry:
+		email = card("email", "Email inbox", "bad", "Enter the mail password again.")
+	case failed(health.Mail) != "":
+		email = card("email", "Email inbox", "bad", failed(health.Mail))
+	case mailState.Failing > 0 && mailState.State == "error":
+		email = card("email", "Email inbox", "warn", mailState.Message)
+	case mailCfg.Host != "" && seen(health.Mail):
+		email = card("email", "Email inbox", "ok", "Connected")
+	case mailCfg.Host != "":
+		email = card("email", "Email inbox", "info", "Not checked yet")
+	}
+
+	aiCfg, _ := s.Store.AI(ctx)
+	var keyed []string
+	for _, p := range []struct{ name, label string }{{"anthropic", "Anthropic"}, {"openai", "OpenAI"}} {
+		if st, err := s.Secrets.Status(ctx, providers[p.name].secret); err == nil && st.Set {
+			keyed = append(keyed, p.label)
+		}
+	}
+	aiCard := card("ai", "AI providers", "info", "No key saved")
+	working := seen(health.AIAnthropic) && last[health.AIAnthropic].OK || seen(health.AIOpenAI) && last[health.AIOpenAI].OK
+	switch {
+	case failed(health.AIAnthropic, health.AIOpenAI) != "":
+		aiCard = card("ai", "AI providers", "bad", "Needs attention")
+	case len(keyed) > 0 && working:
+		aiCard = card("ai", "AI providers", "ok", "Working")
+	case len(keyed) > 0:
+		aiCard = card("ai", "AI providers", "info", "Key saved")
+	}
+	if aiCard.State != "bad" && len(keyed) > 0 && aiCfg.Embed.Provider != "openai" {
+		aiCard.Summary += "; search by keyword only"
+	}
+
+	claudeCard := card("claude", "Claude connector", "info", "Nobody has connected yet")
+	if cs, err := s.OAuth.Clients(ctx); err == nil && len(cs) > 0 {
+		var who []string
+		for _, c := range cs {
+			if n := s.userName(ctx, c.UserID); n != "" && !slices.Contains(who, n) {
+				who = append(who, n)
+			}
+		}
+		claudeCard = card("claude", "Claude connector", "ok", "Connected for "+joinNames(who))
+	} else if rec, _ := s.claudeRecent(ctx); len(rec) > 0 {
+		var who []string
+		for _, x := range rec {
+			who = append(who, x.User.Name)
+		}
+		claudeCard = card("claude", "Claude connector", "ok", "Used recently by "+joinNames(who))
+	}
+	if msg := failed(health.Connector); msg != "" {
+		claudeCard = card("claude", "Claude connector", "bad", msg)
+	}
+
+	people, invites := 0, 0
+	if users, err := s.Auth.ListUsers(ctx); err == nil {
+		for _, u := range users {
+			if u.Disabled {
+				continue
+			}
+			if m, err := s.managedUser(r, u, nil); err == nil && m.Invited {
+				invites++
+				continue
+			}
+			people++
+		}
+	}
+	usersSummary := plural(people, "person", "people")
+	if invites > 0 {
+		usersSummary += ", " + plural(invites, "invite", "invites") + " waiting"
+	}
+
+	signinSummary := "Archive's own: passkey, or password + code"
+	if cfg, err := s.Store.SignIn(ctx); err == nil {
+		switch {
+		case cfg.Mode == settings.ModeCloudflare:
+			signinSummary = "Single sign-on through Cloudflare Access"
+		case cfg.Passkeys && !cfg.PasswordCode:
+			signinSummary = "Archive's own: passkey"
+		case !cfg.Passkeys:
+			signinSummary = "Archive's own: password + code"
+		}
+		if n := s.count(ctx, `SELECT count(*) FROM passkeys`); cfg.Mode != settings.ModeCloudflare && n > 0 {
+			signinSummary += " · " + plural(n, "passkey", "passkeys")
+		}
+	}
+
+	logSummary := "Nothing yet"
+	if s.Log != nil {
+		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
+			k, ok := logKinds[es[0].Kind]
+			if !ok {
+				k = [2]string{"settings", es[0].Kind}
+			}
+			who := "Someone"
+			if es[0].UserID != nil {
+				if n := s.userName(ctx, *es[0].UserID); n != "" {
+					who = n
+				}
+			}
+			logSummary = "Last: " + k[1] + " by " + who + ", " + time.Unix(es[0].At, 0).UTC().Format("2 Jan 15:04")
+		}
+	}
+
+	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
+		email, aiCard, claudeCard,
+		card("users", "Users and groups", "info", usersSummary),
+		card("collections", "Collections", "info", plural(s.count(ctx, `SELECT count(*) FROM collections`), "collection", "collections")+", "+plural(s.count(ctx, `SELECT count(*) FROM collection_rules`), "rule", "rules")),
+		card("signin", "Sign-in", "info", signinSummary),
+		card("rules", "Classification rules", "info", strconv.Itoa(len(classify.Builtins()))+" built-in, "+strconv.Itoa(s.count(ctx, `SELECT count(*) FROM classification_rules`))+" of your own"),
+		card("taxonomy", "Tags, types and senders", "info", plural(s.count(ctx, `SELECT count(*) FROM senders`), "sender", "senders")+" · "+plural(s.count(ctx, `SELECT count(*) FROM tags`), "tag", "tags")),
+		card("log", "Security log", "info", logSummary),
+	}})
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+const (
+	maxProxyCIDRs  = 50
+	maxSessionDays = 365
+)
+
+func proxyResponse(tp settings.TrustedProxies) api.ProxySettings {
+	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header}
+	if out.CIDRs == nil {
+		out.CIDRs = []string{}
+	}
+	return out
+}
+
+func (s *settingsAPI) getProxies(w http.ResponseWriter, r *http.Request) {
+	tp, err := s.Store.TrustedProxies(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, proxyResponse(tp))
+}
+
+func validHeaderName(h string) bool {
+	if h == "" || len(h) > 64 {
+		return false
+	}
+	for _, c := range h {
+		if c != '-' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// putProxies saves the trusted peers. A bare address is stored as a prefix of
+// its own so the client-address resolver, which reads prefixes, sees it.
+func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
+	var req api.ProxySettings
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	if len(req.CIDRs) > maxProxyCIDRs {
+		settingsFail(w, settingsBad("too many addresses"))
+		return
+	}
+	next := settings.TrustedProxies{CIDRs: []string{}}
+	for _, c := range req.CIDRs {
+		c = strings.TrimSpace(c)
+		p, err := netip.ParsePrefix(c)
+		if err != nil {
+			a, aerr := netip.ParseAddr(c)
+			if aerr != nil {
+				settingsFail(w, settingsBad("not an address or prefix: "+c))
+				return
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		next.CIDRs = append(next.CIDRs, p.Masked().String())
+	}
+	if len(next.CIDRs) > 0 {
+		if !validHeaderName(strings.TrimSpace(req.Header)) {
+			settingsFail(w, settingsBad("name the header that carries the client address"))
+			return
+		}
+		next.Header = http.CanonicalHeaderKey(strings.TrimSpace(req.Header))
+	}
+	if err := s.Store.Put(r.Context(), settings.KeyTrustedProxies, next); err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs)})
+	JSON(w, http.StatusOK, proxyResponse(next))
+}
+
+func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
+	out := api.MaintenanceResponse{Steps: []api.MaintenanceStep{}}
+	if s.Maintenance != nil {
+		res, ran, err := s.Maintenance.Last(r.Context())
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		if ran {
+			out.Ran, out.OK, out.At = true, res.OK, res.At.UTC().Format(time.RFC3339)
+			for _, st := range res.Steps {
+				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: st.Detail, Error: st.Error})
+			}
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}

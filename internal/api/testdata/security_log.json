@@ -1,0 +1,5 @@
+{"entries": [
+  {"at": "2026-12-21T10:28:00Z", "who": "Alex Moreno", "what": "Signed in with a passkey", "kind": "signin", "where": "Firefox on macOS"},
+  {"at": "2026-12-17T12:02:00Z", "who": "Alex Moreno", "what": "Emptied Trash (9 documents), passkey confirmed", "kind": "trash", "where": "Firefox on macOS"},
+  {"at": "2026-12-14T16:44:00Z", "who": "Unknown", "what": "Failed sign-in for jo@example.com (wrong code)", "kind": "signin", "where": "203.0.113.24"}
+], "next_cursor": "eyJpZCI6OTB9"}

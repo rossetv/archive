@@ -1,0 +1,20 @@
+package web
+
+import "net/http"
+
+// sweepActivity has one row per activity route; see sweepCase. Sam is not an
+// admin, so held mail is refused.
+var sweepActivity = []sweepCase{
+	{Route: "GET /api/activity", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/activity", nil)
+	}},
+	{Route: "POST /api/held/{id}/accept", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/held/7/accept", alexBody(`{"user_id":1}`))
+	}},
+	{Route: "POST /api/held/{id}/allow", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/held/7/allow", alexBody(`{"user_id":1}`))
+	}},
+	{Route: "POST /api/held/{id}/drop", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/held/7/drop", nil)
+	}},
+}

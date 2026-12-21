@@ -1,0 +1,1 @@
+{"mode": "own", "gateway": {"team_name": "example-team", "audiences": ["aud-1234example"]}, "passkeys": true, "password_code": true, "session_days": 30, "public_url": "https://archive.example.com", "allow_loopback_redirects": false}

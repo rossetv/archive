@@ -1,0 +1,10 @@
+{
+  "processing": [
+    {"id": 1904, "collection": {"id": 1, "name": "Household"}, "tags": [], "pages": 3, "status": "processing", "step": 2, "photo": false, "file": "scan-0042.pdf", "size_bytes": 1269760, "via": {"how": "email", "from": "alex@example.com", "subject": "Fwd: Council letter"}, "added_at": "2026-12-21T10:29:00Z"}
+  ],
+  "processing_total": 1,
+  "needs_look_total": 1,
+  "needs_look": [
+    {"id": 1899, "title": "Water bill — Q4 2026", "date": "2026-12-09", "sender": {"id": 12, "name": "Aqua Water"}, "type": {"id": 3, "name": "Bill"}, "person": {"id": 1, "name": "Household"}, "collection": {"id": 1, "name": "Household"}, "tags": [{"id": 20, "name": "house"}, {"id": 22, "name": "utilities"}], "pages": 2, "status": "needs", "reason": "AI provider unavailable, will retry at 10:45", "fix": "retry", "photo": false, "file": "aqua-dec.pdf", "size_bytes": 192512, "via": {"how": "email", "from": "sam@example.com", "subject": "Fwd: Your water bill"}, "added_at": "2026-12-09T08:00:00Z"}
+  ]
+}

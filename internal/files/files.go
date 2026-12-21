@@ -1,0 +1,423 @@
+// Package files stores uploaded originals, derived images and the page-image
+// cache on disk, addressed by SHA-256.
+package files
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// DefaultCacheBudget is the most disk the page-image cache may use.
+const DefaultCacheBudget = 500 << 20
+
+var (
+	// ErrTooLarge is returned by Put when the input exceeds the size cap.
+	ErrTooLarge = errors.New("files: file too large")
+	// ErrInvalid is returned for a malformed sha, variant or page.
+	ErrInvalid = errors.New("files: invalid name")
+
+	shaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	variantRe = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+	tmpPrefix = ".tmp-"
+)
+
+// Store keeps files below root. The zero value is not usable; use New.
+type Store struct {
+	root        string
+	CacheBudget int64
+	pruneMu     sync.Mutex
+	blobMu      sync.Mutex // serialises Put's check-touch-rename with Quarantine's re-check-rename
+
+	rename     func(oldpath, newpath string) error // os.Rename; replaced in tests
+	beforeMove func()                              // called before Quarantine takes blobMu; set in tests
+}
+
+// New returns a Store rooted at root.
+func New(root string) *Store {
+	return &Store{root: root, CacheBudget: DefaultCacheBudget, rename: os.Rename}
+}
+
+func checkSHA(sha string) error {
+	if !shaRe.MatchString(sha) {
+		return fmt.Errorf("%w: sha", ErrInvalid)
+	}
+	return nil
+}
+
+// Path returns where the blob with this sha lives.
+func (s *Store) Path(sha string) (string, error) {
+	if err := checkSHA(sha); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.root, "files", sha[:2], sha), nil
+}
+
+// Put streams r to disk, hashing as it copies, and returns the SHA-256 and
+// size. Input over max bytes fails with ErrTooLarge and leaves nothing behind.
+// A blob that already exists is kept, and touched so a sweep does not take it before its row exists.
+func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, size int64, err error) {
+	dir := filepath.Join(s.root, "files")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", 0, err
+	}
+	tmp, err := os.CreateTemp(dir, tmpPrefix+"*")
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+
+	h := sha256.New()
+	size, err = io.Copy(io.MultiWriter(tmp, h), io.LimitReader(&ctxReader{ctx, r}, max+1))
+	if err != nil {
+		return "", 0, err
+	}
+	if size > max {
+		return "", 0, ErrTooLarge
+	}
+	if err = tmp.Sync(); err != nil {
+		return "", 0, err
+	}
+	if err = tmp.Close(); err != nil {
+		return "", 0, err
+	}
+	sha = hex.EncodeToString(h.Sum(nil))
+	dst, _ := s.Path(sha)
+	s.blobMu.Lock()
+	if _, statErr := os.Lstat(dst); statErr == nil {
+		now := time.Now()
+		cerr := os.Chtimes(dst, now, now)
+		if cerr == nil {
+			s.blobMu.Unlock()
+			_ = os.Remove(tmp.Name())
+			return sha, size, nil
+		}
+		// Swept between the check and the touch: store the copy just written.
+		if !errors.Is(cerr, fs.ErrNotExist) {
+			s.blobMu.Unlock()
+			err = cerr
+			return "", 0, err
+		}
+	}
+	if err = os.MkdirAll(filepath.Dir(dst), 0o750); err == nil {
+		err = os.Rename(tmp.Name(), dst)
+	}
+	s.blobMu.Unlock()
+	if err != nil {
+		return "", 0, err
+	}
+	// Outside the lock: the fresh mtime already protects the blob from a sweep.
+	syncDir(filepath.Dir(dst))
+	return sha, size, nil
+}
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil { //nolint:gosec // inside root
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
+// Open opens a stored blob.
+func (s *Store) Open(sha string) (*os.File, error) {
+	p, err := s.Path(sha)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(p) //nolint:gosec // path built from a validated sha
+}
+
+func (s *Store) derivedPath(sha, variant string) (string, error) {
+	if err := checkSHA(sha); err != nil {
+		return "", err
+	}
+	if !variantRe.MatchString(variant) {
+		return "", fmt.Errorf("%w: variant", ErrInvalid)
+	}
+	return filepath.Join(s.root, "derived", sha+"."+variant+".jpg"), nil
+}
+
+// PutDerived stores a derived JPEG of the blob sha, replacing any earlier one.
+func (s *Store) PutDerived(sha, variant string, data []byte) error {
+	p, err := s.derivedPath(sha, variant)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(p, data)
+}
+
+// OpenDerived opens a derived JPEG of the blob sha.
+func (s *Store) OpenDerived(sha, variant string) (*os.File, error) {
+	p, err := s.derivedPath(sha, variant)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(p) //nolint:gosec // path built from validated parts
+}
+
+func writeAtomic(p string, data []byte) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, tmpPrefix+"*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), p)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
+}
+
+func (s *Store) cachePath(docSHA string, page int) (string, error) {
+	if err := checkSHA(docSHA); err != nil {
+		return "", err
+	}
+	if page < 0 {
+		return "", fmt.Errorf("%w: page", ErrInvalid)
+	}
+	return filepath.Join(s.root, "cache", docSHA, fmt.Sprintf("%d.jpg", page)), nil
+}
+
+// CachePage stores a rendered page image and prunes the cache to its budget,
+// oldest first.
+func (s *Store) CachePage(docSHA string, page int, data []byte) error {
+	p, err := s.cachePath(docSHA, page)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(p, data); err != nil {
+		return err
+	}
+	s.prune()
+	return nil
+}
+
+// OpenCachedPage opens a cached page image and marks it recently used.
+func (s *Store) OpenCachedPage(docSHA string, page int) (*os.File, error) {
+	p, err := s.cachePath(docSHA, page)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p) //nolint:gosec // path built from validated parts
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	_ = os.Chtimes(p, now, now)
+	return f, nil
+}
+
+func (s *Store) prune() {
+	s.pruneMu.Lock()
+	defer s.pruneMu.Unlock()
+	type ent struct {
+		path string
+		size int64
+		mod  time.Time
+	}
+	var all []ent
+	var total int64
+	_ = filepath.WalkDir(filepath.Join(s.root, "cache"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil //nolint:nilerr // best effort
+		}
+		if info, err := d.Info(); err == nil {
+			all = append(all, ent{p, info.Size(), info.ModTime()})
+			total += info.Size()
+		}
+		return nil
+	})
+	sort.Slice(all, func(i, j int) bool { return all[i].mod.Before(all[j].mod) })
+	for _, e := range all {
+		if total <= s.CacheBudget {
+			break
+		}
+		if os.Remove(e.path) == nil {
+			total -= e.size
+			_ = os.Remove(filepath.Dir(e.path)) // only succeeds when empty
+		}
+	}
+}
+
+// Sweep removes derived files that referenced reports false for and that are
+// older than minAge, plus stale temporary files in files/ and derived/. For a
+// derived file referenced is asked about the sha of the blob it was made from.
+// It never removes an original under files/. Symlinks and anything not named
+// like a store file are left alone.
+func (s *Store) Sweep(ctx context.Context, referenced func(sha string) bool, minAge time.Duration) (removed int, err error) {
+	cutoff := time.Now().Add(-minAge)
+	for _, sub := range []string{"files", "derived"} {
+		base := filepath.Join(s.root, sub)
+		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			if !d.Type().IsRegular() { // directories descend, symlinks and specials are skipped
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				return nil //nolint:nilerr // vanished or too young
+			}
+			name := d.Name()
+			if !strings.HasPrefix(name, tmpPrefix) {
+				sha, _, _ := strings.Cut(name, ".")
+				if sub == "files" || !shaRe.MatchString(sha) || referenced(sha) {
+					return nil
+				}
+			}
+			if os.Remove(p) == nil { //nolint:gosec // regular file in the store; Remove never follows a final symlink
+				removed++
+			}
+			return nil
+		})
+		if err != nil {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
+// Quarantine moves blobs that referenced reports false for, and that were last
+// written or touched before cutoff, to destRoot/<ab>/<sha>, and returns how many
+// it moved. Each file is re-checked under the lock Put holds, so a Put that
+// re-uses a blob while this runs keeps it. A move across devices copies, syncs
+// and then removes. Derived files, temporary files and symlinks are left alone.
+// The moved file's mtime is set to the move time. Each move is logged at info
+// level with the sha and the destination path.
+func (s *Store) Quarantine(ctx context.Context, destRoot string, referenced func(sha string) (bool, error), cutoff time.Time) (moved int, err error) {
+	err = filepath.WalkDir(filepath.Join(s.root, "files"), func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		sha := d.Name()
+		if !d.Type().IsRegular() || !shaRe.MatchString(sha) {
+			return nil
+		}
+		if info, err := d.Info(); err != nil || info.ModTime().After(cutoff) {
+			return nil //nolint:nilerr // vanished or too young
+		}
+		if s.beforeMove != nil {
+			s.beforeMove()
+		}
+		ok, err := s.quarantineOne(p, sha, filepath.Join(destRoot, sha[:2], sha), referenced, cutoff)
+		if ok {
+			moved++
+		}
+		return err
+	})
+	return moved, err
+}
+
+func (s *Store) quarantineOne(p, sha, to string, referenced func(string) (bool, error), cutoff time.Time) (bool, error) {
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
+	info, err := os.Lstat(p)
+	if err != nil || !info.Mode().IsRegular() || info.ModTime().After(cutoff) {
+		return false, nil //nolint:nilerr // vanished, replaced or touched by a Put since the walk saw it
+	}
+	if in, err := referenced(sha); err != nil || in {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return false, err
+	}
+	if err := s.rename(p, to); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return false, err
+		}
+		if err := copyThenRemove(p, to); err != nil {
+			return false, err
+		}
+	}
+	slog.Info("moved unreferenced file to orphans", "sha", sha, "to", to)
+	now := time.Now()
+	return true, os.Chtimes(to, now, now)
+}
+
+// copyThenRemove moves a file across devices: the copy is synced under a
+// temporary name and renamed into place before the source goes.
+func copyThenRemove(from, to string) (err error) {
+	src, err := os.Open(from) //nolint:gosec // a regular file the caller just checked
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	tmp, err := os.CreateTemp(filepath.Dir(to), tmpPrefix+"*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if _, err = io.Copy(tmp, src); err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), to)
+	}
+	if err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(to))
+	return os.Remove(from)
+}

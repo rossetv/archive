@@ -1,0 +1,11 @@
+{
+  "user": {"id": 1, "name": "Alex Moreno", "email": "alex@example.com", "initials": "AM", "groups": ["Admins"]},
+  "perms": ["view", "download", "upload", "edit", "trash", "restore", "empty_trash", "manage_settings", "manage_users"],
+  "all_collections": true,
+  "collections": [{"id": 1, "name": "Household"}, {"id": 2, "name": "Alex private"}, {"id": 3, "name": "Sam private"}, {"id": 4, "name": "Jo"}],
+  "mode": "own",
+  "warnings": [
+    {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"}
+  ],
+  "activity_count": 4
+}

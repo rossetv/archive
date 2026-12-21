@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+# A fake key that earlier commits of the AI client tests used.
+[[allowlists]]
+regexes = ['''sk-test-SECRET-123''']

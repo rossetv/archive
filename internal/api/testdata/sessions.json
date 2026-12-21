@@ -1,0 +1,4 @@
+{"sessions": [
+  {"id": 12, "current": true, "device": "Firefox on macOS", "ip": "203.0.113.10", "created_at": "2026-12-21T10:28:00Z", "last_seen_at": "2026-12-21T10:30:00Z"},
+  {"id": 9, "current": false, "device": "Safari on iPhone", "ip": "203.0.113.11", "created_at": "2026-12-14T18:02:00Z", "last_seen_at": "2026-12-20T21:03:00Z"}
+]}

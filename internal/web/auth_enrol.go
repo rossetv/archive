@@ -355,12 +355,14 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	if !id.Recovery && !d.methodOn(w, r, false) {
 		return
 	}
-	link, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword)
-	if !ok {
+	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {
 		return
 	}
 	uid := id.Principal.UserID
-	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, link); err != nil {
+	// The store checks the token itself, and taken from here it stays apart from anything about passwords.
+	linkToken := r.URL.Query().Get("link")
+	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, linkToken); err != nil {
+
 		Fail(w, err)
 		return
 	}

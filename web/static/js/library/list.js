@@ -1,6 +1,6 @@
 // One document as a row or card, and the rows grouped by month.
 import { h, svg, mark } from '../dom.js';
-import { showFirstPage } from '../common.js';
+import { showFirstPage, reasonText } from '../common.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
@@ -114,7 +114,7 @@ export function entry(d, tile = false, inMonth = false) {
   if (busy) {
     side = h('span', { class: 'state' }, h('span', { class: 'dot busy' }), h('span', { class: 'st-l' }, stepLabel(d)));
   } else if (!ready) {
-    side = h('span', { class: 'state bad', title: d.reason || 'Needs a look' }, icon('warning', 's'), h('span', { class: 'st-l' }, 'Needs a look'));
+    side = h('span', { class: 'state bad', title: reasonText(d.reason) || 'Needs a look' }, icon('warning', 's'), h('span', { class: 'st-l' }, 'Needs a look'));
   } else if (!tile) {
     side = [h('span', { class: 'date' }, d.date ? date() : h('span', { class: 't3' }, 'No date')), d.type && named(d.type.name, 'kind')];
   }

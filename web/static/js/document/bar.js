@@ -3,7 +3,6 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
-import { replace } from '../router.js';
 import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
@@ -19,8 +18,8 @@ function actions() {
   const items = [];
   if (!d.in_trash) {
     if (can('rerun')) {
-      items.push({ label: 'Re-read text', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') },
-        { label: 'Classify again', icon: 'sparkle', fn: () => rerun('classify', 'Classifying again') });
+      items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
+        { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
     }
     if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
@@ -28,6 +27,32 @@ function actions() {
     if (can('delete_forever')) items.push({ label: 'Delete forever…', icon: 'trash', danger: true, fn: deleteForever });
   }
   return items;
+}
+
+// The pages or their text, at the page being read.
+function view(mode) {
+  if (mode === 'text') st.jump = st.page;
+  st.mode = mode;
+  draw();
+}
+
+// What a phone's bar has no room for, which its menu holds instead.
+function barItems() {
+  const d = st.doc;
+  const items = [];
+  if (!beingRead(d)) {
+    const text = st.mode === 'text';
+    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => view(text ? 'page' : 'text') });
+  }
+  if (can('download')) items.push({ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() });
+  return items;
+}
+
+function menuItems() {
+  const own = actions();
+  if (!matchMedia('(width < 700px)').matches) return own;
+  const moved = barItems();
+  return [...moved, ...(moved.length && own.length ? [{ sep: true }] : []), ...own];
 }
 
 // Where the open document stands in the list it came from, if it is in one.
@@ -63,6 +88,7 @@ async function walk(by, button) {
   const here = place();
   if (!here || mine.walking) return;
   mine.walking = true;
+  mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
   const { api } = mine.ctx;
   let { list } = here;
   let to = here.at + by;
@@ -97,7 +123,8 @@ async function stepTo(id, button) {
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
   pressed = { id, button };
-  replace(hash);
+  // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
+  history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
 }
 
@@ -119,7 +146,8 @@ export function drawBar() {
   const { ctx, doc: d } = st;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
   const here = place();
-  const next = h('div', { class: 'bar glass fit doc', role: 'toolbar', 'aria-label': 'Document' },
+  const acts = actions().length > 0;
+  const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
     h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
     (here || paged) && h('span', { class: 'walk' },
       here && documents(here), here && h('span', { class: 'sep' }),
@@ -129,11 +157,11 @@ export function drawBar() {
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
-      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => { st.mode = m; draw(); } },
+      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
     h('span', { class: 'sep' }),
-    can('download') && h('a', { class: 'tool', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
-    actions().length > 0 && h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, actions()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
+    can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
+    (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');
   if (bar) {

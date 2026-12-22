@@ -9,5 +9,9 @@
   .held-row .acts:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
 }
 .held-row .s, .held-text { overflow-wrap: anywhere; }
+/* The subject is what tells junk from post, so it gets two lines. */
+.li.held-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.held-row .nowrap { white-space: nowrap; }
+.panel p.strong { margin-top: var(--space-10); font-weight: var(--font-weight-semibold); }
 .held-row .s.held-why.auth { color: var(--colour-bad); }
 .held-page { display: block; width: 100%; height: auto; margin-top: var(--space-6); border-radius: var(--radius-card); background-color: var(--colour-fill); }

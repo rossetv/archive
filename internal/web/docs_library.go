@@ -110,7 +110,10 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	out.ActivityCount = out.ProcessingTotal + out.NeedsLookTotal + held
+	out.ActivityCount = held
+	if p.Has(authz.Edit) {
+		out.ActivityCount += out.NeedsLookTotal
+	}
 	JSON(w, http.StatusOK, out)
 }
 

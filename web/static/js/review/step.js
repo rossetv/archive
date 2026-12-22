@@ -1,5 +1,6 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
+import { reasonText } from '../common.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -25,9 +26,9 @@ export async function read(id) {
   }
   if (settled(doc)) return null;
   // A document a collection rule may still claim takes no other answer until it has one.
-  const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: doc.reason }] : [];
+  const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));
-  if (!doubts.length) doubts.push({ field: 'none', why: review.reason });
+  if (!doubts.length) doubts.push({ field: 'none', why: reasonText(review.reason) });
   return { doc, review, doubts };
 }
 
@@ -38,6 +39,12 @@ export function current(doc, field) {
   if (field === 'collection') return doc.collection.id;
   return doc[field]?.name || null;
 }
+
+// Everything about a document that was on screen, which a save that only accepts it must still find.
+export const onScreen = (doc) => Object.fromEntries(['title', 'date', 'sender', 'type', 'person', 'collection'].map((f) => [f, current(doc, f) ?? '']));
+
+// What a step asks and shows: the same for two readings that look no different.
+export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts]);
 
 export function shown(field, value) {
   if (field === 'date') return value ? longDate(value) : 'No date';

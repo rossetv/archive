@@ -17,6 +17,7 @@ export function connectSteps(ctx, { url, mode }) {
     step(2, 'Enter this address as the server URL and choose Continue. Give it this name, keep the sign-in method Claude found, and choose Add.',
       value(ctx, 'Address', address),
       value(ctx, 'Name', 'Archive'),
+      note('The address has to be public and start with https://, or Claude cannot reach it.'),
       !url && note('This is the address you are using now.', ctx.can('manage_settings') && ' Set the public address under Sign-in so Claude gets one that works from anywhere.')),
     step(3, 'Choose Connect next to it, sign in to Archive as yourself and allow Claude.',
       mode === 'sso' && note('Your gateway signs Claude in. It needs extra set-up there: see the ', h('a', { href: GUIDE, target: '_blank', rel: 'noreferrer' }, 'guide'), '.')),

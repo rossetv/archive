@@ -21,8 +21,8 @@ type SessionDeps struct {
 	AuthDeps
 	// Health supplies the warnings shown to people who manage settings; nil means none.
 	Health *health.Registry
-	// ActivityCount counts documents processing or needing a look in the
-	// principal's scope; nil means zero.
+	// ActivityCount counts documents the principal can see and settle; nil
+	// means zero.
 	ActivityCount func(context.Context, authz.Principal) (int, error)
 }
 

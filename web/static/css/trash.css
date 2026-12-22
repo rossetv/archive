@@ -14,3 +14,5 @@
 @media (prefers-reduced-motion: reduce) { .trash-list > .li.sliding { animation: none; } }
 .trash-list .btn[aria-busy] .i, .trash-bar .btn[aria-busy] .i { display: none; }
 .trash-bar .check:disabled { opacity: var(--opacity-disabled); }
+/* A row being restored says so in place of who moved it, so nothing changes size. */
+.trash-list .li:not(:has(.restore[aria-busy])) .going, .trash-list .li:has(.restore[aria-busy]) .who { display: none; }

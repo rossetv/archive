@@ -1,6 +1,6 @@
 // The pages or the text of the document.
 import { h, clear, mark } from '../dom.js';
-import { pageSrc, pageWidth, sharpen, stepLabel, thumb } from '../common.js';
+import { fadeOver, pageSrc, pageWidth, sharpen, standIn, stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
@@ -20,11 +20,13 @@ export function reader() {
   const box = h('div');
   const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
   const first = d.photo ? 1 : st.page;
+  st.sheet = frame;
   // What was on screen before goes back at once; otherwise the sheet's width is asked for once it has one.
   if (st.img?.getAttribute('src').startsWith(pageSrc(d.id, first, ''))) show(frame, box, first);
-  new ResizeObserver(() => fit(frame, box)).observe(box);
+  // A frame later: a picture put in at once would resize the box within its own observer, which WebKit reports.
+  new ResizeObserver(() => requestAnimationFrame(() => fit(frame, box))).observe(box);
   const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: st.img, onClose: turn });
-  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('search', 's')));
+  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('expand')));
   box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
   if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
   return frame;
@@ -49,7 +51,11 @@ function fit(frame, box) {
   if (!st?.doc || !box.clientWidth) return;
   const n = st.doc.photo ? 1 : st.page;
   if (!box.dataset.want) show(frame, box, n);
-  else if (box.firstElementChild?.tagName === 'IMG') sharpen(box.firstElementChild, room(box), () => fit(frame, box));
+  else {
+    // Not the stand-in under it, which comes in no other width.
+    const img = box.querySelector(':scope > img:not(.page-soft)');
+    if (img) sharpen(img, room(box), () => fit(frame, box));
+  }
 }
 
 // Height over width of each page seen, so that it is asked for at its own shape the next time.
@@ -66,6 +72,10 @@ function show(frame, box, n) {
   const mine = st;
   const had = mine.img?.getAttribute('src').startsWith(pageSrc(mine.doc.id, n, '')) ? mine.img : null;
   const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
+  // The first page's stand-in is not to lie under another.
+  if (n !== 1) box.querySelector('.page-soft')?.remove();
+  const soft = n === 1 && !had && !box.querySelector('img') && standIn(mine.doc.id);
+  if (soft) box.append(soft);
   picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
     mine.img = img;
     keepShape(mine, n, img);
@@ -83,12 +93,17 @@ export function picture(frame, box, src, alt, had, loaded) {
     if (box.dataset.want !== src) return;
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
-    clear(box).append(node);
+    const soft = box.querySelector('.page-soft');
+    if (ok && soft && fadeOver(soft, node)) {
+      box.querySelector('.page-wait')?.remove();
+      box.append(node);
+    } else clear(box).append(node);
     if (ok) {
       // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
       node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
       loaded?.(node);
     }
+    frame.dispatchEvent(new Event('settled'));
   };
   if (had?.getAttribute('src') === src) { settle(true, had); return; }
   const img = h('img', { alt, decoding: 'async' });
@@ -129,7 +144,11 @@ export function turn(n) {
   if (!sheet) return;
   sheet.setAttribute('aria-label', pageLabel());
   show(sheet, sheet.firstElementChild, page);
-  st.root.querySelectorAll('.pager-strip button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
+  const pages = st.root.querySelector('.pager-strip');
+  if (pages) {
+    pages.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
+    centre(pages, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+  }
   drawBar();
   const column = st.root.querySelector('.reader');
   if (column.getBoundingClientRect().top < parseFloat(getComputedStyle(column).scrollMarginTop)) column.scrollIntoView({ behavior: 'instant' });
@@ -221,15 +240,48 @@ async function jump(target, above, load, whenSeen) {
   if (!to) return;
   const bars = parseFloat(getComputedStyle(to).scrollMarginTop) || 0;
   const r = to.getBoundingClientRect();
-  if (r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
+  // A search leaves a match that is on screen where it is; a switch from the pages starts at the page read.
+  if (!mine.q || r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 export function strip() {
   const d = st.doc;
   if (st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return null;
-  return h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
+  const pages = h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
     Array.from({ length: d.pages }, (_, i) => h('button', {
       type: 'button', 'aria-current': String(st.page === i + 1), 'aria-label': `Page ${i + 1}`,
       onclick: () => turn(i + 1),
     }, thumb(d), h('div', { class: 'pn' }, i + 1))));
+  // The page itself goes first.
+  const start = () => {
+    centre(pages, 'instant');
+    showPages(pages, d.id);
+  };
+  if (st.sheet.classList.contains('ready')) queueMicrotask(start);
+  else st.sheet.addEventListener('settled', start, { once: true });
+  return pages;
+}
+
+// Brings the marked page to the middle of the strip, without moving the window.
+function centre(pages, behavior) {
+  const strip = pages.getBoundingClientRect();
+  const marked = pages.querySelector('[aria-current="true"]').getBoundingClientRect();
+  pages.scrollBy({ left: marked.left + marked.width / 2 - strip.left - strip.width / 2, behavior });
+}
+
+// Each page's picture is asked for once its button is in sight, and lies over the drawing when it has come.
+function showPages(pages, id) {
+  const buttons = [...pages.children];
+  const seen = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      seen.unobserve(target);
+      const img = h('img', { alt: '', decoding: 'async', fetchpriority: 'low' });
+      img.onload = () => img.parentNode.classList.add('has-page');
+      img.onerror = () => img.remove();
+      img.src = pageSrc(id, buttons.indexOf(target) + 1, 480);
+      target.firstElementChild.append(img);
+    }
+  });
+  buttons.forEach((b) => seen.observe(b));
 }

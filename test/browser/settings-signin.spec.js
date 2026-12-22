@@ -14,7 +14,7 @@ test('gateway values that would lock the saver out are refused and kept on scree
   await page.getByRole('button', { name: 'Check the gateway' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'did not come through the gateway' })).toBeVisible();
   await bar(page).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('did not come through the gateway')).toHaveCount(2);
+  await expect(bar(page)).toContainText('did not come through the gateway');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
   expect((await (await page.request.get('/api/settings/signin')).json()).mode).toBe('own');
@@ -205,7 +205,7 @@ test.describe('a change someone else made since the page was opened', () => {
       expect((await page.request.put(path, { headers, data: theirs(saved) })).status()).toBe(200);
       expectError(409, path);
       await bar(page).getByRole('button', { name: 'Save' }).click();
-      await expect(page.getByText('this changed since you opened it').first()).toBeVisible();
+      await expect(bar(page)).toContainText('Someone else changed this');
       await kept(page);
     });
   }

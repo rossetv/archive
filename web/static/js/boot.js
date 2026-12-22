@@ -36,7 +36,9 @@
     set: (t) => {
       chosen = t;
       try { localStorage.setItem(KEY, t); } catch { /* private mode: lasts until reload */ }
-      apply();
+      // A cross-fade, where the browser can; the choice itself is made already.
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply);
+      else apply();
     },
   };
   apply();

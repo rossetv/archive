@@ -37,6 +37,35 @@ test('a shared connection can still be ended for everybody', async ({ page }) =>
   expect(deleted).toEqual(['/api/connector/clients/7']);
 });
 
+test('Claude on the same computer is allowed from here, and saved with the sign-in settings', async ({ page }) => {
+  let sent;
+  await page.route('**/api/settings/signin', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: sent });
+  });
+  const before = await (await page.request.get('/api/settings/signin')).json();
+  await open(page);
+  await page.getByRole('switch', { name: 'Allow Claude clients on the same computer' }).click();
+  await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => sent).toEqual({ ...before, allow_loopback_redirects: true });
+});
+
+test('copying answers on the button, and only a failure says more', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => (window.refuseCopy ? Promise.reject(new Error('no')) : Promise.resolve());
+  });
+  await open(page);
+  const button = page.getByRole('button', { name: 'Copy address' });
+  await button.click();
+  await expect(button).toHaveText('Copied');
+  await expect(page.locator('.copyline [role="status"]').filter({ hasText: 'Copied' })).toHaveCount(1);
+  await expect(page.locator('.toasts .msg')).toHaveCount(0);
+  await expect(button).toHaveText('Copy');
+  await page.evaluate(() => { window.refuseCopy = true; });
+  await button.click();
+  await expect(page.locator('.toasts .msg')).toContainText('Couldn’t copy');
+});
 const at = '2026-02-03T12:00:00Z';
 const gatewayPeople = [
   { user: { id: 1, name: 'Alex' }, since, at },

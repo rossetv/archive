@@ -65,10 +65,10 @@ export async function signin(c, ctx) {
 
   const gatewayGroup = () => {
     const result = h('span', { role: 'status' });
-    const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint, 'wide');
+    const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint);
     return sgroup('Gateway', 'Cloudflare Access. Archive also needs a Bypass application for /drop/*.', [
       srow('Team domain', text(s.gateway.team_name, 'Team domain', (v) => { s.gateway.team_name = v; mark(); }, { placeholder: 'yourteam.cloudflareaccess.com' }),
-        'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.', 'wide'),
+        'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.'),
       audience(0, 'Web app AUD tag', 'Zero Trust, under Access, Applications: open your application and copy its AUD tag.'),
       audience(1, 'Claude (/mcp) AUD tag (optional)', 'From the application for /mcp. It can’t be checked from your browser.'),
       srow('Check', [h('button', {
@@ -108,12 +108,12 @@ export async function signin(c, ctx) {
       forwarded.length > 0 && h('button', { type: 'button', class: 'btn small', onclick: use }, 'Fill in from this request')],
       forwarded.length > 0 ? 'A proxy seems to be in front. Fill in only if it is yours.' : 'No proxy header on this request.', 'wide'),
       srow('Proxy addresses', addresses, 'One per line: the single address the proxy connects from. A range trusts every machine in it to name any address.', 'wide'),
-      srow('Address header', header, 'The header the proxy puts the visitor’s address in. Cloudflare Tunnel uses CF-Connecting-IP.', 'wide'),
+      srow('Address header', header, 'The header the proxy puts the visitor’s address in. Cloudflare Tunnel uses CF-Connecting-IP.'),
     ]);
   };
 
   const draw = () => {
-    c.replaceChildren(head('Sign-in', 'How people prove who they are. Changing the mode signs everyone else out.'));
+    c.replaceChildren(head('Sign-in', 'How people prove who they are.'));
     const pick = (mode) => { s.mode = mode; mark(); holdHere(); draw(); };
     const choice = (v, title, sub) => {
       const b = h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(s.mode === v) },
@@ -123,7 +123,7 @@ export async function signin(c, ctx) {
     };
     const address = text(s.public_url, 'Public address', (v) => { s.public_url = v; mark(); }, { type: 'url', placeholder: 'https://archive.example.com' });
     c.append(sgroup('Public address', '', srow('Address', address,
-      'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.', 'wide')));
+      'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.')));
     c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
       choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'))));
@@ -138,8 +138,6 @@ export async function signin(c, ctx) {
         })),
       ]));
     }
-    c.append(sgroup('Claude connector', '', srow('Claude Code on this computer', toggle(Boolean(s.allow_loopback_redirects), 'Allow Claude clients on the same computer', (v) => { s.allow_loopback_redirects = v; mark(); }),
-      'Lets Claude Code, which listens on a local port, connect. Leave off unless you use it.', 'inline')));
     if (proxies) c.append(proxyGroup());
   };
   draw();

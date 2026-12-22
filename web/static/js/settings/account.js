@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, busy, passkey, recoverCommand, session } from '../api.js';
 import { loadStyles, signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup, copyline } from './ui.js';
+import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, permBadges, addCleanup, say, copyline } from './ui.js';
 import { connectSteps } from './connect.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -12,16 +12,21 @@ const qrBox = (uri) => {
   catch { return h('p', { class: 't2 cl' }, 'Too long for a QR code; type the key into your app.'); }
 };
 
-function sessionRows(ctx, list, redraw) {
+function sessionRows(ctx, list, signedOut) {
   return list.map((s) => h('div', { class: 'rule' },
-    h('span', { class: 'avatar small' }, icon('document', 's')),
+    h('span', { class: 'avatar small' }, icon('device', 's')),
     h('div', { class: 'body' }, s.device || 'Unknown device', s.current && [' ', h('span', { class: 'badge tiny accent' }, 'This device')],
       h('div', { class: 's' }, [s.ip, `signed in ${midSentence(s.created_at)}`, `last seen ${midSentence(s.last_seen_at)}`].filter(Boolean).join(' · '))),
     h('div', { class: 'acts' }, !s.current && h('button', {
       type: 'button', class: 'btn ghost small',
-      onclick: (e) => busy(e.currentTarget, async () => {
-        try { await api.del('/api/sessions/' + s.id); await redraw(); } catch (err) { ctx.toast(err.message, { kind: 'bad' }); }
-      }),
+      // Several rows can name the same device.
+      'aria-label': `Sign out ${s.device || 'Unknown device'}, signed in ${midSentence(s.created_at)}, last seen ${midSentence(s.last_seen_at)}`,
+      onclick: (e) => {
+        const at = [...e.currentTarget.closest('.rule').parentNode.querySelectorAll('.acts button')].indexOf(e.currentTarget);
+        return busy(e.currentTarget, async () => {
+          try { await api.del('/api/sessions/' + s.id); await signedOut(at); } catch (err) { ctx.toast(err.message, { kind: 'bad' }); }
+        });
+      },
     }, 'Sign out'))));
 }
 
@@ -42,7 +47,7 @@ function claudeSection(ctx, box, { mode, clients, set_up: setUp, url, connection
         draw();
       }),
     }, 'Disconnect')));
-  const steps = setUp ? [sgroup('Connect Claude', 'Claude acts as you: it sees and changes what you can.', connectSteps(ctx, { url, mode }))] : [];
+  const steps = setUp ? [sgroup('Connect Claude', 'Claude acts as you: it sees and changes what you can.', h('details', { class: 'how' }, h('summary', null, 'How to connect Claude'), connectSteps(ctx, { url, mode })))] : [];
   const draw = () => {
     let rows = list.map(row);
     if (mode === 'sso') {
@@ -76,11 +81,13 @@ const STALE = 'For your safety this needs a recent sign-in. Sign out, sign in ag
 
 // Behind a gateway only its own sign-out ends the sign-in, so an old one gets the link to it.
 function report(ctx, e, gateway) {
-  if (!gateway || e.message !== STALE) return ctx.toast(e.message, { kind: 'bad' });
-  dialog(ctx, { title: 'Sign in again', desc: 'This needs a recent sign-in. Sign out of your gateway, sign in again, then try again.' }, (close) => ({
+  if (e.message !== STALE) return ctx.toast(e.message, { kind: 'bad' });
+  const desc = gateway ? 'This needs a recent sign-in. Sign out of your gateway, sign in again, then try again.' : STALE;
+  dialog(ctx, { title: 'Sign in again', desc }, (close) => ({
     body: [],
     foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-      h('a', { class: 'btn primary', href: '/cdn-cgi/access/logout' }, 'Sign out of the gateway')],
+      gateway ? h('a', { class: 'btn primary', href: '/cdn-cgi/access/logout' }, 'Sign out of the gateway')
+        : h('button', { type: 'button', class: 'btn primary', onclick: (e2) => busy(e2.currentTarget, () => signOut()) }, 'Sign out')],
   }));
 }
 
@@ -115,6 +122,7 @@ function totpDialog(ctx, redraw, gateway) {
       close();
       ctx.toast('Authenticator code saved', { kind: 'ok' });
       await redraw();
+      return true;
     });
     return {
       body: [
@@ -124,7 +132,7 @@ function totpDialog(ctx, redraw, gateway) {
         h('a', { class: 'btn small self-start', href: t.uri }, 'Open in authenticator app'),
         username(ctx.me().user.email),
         h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
   })).catch((e) => report(ctx, e, gateway));
 }
@@ -145,10 +153,11 @@ function passwordDialog(ctx, has, redraw, gateway) {
       close();
       ctx.toast('Password saved. A connected Claude stays connected.', { kind: 'ok' });
       await redraw();
+      return true;
     });
     return {
       body: [username(ctx.me().user.email), h('label', null, h('span', { class: 'label' }, 'New password'), secret), note],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
   });
 }
@@ -220,7 +229,6 @@ export async function account(c, ctx) {
   const passwords = preparing || (own && on.password_code);
   const u = me.user;
   const names = me.all_collections ? ['Everything'] : me.collections.map((x) => x.name);
-  const perms = me.perms.map((p) => PERM_LABELS[p] || p);
   c.append(head('Your account'));
   // A recovery session opens settings and nothing else, which the page would not otherwise say.
   const leave = h('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.currentTarget, () => signOut()) }, icon('sign-out', 's'), 'Sign out');
@@ -246,15 +254,22 @@ export async function account(c, ctx) {
       srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),
       srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
       srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
-      srow('Can do', h('div', { class: 'row-flex' }, perms.map((p) => h('span', { class: 'badge accent' }, p)))),
+      srow('Can do', h('div', { class: 'row-flex' }, permBadges(me.perms))),
     ]);
+  const themes = seg(THEMES, ctx.theme(), 'Theme', (v) => ctx.setTheme(v));
+  // The account menu and another tab change it too.
+  const paint = () => [...themes.children].forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === ctx.theme())));
+  addEventListener('archive-theme', paint);
+  addCleanup(() => removeEventListener('archive-theme', paint));
+  const about = [profile, sgroup('Appearance', '', srow('Theme', themes))];
   // Someone on a recovery link came for the sign-in sections, so those go first.
-  if (!me.recovery) c.append(profile);
+  if (!me.recovery) c.append(...about);
   const keys = h('div');
   const sessions = h('div');
   let keysGroup;
   let hasPassword = false;
   const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => { made.add('password'); return Promise.all([drawKeys(), !me.link_session && drawSessions()]); }, gateway) }, 'Set password');
+  const setCode = h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway) }, 'Set up');
   const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
@@ -265,6 +280,7 @@ export async function account(c, ctx) {
     hasPassword = Boolean(password);
     setPassword.textContent = hasPassword ? 'Change password' : 'Set password';
     needsCode.hidden = !hasPassword || Boolean(code);
+    setCode.textContent = code ? 'Replace' : 'Set up';
     // With passkeys off and none saved the section has nothing to offer.
     keysGroup.hidden = !passkeysOn && !passkeys.length;
     keys.replaceChildren(...(passkeys.length ? passkeys.map((k) => h('div', { class: 'rule' },
@@ -293,8 +309,16 @@ export async function account(c, ctx) {
   };
   const drawSessions = async () => {
     const { sessions: list = [] } = await read('/api/sessions');
-    sessions.replaceChildren(...sessionRows(ctx, list, drawSessions));
+    sessions.replaceChildren(...sessionRows(ctx, list, signedOut));
     elsewhere.hidden = !list.some((s) => !s.current);
+  };
+  const signedOut = async (at) => {
+    await drawSessions();
+    say('Signed out');
+    const left = sessions.querySelectorAll('.acts button');
+    const heading = signedIn.querySelector('.ttl');
+    heading.tabIndex = -1;
+    (left[Math.min(at, left.length - 1)] || heading).focus();
   };
   const elsewhere = h('button', {
     type: 'button', class: 'btn small', hidden: true,
@@ -306,6 +330,7 @@ export async function account(c, ctx) {
       await api.post('/api/sessions/revoke-others');
       ctx.toast('Signed out everywhere else', { kind: 'ok' });
       await drawSessions();
+      return true;
     }),
   }, 'Sign out everywhere else');
   if (preparing) c.append(h('p', { class: 'hint after' }, 'Your password and your code here are for when Archive’s own sign-in is on. Until then your gateway signs you in.'));
@@ -328,18 +353,13 @@ export async function account(c, ctx) {
   if (own || preparing) {
     c.append(addsAWay(sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
       h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
-      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway) }, 'Set up'))))));
+      h('div', { class: 'acts' }, setCode)))));
   }
-  if (me.recovery) c.append(profile);
-  if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions, elsewhere));
+  if (me.recovery) c.append(...about);
+  const signedIn = sgroup('Where you’re signed in', '', sessions, elsewhere);
+  if (!me.link_session) c.append(signedIn);
   const claude = h('div');
   c.append(claude);
-  const themes = seg(THEMES, ctx.theme(), 'Theme', (v) => ctx.setTheme(v));
-  // The account menu and another tab change it too.
-  const paint = () => [...themes.children].forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === ctx.theme())));
-  addEventListener('archive-theme', paint);
-  addCleanup(() => removeEventListener('archive-theme', paint));
-  c.append(sgroup('Appearance', '', srow('Theme', themes)));
   if (own && !me.recovery) c.append(h('div', { class: 'after' }, leave));
   // A recovery session is refused the connections.
   const drawClaude = async () => {

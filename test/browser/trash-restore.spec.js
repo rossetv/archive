@@ -76,18 +76,21 @@ test('Empty Trash waits for a running restore, also after leaving and coming bac
   const release = await holdRestores(page);
   await page.goto('/#/trash');
   const row = page.locator('.li', { hasText: title });
-  const waiting = page.getByRole('button', { name: 'Restoring…, one moment' });
+  // It keeps its name: the row says what is happening, and nothing is being emptied.
+  const empty = page.getByRole('button', { name: 'Empty Trash…' });
   await row.getByRole('button', { name: 'Restore' }).click();
-  await expect(waiting).toBeDisabled();
+  await expect(empty).toBeDisabled();
+  await expect(row.getByText('Restoring…')).toBeVisible();
   await noSidewaysScroll(page);
   await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(row).toHaveCount(0);
   await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
   await expect(row.getByRole('button', { name: 'Restore' })).toHaveAttribute('aria-busy', 'true');
-  await expect(waiting).toBeDisabled();
+  await expect(empty).toBeDisabled();
+  await expect(row.getByText('Restoring…')).toBeVisible();
   release();
   await expect(row).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeEnabled();
+  await expect(empty).toBeEnabled();
 });
 
 test('a restore that fails after coming back leaves its row ready to press', async ({ page, standin, expectError }) => {

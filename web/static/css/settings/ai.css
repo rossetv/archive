@@ -3,3 +3,21 @@
 .keyword-note:not(:empty) { padding: 0 var(--space-16) var(--space-16); }
 .reindex:not(:empty) { margin-top: var(--space-16); }
 .step-notes { display: flex; flex-direction: column; align-items: flex-start; }
+.cost-note { margin-top: var(--space-10); }
+.step .control { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 5.5rem; }
+.step .control > select.field { width: 100%; max-width: none; }
+.key .hint:not(:has(.status, .key-cost)) { margin-top: calc(var(--space-8) * -1); }
+@media (width >= 700px) {
+  .key .head { justify-content: center; padding-top: 0; min-height: var(--size-control); }
+}
+/* Beside the list of pages there is no room for the label as well. */
+@media (width >= 700px) and (width < 900px) {
+  .step.srow { grid-template: 'head' 'control' 'hint' / minmax(0, 1fr); }
+  .step .head { padding-top: 0; }
+  /* The date stays on one line above its buttons. */
+  .key .secret { flex-basis: 100%; }
+}
+@media (width < 700px) {
+  .step .control { grid-template-columns: minmax(0, 1fr); }
+  .key .secret { flex-basis: 100%; }
+}

@@ -1,7 +1,7 @@
 // The notice above the details: trashed, needs a look or still processing.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { stepLabel, steps } from '../common.js';
+import { reasonText, stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
@@ -31,6 +31,21 @@ function textless() {
   return mine.textless;
 }
 
+// A document the AI refused or could not read: it has no details to say "Looks right" about.
+function unread(d) {
+  const busy = st.confirming ? 'true' : null;
+  const file = can('edit') && settles(d);
+  const said = needsKey(d) ? keyNotice(d.cause === 'no_key') : reasonText(d.reason);
+  return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
+    h('strong', null, 'The AI couldn’t read this one.'),
+    h('p', null, 'The file is safe. Try again, or add the details yourself.'),
+    said && h('p', { class: 'said' }, said),
+    h('div', { class: 'c-actions' },
+      h('button', { type: 'button', class: 'btn primary small', onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Try again'),
+      file && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-busy': busy, 'aria-disabled': busy, onclick: looksRight },
+        busy && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'File as it is'))));
+}
+
 // Where the keyboard goes once a button here has done its work: to the next thing asked, else the page.
 const after = (act) => keepPlace(act, () => st.root.querySelector('.callout :is(input, .c-actions button)'));
 
@@ -51,6 +66,8 @@ export function callout() {
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete forever…'))));
   }
   if (d.status !== 'needs') delete st.textless;
+  // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
+  else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {
     const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
@@ -90,7 +107,7 @@ export function callout() {
     }
     // For a missing or refused key, what the reader can do about it stands in place of the server's sentence.
     const key = needsKey(d) && keyNotice(d.cause === 'no_key');
-    let why = key ? '' : d.reason || '';
+    let why = key ? '' : reasonText(d.reason);
     if (accept) {
       if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';

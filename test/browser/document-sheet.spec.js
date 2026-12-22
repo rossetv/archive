@@ -29,6 +29,8 @@ test('a short screen shows that the page is loading, or has failed, without scro
   const release = await hold(page, `**${path}?*`, { status: 500 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
+  // The picture is asked for only once the sheet has been laid out, which the first page of a run is slow to do.
+  await expect(page.getByRole('article', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
   release();
   const retry = page.getByRole('button', { name: 'Retry' });

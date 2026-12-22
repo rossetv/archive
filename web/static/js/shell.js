@@ -181,14 +181,50 @@ function renderChrome() {
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library'], ['activity', 'Activity']];
   if (!recovering && can('restore')) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
-  const on = route === 'doc' ? 'library' : route;
-  clear(nav).append(...tabs.map(([k, label]) => h('a', { href: '#/' + k, class: on === k && 'on', 'aria-current': on === k ? 'page' : null },
-    icon(k), h('span', null, label),
-    k === 'activity' && state.waiting > 0 && h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting))));
+  drawNav(nav, tabs, route === 'doc' ? 'library' : route);
+}
+
+// The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
+function drawNav(nav, tabs, on) {
+  if (nav.dataset.tabs !== tabs.join()) {
+    nav.dataset.tabs = tabs.join();
+    const links = tabs.map(([k, label]) => h('a', { href: '#/' + k, 'data-tab': k }, icon(k), h('span', null, label)));
+    clear(nav).append(parts.lit, ...links);
+    // Their sizes change with the window's width and the arrival of a font.
+    for (const a of links) parts.sizes.observe(a);
+  }
+  for (const a of nav.querySelectorAll('a')) {
+    const k = a.dataset.tab;
+    a.classList.toggle('on', on === k);
+    if (on === k) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+    if (k !== 'activity') continue;
+    a.querySelector('.n')?.remove();
+    if (state.waiting > 0) a.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
+  }
+  light();
+}
+
+// Puts the lit piece under the tab that is on; it slides there only from another tab.
+function light() {
+  const { nav, lit } = parts;
+  const a = nav.querySelector('a.on');
+  if (!a?.offsetWidth) {
+    lit.hidden = true;
+    lit.classList.remove('slides');
+    return;
+  }
+  lit.hidden = false;
+  lit.style.width = `${a.offsetWidth}px`;
+  lit.style.transform = `translateX(${a.offsetLeft}px)`;
+  if (lit.classList.contains('slides')) return;
+  // Placed before it may ease.
+  void lit.offsetWidth;
+  lit.classList.add('slides');
 }
 
 export function setActivityCount(n) {
-  // A redraw would take the focus from the navigation on every poll.
+  // A redraw on every poll would be for nothing.
   if (n === state.waiting) return;
   state.waiting = n;
   if (parts.nav) renderChrome();
@@ -239,6 +275,8 @@ function onKey(e) {
 export function mount(app) {
   parts.top = h('header', { class: 'top' });
   parts.nav = h('nav', { class: 'nav glass', 'aria-label': 'Main' });
+  parts.lit = h('span', { class: 'lit', 'aria-hidden': 'true', hidden: true });
+  parts.sizes = new ResizeObserver(light);
   parts.page = h('main', { class: 'page', id: 'page', tabindex: '-1' });
   parts.barHost = h('div', { id: 'barhost' });
   parts.chrome = h('div', null, h('div', { class: 'fade-top' }), parts.top, parts.nav, h('div', { class: 'fade-bottom' }));
@@ -249,6 +287,10 @@ export function mount(app) {
   app.append(parts.chrome, parts.page, parts.entry, parts.barHost);
   messageHost();
   addEventListener('keydown', onKey);
+  // Past the very top, the ground behind the frame hides what scrolls under it.
+  const scrolled = () => document.documentElement.classList.toggle('scrolled', scrollY > 6);
+  addEventListener('scroll', scrolled, { passive: true });
+  scrolled();
   listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };

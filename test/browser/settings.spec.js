@@ -91,6 +91,16 @@ async function fromActions(page, name, item) {
   await page.getByRole('menuitem', { name: item }).click();
 }
 
+test('renaming starts with the old name selected', async ({ page }) => {
+  await madeUpSenders(page);
+  await page.goto('/#/settings/taxonomy');
+  await fromActions(page, 'Boiler', 'Rename');
+  const name = page.getByRole('textbox', { name: 'New name' });
+  await expect(name).toBeFocused();
+  await page.keyboard.type('Heater');
+  await expect(name).toHaveValue('Heater');
+});
+
 test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
   await madeUpSenders(page);
   await page.goto('/#/settings/taxonomy');
@@ -144,10 +154,12 @@ test('closing a dialog whose request is on the way does not leave its outcome un
   };
   await sendAndCancel('Boiler');
   release({ status: 500, json: { error: 'no room left' } });
-  await expect(page.locator('.toasts .msg').filter({ hasText: 'Not done: Delete “Boiler”. no room left' })).toBeVisible();
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Not done: Delete “Boiler”. No room left' })).toBeVisible();
   await sendAndCancel('Car');
   release();
-  await expect(page.locator('.toasts .msg').filter({ hasText: 'Done: Delete “Car”.' })).toBeVisible();
+  // Said once, by the page itself.
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Deleted' })).toBeVisible();
+  await expect(page.locator('.toasts .msg').filter({ hasText: /^Done:/ })).toHaveCount(0);
 });
 
 // The bar as it is in the same turn as the button that dismisses it was pressed.

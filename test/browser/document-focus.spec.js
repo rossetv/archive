@@ -27,6 +27,39 @@ test('the keyboard stays with the tags through adding and removing them, and sav
   await expect(page.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
 });
 
+test('Enter keeps the keyboard in the title, and a note left by Tab keeps it where it went', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await title.fill('Roof survey');
+  await title.press('Enter');
+  await expect(page.locator('.history')).toContainText('Roof survey');
+  await expect(title).toBeFocused();
+  await title.press('End');
+  await title.pressSequentially(' draft');
+  await title.press('Escape');
+  await expect(title).toHaveValue('Roof survey');
+  await expect(title).toBeFocused();
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.continue();
+  });
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('In the blue folder');
+  await note.press('Tab');
+  const place = () => page.evaluate(() => [document.activeElement.nodeName, document.activeElement.closest('[data-key]')?.dataset.key]);
+  const went = await place();
+  expect(went[0]).toBe('BUTTON');
+  const entries = page.locator('.history .ev');
+  const before = await entries.count();
+  release();
+  await expect(entries).toHaveCount(before + 1);
+  expect(await place()).toEqual(went);
+});
+
 test('after the callout’s button has done its work the keyboard is on the page, not on nothing', async ({ page }) => {
   const { id } = (await seeded(page))[0];
   let doc;
@@ -43,7 +76,8 @@ test('after the callout’s button has done its work the keyboard is on the page
   await expect(page.locator('#page')).toBeFocused();
 });
 
-test('a turned page is said, and the button pressed keeps the keyboard at the last one', async ({ page }) => {
+test('a turned page is said, and the button pressed keeps the keyboard at the last one', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar has no page arrows');
   const doc = await paged(page);
   await page.goto(`/#/doc/${doc.id}`);
   const next = bar(page).getByRole('button', { name: 'Next page' });
@@ -58,7 +92,7 @@ test('a turned page is said, and the button pressed keeps the keyboard at the la
 test('printing a document of several pages says that only one is on the paper', async ({ page }) => {
   const doc = await paged(page);
   await page.goto(`/#/doc/${doc.id}`);
-  await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeVisible();
+  await expect(page.getByRole('img', { name: `Page 1 of ${doc.pages}` })).toBeVisible();
   const note = page.getByText(`Only page 1 of ${doc.pages} is printed here. To print every page, download the original and print that.`);
   await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
   await expect(note).toBeVisible();
@@ -69,8 +103,8 @@ test('printing a document of several pages says that only one is on the paper', 
 test('a row in Activity is named by all it shows, not by its title alone', async ({ page }) => {
   await page.goto('/#/activity');
   const { recent } = await (await page.request.get('/api/activity')).json();
-  const doc = recent.find((d) => d.sender && d.title);
-  await expect(page.locator(`a.entry[href="#/doc/${doc.id}"]`)).toHaveAccessibleName(new RegExp(doc.sender.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  const doc = recent.find((d) => d.via?.how === 'upload' && d.title);
+  await expect(page.locator(`a.entry[href="#/doc/${doc.id}"]`)).toHaveAccessibleName(new RegExp(`Uploaded by ${doc.via.by}`));
 });
 
 test('the bar keeps the keyboard when an action of its menu changes what it holds', async ({ page }) => {
@@ -88,8 +122,8 @@ test('the bar keeps the keyboard when an action of its menu changes what it hold
   await page.goto(`/#/doc/${doc.id}`);
   const more = bar(page).getByRole('button', { name: 'More actions' });
   await more.press('Enter');
-  await page.getByRole('menuitem', { name: 'Classify again' }).press('Enter');
-  await expect(bar(page).getByRole('button', { name: 'Next page' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'File again with AI' }).press('Enter');
+  await expect(bar(page).getByRole('status')).toHaveCount(0);
   await expect(more).toBeFocused();
 });
 

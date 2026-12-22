@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -55,5 +58,29 @@ func TestTheActivityCountIncludesHeldMailForThoseWhoSeeIt(t *testing.T) {
 		if got := count(c.user, c.path); got != c.want {
 			t.Errorf("%s %s: activity_count = %d, want %d", c.who, c.path, got, c.want)
 		}
+	}
+}
+
+func TestArrivalsLeavesWhatIsBeingReadOutOfTheBadge(t *testing.T) {
+	e := newDocsEnv(t)
+	for i, status := range []string{"needs_look", "processing"} {
+		id := e.addDoc(t, e.Alex, e.AlexCol, "Waiting", "application/pdf", fmt.Sprintf("%064d", i+1))
+		e.exec(t, `UPDATE documents SET status = ? WHERE id = ?`, status, id)
+	}
+	count := func(user int64) int {
+		return decodeInto[api.ArrivalsResponse](t, e.call(user, "GET", "/api/arrivals", nil)).ActivityCount
+	}
+	if got := count(e.Alex); got != 1 {
+		t.Errorf("editor: %d, want 1", got)
+	}
+	gid, err := e.Auth.CreateGroup(context.Background(), auth.Group{Name: "Readers", Perms: authz.View, Collections: []int64{e.AlexCol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.SetUserGroups(context.Background(), e.Robin, []int64{gid}); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(e.Robin); got != 0 {
+		t.Errorf("viewer: %d, want 0", got)
 	}
 }

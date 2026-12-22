@@ -917,3 +917,40 @@ test('an answer to what was read ahead files nothing that has changed since', as
   await expect(toast(page)).toContainText('changed meanwhile');
   expect((await read(page, second)).status).toBe('needs');
 });
+
+test('the picture the list had stands in for a page on its way', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto('/#/activity');
+  await expect(page.locator('.pile-stack .thumb.has-image').first()).toBeVisible();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/documents/${id}/pages/**`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.evaluate((doc) => { location.hash = `#/review/${doc}`; }, id);
+  const soft = sheet(page).locator('.rv-page .page-soft');
+  await expect(soft).toHaveAttribute('src', new RegExp(`/documents/${id}/thumb`));
+  await expect(soft).toBeVisible();
+  release();
+  await expect(soft).toHaveCount(0);
+  await loaded(page, 1);
+});
+
+// A phone opens a page close on its doubt, which wants a wider picture than the one read ahead.
+test.describe('the next page on a dense phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  test('is on show at once after Skip, sharper to follow', async ({ page, standin }) => {
+    const pages = [];
+    page.on('requestfinished', (r) => { if (r.url().includes('/pages/1')) pages.push(r.url()); });
+    const ids = await readAhead(page, standin, [doubt('title', 'The bottom is cut off', 'A guess')]);
+    await expect.poll(() => pages.some((u) => u.includes(`/documents/${ids[1]}/`))).toBe(true);
+    await page.route(`**/api/documents/${ids[1]}/pages/**`, () => {});
+    await button(bar(page), 'Skip').click();
+    await expect(bar(page)).toContainText('The bottom is cut off');
+    await loaded(page, 1);
+    await expect.poll(() => natural(page, 1)).toBeGreaterThan(0);
+  });
+});

@@ -1,6 +1,6 @@
 // The pages of the document being reviewed: where the doubt is on them, how close they are shown, and how they move.
 import { h } from '../dom.js';
-import { pageSrc, pageWidth, sharpen } from '../common.js';
+import { fadeOver, pageSrc, pageWidth, sharpen, standIn } from '../common.js';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone = () => innerWidth < 700;
@@ -11,14 +11,16 @@ const token = (name) => getComputedStyle(document.documentElement).getPropertyVa
 // The closest a phone opens a page on a doubt.
 const CLOSEST = 1.75;
 
-const ahead = new Map(); // the width each first page was read ahead at
+// The first page read ahead: the picture itself goes on screen, at the width it has, and asks for nothing again.
+let ahead;
 
 export function fetchAhead(id) {
   const column = document.querySelector('.rv-sheet:not(.leaving) .rv-pages')?.clientWidth;
   if (!column) return;
   // Most open whole; one opened close on its doubt gets its sharper picture then.
-  ahead.set(id, pageWidth(column));
-  new Image().src = pageSrc(id, 1, ahead.get(id));
+  const image = new Image();
+  image.src = pageSrc(id, 1, pageWidth(column));
+  ahead = { id, image };
 }
 
 // How much closer than its column a page of this document is likely to be opened.
@@ -32,7 +34,7 @@ function closeness(doubts, column, room) {
 
 // Gives a sheet on screen a sharper picture if it has outgrown the one it has.
 function look(el) {
-  const img = el.querySelector('img');
+  const img = el.querySelector('img:not(.page-soft)');
   const r = el.getBoundingClientRect();
   if (img?.getAttribute('src') && r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth);
 }
@@ -45,14 +47,14 @@ function sized(sheets, id, doubts) {
   // A sheet zoomed while off screen is looked at again as it comes into view.
   const seen = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) look(e.target); }));
   const observer = new ResizeObserver((entries) => entries.forEach(({ target: el }) => {
-    const img = el.querySelector('img');
+    const img = el.querySelector('img:not(.page-soft)');
     if (!img || !el.clientWidth) return;
     if (!img.getAttribute('src')) {
       const n = Number(el.dataset.page) || 1;
       const doc = Number(el.dataset.doc) || id;
       // Once the column has been widened, its own width is the one shown.
       const k = !doubts || el.parentNode.style.width ? 1 : closeness(doubts, el.clientWidth, el.closest('.rv-sheet').clientWidth);
-      img.src = pageSrc(doc, n, Math.max(pageWidth(el.clientWidth * k), (n === 1 && ahead.get(doc)) || 0));
+      img.src = pageSrc(doc, n, pageWidth(el.clientWidth * k));
       return;
     }
     look(el);
@@ -61,7 +63,7 @@ function sized(sheets, id, doubts) {
     observer.observe(el);
     seen.observe(el);
     // A lazy picture may arrive only once its sheet has been looked at.
-    el.querySelector('img')?.addEventListener('load', () => look(el));
+    el.querySelector('img:not(.page-soft)')?.addEventListener('load', () => look(el));
   });
 }
 
@@ -89,11 +91,22 @@ function keepingPlace(el, grow) {
 }
 
 function figure(doc, n, doubts, eager) {
-  const image = h('img', { alt: '', loading: eager ? null : 'lazy', draggable: 'false' });
-  const el = h('figure', { class: 'paper rv-page loading', 'data-page': n }, image, boxes(doubts, n));
-  image.alt = `Page ${n} of ${doc.pages}`;
-  image.onload = () => keepingPlace(el, () => el.classList.remove('loading'));
-  image.onerror = () => { image.replaceWith(h('p', { class: 'rv-nopage' }, 'This page can’t be shown')); el.classList.add('failed'); };
+  // One that failed is asked for again.
+  const early = n === 1 && ahead?.id === doc.id && !(ahead.image.complete && !ahead.image.naturalWidth) ? ahead.image : null;
+  if (early) ahead = undefined;
+  const image = early ?? h('img', { loading: eager ? null : 'lazy' });
+  Object.assign(image, { alt: `Page ${n} of ${doc.pages}`, draggable: false });
+  const here = early?.complete;
+  const soft = n === 1 && !here ? standIn(doc.id) : null;
+  // One box for the two, which multiplies as a whole, or the ink would print twice as one fades in.
+  const el = h('figure', { class: ['paper rv-page', !here && 'loading'], 'data-page': n }, soft ? h('div', { class: 'rv-pic' }, soft, image) : image, boxes(doubts, n));
+  image.onload = () => {
+    keepingPlace(el, () => el.classList.remove('loading'));
+    // A sharper source later is not a new page.
+    image.onload = null;
+    if (soft && !fadeOver(soft, image)) soft.remove();
+  };
+  image.onerror = () => { soft?.remove(); image.replaceWith(h('p', { class: 'rv-nopage' }, 'This page can’t be shown')); el.classList.add('failed'); };
   return el;
 }
 

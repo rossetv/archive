@@ -1,6 +1,6 @@
 // The pages or the text of the document.
 import { h, clear, mark } from '../dom.js';
-import { loadedThumb, pageSrc, pageWidth, sharpen, stepLabel, thumb } from '../common.js';
+import { fadeOver, pageSrc, pageWidth, sharpen, standIn, stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
@@ -74,8 +74,8 @@ function show(frame, box, n) {
   const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
   // The first page's stand-in is not to lie under another.
   if (n !== 1) box.querySelector('.page-soft')?.remove();
-  const soft = n === 1 && !had && !box.querySelector('img') && loadedThumb(mine.doc.id);
-  if (soft) box.append(h('img', { class: 'page-soft', alt: '', src: soft }));
+  const soft = n === 1 && !had && !box.querySelector('img') && standIn(mine.doc.id);
+  if (soft) box.append(soft);
   picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
     mine.img = img;
     keepShape(mine, n, img);
@@ -94,10 +94,8 @@ export function picture(frame, box, src, alt, had, loaded) {
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
     const soft = box.querySelector('.page-soft');
-    if (ok && soft && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (ok && soft && fadeOver(soft, node)) {
       box.querySelector('.page-wait')?.remove();
-      node.classList.add('page-in');
-      node.onanimationend = () => { node.classList.remove('page-in'); soft.remove(); };
       box.append(node);
     } else clear(box).append(node);
     if (ok) {

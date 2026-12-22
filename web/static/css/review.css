@@ -32,9 +32,15 @@ body.on-review #app .page { padding: 0; }
 @media (width >= 1600px) { .rv-pages { width: 820px; } }
 .rv-page { position: relative; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); isolation: isolate; }
 .rv-page img { display: block; width: 100%; height: auto; user-select: none; mix-blend-mode: multiply; }
+.rv-pic { display: grid; align-items: start; mix-blend-mode: multiply; }
+.rv-pic > img { grid-area: 1 / 1; }
+.rv-page .rv-pic > img { mix-blend-mode: normal; }
 .rv-page.loading, .rv-page.failed { aspect-ratio: 1 / var(--paper-ratio); }
 /* As tall as its room, or WebKit sees a lazy picture only once the top of its page is on screen. */
 .rv-page.loading img { height: 100%; }
+/* With a stand-in the sheet takes its shape while the page comes. */
+.rv-page.loading:has(.page-soft) { aspect-ratio: auto; }
+.rv-page.loading img.page-soft { height: auto; }
 .rv-nopage { padding: var(--space-24); color: var(--colour-ink-secondary); text-align: center; }
 .rv-mark { position: absolute; display: none; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 2px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out), outline-color var(--duration-quick) var(--easing-out); }
 .rv-mark.shown { display: block; }

@@ -485,10 +485,10 @@ function draw(how) {
   drawBar();
   show();
   // The doubt is found once its page has a size; pages that load after that one move nothing.
-  sheet().querySelectorAll('img').forEach((img) => img.addEventListener('load', () => {
+  sheet().querySelectorAll('img:not(.page-soft)').forEach((img) => img.addEventListener('load', () => {
     if (!R || cur() !== step || !img.isConnected || R.scrolled) return;
     const target = img.closest('.rv-sheet').querySelector(`[data-page="${doubtPage(doubt())}"]`);
-    if (!target || target === img.parentNode || target.classList.contains('loading')) settle();
+    if (!target || target === img.closest('.rv-page') || target.classList.contains('loading')) settle();
   }, { once: true }));
   progress();
 }

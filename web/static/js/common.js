@@ -107,6 +107,20 @@ if (typeof window !== 'undefined' && !navigator.connection?.saveData) {
 // The address of a first page already loaded here, to stand in for it at no cost.
 export const loadedThumb = (id) => [`/api/documents/${id}/thumb?w=240`, `/api/documents/${id}/thumb`].findLast((src) => shown.has(src));
 
+// That picture of page one, blurred, to lie under the page while it comes; nothing where the browser has none.
+export function standIn(id) {
+  const src = loadedThumb(id);
+  return src ? h('img', { class: 'page-soft', alt: '', src }) : null;
+}
+
+// Fades the page in over its stand-in, which then goes. False with motion turned down, for the caller to swap them.
+export function fadeOver(soft, page) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  page.classList.add('page-in');
+  page.onanimationend = () => { page.classList.remove('page-in'); soft.remove(); };
+  return true;
+}
+
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   const path = `/api/documents/${d.id}/thumb`;

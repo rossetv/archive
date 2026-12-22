@@ -363,3 +363,17 @@ test('a tick made from the keyboard is said', async ({ page }) => {
   await page.keyboard.press('x');
   await expect(page.locator('#barhost [role="status"]')).toHaveText('1 selected');
 });
+
+test('a search only other types match leaves those types to be pressed, with their counts', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  const all = await (await page.request.get('/api/documents?limit=60')).json();
+  const letter = all.documents.find((d) => d.type?.name === 'Letter');
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await rail.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search' }).fill(letter.title);
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await rail.getByRole('button', { name: /^Letter\s*[1-9]\d*$/ }).click({ timeout: 2000 });
+  await expect(rows(page).first()).toBeVisible();
+});

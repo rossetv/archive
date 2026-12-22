@@ -229,6 +229,9 @@ const zeroed = (f) => ({
   ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0, held: v.count > 0 }))])),
 });
 
+// Whether the answer holds a choice that would widen or move the list: a ready status is offered nowhere.
+const offers = (f) => FACETS.some((k) => f[k]?.some((v) => v.count && v.value !== 'ready' && !S.f[k].has(v.value)));
+
 // Over the choices of an earlier list, only what takes a filter off answers a press.
 function idle(rail, nothing) {
   const filtered = filterCount() > 0;
@@ -248,9 +251,9 @@ export function drawRail() {
   }
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
-    // What finds nothing has no choices of its own: the last list's stay, dimmed.
+    // What offers no choice of its own shows the last list's, dimmed.
     const last = drawnRail.kept || T.all;
-    const nothing = Boolean(foundNothing() && last);
+    const nothing = Boolean(foundNothing() && last && !offers(T.facets));
     if (T.matches) drawnRail.kept = T.facets;
     const focused = rail.contains(document.activeElement);
     drawnRail.draw(nothing ? zeroed(last) : T.facets);

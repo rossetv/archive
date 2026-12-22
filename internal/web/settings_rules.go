@@ -402,6 +402,23 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			}
 			return settingsBad("unknown collection")
 		}
+		// Only a new or changed name is held to this, so a pair already there can still be saved.
+		for i, c := range req.Collections {
+			old := exName[c.ID]
+			if c.Name == old {
+				continue
+			}
+			for j, o := range req.Collections {
+				if i != j && db.Clash(o.Name, old, c.Name) {
+					return settingsBad("each collection needs its own name")
+				}
+			}
+			for id, n := range exName {
+				if !maySee(id) && db.Clash(n, old, c.Name) {
+					return settingsBad("that name can't be used")
+				}
+			}
+		}
 		// A default the caller cannot see reads as 0, which leaves it where it is.
 		if req.DefaultID == 0 && !maySee(oldDefault) {
 			req.DefaultID = oldDefault

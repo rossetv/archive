@@ -30,15 +30,21 @@ export const isAdmin = () => can('manage_settings');
 export const theme = () => window.archiveTheme.get();
 export const setTheme = (t) => window.archiveTheme.set(t);
 
-// A screen's own stylesheet, added once the first time it is shown.
+const styles = new Map();
+
+// A screen's own stylesheet, added once the first time it is shown; one that failed is asked for again.
 export function loadStyles(name) {
   const href = `/css/${name}.css`;
-  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
-  return new Promise((resolve) => {
-    const link = h('link', { rel: 'stylesheet', href });
-    link.onload = link.onerror = resolve;
-    document.head.append(link);
-  });
+  if (!styles.has(href)) {
+    if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+    styles.set(href, new Promise((resolve) => {
+      const link = h('link', { rel: 'stylesheet', href });
+      link.onload = resolve;
+      link.onerror = () => { styles.delete(href); link.remove(); resolve(); };
+      document.head.append(link);
+    }));
+  }
+  return styles.get(href);
 }
 
 /* ---------- the frame ---------- */

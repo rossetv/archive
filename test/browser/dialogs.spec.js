@@ -231,3 +231,11 @@ test('a click beside a menu on a scrolled page reaches only the menu’s backdro
   await page.getByRole('button', { name: /^Account:/ }).click();
   expect(await page.evaluate(() => document.elementFromPoint(20, innerHeight / 3).classList.contains('menu-layer'))).toBe(true);
 });
+
+test('turning a phone with a menu open keeps the menu on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+});

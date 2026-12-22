@@ -11,8 +11,9 @@ export const menuOpen = () => menu !== null;
 // Says whether there was a menu to close.
 export function closeMenu() {
   if (!menu) return false;
-  const { layer, el, anchor } = menu;
+  const { layer, el, anchor, resized } = menu;
   menu = null;
+  removeEventListener('resize', resized);
   leave(el, 'menu');
   leave(layer);
   anchor.setAttribute('aria-expanded', 'false');
@@ -53,8 +54,16 @@ export function openMenu(anchor, items, head) {
   });
   draggable(el, '.grabber,.m-head,.m-title', closeMenu);
   document.body.append(layer, el);
-  menu = { layer, el, anchor };
+  const resized = () => place(el, anchor);
+  menu = { layer, el, anchor, resized };
+  addEventListener('resize', resized);
   cover();
+  resized();
+  (el.querySelector('.m-item[aria-checked="true"]') || el.querySelector('.m-item'))?.focus();
+}
+
+// Beside its button. A phone's stylesheet holds the menu at the foot of the screen instead.
+function place(el, anchor) {
   const r = anchor.getBoundingClientRect();
   const left = Math.min(Math.max(12, r.right - el.offsetWidth), innerWidth - el.offsetWidth - 12);
   let top = r.bottom + 8;
@@ -62,5 +71,4 @@ export function openMenu(anchor, items, head) {
   if (top + el.offsetHeight > innerHeight - 12) { top = r.top - el.offsetHeight - 8; origin = 'bottom right'; }
   Object.assign(el.style, { left: left + 'px', top: Math.max(12, top) + 'px' });
   el.style.setProperty('--origin', origin);
-  (el.querySelector('.m-item[aria-checked="true"]') || el.querySelector('.m-item'))?.focus();
 }

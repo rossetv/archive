@@ -233,22 +233,18 @@ test('the page shown before a gateway sign-out is loaded again if Back brings it
   await again;
 });
 
-test('signing out from a phone’s menu leaves for the gateway only once the menu’s step back has landed', async ({ page }) => {
+test('signing out from a phone’s menu reaches the gateway even when the first try comes to nothing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await behindAGateway(page);
   await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
-  const order = [];
-  await page.exposeFunction('stepped', () => order.push('landed'));
-  await page.route('**/cdn-cgi/access/logout', (route) => { order.push('left'); return route.fulfill({ status: 204 }); });
+  // Answering nothing leaves the page where it was, as a navigation the browser cancels does.
+  let asked = 0;
+  await page.route('**/cdn-cgi/access/logout', (route) => (asked++
+    ? route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' })
+    : route.fulfill({ status: 204 })));
   await page.goto('/#/library');
-  // A browser slow to step back: one that cancels the page's next navigation when it does would never leave.
-  await page.evaluate(() => {
-    const go = history.go.bind(history);
-    history.go = (delta) => setTimeout(() => go(delta), 300);
-    addEventListener('popstate', () => window.stepped());
-  });
   await signOutFromMenu(page);
-  await expect.poll(() => order).toEqual(['landed', 'left']);
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });
 
 test('switching to the gateway in Settings makes signing out end its session too', async ({ page }) => {

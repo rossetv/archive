@@ -158,7 +158,7 @@ func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, er
 
 // collections lists the collections the principal's groups grant.
 func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {
-	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE NOCASE`)
+	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE `+db.Natural)
 	if err != nil {
 		return nil, err
 	}

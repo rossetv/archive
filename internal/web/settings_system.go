@@ -217,7 +217,11 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
-		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: "Changed the " + field + " of " + title, For: who})
+		what := "Changed the " + field + " of " + title
+		if field == "confirmed" {
+			what = "Marked " + title + " as looking right"
+		}
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: what, For: who})
 	}
 	if err := rows.Err(); err != nil {
 		settingsFail(w, err)

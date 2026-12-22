@@ -23,7 +23,7 @@ func (e *env) rerun(t *testing.T, id int64, what string) {
 
 func (e *env) finds(t *testing.T, word string) bool {
 	t.Helper()
-	hits, err := search.Search(context.Background(), e.db.R, e.alex, queryQ(word), 10, 0)
+	hits, err := search.Rank(context.Background(), e.db.R, e.alex, queryQ(word))
 	if err != nil {
 		t.Fatal(err)
 	}

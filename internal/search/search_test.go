@@ -93,7 +93,7 @@ func TestOutOfScopeNeverAppearsInHitsOrCounts(t *testing.T) {
 		addDoc(t, tx, 4, 1, 2, true, "Boiler trashed", "boiler")
 	})
 	f := query.Filter{Q: "boiler"}
-	hits, err := search.Search(ctx, d.R, alex, f, 10, 0)
+	hits, err := find(ctx, d.R, alex, f, 10, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestOutOfScopeNeverAppearsInHitsOrCounts(t *testing.T) {
 	}
 	// Facet filters agree with search.
 	f.Collections = []int64{2}
-	hits, _ = search.Search(ctx, d.R, alex, f, 10, 0)
+	hits, _ = find(ctx, d.R, alex, f, 10, 0)
 	if got := ids(hits); !slices.Equal(got, []int64{3}) {
 		t.Fatalf("filtered hits = %v, want [3]", got)
 	}
@@ -116,7 +116,7 @@ func TestHighlightRangesAreRuneOffsetsAndIgnoreDiacritics(t *testing.T) {
 	write(t, d, func(tx *sql.Tx) {
 		addDoc(t, tx, 1, 1, 1, false, "scan001.pdf", "Ünïcode ✓ Le résumé d'Éloïse est prêt")
 	})
-	hits, err := search.Search(ctx, d.R, alex, query.Filter{Q: "RESUME eloi"}, 10, 0)
+	hits, err := find(ctx, d.R, alex, query.Filter{Q: "RESUME eloi"}, 10, 0)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("hits=%v err=%v", hits, err)
 	}
@@ -144,7 +144,7 @@ func TestTitleOutranksBodyAndTypingPrefixMatches(t *testing.T) {
 		addDoc(t, tx, 1, 1, 1, false, "Other", "the mortgage statement is here")
 		addDoc(t, tx, 2, 1, 1, false, "Mortgage", "unrelated")
 	})
-	hits, _ := search.Search(ctx, d.R, alex, query.Filter{Q: "mortg"}, 10, 0)
+	hits, _ := find(ctx, d.R, alex, query.Filter{Q: "mortg"}, 10, 0)
 	if len(hits) != 2 || hits[0].DocID != 2 || hits[0].Page != 0 {
 		t.Fatalf("hits = %+v", hits)
 	}
@@ -154,7 +154,7 @@ func TestHostileQueriesNeverError(t *testing.T) {
 	d := open(t)
 	write(t, d, func(tx *sql.Tx) { addDoc(t, tx, 1, 1, 1, false, "Invoice", "text") })
 	for _, q := range []string{`"`, `""`, `*`, `AND`, `OR NOT`, `a AND`, `(`, `)`, `title:`, `^x`, `NEAR(a b)`, `a"b`, `-x`, `'; DROP TABLE fts;--`, "\x00", "\uE000x\uE001", ` `, strings.Repeat("x ", 500), `{title}: foo`, `col:*`} {
-		if _, err := search.Search(ctx, d.R, alex, query.Filter{Q: q}, 10, 0); err != nil {
+		if _, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0); err != nil {
 			t.Errorf("Search(%q): %v", q, err)
 		}
 		if _, err := search.Count(ctx, d.R, alex, query.Filter{Q: q}); err != nil {
@@ -296,7 +296,7 @@ func TestPerformanceOn5kDocuments(t *testing.T) {
 	var kw time.Duration
 	for _, q := range []string{"invoice17", "boiler3 energy41", "invoice1 energy"} {
 		start := time.Now()
-		hits, err := search.Search(ctx, d.R, p, query.Filter{Q: q}, 50, 0)
+		hits, err := find(ctx, d.R, p, query.Filter{Q: q}, 50, 0)
 		took := time.Since(start)
 		if err != nil || len(hits) == 0 {
 			t.Fatalf("%q: hits=%d err=%v", q, len(hits), err)

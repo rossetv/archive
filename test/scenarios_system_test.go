@@ -83,7 +83,7 @@ func TestWrongAudienceLocksOutTheAdminAndTheRecoveryLinkFixesIt(t *testing.T) {
 	web.get("/api/me").want(t, 401)
 
 	// The recovery command, run in the container while the server runs.
-	link, err := app.Recover(context.Background(), app.Config{Data: r.data})
+	link, _, err := app.Recover(context.Background(), app.Config{Data: r.data})
 	must(t, err)
 	token, ok := strings.CutPrefix(link, publicURL+"/#/recover/")
 	if !ok || token == "" {

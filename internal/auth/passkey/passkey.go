@@ -39,10 +39,11 @@ var (
 const (
 	ActionEmptyTrash = "empty_trash"
 	ActionAddPasskey = "add_passkey"
-	// ActionRemovePasskey and ActionResetCode unlock changes to a person's own sign-in.
-	ActionRemovePasskey = "remove_passkey"
-	ActionResetCode     = "reset_code"
-	ActionDeletePrefix  = "delete_forever:"
+	// ActionRemovePasskey, ActionResetCode and ActionChangePassword unlock changes to a person's own sign-in.
+	ActionRemovePasskey  = "remove_passkey"
+	ActionResetCode      = "reset_code"
+	ActionChangePassword = "change_password"
+	ActionDeletePrefix   = "delete_forever:"
 
 	// ceremonyTTL is how long a begun ceremony waits for its finish call.
 	ceremonyTTL = limits.PasskeyCeremonyTTL
@@ -508,7 +509,7 @@ func (s *Service) recordUse(ctx context.Context, u *waUser, cred *webauthn.Crede
 // ValidAction reports whether action names something a step-up can unlock.
 func ValidAction(action string) bool {
 	switch action {
-	case ActionEmptyTrash, ActionAddPasskey, ActionRemovePasskey, ActionResetCode:
+	case ActionEmptyTrash, ActionAddPasskey, ActionRemovePasskey, ActionResetCode, ActionChangePassword:
 		return true
 	}
 	id, ok := strings.CutPrefix(action, ActionDeletePrefix)

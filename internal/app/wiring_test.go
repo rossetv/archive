@@ -141,7 +141,7 @@ func TestWarningsCarryTheirSecondSentenceForAdminsOnly(t *testing.T) {
 	a := &App{Health: health.New()}
 	a.Health.Set(health.Mail, false, "dial tcp refused")
 	got := a.warnings(context.Background(), authz.Principal{Perms: authz.ManageSettings})
-	if len(got) != 1 || got[0].Explain != health.Explanation(health.Mail) || got[0].Explain == "" {
+	if len(got) != 1 || got[0].Explain != health.Explanation(health.Mail, "") || got[0].Explain == "" {
 		t.Fatalf("admin warnings = %+v", got)
 	}
 	if a.warnings(context.Background(), authz.Principal{Perms: authz.View}) != nil {

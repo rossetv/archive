@@ -41,10 +41,13 @@ type InviteInfoResponse struct {
 }
 
 // PasskeyLinkInfoResponse answers GET /api/passkey-link/{token}: whose a live
-// link is, and whether the caller is signed in as someone else.
+// link is, whether the caller is signed in as someone else, and which ways of
+// signing in are on.
 type PasskeyLinkInfoResponse struct {
 	Name            string `json:"name"`
 	SignedInAsOther bool   `json:"signed_in_as_other"`
+	Passkeys        bool   `json:"passkeys,omitempty"`
+	PasswordCode    bool   `json:"password_code,omitempty"`
 }
 
 // InviteAcceptRequest is the body of POST /api/invites/{token}/accept (no
@@ -69,12 +72,19 @@ type CodeLoginRequest struct {
 	Code   string `json:"code"`
 }
 
-// PasswordChangeRequest is the body of PUT /api/password (signed in, fresh
-// sign-in needed; a recovery session may use it). The new password then needs
-// an authenticator code from POST /api/totp/confirm before it can sign in.
-// The answer is 204.
+// PasswordChangeRequest is the body of PUT /api/password (signed in, with a
+// fresh sign-in or a step-up grant for "change_password"; a recovery or passkey
+// link session may use it). The password alone never signs in: an authenticator
+// code from POST /api/totp/confirm is needed too. The person's other sessions
+// end. The answer is 204, or PasswordChangeResponse while Claude stays connected.
 type PasswordChangeRequest struct {
 	Password string `json:"password"`
+}
+
+// PasswordChangeResponse says how many Claude connections the new password
+// left in place (GET /api/me/claude lists them).
+type PasswordChangeResponse struct {
+	ClaudeConnections int `json:"claude_connections,omitempty"`
 }
 
 // LoginResponse answers the login calls, and POST /api/recovery/{token} (no
@@ -108,8 +118,8 @@ type PasskeyFinishRequest struct {
 }
 
 // StepupBeginRequest is the body of POST /api/stepup/begin (signed in): the
-// one action the grant is for, "empty_trash", "delete_forever:<id>" or
-// "add_passkey". The server also sets a nonce cookie the grant is bound to.
+// one action the grant is for, "empty_trash", "delete_forever:<id>",
+// "add_passkey", "remove_passkey", "reset_code" or "change_password". The server also sets a nonce cookie the grant is bound to.
 type StepupBeginRequest struct {
 	Action string `json:"action"`
 }
@@ -131,9 +141,12 @@ type Passkey struct {
 }
 
 // PasskeysResponse answers GET /api/passkeys (any signed-in user).
-// DELETE /api/passkeys/{id} removes one (204).
+// DELETE /api/passkeys/{id} removes one (204). HasPassword and HasCode say
+// whether the caller has a password and an authenticator code.
 type PasskeysResponse struct {
-	Passkeys []Passkey `json:"passkeys"`
+	Passkeys    []Passkey `json:"passkeys"`
+	HasPassword bool      `json:"has_password,omitempty"`
+	HasCode     bool      `json:"has_code,omitempty"`
 }
 
 // TOTPBeginResponse answers POST /api/totp/begin (signed in): the one-time

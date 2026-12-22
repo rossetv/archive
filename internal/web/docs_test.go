@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -21,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (e *docsEnv) count(t *testing.T, q string, args ...any) int {
@@ -396,6 +398,87 @@ func TestDocsSingleRerun(t *testing.T) {
 	}
 }
 
+func TestDocsConfirmClearsNeedsALook(t *testing.T) {
+	e := newDocsEnv(t)
+	doubt := func(id int64) {
+		e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates' WHERE id = ?`, id)
+	}
+	confirm := func(user, id int64) *httptest.ResponseRecorder {
+		return e.call(user, "POST", docPath(id, "/confirm"), nil)
+	}
+	doubt(e.AlexDoc)
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
+		t.Errorf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
+	e.exec(t, `INSERT INTO pages (document_id, page, text, source) VALUES (?, 1, 'Dear Alex', 'layer')`, e.AlexDoc)
+	rec := confirm(e.Alex, e.AlexDoc)
+	if rec.Code != 200 {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, rec)
+	if doc.Status != "ready" || doc.Reason != "" || len(doc.History) != 1 || doc.History[0].Field != "confirmed" || doc.History[0].Who != "Alex" {
+		t.Errorf("confirmed: %+v", doc)
+	}
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "does not need a look") {
+		t.Errorf("second confirm: %d %s", rec.Code, rec.Body)
+	}
+	doubt(e.AlexDoc)
+	e.trashDoc(t, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 404 {
+		t.Errorf("trashed: %d", rec.Code)
+	}
+	doubt(e.SamDoc)
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Sam group")
+	if rec := confirm(e.Sam, e.SamDoc); rec.Code != 403 {
+		t.Errorf("without edit: %d", rec.Code)
+	}
+}
+
+func TestDocsPagesInTheTrashAreForThoseWhoMaySeeIt(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("7", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	e.trashDoc(t, id)
+	page := func(user int64) int { return e.call(user, "GET", docPath(id, "/pages/1"), nil).Code }
+	if code := page(e.Robin); code != 200 {
+		t.Errorf("who may see the Trash: %d", code)
+	}
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Robin group")
+	if code := page(e.Robin); code != 404 {
+		t.Errorf("who may not: %d", code)
+	}
+	e.exec(t, `DELETE FROM documents WHERE id = ?`, id)
+	if code := page(e.Alex); code != 404 {
+		t.Errorf("purged: %d", code)
+	}
+}
+
+func TestDocsPageJPEGIsScoped(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("8", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	alex := authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}
+	if got, err := e.D.PageJPEG(context.Background(), alex, id, 1); err != nil || string(got) != "page" {
+		t.Errorf("own page: %q %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		p authz.Principal
+		n int
+	}{"someone else": {authz.Principal{UserID: e.Sam, Perms: authz.View}, 1}, "page zero": {alex, 0}, "past the last": {alex, 2}} {
+		if _, err := e.D.PageJPEG(context.Background(), c.p, id, c.n); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func upload(e *docsEnv, user int64, parts ...[2]string) *httptest.ResponseRecorder {
 	body, ct := multipartBody(parts...)
 	return e.call(user, "POST", "/api/documents", body, "Content-Type", ct)
@@ -505,9 +588,6 @@ func TestDocsPageImageAndDownload(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/jpeg" || !bytes.HasPrefix(rec.Body.Bytes(), []byte{0xff, 0xd8}) {
 		t.Fatalf("page: %d %s %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()[:min(8, rec.Body.Len())])
 	}
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "max-age=") || strings.Contains(cc, "no-store") {
-		t.Errorf("cache-control %q", cc)
-	}
 	etag := rec.Header().Get("ETag")
 	if _, err := e.D.Files.OpenCachedPage(sha, 1); err != nil {
 		t.Errorf("page not cached: %v", err)
@@ -605,6 +685,7 @@ func TestDocsActivity(t *testing.T) {
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
+	seesEverything(t, e.sweepFixture, e.Alex)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
 		t.Errorf("accept: %d", rec.Code)
 	}

@@ -3,18 +3,30 @@
 const base = require('@playwright/test');
 const { startStandin } = require('./standin');
 
+const start = (flags) => startStandin(['-docs', '12', ...flags]);
+
 const test = base.test.extend({
   // Flags the stand-in starts with, e.g. test.use({ standinFlags: ['-empty'] }).
+  // test.use({ ownStandin: true }) gives each test a stand-in of its own, for one that changes shared settings.
   standinFlags: [[], { option: true, scope: 'worker' }],
 
   // Who the page is signed in as: 'alex' (admin), 'sam' (limited), 'robin' (view only) or null.
   user: ['alex', { option: true }],
 
-  standin: [async ({ standinFlags }, use) => {
-    const standin = await startStandin(['-docs', '12', ...standinFlags]);
+  ownStandin: [false, { option: true }],
+
+  // The worker's stand-in, started by the first test that asks, so that a test with its own starts no other.
+  sharedStandin: [async ({ standinFlags }, use) => {
+    let shared;
+    await use(() => (shared ??= start(standinFlags)));
+    if (shared) await (await shared).stop();
+  }, { scope: 'worker' }],
+
+  standin: [async ({ ownStandin, standinFlags, sharedStandin }, use) => {
+    const standin = await (ownStandin ? start(standinFlags) : sharedStandin());
     await use(standin);
-    await standin.stop();
-  }, { scope: 'worker', timeout: 60_000 }],
+    if (ownStandin) await standin.stop();
+  }, { timeout: 60_000 }],
 
   baseURL: async ({ standin }, use) => use(standin.url),
   ignoreHTTPSErrors: true,

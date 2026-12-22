@@ -44,6 +44,7 @@ jobs:
   browser:
     name: browser
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -58,7 +59,12 @@ jobs:
       # The test job's tags leave out the stand-in, so its own tests run here.
       - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
 
-      # The runner's own Node: the Actions allow-list does not cover a setup action.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+          cache-dependency-path: test/browser/package-lock.json
+
       - name: Browser tests
         working-directory: test/browser
         run: |

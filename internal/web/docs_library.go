@@ -8,6 +8,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -74,10 +75,15 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		out.ProcessingTotal, out.NeedsLookTotal, err = d.Store.ArrivalCounts(r.Context(), p)
 	}
+	held := 0
+	if err == nil {
+		held, err = heldCount(r.Context(), d.DB, p)
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
+	out.ActivityCount = out.ProcessingTotal + out.NeedsLookTotal + held
 	JSON(w, http.StatusOK, out)
 }
 
@@ -96,7 +102,7 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, c := range fc.Collection {
 			id, _ := strconv.ParseInt(c.Value, 10, 64)
-			if strings.Contains(strings.ToLower(c.Name), strings.ToLower(q)) {
+			if strings.Contains(db.Fold(c.Name), db.Fold(q)) {
 				out.Values = append(out.Values, api.Value{ID: id, Name: c.Name, Count: c.Count})
 			}
 		}

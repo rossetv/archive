@@ -5,6 +5,7 @@
   "accept_for": "in@archive.example", "read_folder": "INBOX", "processed_folder": "Archive/Processed",
   "require_authenticated_sender": true, "trusted_authserv_id": "mail.example.net",
   "security": "tls", "interval_minutes": 10, "last_check_at": "2026-12-21T09:44:00Z",
+  "recent_skipped_more": 3,
   "recent_skipped": [
     {"at": "2026-12-21T08:10:00Z", "from": "noreply@harbour-insurance.example", "subject": "Your policy", "outcome": "Unsupported file type: policy.zip"}
   ],

@@ -68,6 +68,18 @@ export async function noDate() {
 }
 
 export function undo(entry) {
-  const { api } = st.ctx;
-  return save(null, null, () => api.post(`/api/history/${entry.id}/undo`));
+  const mine = st;
+  const { api, toast, navigate, refreshMe } = mine.ctx;
+  return save(null, null, async () => {
+    const doc = await api.post(`/api/history/${entry.id}/undo`);
+    refreshMe();
+    if (doc) return doc;
+    // No document back: the undo applied and it is no longer ours to see.
+    toast('Undone');
+    if (st === mine) {
+      mine.drafts = {};
+      navigate('#/library');
+    }
+    return mine.doc;
+  });
 }

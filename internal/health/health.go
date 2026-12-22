@@ -41,6 +41,17 @@ var failMessages = map[string]string{
 // FaultPassword marks a mailbox that needs its password entered.
 const FaultPassword = "needs_password"
 
+// FaultBilling marks an AI provider whose account is out of credit.
+const FaultBilling = "billing"
+
+var outOfCredit = map[string]string{
+	AIAnthropic: "Anthropic is out of credit",
+	AIOpenAI:    "OpenAI is out of credit",
+}
+
+// OutOfCredit returns the sentence for an AI provider that has run out of credit.
+func OutOfCredit(part string) string { return outOfCredit[part] }
+
 // Message returns the fixed sentence for a failing part.
 func Message(part string) string {
 	if m, ok := failMessages[part]; ok {
@@ -51,15 +62,23 @@ func Message(part string) string {
 
 var explanations = map[string]string{
 	Mail:        "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.",
-	AIAnthropic: "Anthropic refused the key or can't be reached. Documents wait and are read once it works again.",
-	AIOpenAI:    "OpenAI refused the key or can't be reached. Documents wait and are read once it works again.",
+	AIAnthropic: "Anthropic refused the key or can't be reached. Documents wait; once it is fixed, press Test in the AI settings to start them again.",
+	AIOpenAI:    "OpenAI refused the key or can't be reached. Documents wait; once it is fixed, press Test in the AI settings to start them again.",
 	Connector:   "Claude could not use the connection. Nothing is lost; ask the person to connect Claude again.",
 	SignIn:      "Something about signing in is not working. People already signed in are not affected.",
 }
 
+var creditExplanations = map[string]string{
+	AIAnthropic: "The Anthropic account has no credit left. Documents wait; once it is topped up, press Test in the AI settings to start them again.",
+	AIOpenAI:    "The OpenAI account has no credit left. Documents wait; once it is topped up, press Test in the AI settings to start them again.",
+}
+
 // Explanation returns the second fixed sentence for a failing part: what it
-// means and what happens meanwhile.
-func Explanation(part string) string {
+// means and what happens meanwhile. fault is the part's Status.Fault.
+func Explanation(part, fault string) string {
+	if m, ok := creditExplanations[part]; ok && fault == FaultBilling {
+		return m
+	}
 	if m, ok := explanations[part]; ok {
 		return m
 	}

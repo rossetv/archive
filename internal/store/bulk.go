@@ -1,12 +1,14 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -123,43 +125,133 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 	return out, err
 }
 
+// Skipped is a document a batch undo left as it is, and why.
+type Skipped struct {
+	ID  int64
+	Why string
+}
+
 // UndoBatch reverses what a bulk call did, skipping documents whose change a
 // later edit replaced or that p cannot see, and returns how many it restored.
 func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, error) {
+	out, _, err := s.UndoBatchSkips(ctx, p, batch)
+	return out, err
+}
+
+// UndoBatchSkips is UndoBatch that also lists the documents it left, by id. One
+// p cannot see is listed, as not found, only when p made the change. A trashed
+// document someone has since restored is listed too.
+func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, []Skipped, error) {
 	if !p.Has(authz.View) {
-		return api.BulkResponse{}, ErrNotFound
+		return api.BulkResponse{}, nil, ErrNotFound
 	}
 	out := api.BulkResponse{Batch: batch}
+	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		out.Count = 0
-		rs, err := tx.QueryContext(ctx, "SELECT id FROM history WHERE batch = ? AND undone_at IS NULL ORDER BY id DESC", batch)
+		out.Count, left = 0, nil
+		rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
+			WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
 		if err != nil {
 			return err
 		}
-		var hids []int64
+		type entry struct {
+			id, doc, by int64
+			field       string
+			restored    bool
+		}
+		var entries []entry
 		for rs.Next() {
-			var id int64
-			if err := rs.Scan(&id); err != nil {
+			var h entry
+			if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
 				_ = rs.Close()
 				return err
 			}
-			hids = append(hids, id)
+			entries = append(entries, h)
 		}
 		if err := rs.Close(); err != nil {
 			return err
 		}
 		e := s.newEditor(ctx, tx, p, "")
-		for _, h := range hids {
-			_, err := e.undoRow(h)
-			if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+		for _, h := range entries {
+			var why string
+			// Restoring a document uses up the entry of its trashing.
+			if h.restored {
+				if why, err = e.restored(h.doc, h.by == p.UserID); err != nil {
+					return err
+				}
+				if why != "" {
+					left = append(left, Skipped{h.doc, why})
+				}
 				continue
 			}
-			if err != nil {
+			_, err := e.undoRow(h.id)
+			switch {
+			case err == nil:
+				out.Count++
+				continue
+			case errors.Is(err, ErrInvalid):
+				why = strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+			case errors.Is(err, ErrNotFound):
+				if why, err = e.unreachable(h.doc, h.field, h.by == p.UserID); err != nil {
+					return err
+				}
+			default:
 				return err
 			}
-			out.Count++
+			if why != "" {
+				left = append(left, Skipped{h.doc, why})
+			}
 		}
+		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Compare(a.ID, b.ID) })
 		return nil
 	})
-	return out, err
+	if err == nil {
+		s.wake()
+	}
+	return out, left, err
+}
+
+// unreachable says why the entry's document could not be loaded to undo it, or
+// nothing when p may not hear of it.
+func (e *editor) unreachable(doc int64, field string, own bool) (string, error) {
+	// The Trash entry wants the document in the Trash, every other one out of it.
+	other, why := authz.InTrash, "in the Trash"
+	if field == fieldTrash {
+		other, why = authz.Live, "no longer in the Trash"
+	}
+	_, err := e.load(doc, other)
+	switch {
+	case err == nil && (other == authz.Live || canSeeTrash(e.p)):
+		return why, nil
+	case err != nil && !errors.Is(err, ErrNotFound):
+		return "", err
+	case own:
+		return "not found", nil
+	}
+	return "", nil
+}
+
+// restored is what a batch undo says of a document whose trashing was already
+// taken back, or nothing when p may not hear of it.
+func (e *editor) restored(doc int64, own bool) (string, error) {
+	places := []authz.Which{authz.Live}
+	if canSeeTrash(e.p) {
+		places = append(places, authz.InTrash)
+	}
+	for _, which := range places {
+		_, err := e.load(doc, which)
+		if err == nil {
+			if which == authz.InTrash {
+				return "moved to the Trash again later", nil
+			}
+			return "already restored", nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return "", err
+		}
+	}
+	if own {
+		return "not found", nil
+	}
+	return "", nil
 }

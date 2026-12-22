@@ -1,0 +1,236 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
+)
+
+// refusingAI is the fake provider behind a switch: while broken it refuses the
+// requests for broken.path (all of them when that is empty).
+type refusingAI struct {
+	mu         sync.Mutex
+	status     int
+	body, path string
+}
+
+func (r *refusingAI) set(status int, path, body string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.status, r.path, r.body = status, path, body
+}
+
+func refusingEnv(t *testing.T) (*env, *refusingAI) {
+	t.Helper()
+	e := newEnv(t, 0)
+	r := &refusingAI{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.Lock()
+		status, path, body := r.status, r.path, r.body
+		r.mu.Unlock()
+		if status != 0 && strings.HasSuffix(req.URL.Path, path) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+			return
+		}
+		e.fake.serve(w, req)
+	}))
+	t.Cleanup(srv.Close)
+	e.p.Client = func(context.Context, string) (*ai.Client, error) {
+		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
+	}
+	e.set.OnChange = e.p.SettingsChanged
+	return e, r
+}
+
+// save saves the AI settings unchanged, as entering a new key does.
+func (e *env) save(t *testing.T) {
+	t.Helper()
+	cfg, err := e.set.AI(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.set.Put(context.Background(), settings.KeyAI, cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
+	for name, refusal := range map[string]struct {
+		status int
+		body   string
+	}{
+		"refused key":   {401, `{"error":{"message":"Incorrect API key"}}`},
+		"no such model": {404, `{"error":{"message":"The model does not exist"}}`},
+		"out of credit": {400, `{"error":{"message":"Your credit balance is too low"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, r := refusingEnv(t)
+			other := e.upload(t, "locked.pdf", []byte("%PDF-1.4\nnot a pdf"))
+			e.status(t, other, "needs_look")
+			otherReason := e.str(t, `SELECT reason FROM documents WHERE id = ?`, other)
+
+			r.set(refusal.status, "", refusal.body)
+			id := e.upload(t, "bill.pdf", pdfOf(billText))
+			e.status(t, id, "needs_look")
+			e.jobsIdle(t)
+
+			r.set(0, "", "")
+			e.save(t)
+			e.save(t)
+			e.status(t, id, "ready")
+			e.jobsIdle(t)
+
+			e.fake.mu.Lock()
+			classifies := e.fake.classifies
+			e.fake.mu.Unlock()
+			if classifies != 1 {
+				t.Errorf("classified %d times", classifies)
+			}
+			if got := e.str(t, `SELECT status || '|' || reason FROM documents WHERE id = ?`, other); got != "needs_look|"+otherReason {
+				t.Errorf("a document stopped by its file was touched: %q", got)
+			}
+		})
+	}
+}
+
+func TestChoosingAWorkingEmbeddingModelClearsTheOldError(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(404, "/embeddings", `{"error":{"message":"The model does not exist"}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+
+	r.set(0, "", "")
+	e.save(t)
+	e.status(t, id, "ready")
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "" {
+		t.Errorf("reason %q", got)
+	}
+}
+
+func TestRunningOutOfCreditIsSaidOnTheDocumentAndInHealth(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(429, "", `{"error":{"type":"insufficient_quota","message":"You exceeded your current quota."}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); !strings.Contains(got, "out of credit") {
+		t.Errorf("reason %q", got)
+	}
+	w := e.health.Warnings()
+	if len(w) != 1 || w[0].Fault != health.FaultBilling || !strings.Contains(w[0].Message, "out of credit") {
+		t.Errorf("warnings %+v", w)
+	}
+}
+
+func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	trashed := e.upload(t, "other.pdf", pdfOf("", ""))
+	st := store.New(e.db)
+	for _, d := range []int64{id, trashed} {
+		e.status(t, d, "needs_look")
+		e.jobsIdle(t)
+	}
+	title := "Named by hand"
+	if _, err := st.Edit(context.Background(), e.alex, id, api.PatchRequest{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []int64{id, trashed} {
+		if _, err := st.Confirm(context.Background(), e.alex, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, trashed)
+
+	r.set(0, "", "")
+	e.save(t)
+	e.until(t, `SELECT COUNT(*) FROM jobs WHERE document_id = ? AND state IN ('queued','running')`, []any{id}, "0")
+	doc, err := st.Get(context.Background(), e.alex, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range doc.History {
+		if h.Field == "confirmed" {
+			if _, err := st.Undo(context.Background(), e.alex, h.ID); h.CanUndo || !errors.Is(err, store.ErrInvalid) {
+				t.Errorf("once read: can_undo %v, Undo = %v", h.CanUndo, err)
+			}
+		}
+	}
+	got := e.str(t, `SELECT status || '|' || title || '|' || EXISTS (SELECT 1 FROM pages WHERE document_id = documents.id AND text <> '')
+		FROM documents WHERE id = ?`, id)
+	if got != "ready|"+title+"|1" {
+		t.Errorf("accepted: %q", got)
+	}
+	e.waiting(t, trashed, KindExtract)
+	if ocr, _, _ := e.calls(); len(ocr) != 1 {
+		t.Fatalf("pages per OCR call %v: a trashed scan was sent", ocr)
+	}
+	e.restore(t, trashed)
+	e.status(t, trashed, "ready")
+	if ocr, _, _ := e.calls(); len(ocr) != 2 {
+		t.Errorf("pages per OCR call %v after restoring", ocr)
+	}
+}
+
+func TestAnAcceptedScanStaysAcceptedWhileARestartReadsNothing(t *testing.T) {
+	for name, refusal := range map[string]int{"key still refused": 401, "every page refused": 400} {
+		t.Run(name, func(t *testing.T) {
+			e, r := refusingEnv(t)
+			r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+			id := e.upload(t, "scan.pdf", pdfOf("", ""))
+			e.status(t, id, "needs_look")
+			e.jobsIdle(t)
+			st := store.New(e.db)
+			if _, err := st.Confirm(context.Background(), e.alex, id); err != nil {
+				t.Fatal(err)
+			}
+
+			r.set(refusal, "", `{"error":{"message":"no"}}`)
+			e.save(t)
+			e.jobsIdle(t)
+			doc, err := st.Get(context.Background(), e.alex, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Status != "ready" || len(doc.History) == 0 || doc.History[0].Field != "confirmed" || !doc.History[0].CanUndo {
+				t.Errorf("status %q, history %+v", doc.Status, doc.History)
+			}
+
+			r.set(0, "", "")
+			e.save(t)
+			e.until(t, `SELECT status || '|' || (SELECT COUNT(*) FROM pages WHERE document_id = documents.id) FROM documents WHERE id = ?`,
+				[]any{id}, "ready|2")
+		})
+	}
+}
+
+func TestAnAcceptedScanReadAsBlankStaysAcceptedAndIsNotReadAgain(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
+		t.Fatal(err)
+	}
+	answerPages(e, t, " ")
+	r.set(0, "", "")
+	e.save(t)
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|0" {
+		t.Errorf("document %q", got)
+	}
+}

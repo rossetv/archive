@@ -47,6 +47,16 @@ func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, api.ImpactResponse{ID: im.ID, Name: im.Name, Documents: im.Documents, Samples: im.Samples})
 }
 
+// valueName is the name the value with this id has in vs, or "".
+func valueName(vs []taxonomy.Value, id int64) string {
+	for _, v := range vs {
+		if v.ID == id {
+			return v.Name
+		}
+	}
+	return ""
+}
+
 // valueByID finds one value of the kind in the settings list.
 func (s *settingsAPI) valueByID(r *http.Request, id int64) (api.Value, error) {
 	vs, err := s.taxonomyValues(r)
@@ -83,6 +93,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	old := valueName(vs, id)
 	newID, _, err := s.Taxonomy.Rename(r.Context(), p, r.PathValue("kind"), id, name)
 	var v api.Value
 	if err == nil {
@@ -95,7 +106,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "rename", "id": id})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "rename", "id": id, "from": old, "name": v.Name})
 	JSON(w, http.StatusOK, v)
 }
 
@@ -109,6 +120,10 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 	if err == nil && (req.IntoID <= 0 || req.IntoID == id) {
 		err = settingsBad("choose a different value to merge into")
 	}
+	var vs []taxonomy.Value
+	if err == nil {
+		vs, err = s.taxonomyValues(r)
+	}
 	if err == nil {
 		err = s.Taxonomy.Merge(r.Context(), p, r.PathValue("kind"), id, req.IntoID)
 	}
@@ -120,13 +135,17 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "merge", "id": id, "into": req.IntoID})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "merge", "id": id, "name": valueName(vs, id), "into": v.Name})
 	JSON(w, http.StatusOK, v)
 }
 
 func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	id, err := settingsID(r, "id")
+	var vs []taxonomy.Value
+	if err == nil {
+		vs, err = s.taxonomyValues(r)
+	}
 	if err == nil {
 		err = s.Taxonomy.Delete(r.Context(), p, r.PathValue("kind"), id)
 	}
@@ -134,6 +153,6 @@ func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": id})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": id, "name": valueName(vs, id)})
 	w.WriteHeader(http.StatusNoContent)
 }

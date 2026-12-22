@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { stepLabel, steps } from '../common.js';
-import { st, can, value } from './state.js';
+import { st, can, value, patch } from './state.js';
 import { setDate } from './side.js';
 import { rerun, restore, deleteForever, noDate } from './actions.js';
 
@@ -35,6 +35,13 @@ export function callout() {
         h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
     } else if (can('rerun')) {
       fix = h('button', { type: 'button', class: 'btn primary small', onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now');
+    }
+    // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
+    const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
+    if (keep) {
+      const file = () => { const mine = st; patch({ collection: keep.id }).then((ok) => ok && mine.ctx.refreshMe()); };
+      fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: file }, icon('check', 's'), h('span', null, `Keep in ${keep.name}`)),
+        can('rerun') && h('button', { type: 'button', class: 'btn small', onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now')];
     }
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
       h('strong', null, 'Needs a look.'), ' ' + (d.reason || ''), fix && h('div', { class: 'c-actions' }, fix)));

@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -64,7 +65,7 @@ func sweepAreas(f *sweepFixture) Areas {
 	a := docsSweepAreas(f)
 	a.Session = SessionArea(SessionDeps{AuthDeps: deps})
 	a.Auth = AuthArea(deps)
-	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}})
+	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}, OAuth: &oauth.Server{DB: f.DB}})
 	return a
 }
 
@@ -156,6 +157,7 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	connectClaude(t, f, f.Alex)
 	// Alex's document carries a sender, type and tag only he may learn of, and search rows.
 	must(f.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{

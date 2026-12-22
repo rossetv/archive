@@ -11,8 +11,9 @@ check:
 test:
 	go test -tags nodynamic,wasm2go -p 4 ./...
 
-# The browser tests (needs Node). Not part of check.
+# The stand-in's own tests, then the browser tests (needs Node). Not part of check.
 browser:
+	go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
 	cd test/browser && npm ci && npx playwright install chromium webkit && npx playwright test
 
 build:

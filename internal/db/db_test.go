@@ -335,3 +335,9 @@ func TestFilesAreOwnerOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldReadsStrokedAndJoinedLettersAsPlainOnes(t *testing.T) {
+	if got, want := Fold("Øæ Łódź Straße Đð Œþ Ħı İ ẞ"), "oae lodz strasse dd oeth hi i ss"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

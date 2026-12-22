@@ -243,7 +243,7 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 	s.writeUser(w, r, id, http.StatusCreated, names, 0)
 }
 
-func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string, ended int) {
+func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string, ended int, deleted ...string) {
 	u, err := s.Auth.GetUser(r.Context(), id)
 	if err != nil {
 		settingsFail(w, err)
@@ -254,7 +254,7 @@ func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64
 		settingsFail(w, err)
 		return
 	}
-	m.InvitesEnded = ended
+	m.InvitesEnded, m.GroupsDeleted = ended, deleted
 	JSON(w, status, m)
 }
 
@@ -314,7 +314,18 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 	renamed["groups_added"] = named(without(gids, u.GroupIDs), names)
 	renamed["groups_removed"] = named(without(u.GroupIDs, gids), names)
 	s.auditUser(r, "updated", u, renamed)
-	s.writeUser(w, r, id, http.StatusOK, names, ended)
+	// Moving someone out of the group made for their invite removes it.
+	var deleted []string
+	if left, err := s.groupNames(r); err != nil {
+		slog.Error("web: name the deleted groups", "err", err) // the change is made
+	} else {
+		for _, g := range u.GroupIDs {
+			if _, ok := left[g]; !ok {
+				deleted = append(deleted, names[g])
+			}
+		}
+	}
+	s.writeUser(w, r, id, http.StatusOK, names, ended, deleted...)
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {

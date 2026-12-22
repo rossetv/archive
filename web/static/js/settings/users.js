@@ -37,10 +37,15 @@ function beyond(ctx, g, collections) {
   return g.perms.some((p) => !ctx.can(p)) || (g.all_collections ? !ctx.me().all_collections : g.collections.some((x) => !collections.some((y) => y.id === x.id)));
 }
 
-// A change to who holds what can end invites that are still waiting.
+// A change to who holds what can end invites that are still waiting, and leave a group made for one empty.
 function sayEnded(ctx, answer) {
   const n = answer && answer.invites_ended;
-  if (n) ctx.toast(`${plural(n, 'unused invite', 'unused invites')} ended. Renew the link to send a new one.`);
+  const gone = answer && answer.groups_deleted;
+  const said = [
+    gone && `${gone.map((g) => `“${g}”`).join(', ')}, made for their invite, had nobody left and ${gone.length === 1 ? 'is' : 'are'} deleted.`,
+    n && `${plural(n, 'unused invite', 'unused invites')} ended. Renew the link to send a new one.`,
+  ].filter(Boolean);
+  if (said.length) ctx.toast(said.join(' '));
 }
 
 const badges = (list) => h('div', { class: 'row-flex' }, list.map((g) => h('span', { class: 'badge' }, g.name)));

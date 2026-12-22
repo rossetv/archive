@@ -94,6 +94,9 @@ type ManagedUser struct {
 	Senders []string `json:"senders,omitempty"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
+	// GroupsDeleted names the groups made for an invite that the change left
+	// empty and removed.
+	GroupsDeleted []string `json:"groups_deleted,omitempty"`
 	// Version stands for the name and groups as read; see UserRequest.
 	Version string `json:"version"`
 }

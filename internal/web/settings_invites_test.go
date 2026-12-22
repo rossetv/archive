@@ -313,3 +313,18 @@ func TestAnInviteNamingAGroupThatHasGoneSendsNothing(t *testing.T) {
 		t.Errorf("pending: %+v", got)
 	}
 }
+
+func TestAMoveSaysWhichInviteGroupWentWithIt(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	made := idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"Shared with Jo","perms":["view"],"collection_ids":[],"for_invite":true}`))
+	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(made)+`]}`)
+	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.ok(t, 200, "PATCH", "/api/users/"+itoa(jo), `{"version":"`+personVersionNow(t, e, jo)+`","name":"Jo","group_ids":[]}`)
+	if !strings.Contains(got, `"groups_deleted":["Shared with Jo"]`) {
+		t.Errorf("the answer: %s", got)
+	}
+}

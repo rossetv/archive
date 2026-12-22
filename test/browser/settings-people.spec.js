@@ -178,6 +178,17 @@ test('a person saved from a dialog opened before their groups changed is refused
   await expect(page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' })).toContainText(group.name);
 });
 
+test('a save that deletes the group made for an invite says so by name', async ({ page }) => {
+  await page.route('**/api/users/*', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), groups_deleted: ['Shared with Nora'] } });
+  });
+  await page.goto('/#/settings/users');
+  await page.locator('.people-tbl tbody tr', { hasText: 'robin' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.toast', { hasText: '“Shared with Nora”' })).toContainText('deleted');
+});
+
 test('a group change that ends invites says how many', async ({ page }) => {
   await page.route('**/api/groups/*', async (route) => {
     const res = await route.fetch();

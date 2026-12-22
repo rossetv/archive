@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
@@ -95,6 +96,10 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		if err := json.Unmarshal([]byte(old.String), &list); err != nil {
 			return invalid("bad history entry")
 		}
+		list, err := e.followTags(d.id, list)
+		if err != nil {
+			return err
+		}
 		out := make([]nameRef, 0, len(list))
 		for _, t := range list {
 			r, err := e.again("tags", t)
@@ -138,7 +143,15 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				}
 				arg, waiting = r.ID, t.Waiting
 			} else {
-				r, err := e.again(specs[field].table, t)
+				to, err := e.follow(specs[field].table, t)
+				if err != nil {
+					return err
+				}
+				// Following must not leave the document as it already is.
+				if cur := d.ids[field]; cur.Valid && to.ID == cur.Int64 {
+					to = t
+				}
+				r, err := e.again(specs[field].table, to)
 				if err != nil {
 					return err
 				}
@@ -188,6 +201,113 @@ func (e *editor) restoreDate(d *docState, old sql.NullString) error {
 	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date on this document could not be used'
 		WHERE id = ? AND status IN ('ready', 'needs_look') AND step <> 'retry'`, d.id)
 	return err
+}
+
+// follow returns what a recorded value was renamed or merged into, if the
+// caller may see that value, else the value as recorded.
+func (e *editor) follow(table string, t nameRef) (nameRef, error) {
+	if t.Now == nil {
+		return t, nil
+	}
+	var name string
+	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.Now.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
+	if errors.Is(err, sql.ErrNoRows) || err == nil && name != t.Now.Name {
+		return t, nil
+	}
+	if err != nil {
+		return nameRef{}, err
+	}
+	ok, err := e.usable(table, t.Now.ID)
+	if err != nil || !ok {
+		return t, err
+	}
+	return *t.Now, nil
+}
+
+// followTags follows each tag of a recorded list, unless that would leave the
+// document with the tags it already has.
+func (e *editor) followTags(doc int64, list []nameRef) ([]nameRef, error) {
+	cur, err := e.tags(doc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]nameRef, len(list))
+	ids := map[int64]bool{}
+	for i, t := range list {
+		if out[i], err = e.follow("tags", t); err != nil {
+			return nil, err
+		}
+		ids[out[i].ID] = true
+	}
+	if len(ids) == len(cur) && !slices.ContainsFunc(cur, func(t nameRef) bool { return !ids[t.ID] }) {
+		return list, nil
+	}
+	return out, nil
+}
+
+// Renamed notes on the history entries of field that the value one id and name
+// held is now another, leaving what they recorded as it was. It matches on both,
+// since ids are reused.
+func Renamed(ctx context.Context, tx *sql.Tx, field string, fromID int64, from string, toID int64, to string) error {
+	key, err := json.Marshal(nameRef{ID: fromID, Name: from})
+	if err != nil {
+		return err
+	}
+	rs, err := tx.QueryContext(ctx, "SELECT id, old FROM history WHERE field = ? AND instr(old, ?) > 0",
+		field, strings.TrimSuffix(string(key), "}"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rs.Close() }()
+	olds := map[int64]string{}
+	for rs.Next() {
+		var id int64
+		var old string
+		if err := rs.Scan(&id, &old); err != nil {
+			return err
+		}
+		olds[id] = old
+	}
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
+		return err
+	}
+	point := func(v *nameRef) {
+		cur := *v
+		if v.Now != nil {
+			cur = *v.Now
+		}
+		if cur.ID != fromID || cur.Name != from {
+			return
+		}
+		v.Now = nil
+		if v.ID != toID || v.Name != to {
+			v.Now = &nameRef{ID: toID, Name: to}
+		}
+	}
+	for id, old := range olds {
+		var out any
+		if field == "tags" {
+			var list []nameRef
+			if err := json.Unmarshal([]byte(old), &list); err != nil {
+				continue // an unreadable entry cannot be undone anyway
+			}
+			for i := range list {
+				point(&list[i])
+			}
+			out = tagsJSON(list)
+		} else {
+			var v nameRef
+			if err := json.Unmarshal([]byte(old), &v); err != nil {
+				continue
+			}
+			point(&v)
+			out = v.json()
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE history SET old = ? WHERE id = ?", out, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // again finds a value by its stored id when that id still carries the recorded

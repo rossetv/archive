@@ -29,6 +29,8 @@ type nameRef struct {
 	Name string `json:"name"`
 	// Set on the old value of a collection entry when the document was still waiting for the rules.
 	Waiting bool `json:"waiting,omitempty"`
+	// What the value was renamed or merged into since. Only undo reads it.
+	Now *nameRef `json:"now,omitempty"`
 }
 
 func (r nameRef) json() any {

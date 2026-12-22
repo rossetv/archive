@@ -19,6 +19,13 @@ import (
 // browser can keep what it finds there until a release moves the hash.
 const hashedRoot = "s/"
 
+// The Cache-Control of the shell. no-transform stops a proxy rewriting a page,
+// or adding a script the content security policy would then block.
+const (
+	recheck = "no-cache, no-transform"
+	forGood = "public, max-age=31536000, immutable, no-transform"
+)
+
 // shellFiles is the web shell, read, rewritten and compressed once at start.
 type shellFiles struct {
 	version string
@@ -114,9 +121,9 @@ func (t *shellFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		version, file, _ := strings.Cut(rest, "/")
 		// An old hash, from a tab opened before a release, gets the current
 		// file but must not keep it under that name. index.html is never kept.
-		cache := "no-cache"
+		cache := recheck
 		if version == t.version && file != "index.html" {
-			cache = "public, max-age=31536000, immutable"
+			cache = forGood
 		}
 		t.send(w, r, file, cache)
 		return
@@ -124,19 +131,19 @@ func (t *shellFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, ok := t.files[name]; !ok {
 		for _, dir := range t.dirs {
 			if strings.HasPrefix(name, dir) {
-				http.NotFound(w, r)
+				notFound(w, r)
 				return
 			}
 		}
 		name = "index.html"
 	}
-	t.send(w, r, name, "no-cache")
+	t.send(w, r, name, recheck)
 }
 
 func (t *shellFiles) send(w http.ResponseWriter, r *http.Request, name, cache string) {
 	f, ok := t.files[name]
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	h := w.Header()
@@ -152,4 +159,10 @@ func (t *shellFiles) send(w http.ResponseWriter, r *http.Request, name, cache st
 	}
 	h.Set("ETag", `"`+etag+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+}
+
+// notFound keeps a cache in between from remembering a file as missing.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, r)
 }

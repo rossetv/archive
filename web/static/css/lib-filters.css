@@ -12,6 +12,12 @@
 .panel:has(> .filters) { overflow: hidden; }
 .filters { display: flex; flex-direction: column; min-height: 0; }
 .filters > .panel-body { min-height: 0; margin-inline: calc(var(--space-4) * -1); padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
+/* A shade at the foot while more follows: the panel's own colour, which scrolls with the choices, covers it at the end. */
+.filters > .panel-body {
+  background:
+    linear-gradient(var(--glass-tint-solid), var(--glass-tint-solid)) bottom / 100% var(--space-24) no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--colour-text-primary) 16%, transparent)) bottom / 100% var(--space-24) no-repeat scroll;
+}
 .filters > .panel-foot { position: static; }
 .panel > .filters > .panel-body :is(*, .chip) { scroll-margin-bottom: 0; }
 .sheet-label { display: flex; justify-content: space-between; }

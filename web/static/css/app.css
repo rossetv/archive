@@ -516,11 +516,21 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 
 /* ---------- Empty / error states ---------- */
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); max-width: var(--width-empty); padding: var(--space-56) 0; }
-@media (height < 500px) { .empty { padding-block: var(--space-16); } }
 .empty .i { margin-bottom: var(--space-6); color: var(--colour-text-tertiary); }
 .empty h2 { font-size: var(--font-size-title-2); line-height: var(--line-height-title); letter-spacing: var(--letter-spacing-title-2); }
 .empty p { color: var(--colour-text-secondary); }
 .empty .actions { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }
+/* A low screen has a floating bar close under the top: the words start high, and the buttons stand beside them. */
+@media (height < 500px) {
+  .empty { max-width: none; gap: var(--space-2); padding-block: 0; }
+  .empty > .i { display: none; }
+  .empty h2 { font-size: var(--font-size-headline); }
+}
+@media (width >= 600px) and (height < 500px) {
+  .empty { display: grid; grid-template-columns: minmax(0, max-content) max-content; column-gap: var(--space-24); }
+  .empty > * { grid-column: 1; }
+  .empty .actions { grid-area: 1 / 2 / span 2; align-self: center; margin-top: 0; }
+}
 .welcome { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-top: var(--space-24); }
 .welcome .card { display: flex; flex-direction: column; gap: var(--space-6); }
 .welcome .card .i { color: var(--colour-accent); margin-bottom: var(--space-4); }

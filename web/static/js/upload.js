@@ -32,6 +32,9 @@ const who = () => me()?.user?.email;
 
 // What the server takes in one file; a larger one is refused there.
 const MAX_FILE = 100 * 1024 * 1024;
+const LIMIT = '100 MB a file';
+// Rounded up, so that a file just over never reads as the limit itself.
+const size = (file) => `${(Math.ceil(file.size / 1048576 * 10) / 10).toFixed(1)} MB`;
 
 // After these the next file would fail the same way, so the rest are not tried.
 const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
@@ -143,14 +146,21 @@ async function watch(ids, user, said) {
       docs = waiting.size === 1
         ? [await api.get(`/api/documents/${[...waiting][0]}`)]
         : (await api.get('/api/documents?sort=added&limit=100')).documents;
-    } catch { continue; }
+    } catch (e) {
+      if (e.status === 404) reading.clear();
+      continue;
+    }
+    // Only what this answer shows: a document moved to Trash or out of sight is not known to be read any more.
+    reading.clear();
     for (const d of docs) {
-      if (d.status === 'processing') reading.add(d.id);
+      if (d.in_trash) waiting.delete(d.id);
+      else if (d.status === 'processing') reading.add(d.id);
       else if (waiting.delete(d.id)) done.push(d);
     }
     if (!waiting.size) break;
   }
   if (who() !== user) return;
+  if (!waiting.size && !done.length) return;
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
   const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;
@@ -203,7 +213,9 @@ async function send(rows, signal, message) {
     } catch (e) {
       if (e.name === 'AbortError') return;
       const gone = !e.status && !await readable(row.file);
-      Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+      // The same file would be refused again, so it is not offered.
+      if (e.status === 413) row.reason = `Too large (${size(row.file)}). ${sentence(e.message)}`;
+      else Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
       if (!gone && stopsAll(e)) {
         for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
         return;
@@ -219,8 +231,11 @@ export async function uploadFiles(files, skipped = []) {
   if (!can('upload') || !(files.length || skipped.length)) return;
   const user = who();
   const mine = era;
-  const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? 'Too large: files over 100 MB can’t be added' : '' }));
+  const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? `Too large: ${size(file)}. The limit is ${LIMIT}.` : '' }));
   const sendable = rows.filter((r) => !r.reason);
+  // The results come only once the others are sent; these are said before that.
+  const big = rows.filter((r) => r.reason);
+  if (big.length && sendable.length) toast(`Too large to add (the limit is ${LIMIT}): ${big.map((r) => `${r.name}, ${size(r.file)}`).join('; ')}`, { kind: 'bad' });
   const abort = new AbortController();
   if (sendable.length) {
     const label = sendable.length === 1 ? `Uploading ${sendable[0].name}…` : `Uploading ${sendable.length} files…`;

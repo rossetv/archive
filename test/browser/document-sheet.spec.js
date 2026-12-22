@@ -26,7 +26,7 @@ test('a short screen shows that the page is loading, or has failed, without scro
   await page.setViewportSize(shortScreen);
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;
-  const release = await hold(page, `**${path}`, { status: 500 });
+  const release = await hold(page, `**${path}?*`, { status: 500 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
   await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
@@ -87,7 +87,7 @@ test('a match on the first page is brought into view, and without one nothing mo
 test('the page strip does not move when a landscape page arrives', async ({ page }) => {
   const { id } = await longDocument(page);
   const body = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="#ddd"/></svg>';
-  const release = await hold(page, `**/api/documents/${id}/pages/1`, { contentType: 'image/svg+xml', body });
+  const release = await hold(page, `**/api/documents/${id}/pages/1?*`, { contentType: 'image/svg+xml', body });
   await page.goto(`/#/doc/${id}`);
   await expect(page.locator('.paper .spinner')).toBeVisible();
   // Nothing to see yet, so nothing that could be seen to move.

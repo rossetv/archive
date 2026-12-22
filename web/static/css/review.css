@@ -4,7 +4,7 @@ body.on-review #app .top:not(.static), body.on-review #app .nav, body.on-review 
 body.on-review #app .page { padding: 0; }
 
 .rv { position: fixed; inset: 0; }
-.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: var(--space-28); left: var(--space-28); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
+.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: max(var(--space-28), var(--safe-right), 50% - var(--width-shell-max) / 2); left: max(var(--space-28), var(--safe-left), 50% - var(--width-shell-max) / 2); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
 .rv-top > * { pointer-events: auto; }
 .rv-top > :last-child { justify-self: end; }
 .rv-round { position: relative; display: grid; place-items: center; width: var(--size-control-large); height: var(--size-control-large); border-radius: 50%; color: var(--colour-text-primary); }
@@ -82,8 +82,33 @@ body.on-review #app .page { padding: 0; }
   .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-left: -6px; }
   .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
 }
+/* On a phone on its side a bar at the foot would cover half the page, so it stands in a column beside it. */
+@media (orientation: landscape) and (height < 500px) and (width < 1100px) {
+  body.on-review { --rv-side: min(300px, 36vw); }
+  /* The end of the pile has no bar, and takes the whole width. */
+  .rv:not(:has(> .rv-bar[hidden])) > :is(.rv-stage, .fade-top) { right: calc(var(--rv-side) + var(--safe-right)); }
+  .rv-stage { left: var(--safe-left); }
+  .rv-top { top: calc(var(--safe-top) + var(--space-8)); right: calc(var(--rv-side) + var(--safe-right) + var(--space-12)); left: max(var(--space-12), var(--safe-left)); }
+  .rv-round { width: var(--size-touch); height: var(--size-touch); }
+  .rv-sheet { padding: calc(var(--safe-top) + var(--space-64)) 0 var(--space-16); }
+  /* Nothing floats over the foot of the page here. */
+  .rv > .fade-bottom { display: none; }
+  .rv-pages { width: min(700px, 100% - 2 * var(--space-16)); }
+  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(96px, 1fr) 'chips' auto 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
+  .rv-q { align-self: stretch; overflow-y: auto; }
+  .rv-chips { max-height: 40vh; margin-left: 0; }
+  .rv-chips .chip { min-height: var(--size-touch); }
+  .rv-val .field { max-width: none; margin-left: 0; }
+  .rv-acts { flex-wrap: wrap; }
+  .rv-acts .btn { height: var(--size-control-sheet); }
+  .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+  .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); margin-left: 0; }
+}
 :where(body.on-review) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
 body.on-review .toast.behind { display: none; }
+@media (orientation: landscape) and (height < 500px) and (width < 1100px) {
+  :where(body.on-review) .toasts { right: calc(var(--rv-side) + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-12)); }
+}
 
 .rv-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; }
 .rv-end .passkey-ring { margin-bottom: var(--space-12); }

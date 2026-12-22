@@ -127,15 +127,15 @@ test('cancelling after a file was refused still names it, and Retry sends it wit
     const name = nameIn(route);
     asked.push(name);
     if (!down) return route.fulfill(results({ name, document_id: 1, duplicate: true }));
-    if (name === 'a.pdf') return route.fulfill({ status: 413, json: { error: 'too large for the server' } });
+    if (name === 'a.pdf') return route.fulfill({ status: 400, json: { error: 'that file is damaged' } });
     return undefined;
   });
-  expectError(413, '/api/documents');
+  expectError(400, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect.poll(() => asked.length).toBe(2);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toContainText('Too large for the server');
+  await expect(report).toContainText('That file is damaged');
   down = false;
   asked.length = 0;
   await report.getByRole('button', { name: 'Retry 2 files' }).click();
@@ -398,4 +398,55 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await page.keyboard.press('Escape');
   await expect(report).toHaveCount(0);
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
+});
+
+test('a file over the limit is named with its size and the limit before anything is sent', async ({ page }) => {
+  await library(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await uploads(page, async (route) => { await held; return route.fulfill(results({ name: 'a.pdf', document_id: 1, duplicate: true })); });
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    const big = new File(['%PDF'], 'big.pdf', { type: 'application/pdf' });
+    // The size alone is read before sending; a real file this large would only slow the test.
+    Object.defineProperty(big, 'size', { value: 120 * 1024 * 1024 });
+    uploadFiles([big, new File(['%PDF a'], 'a.pdf', { type: 'application/pdf' })]);
+  });
+  await expect(message(page).filter({ hasText: 'big.pdf, 120.0 MB' })).toContainText('100 MB');
+  release();
+  await expect(page.getByRole('dialog', { name: 'Upload results' }).getByRole('listitem').filter({ hasText: 'big.pdf' })).toContainText('120.0 MB');
+});
+
+test('a file too large for something in front of Archive is called so, and only the others are offered again', async ({ page, expectError }) => {
+  await library(page);
+  await uploads(page, (route) => (nameIn(route) === 'a.pdf'
+    ? route.fulfill({ status: 413, contentType: 'text/html', body: '<h1>413 Payload Too Large</h1>' })
+    : route.fulfill({ status: 400, json: { error: 'that file is damaged' } })));
+  expectError(413, '/api/documents');
+  expectError(400, '/api/documents');
+  await pick(page, ['a.pdf', 'b.pdf']);
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report.getByRole('listitem').filter({ hasText: 'a.pdf' })).toContainText('Too large');
+  await expect(report.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'POST') sent.push(r.postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1]); });
+  expectError(400, '/api/documents');
+  await report.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('damaged');
+  expect(sent).toEqual(['b.pdf']);
+});
+
+test('a document moved to Trash while watched is no longer called still being read', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let id = 300;
+  await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
+  let asked = 0;
+  // The first answer shows both; after that 301 is in Trash, which the list leaves out.
+  await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
+    json: { documents: (asked++ ? [302] : [301, 302]).map((d) => ({ id: d, status: 'processing' })) },
+  }));
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(message(page)).toHaveText('2 files added');
+  await comesTo(page, '2 not confirmed yet');
 });

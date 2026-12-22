@@ -18,6 +18,7 @@ import (
 	"github.com/emersion/go-message"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
@@ -191,6 +192,9 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 	}
 	sha, size, err := s.Files.Put(ctx, bytes.NewReader(raw), limits.HeldMailMaxBytes)
 	if err != nil {
+		return "", err
+	}
+	if err := ingest.MarkCleanable(ctx, s.DB, sha); err != nil {
 		return "", err
 	}
 	outcome := "held"

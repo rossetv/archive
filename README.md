@@ -52,7 +52,7 @@ Claude connects from Anthropic's cloud, so your address must be public HTTPS: a 
 
 Every night Archive writes a consistent copy of its database to `/data/backup/archive-YYYYMMDD.db` and keeps the last three. Back up the data folder with any file-level tool.
 
-Archive opens only `archive.db`. Before you start it on a snapshot, copy the snapshot to that name: otherwise it starts an empty library, and the nightly clean-up moves your files to `orphans/` and deletes them 30 days later. Commands to [restore](docs/backup.md#restore) or [move to another machine](docs/backup.md#move-to-another-machine).
+Archive opens only `archive.db`. Before you start it on a snapshot, copy the snapshot to that name: if the data folder holds documents or snapshots and no `archive.db`, it stops and says so. Commands to [restore](docs/backup.md#restore) or [move to another machine](docs/backup.md#move-to-another-machine).
 
 ## What the encryption key protects
 

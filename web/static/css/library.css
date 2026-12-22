@@ -23,7 +23,7 @@
 .lib .cards .entry .text > .meta, .lib .cards .entry .text > .side { display: block; max-width: 100%; overflow: hidden; font-size: var(--font-size-footnote); text-overflow: ellipsis; white-space: nowrap; }
 .lib .cards .entry .side .date { font-size: inherit; }
 .lib .cards .entry .sep { margin-inline: var(--space-4); color: var(--colour-text-tertiary); }
-.lib .cards .entry .check { top: -6px; left: -6px; }
+.lib .cards .entry .check { top: -4px; left: -4px; }
 
 /* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
 @media (hover: none) {
@@ -55,3 +55,10 @@
 
 /* A very long sender gives way before the collection is squeezed to nothing and leaves its dot behind. */
 .lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }
+
+/* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
+   of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */
+.lib .entry { content-visibility: auto; contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio)); }
+.lib .cards .entry { contain-intrinsic-size: auto var(--size-thumb) auto var(--tile-height, 360px); }
+.lib .entry[data-end] { content-visibility: visible; }
+.lib .entry:has(.match) { contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio) + var(--space-20)); }

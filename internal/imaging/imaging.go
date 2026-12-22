@@ -15,6 +15,9 @@ import (
 	"math"
 	"os"
 	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/rossetv/archive/internal/limits"
@@ -46,6 +49,10 @@ var ErrBroken = errors.New("imaging: broken image")
 // ErrTooSlow is returned for a photo that ran past limits.PhotoDecodeTime, or
 // that rests because it did so lately.
 var ErrTooSlow = errors.New("imaging: the photo takes too long")
+
+// ErrGivenUp is the ErrTooSlow of a photo whose reading has now run past its
+// time twice, so is not worth another try unless a person asks.
+var ErrGivenUp = fmt.Errorf("%w, twice over", ErrTooSlow)
 
 // Detect recognises a photo format from the first bytes of a file (32 suffice,
 // and the callers read that many; brands past them are not seen).
@@ -112,7 +119,8 @@ type Heavy = *Slot
 type Slot struct {
 	taken       chan struct{}
 	beforePhoto func()
-	slow        map[string]Rest // of photos, by path; guarded by the slot
+	mu          sync.Mutex // guards slow, which is forgotten without the slot
+	slow        map[string]Rest
 }
 
 // NewHeavy returns a one-slot semaphore.
@@ -155,8 +163,25 @@ func (h *Slot) Release() {
 	}
 }
 
-// rest has the photo at path refused for a while. The caller holds the slot.
-func (h *Slot) rest(path string) {
+// Thumbnails' tries and those of looking at a photo are counted apart, so that
+// they do not use up those of the reading.
+const (
+	thumbKey = "\x00thumb"
+	lookKey  = "\x00look"
+)
+
+// resting reports whether the work under key is refused now.
+func (h *Slot) resting(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.slow[key].Resting()
+}
+
+// rest has the work under key refused for a while and returns how many times it
+// has now run too long.
+func (h *Slot) rest(key string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for k, r := range h.slow {
 		if r.Stale() {
 			delete(h.slow, k)
@@ -165,7 +190,20 @@ func (h *Slot) rest(path string) {
 	if h.slow == nil {
 		h.slow = map[string]Rest{}
 	}
-	h.slow[path] = h.slow[path].After(1)
+	h.slow[key] = h.slow[key].After(1)
+	return h.slow[key].slow
+}
+
+// Forget lets the photo at path be tried afresh.
+func (h *Slot) Forget(path string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.slow, path)
+	delete(h.slow, path+thumbKey)
+	delete(h.slow, path+lookKey)
 }
 
 // Rest is how work that ran out of time is refused for a while.
@@ -252,6 +290,19 @@ func ViewSize(w, h float64, large bool) (int, int) {
 	return max(1, int(w*s)), max(1, int(h*s))
 }
 
+// WidthSize is the size a page of w by h is drawn at to be width wide, short of
+// that where it would take more pixels than limits.PageLargePixels.
+func WidthSize(w, h float64, width int) (int, int) {
+	s := min(float64(width)/w, math.Sqrt(limits.PageLargePixels/(w*h)))
+	return max(1, int(w*s+0.5)), max(1, int(h*s+0.5))
+}
+
+// WidthJPEG is ViewJPEG at a width of the caller's choosing, sized by WidthSize.
+func WidthJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, width int) ([]byte, error) {
+	a, err := run(ctx, heavy, path, kind, job(jobWidth+strconv.Itoa(width)))
+	return a.image(), err
+}
+
 // ViewJPEG is ToJPEG for showing a photo on screen, sized by ViewSize and
 // never enlarged.
 func ViewJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, large bool) ([]byte, error) {
@@ -273,6 +324,28 @@ func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte
 // ThumbHeight is the height of a sheet of paper w wide.
 func ThumbHeight(w int) int { return max(1, w*1414/1000) }
 
+// shrinking is Shrink's own limit. A thumbnail decodes to under 2 MB, so it
+// need not wait behind the heavy slot, which a photo may hold for a minute.
+var shrinking = make(chan struct{}, 1)
+
+// Shrink makes a thumbnail width wide from one of our own.
+func Shrink(ctx context.Context, data []byte, width int) ([]byte, error) {
+	select {
+	case shrinking <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-shrinking }()
+	src, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("imaging: decode: %w", err)
+	}
+	b := src.Bounds()
+	w := min(width, b.Dx())
+	h := max(1, b.Dy()*w/b.Dx())
+	return EncodeThumb(scaleRows(src, w, h, 0, h))
+}
+
 // EncodeThumb encodes a thumbnail.
 func EncodeThumb(img image.Image) ([]byte, error) {
 	var buf bytes.Buffer
@@ -290,7 +363,17 @@ func render(f *os.File, kind Kind, j job) (a answer, err error) {
 	}
 	b := src.Bounds()
 	var data []byte
+	asked, byWidth := strings.CutPrefix(string(j), jobWidth)
 	switch {
+	case byWidth:
+		width, err := strconv.Atoi(asked)
+		if err != nil {
+			return a, err
+		}
+		w, h := WidthSize(float64(b.Dx()), float64(b.Dy()), min(width, b.Dx()))
+		data, err = encode(scaleRows(src, w, h, 0, h))
+		a.Images = [][]byte{data}
+		return a, err
 	case j == jobThumb:
 		w := min(b.Dx(), limits.ThumbWidth)
 		h := max(1, int(int64(b.Dy())*int64(w)/int64(b.Dx())))

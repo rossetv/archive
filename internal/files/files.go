@@ -176,6 +176,18 @@ func (s *Store) PutDerived(sha, variant string, data []byte) error {
 	return writeAtomic(p, data)
 }
 
+// RemoveDerived removes a derived file of the blob sha, if it is there.
+func (s *Store) RemoveDerived(sha, variant string) error {
+	p, err := s.derivedPath(sha, variant)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // OpenDerived opens a derived JPEG of the blob sha.
 func (s *Store) OpenDerived(sha, variant string) (*os.File, error) {
 	p, err := s.derivedPath(sha, variant)
@@ -394,6 +406,37 @@ func (s *Store) quarantineOne(p, sha, to string, referenced func(string) (bool, 
 	slog.Info("moved unreferenced file to orphans", "sha", sha, "to", to)
 	now := time.Now()
 	return true, os.Chtimes(to, now, now)
+}
+
+// Reinstate moves a file that was set aside at from back to where the blob sha
+// lives, and reports whether it did. Where the blob is already there, whole,
+// the set-aside copy is removed.
+func (s *Store) Reinstate(from, sha string) (bool, error) {
+	to, err := s.Path(sha)
+	if err != nil {
+		return false, err
+	}
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
+	have, err := os.Lstat(to)
+	switch {
+	case err == nil:
+		old, err := os.Lstat(from)
+		if err != nil || !have.Mode().IsRegular() || have.Size() != old.Size() {
+			return false, err
+		}
+		return false, os.Remove(from)
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return false, err
+	}
+	err = s.rename(from, to)
+	if errors.Is(err, syscall.EXDEV) {
+		err = copyThenRemove(from, to)
+	}
+	return err == nil, err
 }
 
 // copyThenRemove moves a file across devices: the copy is synced under a

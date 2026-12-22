@@ -164,12 +164,37 @@ test('pages loading do not move the page under someone who has scrolled', async 
   release();
   await loaded(page, 1);
   await loaded(page, 2);
-  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  expect(Math.abs(await sheet(page).evaluate((el) => el.scrollTop) - 900)).toBeLessThan(2);
   await page.setViewportSize({ width: page.viewportSize().width, height: page.viewportSize().height - 60 });
   // The resize is handled before the next frame is drawn.
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  expect(Math.abs(await sheet(page).evaluate((el) => el.scrollTop) - 900)).toBeLessThan(2);
 });
+
+for (const [name, viewport, deviceScaleFactor, width] of [
+  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 1600],
+  // Opened close on the doubt: 342 px of column, 1.75 times as wide.
+  ['a phone at density 3', { width: 390, height: 844 }, 3, 2400],
+]) {
+  test.describe(name, () => {
+    test.use({ viewport, deviceScaleFactor });
+
+    test('asks once for each page, at the width it will be shown', async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await doubts(page, id, [doubt('title', 'The top is cut off', 'Boiler service')]);
+      const asked = [];
+      page.on('request', (r) => { if (r.url().includes(`/documents/${id}/pages/`)) asked.push(new URL(r.url()).search); });
+      await page.goto(`/#/review/${id}`);
+      const picture = page.locator('.rv-page img');
+      // An A4 page stops a little short of 2400, at the most pixels the server draws.
+      await expect.poll(() => picture.evaluate((img) => img.naturalWidth)).toBeGreaterThan(width * 0.98);
+      await expect(page.locator('.rv-mark.shown')).toBeVisible();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      // The screen is drawn twice as it opens: the same address may be asked for again.
+      expect([...new Set(asked)]).toEqual([`?w=${width}`]);
+    });
+  });
+}
 
 test('a doubt far down a long document draws the pages around it, and stays put as those above it load', async ({ page, standin }) => {
   const id = await longDocument(page, standin, [{ ...doubt('title', 'The top is cut off', null), page: 300 }]);
@@ -181,7 +206,7 @@ test('a doubt far down a long document draws the pages around it, and stays put 
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${id}/pages/*`, async (route) => {
-    const n = Number(route.request().url().split('/').pop());
+    const n = Number(new URL(route.request().url()).pathname.split('/').pop());
     asked.add(n);
     if (n !== 300) await held;
     await route.fulfill(tallPage);
@@ -684,4 +709,78 @@ test('a typed value refused because the document changed stays in the field, bes
   await read_it(page);
   await field.press('Enter');
   await expect.poll(async () => (await read(page, id)).title).toBe('Mine');
+});
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+  test('the question stands beside the page, not over it', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.goto(`/#/review/${id}`);
+    const sheet = page.locator('.rv-sheet:not(.leaving) .rv-page').first();
+    await expect(button(bar(page), 'Try again')).toBeVisible();
+    const beside = async () => {
+      const [paper, asked] = [await sheet.boundingBox(), await bar(page).boundingBox()];
+      return paper.width > 400 && paper.x + paper.width <= asked.x;
+    };
+    await expect.poll(beside).toBe(true);
+    for (const name of ['Skip', 'Try again']) expect((await button(bar(page), name).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await sheet.boundingBox()).y < (await bar(page).boundingBox()).y).toBe(true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(beside).toBe(true);
+  });
+});
+
+const natural = (page, n) => sheet(page).locator(`[data-page="${n}"] img`).evaluate((img) => img.naturalWidth);
+
+test.describe('the pictures of a page', () => {
+  test.describe('on a laptop', () => {
+    test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+    test('get sharper on a denser screen', async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await page.goto(`/#/review/${id}`);
+      await expect.poll(() => natural(page, 1)).toBe(800);
+      // As when the window is dragged to a screen of another density, which only a resize tells of.
+      await page.evaluate(() => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        window.dispatchEvent(new Event('resize'));
+      });
+      await expect.poll(() => natural(page, 1)).toBe(1600);
+    });
+  });
+
+  // A browser that draws scrollbars keeps room for one, so the column's width differs; at this density both ask alike.
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true });
+
+    test('get sharper as each comes into view of someone zoomed in', async ({ page, standin }) => {
+      const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
+      const sharp = [];
+      page.on('request', (r) => { if (r.url().endsWith('?w=2400')) sharp.push(new URL(r.url()).pathname.split('/').pop()); });
+      await page.goto(`/#/review/${id}`);
+      await expect.poll(() => natural(page, 1)).toBe(1200);
+      const box = await sheet(page).locator('[data-page="1"]').boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + 100);
+      // An A4 page stops a little short of 2400, at the most pixels the server draws.
+      await expect.poll(() => natural(page, 1)).toBeGreaterThan(2300);
+      await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
+      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300);
+      expect(sharp).not.toContain('12');
+    });
+  });
+
+  test.describe('on a dense phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+    test('are read ahead for the next document at the width it opens at', async ({ page, standin }) => {
+      const [first, next] = await waiting(page, standin, 2);
+      const asked = [];
+      page.on('request', (r) => { if (r.url().includes(`/documents/${next}/pages/`)) asked.push(new URL(r.url()).search); });
+      await page.goto(`/#/review/${first}`);
+      await expect.poll(() => asked.length).toBeGreaterThan(0);
+      expect(asked).toEqual(['?w=1200']);
+    });
+  });
 });

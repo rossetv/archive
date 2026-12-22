@@ -69,6 +69,13 @@ func addDoc(t *testing.T, e env, id int64, blob string, trashedAt any, viaClaude
 		VALUES (?, 1, 1, ?, 'upload', 0, 0, ?, ?)`, id, blob, trashedAt, viaClaude)
 }
 
+// deleted makes sha the file of a document that was since deleted for good.
+func deleted(t *testing.T, e env, sha string) {
+	t.Helper()
+	addDoc(t, e, 999, sha, nil, 0)
+	exec(t, e.DB, `DELETE FROM documents WHERE id = 999`)
+}
+
 func stepErr(r Result, name string) string {
 	for _, s := range r.Steps {
 		if s.Name == name {
@@ -184,6 +191,7 @@ func TestOrphanSweepMovesOrphansAndKeepsReferencedBlobs(t *testing.T) {
 	if err := os.Chtimes(derived, old, old); err != nil {
 		t.Fatal(err)
 	}
+	deleted(t, e, orphanSHA)
 	addDoc(t, e, 1, docSHA, nil, 0)
 	exec(t, e.DB, `INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('a@example.com', 0, ?, 1, ?)`,
 		heldSHA, noon.Add(time.Hour).Unix())
@@ -219,6 +227,8 @@ func TestQuarantinedFilesAreDeletedOnlyAfterThirtyDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale, recent := filepath.Join(dir, sha('a')), filepath.Join(dir, sha('b'))
+	deleted(t, e, sha('a'))
+	deleted(t, e, sha('b'))
 	for p, age := range map[string]time.Duration{stale: OrphanRetention + time.Hour, recent: OrphanRetention - time.Hour} {
 		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -241,6 +251,7 @@ func TestMovedOrphanStartsItsThirtyDaysWhenMoved(t *testing.T) {
 	ctx := context.Background()
 	// Older than the retention on disk, yet it must survive the run that moves it.
 	p, h := putOld(t, e, "old orphan", noon.Add(-OrphanRetention-24*time.Hour))
+	deleted(t, e, h)
 	if _, err := e.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}

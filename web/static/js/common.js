@@ -96,6 +96,14 @@ addEventListener('online', () => {
   for (const el of document.querySelectorAll('.thumb[data-lost]')) showFirstPage(el, { id: el.dataset.lost });
 });
 
+// The document page's code, fetched while nothing else is going on, so that the first one opened is quick.
+// No window where a check loads the modules without a page.
+if (typeof window !== 'undefined' && !navigator.connection?.saveData) {
+  const idle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1000));
+  // A failure is the router's to say, once someone opens a document.
+  idle(() => import('./document.js').catch(() => {}));
+}
+
 // The address of a first page already loaded here, to stand in for it at no cost.
 export const loadedThumb = (id) => [`/api/documents/${id}/thumb?w=240`, `/api/documents/${id}/thumb`].findLast((src) => shown.has(src));
 

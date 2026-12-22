@@ -23,7 +23,8 @@ export function reader() {
   st.sheet = frame;
   // What was on screen before goes back at once; otherwise the sheet's width is asked for once it has one.
   if (st.img?.getAttribute('src').startsWith(pageSrc(d.id, first, ''))) show(frame, box, first);
-  new ResizeObserver(() => fit(frame, box)).observe(box);
+  // A frame later: a picture put in at once would resize the box within its own observer, which WebKit reports.
+  new ResizeObserver(() => requestAnimationFrame(() => fit(frame, box))).observe(box);
   const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: st.img, onClose: turn });
   frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('expand')));
   box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });

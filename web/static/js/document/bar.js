@@ -3,7 +3,6 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
-import { replace } from '../router.js';
 import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
@@ -89,6 +88,7 @@ async function walk(by, button) {
   const here = place();
   if (!here || mine.walking) return;
   mine.walking = true;
+  mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
   const { api } = mine.ctx;
   let { list } = here;
   let to = here.at + by;
@@ -123,7 +123,8 @@ async function stepTo(id, button) {
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
   pressed = { id, button };
-  replace(hash);
+  // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
+  history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
 }
 

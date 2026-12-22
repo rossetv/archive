@@ -47,16 +47,107 @@ test('the page left stays, out of reach, until the next one draws', async ({ pag
   await expect(old).toHaveCount(0);
 });
 
-test('a page that draws nothing does not keep the old one up', async ({ page, standin }) => {
+test('a page slow to draw keeps the old one, under a spinner', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
   const row = page.locator('.entry', { hasText: title });
   await expect(row).toBeVisible();
   const release = await holdDocument(page, id);
+  await stopClock(page);
   await open(page, row);
+  // Only once the move has begun is there a timer for the clock to run.
   await expect(page.locator('.leaving-page')).toHaveCount(1);
-  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await page.clock.runFor(2000);
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  await expect(page.locator('.leaving-page')).toHaveCount(1);
   release();
+  await expect(page.locator('.doc-side')).toBeVisible();
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
+});
+
+test('the old page stays under the new one until that has faded in', async ({ page, standin }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto('/#/library');
+  const row = page.locator('.entry', { hasText: title });
+  await expect(row).toBeVisible();
+  // How far in the new page was as the old one went.
+  await page.evaluate(() => new MutationObserver((changes, watch) => {
+    if (!changes.some((c) => [...c.removedNodes].some((n) => n.classList?.contains('leaving-page')))) return;
+    window.under = getComputedStyle(document.getElementById('page')).opacity;
+    watch.disconnect();
+  }).observe(document.getElementById('app'), { childList: true }));
+  await open(page, row);
+  await expect.poll(() => page.evaluate(() => window.under)).toBe('1');
+});
+
+test('stepping to the next document answers at once and keeps this one until that draws', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.locator('#results .entry').nth(1).press('Enter');
+  const bar = page.getByRole('toolbar', { name: 'Document' });
+  const next = bar.getByRole('button', { name: 'Next document' });
+  await expect(next).toBeVisible();
+  await expect(page.locator('.doc-side')).toBeVisible();
+  // The first read of the next one asks whether it is still there, the second draws it.
+  const gates = [];
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    await new Promise((resolve) => { gates.push(resolve); });
+    await route.continue();
+  });
+  await next.click();
+  await expect(next).toHaveAttribute('aria-busy', 'true');
+  await expect.poll(() => gates.length).toBe(1);
+  gates[0]();
+  await expect.poll(() => gates.length).toBe(2);
+  await expect(page.locator('.leaving-page .doc-side')).toBeVisible();
+  await expect(page.locator('.leaving-bar .bar')).toBeVisible();
+  gates[1]();
+  await expect(page.locator('.leaving-page, .leaving-bar')).toHaveCount(0);
+  await expect(next).toBeVisible();
+});
+
+test('a heading only screen readers hear does not count as the new page', async ({ page }) => {
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/documents?status=needs&sort=added**', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.evaluate(() => { location.hash = '#/review'; });
+  await expect(page.locator('#page .rv')).toBeAttached();
+  await expect(page.locator('.leaving-page')).toHaveCount(1);
+  release();
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
+});
+
+test('the deeper ground under the frame is only for the Library’s month headings', async ({ page }) => {
+  const ground = () => page.locator('.fade-top').first().evaluate((el) => getComputedStyle(el, '::after').opacity);
+  await page.goto('/#/library');
+  await expect(page.locator('.group-h').first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 300));
+  await expect.poll(ground).toBe('1');
+  await page.goto('/#/settings/account');
+  await expect(page.locator('.sgroup-h').first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 300));
+  await expect(page.locator('html')).toHaveClass(/scrolled/);
+  await expect.poll(ground).toBe('0');
+});
+
+const fetched = (page) => page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/js/document.js')));
+const idle = (page) => page.evaluate(() => new Promise((done) => (window.requestIdleCallback ? requestIdleCallback(done) : setTimeout(done, 1500))));
+
+test('the document page’s code is fetched before anyone opens one', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect.poll(() => fetched(page)).toBe(true);
+});
+
+test('it is left alone when the browser asks to save data', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  await page.goto('/#/library');
+  await expect(page.locator('.entry').first()).toBeVisible();
+  await idle(page);
+  expect(await fetched(page)).toBe(false);
 });
 
 test('going back while the next page waits shows the page again', async ({ page, standin }) => {

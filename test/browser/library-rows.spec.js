@@ -5,6 +5,8 @@ let docs;
 test.beforeEach(async ({ page }) => {
   docs = (await (await page.request.get('/api/documents?limit=60')).json()).documents;
   await page.goto('/#/library');
+  // WebKit logs an error for a page left while its scripts load, and several tests here leave it at once.
+  await expect(page.locator('#results .entry').first()).toBeVisible();
 });
 
 const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
@@ -35,8 +37,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 // Routes the thumbnail address before the Library first asks, and returns the requests made to it.
 async function serveThumbs(page, reply) {
   const asked = [];
+  // Left first, so that the drawn list cannot ask once more after the route is in place.
+  await page.goto('about:blank');
   await page.route(thumbs, (route) => { asked.push(route.request().url()); return route.fulfill(reply); });
-  await page.reload();
+  await page.goto('/#/library');
   return asked;
 }
 

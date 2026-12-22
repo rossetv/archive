@@ -334,7 +334,7 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 .entry .meta > span:not(:first-child, .coll), .entry .meta > .sep { flex-shrink: 0; }
 .entry .match { margin-top: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); }
 .entry .match b { font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); font-size: var(--font-size-caption); margin-right: var(--space-4); }
-mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }
+mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }
 .entry .ttl mark { background-color: var(--colour-accent-wash-strong); }
 .entry .side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-4); }
 .entry .date { min-width: var(--space-64); font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

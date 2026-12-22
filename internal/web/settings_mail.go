@@ -91,13 +91,18 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 	return out, rows.Err()
 }
 
-// mailMessage is the inbox's status as p may read it: how many emails are stuck
-// is only for someone who sees every document.
+// mailMessage is the inbox's status as p may read it: whoever does not see every
+// document gets the mailbox's fault or words that count nothing.
 func mailMessage(p authz.Principal, st mail.Status) string {
-	if !seesEverything(p) && st.Failing > 0 && st.Message == mail.RetryingMessage(st.Failing) {
+	switch {
+	case seesEverything(p):
+		return st.Message
+	case st.Fault != "":
+		return st.Fault
+	case st.State == "error":
 		return "Some email couldn't be filed and will be tried again"
 	}
-	return st.Message
+	return ""
 }
 
 func (s *settingsAPI) getMail(w http.ResponseWriter, r *http.Request) {

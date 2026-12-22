@@ -99,9 +99,11 @@ type Service struct {
 // Status is the mailbox state shown in settings. State is "ok", "error" or
 // "unconfigured".
 type Status struct {
-	State         string
-	Message       string
-	CheckedAt     time.Time
+	State     string
+	Message   string
+	CheckedAt time.Time
+	// Fault is what is wrong with the mailbox itself; unlike Message it counts no mail.
+	Fault         string
 	MessagesToday int
 	// ChecksBegun and ChecksDone number the latest check to begin and to finish;
 	// Read counts the messages the finished one handled.
@@ -185,6 +187,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	progress := s.progress
 	st.ChecksBegun, st.ChecksDone, st.Read = s.begun, s.done, s.came
 	s.stateMu.Unlock()
+	st.Fault = st.Message
 	switch {
 	case cfg.Host == "":
 		st.State = "unconfigured"
@@ -201,7 +204,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}
 	if st.Failing > 0 && st.State == "ok" {
 		st.State = "error"
-		st.Message = RetryingMessage(st.Failing)
+		st.Message = retryingMessage(st.Failing)
 	}
 	day := s.Now().UTC().Truncate(24 * time.Hour).Unix()
 	if err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM mail_seen WHERE at >= ?`, day).Scan(&st.MessagesToday); err != nil {
@@ -214,8 +217,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	return st, err
 }
 
-// RetryingMessage is the status message while n emails wait to be filed again.
-func RetryingMessage(n int) string {
+func retryingMessage(n int) string {
 	if n == 1 {
 		return "1 email couldn't be filed and will be tried again"
 	}

@@ -1072,8 +1072,13 @@ func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
 		}
 		if ran {
 			out.Ran, out.OK, out.At = true, res.OK, res.At.UTC().Format(time.RFC3339)
+			me, _ := PrincipalFrom(r.Context())
 			for _, st := range res.Steps {
-				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: st.Detail, Error: st.Error})
+				detail := st.Detail
+				if !seesEverything(me) {
+					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "held mail ") }), ", ")
+				}
+				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: detail, Error: st.Error})
 			}
 		}
 	}

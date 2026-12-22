@@ -13,9 +13,15 @@ const (
 	// MaxImagePixels caps decoded image size (width x height); a decoded image
 	// costs about 4 bytes a pixel, which must fit the container's memory.
 	MaxImagePixels = 25_000_000
+	// MaxBaselineJPEGPixels is the cap for a baseline JPEG, which decodes to at
+	// most 3 bytes a pixel with no working buffers beside it.
+	MaxBaselineJPEGPixels = 50_000_000
 	// PageRenderLongSide is the long side in pixels of a rendered page image:
 	// legible for OCR while keeping provider payloads small.
 	PageRenderLongSide = 1600
+	// MaxPageSlices caps the pieces a tall page is cut into for reading, so one
+	// page cannot cost unbounded AI calls.
+	MaxPageSlices = 12
 	// OCRPagesPerCall is how many page images go into one OCR request.
 	OCRPagesPerCall = 4
 	// OCRBytesPerCall caps the image bytes in one OCR request, under provider

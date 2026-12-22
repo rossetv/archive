@@ -373,7 +373,7 @@ async function account(c, ctx) {
   }
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions));
   const t = ctx.theme();
-  c.append(sgroup('Appearance', '', srow('Theme', seg([['dark', 'Dark'], ['light', 'Light']], t, 'Theme', (v) => ctx.setTheme(v)))));
+  c.append(sgroup('Appearance', '', srow('Theme', seg([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], t, 'Theme', (v) => ctx.setTheme(v)))));
   if (own) {
     c.append(h('div', { class: 'after' }, h('button', {
       type: 'button', class: 'btn',

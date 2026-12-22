@@ -59,3 +59,9 @@ test('a change of theme is made at once, with no colour easing behind it', async
   await page.evaluate(() => window.archiveTheme.set('dark'));
   expect(await eased()).toBe(0);
 });
+
+test('the account page shows System as chosen', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('archive-theme', 'system'));
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+});

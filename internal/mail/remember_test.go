@@ -152,3 +152,25 @@ func TestDroppedHeldMailMovedBackToTheInboxIsHeldAgain(t *testing.T) {
 		t.Fatalf("held = %d", n)
 	}
 }
+
+func TestHeldMailNotHeldAgainIsListedOnce(t *testing.T) {
+	e := newEnv(t)
+	e.folders("INBOX", "")
+	raw := msg("stranger@example.net", acceptAddr, "s1@example.net", goodAuth, pdfAtt("a.pdf", "a"))
+	held := e.holdAll(raw)
+	e.pointAt("other", serve(t, "other", nil, raw))
+	e.poll()
+	if got := e.skipped(); len(got) != 0 {
+		t.Fatalf("listed while still held: %+v", got)
+	}
+	if err := e.svc.DropHeld(context.Background(), held[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"third", "fourth"} {
+		e.pointAt(user, serve(t, user, nil, raw))
+		e.poll()
+	}
+	if got := e.skipped(); len(got) != 1 || got[0].Outcome != "Held before, so not held again" || got[0].From != "stranger@example.net" {
+		t.Fatalf("listed = %+v", got)
+	}
+}

@@ -78,16 +78,16 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 	}
 	outcome := "held"
 	now := s.Now()
+	var present, before bool
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var n int
-		var met bool
-		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(blob_sha256 = ?1), 0)
-			OR EXISTS (SELECT 1 FROM mail_seen WHERE sha256 = ?1 AND outcome = 'held' AND NOT (mailbox = ?2 AND uidvalidity = ?3))
-			FROM held_mail`, sha, box, uv).Scan(&n, &met); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(blob_sha256 = ?1), 0),
+			EXISTS (SELECT 1 FROM mail_seen WHERE sha256 = ?1 AND outcome = 'held' AND NOT (mailbox = ?2 AND uidvalidity = ?3))
+			FROM held_mail`, sha, box, uv).Scan(&n, &present, &before); err != nil {
 			return err
 		}
 		switch {
-		case met:
+		case present || before:
 		case n >= limits.HeldMailMaxCount:
 			outcome = "dropped: held mail is full"
 		default:
@@ -99,6 +99,10 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ?, sha256 = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ?`, outcome, sha, box, uv, uid)
 		return err
 	})
+	if err == nil && before && !present {
+		// It is moved away with nothing held, so say where it went.
+		s.noteSkipped(ctx, "held-before/"+sha, e.Header, "Held before, so not held again")
+	}
 	return outcome, err
 }
 

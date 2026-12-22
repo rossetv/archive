@@ -12,7 +12,10 @@ import (
 
 func TestAKeyThatTestsGoodRestartsStoppedDocumentsButNotTheCreditWarning(t *testing.T) {
 	e := newSettingsEnv(t)
-	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-bad"}`)
+	// A key that stopped working since it was saved.
+	if err := e.deps.Secrets.Set(t.Context(), providers["openai"].secret, providers["openai"].host, badKey); err != nil {
+		t.Fatal(err)
+	}
 	e.restarts = 0
 	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
 	if e.restarts != 0 {

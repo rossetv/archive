@@ -90,19 +90,19 @@ func checkStep(st api.AIStep) (settings.AIChoice, error) {
 	return settings.AIChoice{Provider: st.Provider, Model: m}, nil
 }
 
-// refusedKey stops a key the provider refuses from replacing a saved one. A
-// provider that cannot be asked does not stop it.
+// refusedKey stops a key the provider refuses from being saved. A provider that
+// cannot be asked does not stop it.
 func (s *settingsAPI) refusedKey(ctx context.Context, u api.SecretUpdate, p provider) error {
 	if !u.Present || u.Value == nil {
 		return nil
 	}
-	st, err := s.Secrets.Status(ctx, p.secret)
-	if err != nil || !st.Set {
-		return err
-	}
 	var ae *ai.Error
 	if err := s.newClient(p, strings.TrimSpace(*u.Value)).CheckKey(ctx); errors.As(err, &ae) && ae.Kind == ai.Auth {
-		return settingsBad(ae.Message + ". The saved key is unchanged.")
+		why := ae.Message
+		if ae.Fault == health.FaultKey {
+			why = p.id.Name() + " refused the key; check that all of it was copied."
+		}
+		return settingsBad(why + " Nothing was changed.")
 	}
 	return nil
 }

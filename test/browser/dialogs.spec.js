@@ -8,14 +8,16 @@ const dialog = (page) => page.getByRole('dialog');
 const open = (page, kind) => page.evaluate(async (kind) => {
   const { sheet } = await window.appModule('sheet.js');
   const { h } = await window.appModule('dom.js');
-  window.ran = 0;
+  window.ran = window.removed = 0;
   let handle;
   const foot = h('div', { class: 'panel-foot' },
+    kind === 'edit' && h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => { window.removed++; } }, 'Remove'),
     h('button', { type: 'button', class: 'btn', onclick: () => handle.close() }, 'Cancel'),
     h('button', { type: 'button', class: ['btn', kind === 'danger' ? 'danger' : 'primary'], onclick: () => { window.ran++; } }, 'Do it'));
   handle = sheet(h('div', null,
     h('div', { class: 'panel-head' }, h('h2', null, kind)),
-    h('div', { class: 'panel-body' }, kind === 'form' && h('input', { class: 'field', 'aria-label': 'Name' })),
+    h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' }),
+      kind === 'long' && Array.from({ length: 12 }, () => h('input', { class: 'field' }))),
     foot), { label: kind });
 }, kind);
 
@@ -40,6 +42,16 @@ test('Back on a phone closes a menu or a dialog, and leaves no dead step behind'
   await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
   await back(page);
   await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('Back closes a dialog on a phone turned on its side', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await open(page, 'form');
+  await back(page);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library$/);
 });
 
 test('after a reload with a dialog open, one Back goes to the page before', async ({ page, isMobile }) => {
@@ -206,4 +218,88 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await touch(page);
   await quiet(page);
   expect(finished).toBe(0);
+});
+
+test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError }) => {
+  await visit(page, 'library');
+  await page.context().clearCookies();
+  expectError(401, '/api/activity');
+  await ask(page, '/api/activity');
+  const button = page.locator('dialog.reauth').getByRole('button', { name: 'Leave this page' });
+  await expect(button).toBeVisible();
+  const opacity = await button.evaluate((b) => {
+    const box = b.closest('dialog');
+    for (const a of box.getAnimations()) a.finish();
+    b.click();
+    return Number(getComputedStyle(box).opacity);
+  });
+  expect(opacity).toBe(1);
+});
+
+test('Enter in a field presses the main button, not a destructive one beside it', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'edit');
+  await dialog(page).getByLabel('Name').press('Enter');
+  expect(await page.evaluate(() => [window.ran, window.removed])).toEqual([1, 0]);
+});
+
+test('a dialog waiting behind a menu is there after the menu has led elsewhere', async ({ page }) => {
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.evaluate(async () => {
+    const { sheet } = await window.appModule('sheet.js');
+    sheet(document.createElement('p'), { label: 'Report', queue: true });
+  });
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Report' })).toBeFocused();
+});
+
+test('a dialog closed while it is still arriving leaves from where it is', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'form');
+  const jump = await page.locator('.panel').evaluate(async (panel) => {
+    for (const a of panel.getAnimations()) { a.pause(); a.currentTime = 20; }
+    const before = panel.getBoundingClientRect().top;
+    (await window.appModule('sheet.js')).closeSheet();
+    return before - panel.getBoundingClientRect().top;
+  });
+  expect(jump).toBeLessThan(1);
+});
+
+test('a click beside a menu on a scrolled page reaches only the menu’s backdrop', async ({ page }) => {
+  await visit(page, 'library');
+  await page.evaluate(() => {
+    document.getElementById('page').append(Object.assign(document.createElement('div'), { style: 'height: 3000px' }));
+    scrollTo(0, 1000);
+  });
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  expect(await page.evaluate(() => document.elementFromPoint(20, innerHeight / 3).classList.contains('menu-layer'))).toBe(true);
+});
+
+test('turning a phone with a menu open keeps the menu on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+});
+
+test('every field of a dialog on a short screen can be scrolled clear of its buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await open(page, 'long');
+  const hidden = await page.locator('.panel input').evaluateAll((fields) => fields.filter((f) => {
+    f.scrollIntoView({ block: 'nearest' });
+    const r = f.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.bottom - 2) !== f;
+  }).length);
+  expect(hidden).toBe(0);
+});
+
+test('Sign out shows in the account menu on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
 });

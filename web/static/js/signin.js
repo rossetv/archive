@@ -1,9 +1,10 @@
 // Sign-in: a passkey, or email and password followed by a 6-digit code. The same pieces ask again, over the
-// page, when a session ends.
+// page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
 import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, session, takeReturn } from './api.js';
-import { loadStyles } from './shell.js';
+import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
+import { leave } from './sheet.js';
 import { lock } from './steps.js';
 
 // The ticket from the password step lives only in memory, for the code step that follows.
@@ -27,7 +28,15 @@ function nextParam() {
 }
 
 // Goes where sign-in was asked from: the ?next= page, else the page that was open, else the library.
-async function onward(ctx) {
+export async function onward(ctx) {
+  const me = ctx.me();
+  // Signed in but with no way back in: finishing that comes before anywhere else.
+  if (me?.needs_method && !me.recovery) return ctx.navigate('#/setup');
+  // A recovery session may only fix sign-in: going on to ?next= would come straight back here, over and over.
+  if (me?.recovery) {
+    session.drop('archive-next');
+    return ctx.navigate('#/settings/account');
+  }
   const wanted = session.get('archive-next');
   session.drop('archive-next');
   if (wanted) {
@@ -46,10 +55,10 @@ async function finish(ctx) {
 }
 
 // Which methods the admin left on; if the call fails, offer both and let the server refuse.
-async function methods() {
+export async function methods() {
   try {
-    const { passkeys, password_code: passwordCode } = await api.get('/api/login/next');
-    return { passkeys, passwordCode };
+    const { mode, passkeys, password_code: passwordCode, gateway_email: stranger } = await api.get('/api/login/next');
+    return { mode, passkeys, passwordCode, stranger };
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
@@ -66,7 +75,8 @@ function passkeyParts(done) {
         const begin = await api.post('/api/login/passkey/begin');
         const credential = await passkey(begin.options);
         // Left, or moved on, while the passkey was being checked.
-        if (!button.isConnected) return;
+        // A panel on its way out is still in the page, but inert.
+        if (!button.isConnected || button.closest('[inert]')) return;
         await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
         await done();
       } catch (e) {
@@ -145,6 +155,28 @@ function codeForm({ back, onDone }) {
   return form;
 }
 
+function gateway(root, stranger) {
+  if (stranger) {
+    const out = h('a', { class: 'btn primary large wide', href: GATEWAY_SIGN_OUT }, 'Sign out of the gateway');
+    root.append(
+      h('p', { class: 'eyebrow' }, 'Signed in at the gateway'),
+      h('h1', { class: 'entry-title' }, 'You’re not a user here'),
+      h('p', { class: 'lede' }, 'The gateway let you in as ', h('strong', null, stranger), ', but that address can’t use this Archive.'),
+      h('div', { class: 'entry-form' }, out,
+        h('p', { class: 'hint centred' }, 'Ask whoever looks after this Archive to add you, or sign out and use another address.')));
+    out.focus();
+    return;
+  }
+  const again = h('button', { type: 'button', class: 'btn primary large wide', onclick: () => location.reload() }, 'Reload');
+  root.append(
+    h('p', { class: 'eyebrow' }, 'Sign-in gateway'),
+    h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
+    h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
+    h('div', { class: 'entry-form' }, again,
+      h('p', { class: 'hint centred' }, 'Locked out? The recover command on the server gives a one-time link.')));
+  again.focus();
+}
+
 function start(root, ctx, on) {
   const options = [];
   if (on.passkeys) options.push(...passkeyParts(() => finish(ctx)));
@@ -189,9 +221,11 @@ export async function render(root, params, ctx) {
   const wanted = nextParam();
   if (wanted) session.set('archive-next', wanted);
   if (ctx.me()) return onward(ctx);
-  if (params.step === 'password') password(root, ctx);
+  const on = await methods();
+  if (on.mode === 'sso') gateway(root, on.stranger);
+  else if (params.step === 'password') password(root, ctx);
   else if (params.step === 'code') code(root, ctx);
-  else start(root, ctx, await methods());
+  else start(root, ctx, on);
 }
 
 /* ---------- over the page, when a session ends ---------- */
@@ -216,7 +250,12 @@ function overlay(title, text, build) {
       answered = true;
       removeEventListener('keydown', shut, true);
       box.close();
-      box.remove();
+      // Closed, the page is free at once; what leaves, as other dialogs do, is only the picture.
+      const layer = h('div', { class: 'sheet-layer' }, h('div', { class: 'scrim' }), box);
+      document.body.append(layer);
+      // Moving the panel started its arrival again.
+      for (const n of [layer.firstChild, box]) n.getAnimations().forEach((a) => a.finish());
+      leave(layer);
       // The button that was pressed may have been disabled while its request waited, and lost the focus.
       if (document.activeElement === document.body) {
         (opener && opener !== document.body && opener.isConnected ? opener : document.getElementById('page'))?.focus();
@@ -237,9 +276,8 @@ function overlay(title, text, build) {
 }
 
 // Resolves true once signed in again, false to leave for the sign-in page.
-export async function signInAgain(me) {
+export async function signInAgain(me, on) {
   await loadStyles('signin');
-  const on = await methods();
   forget();
   typed.email = me.user.email || '';
   const signedIn = await overlay('Sign in again', 'Your session has ended. Sign in and carry on where you were.', (body, answer) => {

@@ -186,6 +186,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,
+		Verifier:  verifier,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
 	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy,
 		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings}

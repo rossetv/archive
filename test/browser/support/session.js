@@ -55,4 +55,17 @@ const quiet = (page) => page.evaluate(async () => {
   await fetch('/healthz');
 });
 
-module.exports = { account, signIn, endsSession, signOutFromMenu, ask, slowPasskey, touch, quiet };
+module.exports = { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet };
+
+// The server's answer about who is signed in says a gateway does the signing in.
+async function behindAGateway(page) {
+  await page.route('**/api/me', async (route) => {
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), mode: 'sso' } });
+    } catch (e) {
+      // A page that has reloaded, or a test that has ended, no longer waits for this answer.
+      if (!/disposed|closed|Test ended/.test(e.message)) throw e;
+    }
+  });
+}

@@ -45,6 +45,8 @@ type AuthDeps struct {
 	SecLog *seclog.Log
 	// Passkeys serves the passkey and step-up routes.
 	Passkeys *passkey.Service
+	// Verifier checks gateway tokens; nil means none is trusted.
+	Verifier Verifier
 	// RateLimit wraps the sign-in routes so one address cannot flood them; nil means no limit.
 	RateLimit func(http.Handler) http.Handler
 	// Now is the clock; nil means time.Now.

@@ -11,7 +11,9 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // AuthArea registers sign-in, one-time links, enrolment, passkeys, step-up and
@@ -158,7 +160,9 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 // loginNext tells the sign-in page where to go afterwards (the next query
-// value when it is a path on this site, else "/") and which methods are on.
+// value when it is a path on this site, else "/"), the sign-in mode and which
+// methods are on. Behind a gateway, someone it lets in who cannot use Archive
+// is told the address they came with.
 func (d *AuthDeps) loginNext(w http.ResponseWriter, r *http.Request) {
 	next := SafeNext(r.URL.Query().Get("next"))
 	if next == "" {
@@ -169,7 +173,37 @@ func (d *AuthDeps) loginNext(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, map[string]any{"next": next, "passkeys": cfg.Passkeys, "password_code": cfg.PasswordCode})
+	out := map[string]any{"next": next, "mode": "own", "passkeys": cfg.Passkeys, "password_code": cfg.PasswordCode}
+	if cfg.Mode == settings.ModeCloudflare {
+		out["mode"] = "sso"
+		email, err := d.gatewayStranger(r, cfg)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		if email != "" {
+			out["gateway_email"] = email
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// gatewayStranger returns the address in this request's verified gateway token
+// when no enabled account has it, and "" otherwise.
+func (d *AuthDeps) gatewayStranger(r *http.Request, cfg settings.SignIn) (string, error) {
+	tok := cfaccess.TokenFrom(r)
+	if tok == "" || d.Verifier == nil {
+		return "", nil
+	}
+	claims, err := d.Verifier.Verify(r.Context(), tok, cfg.CFTeamDomain, cfg.WebAudience)
+	if err != nil {
+		return "", nil
+	}
+	u, err := d.Auth.GetUserByEmail(r.Context(), claims.Email)
+	if errors.Is(err, auth.ErrNotFound) || (err == nil && u.Disabled) {
+		return claims.Email, nil
+	}
+	return "", err
 }
 
 // useRecovery turns the one-time link printed by the recover command into a

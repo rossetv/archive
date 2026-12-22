@@ -37,6 +37,8 @@ export async function signin(c, ctx) {
     }
     if (signinDirty) {
       try { await api.put('/api/settings/signin', body()); } catch (e) { throw new Error(saved + e.message); }
+      // Signing out goes by who signs people in now; a refused read leaves what was known.
+      if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
     }
     reload(ctx);
   }, () => reload(ctx));

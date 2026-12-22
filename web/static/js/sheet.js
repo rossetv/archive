@@ -21,7 +21,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   let typed = false;
   // Nor must the second click of the double-click that opened it.
   const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.detail < 2 && !typed) close(); } });
-  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose };
+  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose, queue };
   function close() {
     if (box === top) { closeSheet(); return; }
     const i = waiting.indexOf(box);
@@ -48,6 +48,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
 
 function show(box) {
   box.opener = document.activeElement;
+  box.shownAt = location.href;
   top = box;
   document.body.appendChild(box.el);
   cover();
@@ -67,6 +68,12 @@ export function closeSheet() {
   closed();
 }
 
+// For a change of screen. A sheet that waited behind a menu may come up once the address has already
+// changed: it was not part of the screen being left.
+export function closeSheetOnMove() {
+  if (!(top?.queue && top.shownAt === location.href)) closeSheet();
+}
+
 // The first field; without one the main button, or the safe one where the main button destroys.
 function initialFocus(panel) {
   const field = panel.querySelector('input:not([type=hidden],[hidden],:disabled),select:not(:disabled),textarea:not(:disabled)');
@@ -78,7 +85,8 @@ function initialFocus(panel) {
 function onEnter(e, panel) {
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.defaultPrevented || e.target.form) return;
   if (!e.target.matches('input:not([type=checkbox],[type=radio],[type=file],[type=button],[type=submit])')) return;
-  const main = panel.querySelector('.panel-foot .btn:is(.primary,.danger)');
+  // A destructive button answers Enter only where there is no main one.
+  const main = panel.querySelector('.panel-foot .btn.primary') || panel.querySelector('.panel-foot .btn.danger');
   if (!main) return;
   e.preventDefault();
   main.click();
@@ -107,6 +115,12 @@ export function focusBack(el) {
 
 // Closed in every way that matters at once; only the picture stays while it animates out.
 export function leave(el, marker) {
+  // Closed while still arriving, the picture leaves from where it has got to.
+  for (const n of [el, ...el.children]) {
+    if (!n.getAnimations().length) continue;
+    const { transform, opacity } = getComputedStyle(n);
+    Object.assign(n.style, { transform, opacity });
+  }
   if (marker) el.classList.remove(marker);
   el.classList.add('leaving');
   el.inert = true;

@@ -82,7 +82,7 @@ func givePassword(t *testing.T, e *settingsEnv, user int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.f.Auth.ConfirmTOTP(ctx, user, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.f.Auth.ConfirmTOTP(ctx, user, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -263,6 +263,11 @@ func TestCheckingTheSavedGatewayStillChecksTheRequest(t *testing.T) {
 	// Saving what is already saved takes nothing away, so it still needs no token.
 	if code, out := e.call(rc, "", "PUT", "/api/settings/signin", same); code != 200 {
 		t.Errorf("saving: %d %s", code, out)
+	}
+	// A token on a change to the connector's audience is held to the saved values all the same.
+	other := token("alex@example.com", "other-aud")
+	if code, out := e.call(rc, other, "PUT", "/api/settings/signin", ssoBody(lockTeam, "web-aud", "mcp-aud")); code != 400 || !strings.Contains(out, "move to a new gateway application") {
+		t.Errorf("another application's token: %d %s", code, out)
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
@@ -57,8 +56,6 @@ type SettingsDeps struct {
 	OAuth  ClaudeClients
 	Log    *seclog.Log
 	Health *health.Registry
-	// Verifier checks Cloudflare Access tokens.
-	Verifier *cfaccess.Verifier
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
 	// Restart starts the documents the AI stopped again.
@@ -66,6 +63,8 @@ type SettingsDeps struct {
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time
+	// Verifier checks gateway tokens; nil means none is trusted.
+	Verifier Verifier
 }
 
 type settingsAPI struct{ SettingsDeps }

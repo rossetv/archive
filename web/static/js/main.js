@@ -1,6 +1,6 @@
 import { h } from './dom.js';
-import { api, ENTRY, onSignedOut, toSignIn } from './api.js';
-import { register, start, navigate, waiting } from './router.js';
+import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
+import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
 import { forgetPerson } from './upload.js';
 
@@ -53,7 +53,13 @@ onSignedOut(() => {
   if (!was) return null;
   return import('./signin.js').then(async (signin) => {
     if (was.mode === 'sso') return signin.offerReload();
-    if (!await signin.signInAgain(was)) {
+    // The gateway may have been switched on since this page asked who is signed in.
+    const on = await signin.methods();
+    if (on.mode === 'sso') {
+      setMode(on.mode);
+      return signin.offerReload();
+    }
+    if (!await signin.signInAgain(was, on)) {
       toSignIn(was.user.id);
       shell.setMe(null);
       return false;
@@ -136,7 +142,19 @@ function unavailable(problem, retry) {
       h('a', { class: 'btn', href: '#/library' }, 'Go to the library'))));
 }
 
+// The address that was opened, when setting up a way to sign in was put in its place.
+const OPENED = 'archive-opened';
+
 const allow = (next) => {
+  // Setup ends at the library, finished or put off: go on to what was opened instead.
+  if (next.hash === '#/library' && current()?.name === 'setup') {
+    const opened = session.get(OPENED);
+    session.drop(OPENED);
+    if (opened && opened !== next.hash) {
+      location.replace(opened);
+      return false;
+    }
+  }
   if (shell.me() || ENTRY.test('#/' + next.name)) return true;
   toSignIn();
   return false;
@@ -151,16 +169,22 @@ async function boot() {
   try {
     await loadMe();
   } catch {
+    spinner.remove();
     shell.setMe(null);
     frame.entryRoot.replaceChildren(cantReach(boot));
     return;
   } finally {
     settled = true;
-    spinner.remove();
   }
   await styled;
   frame.entryRoot.replaceChildren();
-  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable });
+  // With no way to sign in again, setting one up comes before the page that was asked for.
+  const who = shell.me();
+  if (who?.needs_method && !who.recovery && !ENTRY.test(location.hash)) {
+    session.set(OPENED, location.hash);
+    history.replaceState(null, '', '#/setup');
+  }
+  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable, spinner });
 }
 
 await boot();

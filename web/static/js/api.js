@@ -136,13 +136,13 @@ export const api = {
       if (onProgress && xhr.upload) {
         xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
       }
-      xhr.onerror = () => reject(new ApiError(0, 'The upload didn’t reach the archive. Try again.'));
+      xhr.onerror = () => reject(new ApiError(0, UNREACHABLE));
       const sentAt = signIns;
       xhr.onload = async () => {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch { /* empty or not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        let message = (data && data.error) || xhr.statusText || 'Upload failed';
+        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || xhr.statusText || 'Upload failed';
         if (xhr.status === 401) {
           try {
             if (!again && await resend(sentAt)) return resolve(this.upload(path, files, { signal, onProgress }, true));

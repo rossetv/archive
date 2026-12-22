@@ -36,6 +36,10 @@ const MAX_FILE = 100 * 1024 * 1024;
 // After these the next file would fail the same way, so the rest are not tried.
 const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
 
+// A file moved, changed or deleted after it was picked fails to send just as a lost connection does.
+const readable = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const UNREADABLE = 'Couldn’t be read: it was moved, changed or deleted. Pick it again.';
+
 // Goes up when the person leaves, so nothing started for them says or keeps anything afterwards.
 let era = 0;
 const running = new Map(); // abort controller to the rows it sends
@@ -49,14 +53,14 @@ const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 export const uploading = () => [...running.values()].flat().filter((r) => !r.sent && !r.reason).length;
 // How many files failed or were cancelled and would be lost with the page.
 export const unsent = () => kept.size + [...running.values()].flat().filter((r) => r.retry).length;
-const keep = (files) => files.forEach((f) => kept.add(f));
-const letGo = (files) => files.forEach((f) => kept.delete(f));
-
-function holdPage(change) {
+// Files on their way, or offered to be sent again, exist only in this page.
+function holdPage(change = 0) {
   sending += change;
-  if (sending) addEventListener('beforeunload', warnLeaving);
+  if (sending || kept.size) addEventListener('beforeunload', warnLeaving);
   else removeEventListener('beforeunload', warnLeaving);
 }
+const keep = (files) => { files.forEach((f) => kept.add(f)); holdPage(); };
+const letGo = (files) => { files.forEach((f) => kept.delete(f)); holdPage(); };
 
 // Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
 export function forgetPerson() {
@@ -125,9 +129,10 @@ function report(rows, user) {
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
 
 // Says what the new documents were filed as. A few requests with growing gaps, none while the tab is hidden;
-// whatever is still being read after that is left for the library to show.
+// those not seen filed by then are counted, and left for Activity to show.
 async function watch(ids, user, said) {
   const waiting = new Set(ids);
+  const reading = new Set();
   const done = [];
   for (const gap of GAPS) {
     await new Promise((resolve) => setTimeout(resolve, gap));
@@ -139,12 +144,24 @@ async function watch(ids, user, said) {
         ? [await api.get(`/api/documents/${[...waiting][0]}`)]
         : (await api.get('/api/documents?sort=added&limit=100')).documents;
     } catch { continue; }
-    for (const d of docs) if (d.status !== 'processing' && waiting.delete(d.id)) done.push(d);
+    for (const d of docs) {
+      if (d.status === 'processing') reading.add(d.id);
+      else if (waiting.delete(d.id)) done.push(d);
+    }
     if (!waiting.size) break;
   }
-  if (waiting.size || !done.length || who() !== user) return;
+  if (who() !== user) return;
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
+  const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;
+  if (waiting.size) {
+    // One beyond the newest listed, or out of this person's sight, may well have been filed.
+    const left = [...waiting].every((id) => reading.has(id)) ? 'still being read' : 'not confirmed yet';
+    const filed = done.length - needs.length;
+    const parts = [filed && `${filed} filed`, looks, `${waiting.size} ${done.length ? '' : waiting.size === 1 ? 'document ' : ''}${left}`];
+    toast(parts.filter(Boolean).join(', '), { action: { label: 'Activity', fn: () => navigate('#/activity') } });
+    return;
+  }
   if (done.length === 1) {
     const [d] = done;
     const title = d.title || d.file;
@@ -152,7 +169,7 @@ async function watch(ids, user, said) {
     return;
   }
   const text = needs.length
-    ? `${done.length - needs.length} filed, ${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`
+    ? `${done.length - needs.length} filed, ${looks}`
     : `${done.length} documents filed`;
   toast(text, {
     kind: needs.length ? '' : 'ok',
@@ -165,6 +182,12 @@ async function send(rows, signal, message) {
   const total = rows.reduce((n, r) => n + r.file.size, 0) || 1;
   let before = 0;
   for (const [i, row] of rows.entries()) {
+    if (!await readable(row.file)) {
+      row.reason = UNREADABLE;
+      before += row.file.size;
+      continue;
+    }
+    if (signal.aborted) return;
     try {
       const reply = await api.upload('/api/documents', [row.file], {
         signal,
@@ -179,9 +202,10 @@ async function send(rows, signal, message) {
       else Object.assign(row, { id: result.document_id, duplicate: Boolean(result.duplicate), sent: true });
     } catch (e) {
       if (e.name === 'AbortError') return;
-      Object.assign(row, { reason: e.message, retry: true });
-      if (stopsAll(e)) {
-        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${e.message}`, retry: true });
+      const gone = !e.status && !await readable(row.file);
+      Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+      if (!gone && stopsAll(e)) {
+        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
         return;
       }
     }
@@ -221,15 +245,17 @@ export async function uploadFiles(files, skipped = []) {
   // A plain message, which the one saying what was filed then takes the place of.
   let said;
   const all = rows.concat(skipped);
-  if (abort.signal.aborted) {
-    const rest = sendable.filter((r) => !r.sent && !r.reason).map((r) => r.file);
+  const unfinished = abort.signal.aborted ? sendable.filter((r) => !r.sent && !r.reason) : [];
+  if (abort.signal.aborted && !all.some((r) => r.reason)) {
+    const rest = unfinished.map((r) => r.file);
     keep(rest);
     toast(sent.length ? `Upload cancelled. ${sent.length} of ${files.length} files were sent` : 'Upload cancelled', {
       sticky: true, dismiss: () => letGo(rest),
       // A refusal is a bad message, which keeps this one and with it the files.
       action: { label: 'Retry', fn: () => { if (maySend(user)) { letGo(rest); uploadFiles(rest); } } },
     });
-  } else if (rows.some((r) => r.reason)) {
+  } else if (abort.signal.aborted || rows.some((r) => r.reason)) {
+    for (const r of unfinished) Object.assign(r, { reason: 'Not sent: the upload was cancelled', retry: true });
     report(all, user);
   } else if (all.length === 1 && sent.length) {
     const [r] = sent;

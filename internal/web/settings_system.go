@@ -121,7 +121,7 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 		return c, &apiErr{http.StatusForbidden, "only someone with every permission and every collection can change the sign-in mode, the gateway or the public address"}
 	}
 	if c.next.Mode == settings.ModeCloudflare {
-		return c, s.gatewayLockout(r, cur, c.next, checking)
+		return c, s.gatewayLockout(r, cur, c.next, checking, moved)
 	}
 	newPub := c.pub
 	if newPub == "" {
@@ -132,34 +132,44 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 
 // gatewayLockout refuses a gateway that would not let this very request back
 // in. The connector's audience is on no request from a browser, so it goes unchecked.
-// Saving the gateway as it already is takes nothing away, so only a check verifies that.
-func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn, checking bool) error {
+// Saving the gateway as it already is takes nothing away, so it needs no token; one that
+// is there is still held to it when the address or the connector's audience moves.
+func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn, checking, moved bool) error {
 	saved := cur.Mode == next.Mode && cur.CFTeamDomain == next.CFTeamDomain && cur.WebAudience == next.WebAudience
-	if saved && !checking {
+	tok := cfaccess.TokenFrom(r)
+	if saved && !checking && (tok == "" || !moved) {
 		return nil
 	}
 	ctx := r.Context()
-	tok := cfaccess.TokenFrom(r)
 	if tok == "" || s.Verifier == nil {
 		return settingsBad("this request did not come through the gateway, so these values can't be checked: open Archive through the gateway and save from there")
 	}
 	claims, err := s.Verifier.Verify(ctx, tok, next.CFTeamDomain, next.WebAudience)
 	if err != nil {
-		return settingsBad("the gateway's token does not match these values: " + strings.TrimPrefix(err.Error(), "cfaccess: "))
+		msg := "the gateway's sign-in on this request does not match these values: check the team domain and the web application's audience tag"
+		// Through the application in use, a request can never carry a new one's token.
+		if cur.Mode == settings.ModeCloudflare {
+			msg += ". To move to a new gateway application, put it in front of Archive, open Archive through it with the link “archive recover” prints on the server, and save there"
+		}
+		return settingsBad(msg)
 	}
+	refused := settingsBad("the gateway signed you in as " + claims.Email + ", an address that cannot manage everything here: at the gateway, use the email of an account with every permission and every collection")
 	u, err := s.Auth.GetUserByEmail(ctx, claims.Email)
 	if errors.Is(err, auth.ErrNotFound) {
-		return settingsBad("the gateway knows you as " + claims.Email + ", which is no user of Archive: add that person first")
+		return refused
 	}
 	if err != nil {
 		return err
 	}
 	p, err := s.Auth.PrincipalFor(ctx, u.ID)
-	if err != nil && !errors.Is(err, auth.ErrDisabled) {
+	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
+		return refused
+	}
+	if err != nil {
 		return err
 	}
-	if err != nil || !saved && !coversEverything(&p) {
-		return settingsBad("the gateway knows you as " + claims.Email + ", who does not have every permission and every collection here")
+	if (!saved || moved) && !coversEverything(&p) {
+		return refused
 	}
 	return nil
 }

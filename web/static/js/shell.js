@@ -3,10 +3,10 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
 import { navigate } from './router.js';
-import { reloadAt } from './steps.js';
+import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
-import { sheet, closeSheet } from './sheet.js';
-import { toast } from './toast.js';
+import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
+import { toast, host as messageHost } from './toast.js';
 import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
@@ -80,6 +80,9 @@ function askToStop(going, lost) {
   });
 }
 
+// The gateway's own sign-out; only there behind one.
+export const GATEWAY_SIGN_OUT = '/cdn-cgi/access/logout';
+
 // The message about a sign-out that failed: one at a time.
 let failure;
 
@@ -97,14 +100,19 @@ export async function signOut(then = '#/login') {
       return;
     }
   }
+  // The next person to sign in here does not carry on someone else's setup.
+  try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
   const gateway = state.me?.mode === 'sso';
   // Stops uploads, and with them their leave-page question.
   dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();
-  // Behind a gateway a fresh page is signed straight back in, past the sign-in page.
-  if (gateway) navigate(then);
-  else await reloadAt(then);
+  // Behind a gateway, ending only our session would sign the person straight back in.
+  if (gateway) {
+    // Back may bring this page out of the browser's cache, with what it showed.
+    addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+    await leaveFor(GATEWAY_SIGN_OUT);
+  } else await reloadAt(then);
 }
 
 function accountMenu(e) {
@@ -116,7 +124,7 @@ function accountMenu(e) {
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
     { sep: true },
     { title: 'Appearance' },
-    ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })),
+    { row: 'Appearance', items: [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })) },
     { sep: true },
     { label: 'Sign out', icon: 'sign-out', fn: () => signOut() },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));
@@ -169,6 +177,8 @@ function renderChrome() {
 }
 
 export function setActivityCount(n) {
+  // A redraw would take the focus from the navigation on every poll.
+  if (n === state.waiting) return;
   state.waiting = n;
   if (parts.nav) renderChrome();
 }
@@ -193,9 +203,9 @@ export function routeChanged(r) {
   document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
   if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
   closeMenu();
-  closeSheet();
+  closeSheetOnMove();
   renderChrome();
-  parts.page.focus({ preventScroll: true });
+  if (!document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 
@@ -222,6 +232,7 @@ export function mount(app) {
   parts.entryMain = h('main', { class: 'entry-col rise-in', tabindex: '-1' });
   parts.entry.append(parts.entryMain);
   app.append(parts.chrome, parts.page, parts.entry, parts.barHost);
+  messageHost();
   addEventListener('keydown', onKey);
   listenForUploads(() => state.route.name);
   loadStyles('shell');

@@ -60,8 +60,13 @@ func (d *AuthDeps) passkeyBegin(w http.ResponseWriter, r *http.Request) {
 	if id.Recovery {
 		link = "" // the link was used up when this session started
 	}
+	first, err := d.addingFirstWay(r.Context(), id, true)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
 	opts, ceremony, err := d.Passkeys.BeginRegistration(r.Context(), id.Principal.UserID,
-		passkey.Authorization{Fresh: id.Fresh, Recovery: id.Recovery, LinkToken: link, Grant: grant, Nonce: nonce})
+		passkey.Authorization{Fresh: id.Fresh || first, Recovery: id.Recovery, LinkToken: link, Grant: grant, Nonce: nonce})
 	if err != nil {
 		passkeyFail(w, err)
 		return

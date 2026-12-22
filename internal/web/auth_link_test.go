@@ -174,7 +174,7 @@ func TestASignedInAdminCannotSetUpACodeThroughSamsLink(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	ctx := context.Background()
 	secret, _, _ := e.Auth.BeginTOTP(ctx, e.Alex)
-	if err := e.Auth.ConfirmTOTP(ctx, e.Alex, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.Auth.ConfirmTOTP(ctx, e.Alex, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	link, err := e.Auth.IssueLink(ctx, auth.LinkPasskey, &e.Sam, nil, time.Hour)

@@ -19,6 +19,7 @@ const SORT_LABEL = { best: 'Best match', newest: 'Newest', oldest: 'Oldest', add
 const fmtN = (n) => Number(n || 0).toLocaleString('en-GB');
 const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MON3[m - 1]} ${y}`; };
 const pageOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const docsOf = (n) => `${fmtN(n)} ${n === 1 ? 'document' : 'documents'}`;
 const viaText = (v) => (!v ? '' : v.how === 'email' ? `Email from ${v.from}` : v.how === 'upload' ? `Uploaded by ${v.by}` : `Claude, for ${v.for}`);
 // Like append, but takes lists and skips the empty slots of a conditional.
 function put(el, ...kids) {
@@ -88,6 +89,7 @@ async function load({ more = false } = {}) {
       T.next = dr.next_cursor;
       T.facets = fr;
       T.arrivals = ar;
+      if (ar) ctx.setActivityCount(ar.activity_count);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
     }
@@ -320,7 +322,7 @@ function openFilters() {
       group('Tags', 'tag', list('tag').slice(0, 24)));
     put(foot, 
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => s.close() }, `Show ${fmtN(T.matches)} documents`));
+      h('button', { type: 'button', class: 'btn primary', onclick: () => s.close() }, `Show ${docsOf(T.matches)}`));
   };
   const s = ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot), { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
   T.onFilters = fill;
@@ -413,7 +415,7 @@ function drawMain() {
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
   const scope = ctx.me().all_collections === false ? ` · ${ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
-  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${fmtN(T.base)} documents` : `${fmtN(T.base)} documents`;
+  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${docsOf(T.base)}` : docsOf(T.base);
   const more = T.next && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
@@ -505,7 +507,7 @@ function drawBar() {
 
 function drawBarCount() {
   if (!T.input) return;
-  T.input.placeholder = `Search ${fmtN(T.base)} documents`;
+  T.input.placeholder = `Search ${docsOf(T.base)}`;
   T.clearQ.hidden = !S.q;
   T.hint.hidden = !!S.q;
   const n = filterCount();

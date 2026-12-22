@@ -34,3 +34,34 @@ test('a stylesheet that failed to load is asked for again', async ({ page, expec
   await expect.poll(rules).toBeGreaterThan(0);
   expect(asked).toBe(2);
 });
+
+test('the theme choice is told to the server, which renders pages that run no script', async ({ page, context }) => {
+  const cookie = async () => (await context.cookies()).find((c) => c.name === 'theme')?.value;
+  await page.goto('/#/library');
+  await expect.poll(cookie).toBe('dark');
+  await page.evaluate(() => window.archiveTheme.set('system'));
+  await expect.poll(cookie).toBe('system');
+});
+
+test('a change of theme is made at once, with no colour easing behind it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
+  await page.evaluate(() => window.archiveTheme.set('system'));
+  const eased = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.eased)))));
+  await page.evaluate(() => {
+    window.eased = 0;
+    addEventListener('transitionrun', () => { window.eased++; }, true);
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  expect(await eased()).toBe(0);
+  await page.evaluate(() => window.archiveTheme.set('dark'));
+  expect(await eased()).toBe(0);
+});
+
+test('the account page shows System as chosen', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('archive-theme', 'system'));
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+});

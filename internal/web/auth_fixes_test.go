@@ -249,7 +249,7 @@ func TestLostKeyFileAnswersLikeAnyFailedSignInAndTheUsersPageFlagsIt(t *testing.
 		t.Fatal(err)
 	}
 	secret, _, _ := e.Auth.BeginTOTP(ctx, uid)
-	if err := e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	listed := func() string {
@@ -370,7 +370,7 @@ func TestSignInRoutesAreRateLimitedAndAFloodOfFailuresIsOneEntry(t *testing.T) {
 	uid, _ := e.Auth.CreateUser(ctx, "jo@example.com", "Jo")
 	_ = e.Auth.SetPassword(ctx, uid, "correct horse battery")
 	secret, _, _ := e.Auth.BeginTOTP(ctx, uid)
-	_ = e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0))
+	_ = e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, "")
 	for range 40 {
 		first := e.do("POST", "/api/login/password", `{"email":"nobody@example.com","password":"whatever it is"}`)
 		var lr api.LoginResponse

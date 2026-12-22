@@ -1,6 +1,6 @@
 // Every step in the browser's history is taken here, so that a Back of our own never crosses a navigation.
 // An open menu or sheet on a phone, and a locked dialog, sit on an extra entry of the address beneath.
-const phone = matchMedia('(width < 700px)');
+const phone = matchMedia('(width < 700px), (pointer: coarse) and (height < 500px)');
 const LOST_MS = 1000; // only should a popstate never come
 
 let overlays = { open: () => false, back: () => {} };
@@ -60,6 +60,12 @@ export function navigate(hash) {
     history.replaceState(null, '');
     location.replace(hash);
   } else location.hash = hash;
+}
+
+// Leaves the app. A step of ours still on its way would cancel the navigation.
+export async function leaveFor(url) {
+  await landed();
+  location.assign(url);
 }
 
 // Loads the page anew at hash, so that nothing in memory is carried over.

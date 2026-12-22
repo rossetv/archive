@@ -90,4 +90,4 @@ If the hostname changed, give the new address with `--base`. It changes only the
 docker exec archive /archive recover --base https://new.example.com
 ```
 
-The saved public address, which passkeys and Claude's connector use, stays as it was until you change it in Settings, Sign-in. The recovery link lands on that screen.
+The saved public address, which passkeys and Claude's connector use, stays as it was until you change it: choose Sign-in in the account menu, and do that before adding a passkey. The recovery link lands on your Account page, where you fix your own passkey or code, or behind a gateway on Sign-in.

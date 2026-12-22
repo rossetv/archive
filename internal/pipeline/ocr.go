@@ -109,7 +109,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	c, err := p.client(ctx, cfg.OCR)
 	if err != nil {
-		return p.aiFailure(ctx, d.id, KindOCR, err)
+		return p.readingFailed(ctx, d.id, pl.Restore, err)
 	}
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
@@ -196,7 +196,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				giveUp = true
 			case err != nil:
 				giveUp = true
-				return p.aiFailure(ctx, d.id, KindOCR, err)
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
 			case len(imgs) == 1:
 				have[n] = true
 				return store([]int{n}, texts)
@@ -231,7 +231,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				continue
 			}
 			if err != nil {
-				return p.aiFailure(ctx, d.id, KindOCR, err)
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
 			}
 			parts, imgs = append(parts, texts...), imgs[k:]
 		}
@@ -260,7 +260,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return store(pages, texts)
 		}
 		if !refusedPage(err) {
-			return p.aiFailure(ctx, d.id, KindOCR, err)
+			return p.readingFailed(ctx, d.id, pl.Restore, err)
 		}
 		refuse(err)
 		last := pages[len(pages)-1]
@@ -278,7 +278,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				}
 				continue
 			case err != nil:
-				return p.aiFailure(ctx, d.id, KindOCR, err)
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
 			}
 			if err := store(pages[i:i+1], texts); err != nil {
 				return err
@@ -353,7 +353,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	return p.finishOCR(ctx, d.id, pl.Replace, classifyPayload{GaveUp: giveUp})
+	return p.finishOCR(ctx, d.id, pl.Replace, classifyPayload{GaveUp: giveUp}, pl.Restore)
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that
@@ -480,7 +480,7 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 // finishOCR swaps in the pages a re-read staged, indexes the stored pages
 // and queues classification, or asks for a look when the model found no text
 // at all. A re-read that found none leaves the old pages as they were.
-func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then classifyPayload) error {
+func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then classifyPayload, was *filed) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
 			pt, err := stagedPages(ctx, tx, id)
@@ -522,6 +522,11 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 		}
 		if err := search.IndexPages(ctx, tx, id, pt); err != nil {
 			return err
+		}
+		if was != nil {
+			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was); err != nil || restored {
+				return err
+			}
 		}
 		if blank {
 			return p.noText(ctx, tx, id)

@@ -303,8 +303,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if len(unread) > 0 {
 			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
 		}
+		blockedAs := 0
+		if gaveUp && len(unread) > 0 {
+			blockedAs = pagesLeftByAI
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, updated_at = ? WHERE id = ?`,
-			status, step, reason, gaveUp && len(unread) > 0, a.now, d.id); err != nil {
+			status, step, reason, blockedAs, a.now, d.id); err != nil {
 			return err
 		}
 		return p.next(ctx, tx, d.id, KindEmbed, nil)

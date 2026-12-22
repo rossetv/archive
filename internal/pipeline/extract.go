@@ -23,8 +23,16 @@ type classifyPayload struct {
 // them. Replace holds the new text back until every page is read, so a failed
 // re-read leaves the old text in place.
 type ocrPayload struct {
-	Pages   []int `json:"pages,omitempty"`
-	Replace bool  `json:"replace,omitempty"`
+	Pages   []int  `json:"pages,omitempty"`
+	Replace bool   `json:"replace,omitempty"`
+	Restore *filed `json:"restore,omitempty"`
+}
+
+// extractPayload asks for every page to be read again, or carries a restart on
+// to the reading.
+type extractPayload struct {
+	ForceOCR bool   `json:"force_ocr,omitempty"`
+	Restore  *filed `json:"restore,omitempty"`
 }
 
 // extract reads the text layer of a stored PDF page by page. Pages with a
@@ -35,15 +43,13 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	if err != nil || !ok {
 		return err
 	}
-	var pl struct {
-		ForceOCR bool `json:"force_ocr"`
-	}
+	var pl extractPayload
 	payloadOf(job, &pl)
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
 	}
 	if strings.HasPrefix(d.mime, "image/") {
-		return p.finishExtract(ctx, d.id, 1, nil, nil, pl.ForceOCR)
+		return p.finishExtract(ctx, d.id, 1, nil, nil, pl)
 	}
 
 	path, err := p.Files.Path(d.sha)
@@ -101,7 +107,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			layer[n] = texts[n-1]
 		}
 	}
-	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pl.ForceOCR)
+	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pl)
 }
 
 // finishExtract stores the typed layer of pages (all of a good page's text, and
@@ -109,7 +115,8 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 // count and queues OCR for the pages in unread, or classification when none
 // are left. A photo is passed with no pages and read whole. On a forced
 // re-read nothing is stored here: the old pages stay until OCR has the new ones.
-func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, force bool) error {
+func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, pl extractPayload) error {
+	force := pl.ForceOCR
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if !force {
 			// With no text at all, pages read as blank go too, to be read again.
@@ -139,7 +146,7 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 		if len(unread) == 0 && len(layer) > 0 {
 			return p.next(ctx, tx, id, KindClassify, nil)
 		}
-		return p.next(ctx, tx, id, KindOCR, ocrPayload{Pages: unread, Replace: force})
+		return p.next(ctx, tx, id, KindOCR, ocrPayload{Pages: unread, Replace: force, Restore: pl.Restore})
 	})
 	if err == nil {
 		p.Queue.Wake()

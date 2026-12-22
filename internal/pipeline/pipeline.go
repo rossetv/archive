@@ -186,6 +186,21 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
 		return
 	}
+	var pl struct {
+		Restore *filed `json:"restore"`
+	}
+	payloadOf(j, &pl)
+	// A file that cannot be read, or stops the process, must say so.
+	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
+		restored := false
+		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore)
+			return werr
+		})
+		if werr == nil && restored {
+			return
+		}
+	}
 	reason, fix := "Processing failed after several tries", fixRetry
 	switch {
 	case errors.Is(err, jobs.ErrInterrupted):
@@ -270,8 +285,8 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 // settings starts again.
 func (p *Pipeline) blocked(ctx context.Context, id int64, reason string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = 1, updated_at = ? WHERE id = ?`,
-			fixRetry, reason, p.Now().Unix(), id)
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ?, updated_at = ? WHERE id = ?`,
+			fixRetry, reason, stoppedByAI, p.Now().Unix(), id)
 		return err
 	})
 }
@@ -390,29 +405,40 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 // is the archive acting, not a person, so no one's scope applies.
 func (p *Pipeline) restartBlocked(ctx context.Context) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look'
+		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.ai_blocked, d.step, d.reason FROM documents d WHERE d.ai_blocked <> 0 AND d.status = 'needs_look'
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err
 		}
-		var ids []int64
+		type stopped struct {
+			id      int64
+			blocked int
+			was     filed
+		}
+		var docs []stopped
 		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
+			var d stopped
+			if err := rows.Scan(&d.id, &d.blocked, &d.was.Step, &d.was.Reason); err != nil {
 				_ = rows.Close()
 				return err
 			}
-			ids = append(ids, id)
+			docs = append(docs, d)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		for _, id := range ids {
-			kind, step, _, payload, err := p.rerunPlan(ctx, tx, id, "retry")
+		for _, d := range docs {
+			kind, step, _, payload, err := p.rerunPlan(ctx, tx, d.id, "retry")
 			if err != nil {
 				return err
 			}
-			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
+			if d.blocked == pagesLeftByAI && kind == KindExtract && payload == nil {
+				if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
+					return err
+				}
+				payload = extractPayload{Restore: &d.was}
+			}
+			if err := p.requeue(ctx, tx, d.id, kind, step, payload); err != nil {
 				return err
 			}
 		}
@@ -432,7 +458,7 @@ func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step
 	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
 		return err
 	}
-	if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
+	if f, _ := payload.(map[string]bool); f["force_ocr"] { // a forced read stays pending until it finishes
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
 			return err
 		}

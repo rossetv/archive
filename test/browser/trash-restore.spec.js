@@ -118,6 +118,25 @@ test('failures of a restore are told after leaving the Trash', async ({ page, st
   await expect(page.locator('.toasts')).toContainText('Restored 1 of 2. Something broke');
 });
 
+test('two queued presses on a delete open one dialog', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  await page.goto('/#/trash');
+  const sheets = page.locator('.sheet-layer');
+  const twice = (button) => button.evaluate((b) => {
+    b.click();
+    b.click();
+    return document.querySelectorAll('.sheet-layer').length;
+  });
+  for (const button of [
+    page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete forever…' }),
+    page.getByRole('button', { name: 'Empty Trash…' }),
+  ]) {
+    expect(await twice(button)).toBe(1);
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(sheets).toHaveCount(0);
+  }
+});
+
 test('a double tap on Restore asks once', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin, 1);
   let asked = 0;

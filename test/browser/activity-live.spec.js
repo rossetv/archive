@@ -115,6 +115,42 @@ test('a warning already shown does not have the account read again on each visit
   expect(me.asked).toBe(before);
 });
 
+test('an older answer arriving last does not replace a newer one', async ({ page }) => {
+  const server = await activity(page, { needs_look: [undated(1)] });
+  await page.goto('/#/activity');
+  await expect(page.getByLabel('Date for Letter 1')).toBeVisible();
+  const held = [];
+  await page.route('**/api/activity', (route) => { held.push(route); });
+  const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0 } });
+  const look = () => page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
+  await look();
+  await expect.poll(() => held.length).toBe(1);
+  await look();
+  await expect.poll(() => held.length).toBe(2);
+  await answer(held[1], [undated(3)]);
+  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
+  const late = page.waitForResponse('**/api/activity');
+  await answer(held[0], [undated(2)]);
+  await (await late).finished();
+  // Another round trip, so the page has handled the late answer.
+  await page.evaluate(() => fetch('/api/me'));
+  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
+  await expect(page.getByLabel('Date for Letter 2')).toHaveCount(0);
+});
+
+test('a row being typed in stays when the server no longer has it', async ({ page }) => {
+  const server = await activity(page, { needs_look: [undated(1), undated(2)] });
+  await page.goto('/#/activity');
+  const date = page.getByLabel('Date for Letter 1');
+  await date.fill('2025-03-04');
+  await date.focus();
+  server.now.needs_look = [undated(2), undated(3)];
+  await comeBack(page);
+  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
+  await expect(date).toHaveValue('2025-03-04');
+  await expect(date).toBeFocused();
+});
+
 test('Try again now says whether the inbox came back', async ({ page }) => {
   await page.clock.install();
   await activity(page, { warnings: [mailDown] });

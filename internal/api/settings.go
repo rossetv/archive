@@ -35,11 +35,13 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // GroupsResponse answers GET /api/groups. POST /api/groups (GroupRequest)
 // answers Group; PATCH /api/groups/{id} (GroupRequest) answers Group;
-// DELETE /api/groups/{id} answers 204.
+// DELETE /api/groups/{id} answers 204, or InvitesEndedResponse.
 type GroupsResponse struct {
 	Groups []Group `json:"groups"`
 }
@@ -64,11 +66,20 @@ type ManagedUser struct {
 	Signin     string `json:"signin"`
 	Invited    bool   `json:"invited"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
+}
+
+// InvitesEndedResponse says how many pending invites a removal ended; they stay
+// listed and can be renewed.
+type InvitesEndedResponse struct {
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // UsersResponse answers GET /api/users. POST /api/users and
 // PATCH /api/users/{id} (UserRequest) answer ManagedUser; DELETE
-// /api/users/{id} answers 204 (the last admin is refused with 409). A person
+// /api/users/{id} answers 204, or InvitesEndedResponse (the last admin is
+// refused with 409). A person
 // who owns documents is disabled instead of erased: they can no longer sign
 // in or appear in lists, and their documents stay.
 type UsersResponse struct {

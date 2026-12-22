@@ -158,3 +158,32 @@ func makeOwner(t *testing.T, e *settingsEnv) {
 		t.Fatal(err)
 	}
 }
+
+func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	g := inviteGroup(t, e, "Helpers")
+	if _, err := e.f.Auth.IssueInvite(ctx, "robin@example.com", []int64{g}, inviteTTL); err != nil {
+		t.Fatal(err)
+	}
+	got := e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
+	if !strings.Contains(got, `"invites_ended":1`) {
+		t.Errorf("growing the group: %s", got)
+	}
+	managers, err := e.f.Auth.CreateGroup(ctx, auth.Group{Name: "Managers", Perms: authz.ManageUsers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.SetUserGroups(ctx, e.f.Sam, []int64{managers}); err != nil {
+		t.Fatal(err)
+	}
+	maker := func(v auth.View) error { v.MadeBy(e.f.Sam); return nil }
+	if _, err := e.f.Auth.IssueNamedInvite(ctx, "", "kim@example.com", nil, inviteTTL, maker); err != nil {
+		t.Fatal(err)
+	}
+	got = e.ok(t, 200, "DELETE", "/api/users/"+itoa(e.f.Sam), "")
+	if !strings.Contains(got, `"invites_ended":1`) {
+		t.Errorf("removing the maker: %s", got)
+	}
+}

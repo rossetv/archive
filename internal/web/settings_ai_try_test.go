@@ -106,8 +106,9 @@ func TestARefusedTryShowsTheReasonAndOnlyAKeyProblemMarksTheProvider(t *testing.
 	}
 	e.refuse = http.StatusUnauthorized
 	e.post(t, "/api/settings/ai/try", body)
-	if st, _ := e.fault(health.AIOpenAI); st.OK || st.Part == "" {
-		t.Errorf("a refused key left the provider %+v", st)
+	st, _ := e.fault(health.AIOpenAI)
+	if st.OK || !strings.Contains(st.Message, "replace it") || !strings.HasPrefix(st.Detail, st.Message) {
+		t.Errorf("a refused key: the banner and the AI page must say one sentence: %+v", st)
 	}
 }
 

@@ -218,8 +218,6 @@ func (s *settingsAPI) newClient(p provider, key string) *ai.Client {
 func aiMessage(err error) string {
 	var ae *ai.Error
 	switch {
-	case errors.As(err, &ae) && ae.Kind == ai.Temporary:
-		return "The provider didn’t answer or is busy. Try again in a minute."
 	case errors.As(err, &ae):
 		return ae.Message
 	case errors.Is(err, secrets.ErrNeedsReentry):
@@ -252,10 +250,8 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	case broke && res.OK:
 		res.Message = "The key works, but the account was out of credit at the last request. Add credit, then press Try it on a step."
 	case broke && ai.KindOf(err) != ai.Auth:
-	case err != nil && ai.KindOf(err) == ai.Billing:
-		s.billingFailed(p.part, res.Message)
-	case s.Health != nil:
-		s.Health.Set(p.part, res.OK, res.Message)
+	default:
+		s.heard(p.part, err)
 	}
 	// So that topping up an account needs no change to save.
 	if res.OK && s.Restart != nil {
@@ -306,10 +302,21 @@ func (s *settingsAPI) outOfCredit(part string) bool {
 	})
 }
 
-func (s *settingsAPI) billingFailed(part, why string) {
-	if s.Health != nil {
-		s.Health.SetFailed(part, health.FaultBilling, health.OutOfCredit(part), why)
+// heard records what the last call to a provider said of it.
+func (s *settingsAPI) heard(part string, err error) {
+	if s.Health == nil {
+		return
 	}
+	if err == nil {
+		s.Health.Set(part, true, "")
+		return
+	}
+	var ae *ai.Error
+	fault, summary := "", aiMessage(err)
+	if errors.As(err, &ae) {
+		fault, summary = ae.Fault, ae.Summary
+	}
+	s.Health.SetFailed(part, fault, summary, aiMessage(err))
 }
 
 // tryTimeout bounds a try: a person is waiting for the answer.
@@ -343,17 +350,13 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// A wrong model or a busy provider says nothing about the key.
 		var failure *ai.Error
-		if errors.As(err, &failure) && failure.Kind == ai.Billing {
-			s.billingFailed(p.part, failure.Message)
-		} else if s.Health != nil && errors.As(err, &failure) && failure.Kind == ai.Auth {
-			s.Health.Set(p.part, false, failure.Message)
+		if errors.As(err, &failure) && (failure.Kind == ai.Billing || failure.Kind == ai.Auth) {
+			s.heard(p.part, err)
 		}
-		JSON(w, http.StatusOK, api.TestResult{Message: "It didn’t work: " + aiMessage(err)})
+		JSON(w, http.StatusOK, api.TestResult{Message: aiMessage(err)})
 		return
 	}
-	if s.Health != nil {
-		s.Health.Set(p.part, true, "")
-	}
+	s.heard(p.part, nil)
 	JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "It works."})
 }
 

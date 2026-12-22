@@ -67,7 +67,7 @@ func TestOverviewLeavesTheTimeOfTheLastLogLineToTheScreen(t *testing.T) {
 func TestOverviewNamesTheFaultOfTheAIProvider(t *testing.T) {
 	e := newSettingsEnv(t)
 	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one"}`)
-	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, health.OutOfCredit(health.AIOpenAI), "429 insufficient_quota")
+	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, "OpenAI is out of credit", "429 insufficient_quota")
 	for _, p := range e.overview(t).Parts {
 		if p.Key == "ai" && p.Summary != "OpenAI is out of credit" {
 			t.Errorf("ai card: %q", p.Summary)

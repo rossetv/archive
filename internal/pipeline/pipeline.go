@@ -330,10 +330,8 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
-	case errors.As(err, &e) && e.Kind == ai.Billing:
-		p.Health.SetFailed(part, health.FaultBilling, health.OutOfCredit(part), e.Message)
-	case errors.As(err, &e) && (e.Kind == ai.Temporary || e.Kind == ai.Auth):
-		p.Health.Set(part, false, e.Message)
+	case errors.As(err, &e) && (e.Kind != ai.Permanent || e.NoModel):
+		p.Health.SetFailed(part, e.Fault, e.Summary, e.Message)
 	}
 	return err
 }

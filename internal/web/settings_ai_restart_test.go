@@ -21,7 +21,7 @@ func TestAKeyThatTestsGoodRestartsStoppedDocumentsButNotTheCreditWarning(t *test
 
 	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
 	e.restarts = 0
-	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, health.OutOfCredit(health.AIOpenAI), "")
+	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, "OpenAI is out of credit", "")
 	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
 	if e.restarts != 1 {
 		t.Errorf("a good test restarted %d times, want once", e.restarts)
@@ -101,7 +101,7 @@ func TestAGoodKeySaysHowManyStoppedDocumentsWereStartedAgain(t *testing.T) {
 	check("a changed key", said("PUT", "/api/settings/ai", `{"openai_key":"sk-newer"}`), "2")
 	e.f.Settings.OnChange = nil
 
-	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, health.OutOfCredit(health.AIOpenAI), "")
+	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, "OpenAI is out of credit", "")
 	stop(e.f.AlexDoc)
 	check("while the account is out of credit", test(), "none")
 }

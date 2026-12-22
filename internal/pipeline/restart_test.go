@@ -335,3 +335,17 @@ func TestAnAcceptedScanStaysToBeReadAfterARefusedReadOfItsBlankPages(t *testing.
 		t.Errorf("document %q, want it accepted and still to be read", got)
 	}
 }
+
+func TestAModelTheProviderRefusesIsSaidInHealthAsOnTheDocument(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(404, "", `{"error":{"message":"The model does not exist"}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	w := e.health.Warnings()
+	if len(w) != 1 || w[0].Fault != health.FaultModel {
+		t.Fatalf("warnings %+v", w)
+	}
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); !strings.HasPrefix(got, w[0].Message) {
+		t.Errorf("reason %q, banner %q", got, w[0].Message)
+	}
+}

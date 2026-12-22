@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rossetv/archive/internal/health"
 )
 
 // Provider names a supported AI provider.
@@ -55,8 +57,13 @@ const (
 
 // Error is a classified failure. Message is safe to show in the UI.
 type Error struct {
-	Kind       Kind
-	Message    string
+	Kind Kind
+	// Message is Summary, then what the provider said of it.
+	Message string
+	// Summary is one sentence: what is wrong and what to do. Fault names the
+	// kind of fix, as health.Status does.
+	Summary    string
+	Fault      string
 	RetryAfter time.Duration // set for Temporary when the provider said how long
 	// NoModel says the model itself was refused, so no request to it can work.
 	NoModel bool
@@ -131,15 +138,27 @@ func New(provider Provider, apiKey string, opts ...Option) *Client {
 	return c
 }
 
-func (c *Client) name() string {
-	if c.provider == Anthropic {
+// Name is the provider's name as people read it. Every refusal that is about
+// the key or the account begins with it.
+func (p Provider) Name() string {
+	if p == Anthropic {
 		return "Anthropic"
 	}
 	return "OpenAI"
 }
 
-func (c *Client) unavailable() *Error {
-	return &Error{Kind: Temporary, Message: "AI provider unavailable, will retry"}
+func (c *Client) name() string { return c.provider.Name() }
+
+// temporary is a failure that trying again later may get past.
+func temporary(summary string) *Error {
+	return &Error{Kind: Temporary, Message: summary, Summary: summary}
+}
+
+func (c *Client) unreachable(err error) *Error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return temporary(c.name() + " didn’t answer in time; try again in a few minutes.")
+	}
+	return temporary("Archive can’t reach " + c.name() + "; check this server’s internet connection.")
 }
 
 // do sends one request and returns the body of a 2xx answer.
@@ -166,12 +185,12 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		// The url error never carries headers, so the key cannot leak here.
-		return nil, c.unavailable()
+		return nil, c.unreachable(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, c.unavailable()
+		return nil, c.unreachable(err)
 	}
 	if len(body) > maxBody {
 		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}
@@ -189,25 +208,24 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	if code == 401 {
 		why = ""
 	}
-	said := func(kind Kind, msg string) *Error {
+	said := func(kind Kind, fault, summary string) *Error {
+		msg := summary
 		if why != "" {
-			msg += ": " + why
+			msg += " " + c.name() + " said: " + why
 		}
-		return &Error{Kind: kind, Message: msg}
+		return &Error{Kind: kind, Fault: fault, Summary: summary, Message: msg}
 	}
 	switch {
 	case outOfCredit(code, body):
-		return said(Billing, c.name()+" is out of credit")
+		return said(Billing, health.FaultBilling, c.name()+" is out of credit; add credit at "+c.name()+", then press Test in the AI settings.")
 	case code == 401:
-		return said(Auth, c.name()+" key was refused")
-	case code == 403 && why == "":
-		return said(Auth, c.name()+" refused access to this model or project")
+		return said(Auth, health.FaultKey, c.name()+" refused the key; replace it in the AI settings.")
 	case code == 403:
-		return said(Auth, c.name()+" refused access")
+		return said(Auth, health.FaultModel, c.name()+" refused this key access; allow it at "+c.name()+", or choose another model in the AI settings.")
 	case code == 429 || code == 529 || code >= 500:
-		e := c.unavailable()
+		e := temporary(c.name() + " is having trouble; Archive tries again by itself.")
 		if code == 429 {
-			e.Message = c.name() + " rate limit reached, will retry"
+			e = temporary(c.name() + " is limiting requests; Archive tries again by itself.")
 		}
 		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
 			e.RetryAfter = time.Duration(s) * time.Second
@@ -216,7 +234,10 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
 	default:
-		e := said(Permanent, fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code))
+		if why == "" {
+			why = fmt.Sprintf("HTTP %d", code)
+		}
+		e := said(Permanent, health.FaultModel, c.name()+" refused the request for this model; choose another model in the AI settings.")
 		var r providerError
 		_ = json.Unmarshal(body, &r)
 		e.NoModel = code == 404 || r.Error.Code == "model_not_found"

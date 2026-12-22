@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -27,27 +28,42 @@ func TestRunningOutOfCreditIsItsOwnKindOfFailure(t *testing.T) {
 	}
 }
 
-func TestARefusedKeyIsToldInOurOwnWords(t *testing.T) {
+func TestEveryRefusalIsOneSentenceWithItsNextStep(t *testing.T) {
 	for _, c := range []struct {
-		status     int
-		body, want string
+		status            int
+		body, step, after string
 	}{
-		{401, `{"error":{"message":"words from the provider"}}`, "OpenAI key was refused"},
-		{403, `{"error":{"message":"words from the provider"}}`, "OpenAI refused access: words from the provider"},
-		{403, `{}`, "OpenAI refused access to this model or project"},
+		{401, `{"error":{"message":"words from the provider"}}`, "replace it", ""},
+		{403, `{"error":{"message":"words from the provider"}}`, "choose another model", "OpenAI said: words from the provider"},
+		{400, `{}`, "choose another model", "HTTP 400"},
+		{404, `{"error":{"message":"no such model"}}`, "choose another model", "OpenAI said: no such model"},
+		{429, `{}`, "tries again", ""},
 	} {
 		s, _ := serve(t, c.status, c.body, nil)
 		err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
-		if KindOf(err) != Auth || err.Error() != c.want {
-			t.Fatalf("%d: %v", c.status, err)
+		var e *Error
+		if !errors.As(err, &e) || !strings.HasPrefix(e.Message, e.Summary) || !strings.Contains(e.Summary, c.step) || !strings.HasSuffix(e.Message, c.after) {
+			t.Errorf("%d: %v", c.status, err)
 		}
+		if c.status == 401 && strings.Contains(e.Message, "words from") {
+			t.Errorf("what a provider says of a key was passed on: %v", e)
+		}
+	}
+}
+
+func TestAProviderThatCannotBeReachedPointsAtTheConnection(t *testing.T) {
+	s, _ := serve(t, 200, `{}`, nil)
+	s.Close()
+	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
+	if KindOf(err) != Temporary || !strings.Contains(err.Error(), "internet connection") {
+		t.Fatalf("kind %d, %v", KindOf(err), err)
 	}
 }
 
 func TestMaskingAKeyLeavesOrdinaryWordsAlone(t *testing.T) {
 	s, _ := serve(t, 400, `{"error":{"message":"a task-specific model cannot use sk-abc123"}}`, nil)
 	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
-	if want := "OpenAI rejected the request (HTTP 400): a task-specific model cannot use [key]"; err == nil || err.Error() != want {
-		t.Fatalf("message %v, want %q", err, want)
+	if want := "OpenAI said: a task-specific model cannot use [key]"; err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("message %v, want it to end %q", err, want)
 	}
 }

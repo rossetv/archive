@@ -50,15 +50,11 @@ func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	}
 }
 
-func TestAnAIExplanationNamesTheFaultAndSaysToPressTest(t *testing.T) {
+func TestAnAIExplanationSaysWhatStartsTheWaitingDocumentsAgain(t *testing.T) {
 	for _, part := range []string{AIAnthropic, AIOpenAI} {
-		billing, other := Explanation(part, FaultBilling), Explanation(part, "")
-		if !strings.Contains(billing, "credit") || strings.Contains(other, "credit") {
-			t.Errorf("%s: billing %q, other %q", part, billing, other)
-		}
-		for _, e := range []string{billing, other} {
-			if !strings.Contains(e, "press Test") {
-				t.Errorf("%s: %q does not say how to start the documents again", part, e)
+		for fault, want := range map[string]string{FaultBilling: "Test", FaultKey: "new key", FaultModel: "another model", "": "tried again"} {
+			if e := Explanation(part, fault); !strings.Contains(e, want) {
+				t.Errorf("%s with fault %q: %q does not mention %q", part, fault, e, want)
 			}
 		}
 	}

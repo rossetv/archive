@@ -53,6 +53,17 @@ export function entry(d) {
   return el;
 }
 
+// Redraws one document's rows in place, leaving the rest of the list, the scroll and the focus alone.
+export function patchRow(d) {
+  for (const old of T.main?.querySelectorAll(`.entry[data-id="${d.id}"]`) || []) {
+    const fresh = entry(d);
+    const at = document.activeElement;
+    const focus = at === old ? fresh : old.contains(at) ? fresh.querySelector('.check') : null;
+    old.replaceWith(fresh);
+    focus?.focus({ preventScroll: true });
+  }
+}
+
 // Opening a search result carries the search words, so the document opens with the match marked.
 export function docQuery(d) {
   const p = new URLSearchParams();

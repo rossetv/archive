@@ -123,6 +123,23 @@ test('a second drop keeps the first one’s Undo, by keyboard too', async ({ pag
   await expect(row(page, 'Second')).toBeVisible();
 });
 
+test('Undo brings back what it can and says how much that was', async ({ page, expectError }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route('**/api/held/*/drop', (route) => { gone.add(Number(route.request().url().split('/').at(-2))); return route.fulfill({ json: { undo: true } }); });
+  await page.route('**/api/held/9000/undrop', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await page.route('**/api/held/9001/undrop', (route) => { gone.delete(9001); return route.fulfill({ status: 204 }); });
+  expectError(404, '/api/held/9000/undrop');
+  await page.goto('/#/activity');
+  for (const subject of ['First', 'Second']) {
+    await button(row(page, subject), 'Drop').click();
+    await expect(row(page, subject)).toHaveCount(0);
+  }
+  await button(page.locator('.toast'), 'Undo').click();
+  await expect(row(page, 'Second')).toBeVisible();
+  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer dropped.']);
+});
+
 test('mail someone else has dealt with is said to be gone and leaves the list', async ({ page, expectError }) => {
   let gone = false;
   await holds(page, () => (gone ? [] : [{ subject: 'Taken' }]));

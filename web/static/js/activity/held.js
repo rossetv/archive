@@ -76,25 +76,40 @@ function drop(m) {
     }
     if (!note?.shown()) dropped = new Set();
     dropped.add(m.id);
-    const ids = dropped;
-    note = ctx.toast(ids.size === 1 ? 'Message dropped' : `${ids.size} messages dropped`, { kind: 'ok', undo: () => undrop(ctx, ids) });
+    offerUndo(ctx, dropped);
   });
 }
 
-// One that cannot come back is reported and does not stop the rest.
+function offerUndo(ctx, ids) {
+  note = ctx.toast(ids.size === 1 ? 'Message dropped' : `${ids.size} messages dropped`, { kind: 'ok', undo: () => undrop(ctx, ids) });
+}
+
+// One that cannot come back does not stop the rest.
 async function undrop(ctx, ids) {
+  const all = [...ids];
+  let back = 0;
+  let gone = 0;
   let problem;
-  for (const id of [...ids]) {
+  for (const id of all) {
     try {
       await ctx.api.post(`/api/held/${id}/undrop`);
-      ids.delete(id);
+      back++;
     } catch (e) {
-      if (e.status === 404) ids.delete(id);
-      problem = e;
+      // 404: it is no longer dropped, so there is nothing left to undo.
+      if (e.status !== 404) {
+        problem = e;
+        continue;
+      }
+      gone++;
     }
+    ids.delete(id);
   }
   if (A.st) await load();
-  if (problem) throw problem;
+  if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer dropped.` : 'There was nothing left to bring back.');
+  if (problem) {
+    offerUndo(ctx, ids);
+    throw problem;
+  }
 }
 
 // The user list needs a permission an admin may lack; then the admin can only file as themselves.

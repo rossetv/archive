@@ -100,6 +100,9 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(message(page)).toContainText('Upload cancelled. 1 of 3 files were sent');
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  // The files not sent exist only in this page.
+  expect(await warns()).toBe(true);
+  await page.getByRole('button', { name: 'Dismiss' }).click();
   expect(await warns()).toBe(false);
 });
 

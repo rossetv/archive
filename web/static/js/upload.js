@@ -49,14 +49,14 @@ const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 export const uploading = () => [...running.values()].flat().filter((r) => !r.sent && !r.reason).length;
 // How many files failed or were cancelled and would be lost with the page.
 export const unsent = () => kept.size + [...running.values()].flat().filter((r) => r.retry).length;
-const keep = (files) => files.forEach((f) => kept.add(f));
-const letGo = (files) => files.forEach((f) => kept.delete(f));
-
-function holdPage(change) {
+// Files on their way, or offered to be sent again, exist only in this page.
+function holdPage(change = 0) {
   sending += change;
-  if (sending) addEventListener('beforeunload', warnLeaving);
+  if (sending || kept.size) addEventListener('beforeunload', warnLeaving);
   else removeEventListener('beforeunload', warnLeaving);
 }
+const keep = (files) => { files.forEach((f) => kept.add(f)); holdPage(); };
+const letGo = (files) => { files.forEach((f) => kept.delete(f)); holdPage(); };
 
 // Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
 export function forgetPerson() {

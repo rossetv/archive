@@ -43,6 +43,12 @@ const test = base.test.extend({
     await use((status, path) => expectedErrors.push({ status, path }));
   },
 
+  // A route handler still fetching when the page closes would fail a case that has passed. Its own errors still do.
+  page: async ({ page }, use) => {
+    await use(page);
+    await page.unrouteAll({ behavior: 'wait' });
+  },
+
   context: async ({ context, standin, user, expectedErrors }, use) => {
     const problems = [];
     const { hostname } = new URL(standin.url);

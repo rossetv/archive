@@ -51,7 +51,7 @@ const instructions = "Archive is a household document archive: letters, bills, p
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
 	"Change documents with edit_document, or bulk_edit for many. To undo, pass bulk_edit's batch to undo, or read the history (get_documents with include_history) and pass a history_id. " +
 	"To add a file, use create_upload_link, send the file, then call get_documents with the returned document_id until status is no longer processing. " +
-	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). Check it, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
+	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). A password-protected file has no fix: neither looks_right nor rerun_documents can read it, so a person must upload a copy without the password. Check any other, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
 	untrustedNotice + " You cannot empty the Trash or delete documents for good."
 
 var kinds = []string{"sender", "type", "tag", "person"}

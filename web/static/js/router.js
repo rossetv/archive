@@ -97,8 +97,8 @@ function leaveScreen() {
 }
 
 function show(next) {
+  const left = active?.mod;
   leaveScreen();
-  if (loadFresh()) return;
   started.onChange(next);
   const root = started.root(next);
   root.replaceChildren();
@@ -110,7 +110,7 @@ function show(next) {
     root.classList.add('screen-in');
   }
   drawnHash = next.hash;
-  fill(next, root);
+  fill(next, root, left);
 }
 
 // Whether an update is behind what failed, which has then been seen to.
@@ -123,7 +123,7 @@ async function outdated(mine, root) {
   return true;
 }
 
-async function fill(next, root) {
+async function fill(next, root, left) {
   const mine = ++drawn;
   const { ctx, unavailable } = started;
   const failed = (problem, retry) => {
@@ -150,6 +150,8 @@ async function fill(next, root) {
       modules.set(next.route, mod);
       if (mine !== drawn) return;
     }
+    // A screen may hold what a reload would lose, such as a sign-in half done, so a move within it loads nothing anew.
+    if (mod !== left && loadFresh()) return;
     const before = lost();
     let problem = '';
     try {

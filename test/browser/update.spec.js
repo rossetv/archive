@@ -14,6 +14,9 @@ const said = (page) => page.locator('.toast:not(.leaving) .msg');
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 const heading = (page, name) => page.getByRole('heading', { name, exact: true });
 
+// An answer may still be on its way through the route as a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function open(page, hash) {
   await answerFirstPages(page);
   await page.goto(hash);
@@ -70,4 +73,26 @@ test('a script an update took away is said to be one, and an upload under way is
   await expect(heading(page, 'Archive was updated')).toBeVisible();
   await expect(page.getByText('Reload to open this page.')).toBeVisible();
   expect(await samePage(page)).toBe(true);
+});
+
+test.describe('signing in', () => {
+  test.use({ user: null });
+
+  test('an update does not start signing in again, and is loaded once signed in', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await page.goto('/#/login/password');
+    await expect(page.getByLabel('Email')).toBeVisible();
+    await update(page);
+    await mark(page);
+    const { email, password } = standin.info.sam;
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const { code } = await standin.control('/totp', { user: 'sam' });
+    await page.getByLabel('Code', { exact: true }).fill(code);
+    expect(await samePage(page)).toBe(true);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(account(page)).toBeVisible();
+    await expect.poll(() => samePage(page)).toBe(false);
+  });
 });

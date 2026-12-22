@@ -83,3 +83,33 @@ test('a match on the first page is brought into view, and without one nothing mo
   await expect(page.locator('.text-page').first()).toContainText('Line 60');
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
+
+test('the page strip does not move when a landscape page arrives', async ({ page }) => {
+  const { id } = await longDocument(page);
+  const body = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="#ddd"/></svg>';
+  const release = await hold(page, `**/api/documents/${id}/pages/1`, { contentType: 'image/svg+xml', body });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.locator('.paper .spinner')).toBeVisible();
+  // Nothing to see yet, so nothing that could be seen to move.
+  await expect(strip(page)).toBeHidden();
+  release();
+  await expect(page.getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+  await expect(strip(page)).toBeVisible();
+});
+
+test('a change in the panel leaves the page strip where it was scrolled to', async ({ page }) => {
+  // Narrow enough for twelve pages not to fit.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+  await strip(page).getByRole('button', { name: 'Page 12' }).click();
+  await expect(page.getByRole('img', { name: 'Page 12 of 12' })).toBeVisible();
+  const at = await strip(page).evaluate((el) => el.scrollLeft);
+  expect(at).toBeGreaterThan(0);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('A note');
+  await note.blur();
+  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  expect(await strip(page).evaluate((el) => el.scrollLeft)).toBe(at);
+});

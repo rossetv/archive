@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -469,9 +470,16 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 			parts = append(parts, "Added "+tagNames(added))
 		}
 		if removed := without(o, n); len(removed) > 0 {
-			parts = append(parts, "Removed "+tagNames(removed))
+			verb := "Removed "
+			if len(parts) > 0 {
+				verb = "removed "
+			}
+			parts = append(parts, verb+tagNames(removed))
 		}
 		return strings.Join(parts, ", ")
+	}
+	if field == "date" {
+		o, n = longDates(o), longDates(n)
 	}
 	on, nn := strings.Join(o, ", "), strings.Join(n, ", ")
 	switch {
@@ -482,7 +490,17 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	case nn == "":
 		return "Cleared " + field + " (was " + on + ")"
 	}
-	return field + " changed from " + on + " to " + nn
+	return "Changed " + field + " from " + on + " to " + nn
+}
+
+// longDates writes dates as the pages do; anything else is left as it is.
+func longDates(values []string) []string {
+	for i, v := range values {
+		if t, err := time.Parse(time.DateOnly, v); err == nil {
+			values[i] = t.Format("2 Jan 2006")
+		}
+	}
+	return values
 }
 
 func without(names, drop []string) []string {

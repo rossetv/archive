@@ -246,7 +246,7 @@ func TestGetShape(t *testing.T) {
 	if !d.History[1].CanUndo || d.History[2].CanUndo || d.History[3].CanUndo || d.History[3].Kind != "created" {
 		t.Errorf("can_undo wrong: %+v", d.History)
 	}
-	if d.History[1].What != "sender changed from Acme Energy to Newer Co" {
+	if d.History[1].What != "Changed sender from Acme Energy to Newer Co" {
 		t.Errorf("what: %q", d.History[1].What)
 	}
 	p, _ := s.Get(context.Background(), alex, 5)

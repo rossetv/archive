@@ -1,0 +1,73 @@
+// A page left open while Archive is updated.
+const { test, expect } = require('./support/fixtures');
+const { account, answerFirstPages } = require('./support/session');
+
+const NEWER = { 'Archive-Version': '0000000000000000' };
+// From here on every answer of the API names a release this page did not come from.
+const update = (page) => page.route('**/api/**', async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, headers: { ...response.headers(), ...NEWER } });
+});
+const mark = (page) => page.evaluate(() => { window.samePage = true; });
+const samePage = (page) => page.evaluate(() => Boolean(window.samePage));
+const said = (page) => page.locator('.toast:not(.leaving) .msg');
+const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
+const heading = (page, name) => page.getByRole('heading', { name, exact: true });
+
+async function open(page, hash) {
+  await answerFirstPages(page);
+  await page.goto(hash);
+  await expect(account(page)).toBeVisible();
+}
+
+test('after an update, moving to another page loads the new version, once', async ({ page }) => {
+  await open(page, '/#/library');
+  await update(page);
+  await go(page, '#/activity');
+  await expect(said(page).filter({ hasText: 'Archive was updated' })).toBeVisible();
+  await mark(page);
+  await go(page, '#/trash');
+  await expect(heading(page, 'Trash')).toBeVisible();
+  expect(await samePage(page)).toBe(false);
+  // The server still names another release: that must not load the page again and again.
+  await mark(page);
+  await go(page, '#/activity');
+  await expect(heading(page, 'Activity')).toBeVisible();
+  expect(await samePage(page)).toBe(true);
+});
+
+test('after an update, what is typed and not saved stays until it is saved or given up', async ({ page }) => {
+  await open(page, '/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  const rule = page.getByRole('textbox', { name: 'Rule 1' });
+  await rule.fill('Not saved yet');
+  await mark(page);
+  await update(page);
+  await page.evaluate(async () => (await window.appModule('api.js')).api.get('/api/me'));
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(said(page).filter({ hasText: 'Save or finish' })).toBeVisible();
+  await go(page, '#/trash');
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(rule).toHaveValue('Not saved yet');
+  expect(await samePage(page)).toBe(true);
+});
+
+test('a script an update took away is said to be one, and an upload under way is not cut off', async ({ page, expectError }) => {
+  // The router logs the failed import, as it should.
+  await page.addInitScript(() => { console.error = () => {}; });
+  await open(page, '/#/library');
+  await page.route('**/js/trash.js', (route) => route.fulfill({ status: 404, body: 'gone' }));
+  expectError(404, '/js/trash.js');
+  await update(page);
+  // Never answered.
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    uploadFiles([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })]);
+  });
+  await mark(page);
+  await go(page, '#/trash');
+  await expect(heading(page, 'Archive was updated')).toBeVisible();
+  await expect(page.getByText('Reload to open this page.')).toBeVisible();
+  expect(await samePage(page)).toBe(true);
+});

@@ -281,6 +281,8 @@ func (s *Server) protect(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			h.Set("Cache-Control", "private, no-store")
+			// Tells a page left open across an update; the same hash is in the addresses the shell names.
+			h.Set("Archive-Version", s.shell.version)
 			if !isSafe(r.Method) {
 				pub, err := s.settings.PublicURL(ctx)
 				if err != nil {

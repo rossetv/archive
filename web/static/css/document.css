@@ -29,7 +29,8 @@
 .docs .count { flex-wrap: nowrap; gap: var(--space-6); }
 .docs .tool[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; background: none; }
 .bar.tight .count { padding: 0 var(--space-4); }
-.bar.tight .docs .count .i { display: none; }
+.bar.doc.tight .sep { margin: 0 var(--space-2); }
+.bar.doc.tight .seg button { padding: 0 var(--space-8); }
 /* The full-screen viewer is a sheet that takes the whole window. */
 .sheet-layer:has(.viewer-panel) { place-items: stretch; padding: 0; }
 .panel.viewer-panel { max-width: none; max-height: none; height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; }
@@ -53,7 +54,8 @@
   .bar.doc:has(.walk) { flex-wrap: wrap; height: auto; padding-block: var(--space-4); border-radius: var(--radius-sheet); }
   /* The id outweighs the rule that sizes every fitted bar to its contents. */
   #barhost .bar.doc { width: calc(100% - var(--space-24)); }
-  .bar.doc .walk { display: flex; flex-basis: 100%; order: -1; justify-content: center; }
+  /* Very long counts put the pages under the documents. */
+  .bar.doc .walk { display: flex; flex-wrap: wrap; flex-basis: 100%; order: -1; justify-content: center; }
   .bar.doc .count { padding: 0 var(--space-4); }
   .on-doc .page:has(~ #barhost .walk) { padding-bottom: calc(var(--safe-bottom) + 96px + var(--size-touch)); }
   .on-doc:has(#barhost .walk) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }

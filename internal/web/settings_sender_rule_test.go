@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -34,6 +35,29 @@ func TestSenderRulesAreStoredAsTheAllowListWritesThem(t *testing.T) {
 		if rec.Code != 400 || !strings.Contains(got.Error, bad) {
 			t.Errorf("%q: %d %q, want a refusal naming it", bad, rec.Code, got.Error)
 		}
+	}
+}
+
+func TestARuleByAddressReceivedAtTakesOneWholeAddressOnly(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.seeAll(t)
+	rule := func(v string) string {
+		return `{"kind":"recipient","value":"` + v + `","collection_id":` + itoa(e.f.AlexCol) + `}`
+	}
+	save := func(rules string) *httptest.ResponseRecorder {
+		return e.do(e.f.Alex, "PUT", "/api/collection-rules", `{"version":"`+filingNow(t, e)+`","rules":[`+rules+`]}`)
+	}
+	for _, never := range []string{"*@example.com", "@example.com", "invoices", "a@example.com, b@example.com"} {
+		if rec := save(rule(never)); rec.Code != 400 {
+			t.Errorf("%q: %d %s", never, rec.Code, rec.Body)
+		}
+	}
+	// One stored before stays, so that the other rules can still be saved.
+	if _, err := e.f.DB.W.Exec(`INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (0, 'received_at', 'invoices', ?)`, e.f.AlexCol); err != nil {
+		t.Fatal(err)
+	}
+	if rec := save(rule("invoices") + "," + rule("Docs@Example.com")); rec.Code != 200 {
+		t.Errorf("with a stored rule: %d %s", rec.Code, rec.Body)
 	}
 }
 

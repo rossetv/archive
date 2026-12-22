@@ -525,6 +525,18 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		}
 		if kind == collections.ReceivedAt {
 			value = strings.ToLower(value)
+			// Mail is matched on one whole address. A rule stored before may stay.
+			if !validSender(value) || strings.HasPrefix(value, "*@") {
+				var stored bool
+				if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collection_rules WHERE kind = ? AND value = ?)`, kind, value).Scan(&stored); err != nil {
+					settingsFail(w, err)
+					return
+				}
+				if !stored {
+					settingsFail(w, settingsBad(fmt.Sprintf(`"%s" would never match; use one whole address mail arrives at, such as name@example.com`, strings.TrimSpace(in.Value))))
+					return
+				}
+			}
 		}
 		if kind == collections.Sender {
 			value = strings.ToLower(value)

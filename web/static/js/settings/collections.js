@@ -15,6 +15,11 @@ export async function collections(c, ctx) {
     readOnly(c, ctx, cols, rulesReply.rules);
     return;
   }
+  // Mail arrives at these addresses only, so no other can match a rule.
+  const accepted = (await api.get('/api/settings/mail')).accept_for.split(',').map((a) => a.trim()).filter(Boolean);
+  const neverMatches = (r) => r.kind === 'recipient' && !accepted.includes(r.value.toLowerCase())
+    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Accept mail for”.`
+      : 'Never matches yet: list the address under Email inbox, “Accept mail for”.');
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users;
   // What each save says it started from, so that it cannot undo what someone else made since.
@@ -69,7 +74,7 @@ export async function collections(c, ctx) {
     }, remove);
   };
 
-  const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, onsave);
+  const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, accepted, onsave);
 
   const draw = () => {
     c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.',
@@ -84,7 +89,7 @@ export async function collections(c, ctx) {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
         }, icon('trash', 's')))))))));
     const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
-      r.removed && 'This person was removed. The rule is dropped the next time the rules are saved.',
+      r.removed ? 'This person was removed. The rule is dropped the next time the rules are saved.' : neverMatches(r),
       h('div', { class: 'acts' },
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); } }, icon('chevron-up', 's')),
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); } }, icon('chevron-down', 's')),
@@ -137,7 +142,7 @@ function describeRule(r) {
   return `“${r.value}”`;
 }
 
-function dialogFor(ctx, rule, targets, people, onsave) {
+function dialogFor(ctx, rule, targets, people, accepted, onsave) {
   dialog(ctx, { title: rule ? 'Edit rule' : 'Add rule' }, (close) => {
     let kind = rule ? rule.kind : 'recipient';
     const value = h('input', { class: 'field', value: rule ? rule.value : '', 'aria-label': 'Value' });
@@ -148,7 +153,11 @@ function dialogFor(ctx, rule, targets, people, onsave) {
       : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
     const valueLabel = h('span', { class: 'label' });
     const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even with Re-run.');
-    const valueRow = h('label', null, valueLabel, value, senderHint);
+    const addressHint = h('span', { class: 'hint', id: 'address-hint' }, accepted.length
+      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Accept mail for”.`
+      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Accept mail for”.');
+    const valueRow = h('label', null, valueLabel, value, senderHint, addressHint,
+      h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a }))));
     const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who, !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
     const target = select(targets, rule ? rule.collection : targets[0][0], { 'aria-label': 'Collection' });
     const paint = () => {
@@ -161,8 +170,12 @@ function dialogFor(ctx, rule, targets, people, onsave) {
       valueLabel.textContent = label;
       value.placeholder = placeholder;
       senderHint.hidden = kind !== 'sender';
-      if (kind === 'sender') value.setAttribute('aria-describedby', senderHint.id);
+      addressHint.hidden = kind !== 'recipient';
+      const hint = { sender: senderHint, recipient: addressHint }[kind];
+      if (hint) value.setAttribute('aria-describedby', hint.id);
       else value.removeAttribute('aria-describedby');
+      if (kind === 'recipient') value.setAttribute('list', 'accepted-addresses');
+      else value.removeAttribute('list');
     };
     // Only people who manage users can list who there is to choose from.
     const noPeople = !people.length && !named;
@@ -178,6 +191,10 @@ function dialogFor(ctx, rule, targets, people, onsave) {
         onsave({ kind, value: '', user: p ? { id: p.id, name: p.name } : rule.user, removed: !p && rule.removed, collection });
       } else {
         if (!value.value.trim()) throw new Error('Enter the rule.');
+        // A rule already there stays as it is; a new one has to be able to match.
+        if (kind === 'recipient' && value.value.trim() !== rule?.value && !/^[^\s@*,]+@[^\s@*,]+$/.test(value.value.trim())) {
+          throw new Error('Enter one whole address, such as name@example.com. A rule of this kind matches nothing else.');
+        }
         onsave({ kind, value: value.value.trim(), user: null, removed: false, collection });
       }
       close();

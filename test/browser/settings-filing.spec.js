@@ -49,6 +49,22 @@ test('someone who cannot manage people still sees who a rule names', async ({ pa
   await expect(page.getByText('Uploaded by Sam')).toBeVisible();
 });
 
+test('a rule by the address received at names what can match and says why a saved one never does', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), accept_for: 'docs@archive.example' } });
+  });
+  await fakeRules(page, [{ kind: 'recipient', value: 'invoices', collection: UPLOADER.collection }]);
+  await open(page, 'collections', 'Collections');
+  await expect(page.getByText('Never matches', { exact: false })).toContainText('docs@archive.example');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('docs@archive.example');
+  await dialog.getByRole('combobox', { name: 'Value' }).fill('*@example.com');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+});
+
 test('a rule about someone who has not signed in yet shows who it names', async ({ page }) => {
   await page.route('**/api/users', async (route) => {
     const res = await route.fetch();
@@ -80,7 +96,7 @@ test('a new collection can take a rule at once, and removing it names the rule t
   await page.getByRole('textbox', { name: 'Collection name' }).last().fill('Garden');
   await page.getByRole('button', { name: 'Add rule' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: 'Value' }).fill('garden@archive.example');
+  await dialog.getByRole('combobox', { name: 'Value' }).fill('garden@archive.example');
   await dialog.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Garden' });
   await dialog.getByRole('button', { name: 'Save rule' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();

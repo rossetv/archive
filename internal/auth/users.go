@@ -59,7 +59,8 @@ func createUserTx(ctx context.Context, tx *sql.Tx, email, name string, now int64
 	if email == "" || !strings.Contains(email, "@") {
 		return 0, errBad("email is not valid")
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO users (email, name, created_at) VALUES (?, ?, ?)`, email, strings.TrimSpace(name), now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (id, email, name, created_at)
+		VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'users'), ?, ?, ?)`, email, strings.TrimSpace(name), now)
 	if err != nil {
 		return 0, err
 	}

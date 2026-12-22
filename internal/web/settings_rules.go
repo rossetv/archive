@@ -302,7 +302,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			if c.ID != 0 {
 				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = ? WHERE id = ?`, c.Name, c.ID == req.DefaultID, c.ID)
 			} else {
-				_, err = tx.ExecContext(ctx, `INSERT INTO collections (name) VALUES (?)`, c.Name)
+				_, err = tx.ExecContext(ctx, `INSERT INTO collections (id, name)
+					VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'collections'), ?)`, c.Name)
 			}
 			if err != nil {
 				return err

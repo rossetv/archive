@@ -667,3 +667,26 @@ func TestANewAuthenticatorCodeClearsTheLock(t *testing.T) {
 		t.Fatalf("still locked: %v", err)
 	}
 }
+
+func TestIdsOfPeopleAndGroupsGoUpAndAreNeverGivenTwice(t *testing.T) {
+	s, _ := newSvc(t)
+	adminSetup(t, s)
+	add := func(name string) (int64, int64) {
+		u, err := s.CreateUser(ctx, name+"@example.com", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.CreateGroup(ctx, Group{Name: name, Perms: authz.View})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, g
+	}
+	user, group := add("sam")
+	if err := errors.Join(s.DeleteUser(ctx, user), s.DeleteGroup(ctx, group)); err != nil {
+		t.Fatal(err)
+	}
+	if u, g := add("robin"); u <= user || g <= group {
+		t.Errorf("ids %d and %d follow %d and %d", u, g, user, group)
+	}
+}

@@ -109,7 +109,8 @@ func createGroupTx(ctx context.Context, tx *sql.Tx, g Group) (int64, error) {
 	if name == "" {
 		return 0, errBad("group name is empty")
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO groups (name, perms, all_collections) VALUES (?, ?, ?)`, name, int64(g.Perms), g.AllCollections)
+	res, err := tx.ExecContext(ctx, `INSERT INTO groups (id, name, perms, all_collections)
+		VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'groups'), ?, ?, ?)`, name, int64(g.Perms), g.AllCollections)
 	if err != nil {
 		return 0, err
 	}

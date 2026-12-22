@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 )
 
 // fieldTrash is the history field of a bulk move to the Trash.
@@ -121,6 +122,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		}
 	default:
 		var arg any
+		waiting := false
 		if old.Valid {
 			var t nameRef
 			if err := json.Unmarshal([]byte(old.String), &t); err != nil {
@@ -134,7 +136,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				if err != nil {
 					return err
 				}
-				arg = r.ID
+				arg, waiting = r.ID, t.Waiting
 			} else {
 				r, err := e.again(specs[field].table, t)
 				if err != nil {
@@ -146,8 +148,23 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		if err := e.setColumn(d, field, arg); err != nil {
 			return err
 		}
+		if waiting {
+			if err := e.waitAgain(d); err != nil {
+				return err
+			}
+		}
 	}
 	return e.finish(d)
+}
+
+// waitAgain hands a document's collection back to the rules, filing it at once
+// when no plain-language rule is left to end the wait.
+func (e *editor) waitAgain(d *docState) error {
+	d.bits &^= classify.FieldCollection
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET awaiting_rules = 1 WHERE id = ?", d.id); err != nil {
+		return err
+	}
+	return collections.ReleaseWaiting(e.ctx, e.tx, time.Unix(e.now, 0))
 }
 
 // restoreDate puts an earlier date back. One that cannot be true stays out:

@@ -27,6 +27,8 @@ const (
 type nameRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on the old value of a collection entry when the document was still waiting for the rules.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func (r nameRef) json() any {
@@ -472,7 +474,8 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	}
-	if r.Collection != nil && *r.Collection != d.collection {
+	// Naming the collection a waiting document is already in is a choice too.
+	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting && e.canSeeCollection(d.collection)) {
 		if !e.canSeeCollection(*r.Collection) {
 			return false, invalid("unknown collection")
 		}
@@ -484,18 +487,16 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		old.Waiting = d.awaiting
+		// Unnamed when nothing moves, so the entry reads as setting the collection.
+		if nv.ID == d.collection {
+			old.Name = ""
+		}
 		changed = true
 		if err := e.setColumn(d, "collection", nv.ID); err != nil {
 			return false, err
 		}
 		if err := e.log(id, "collection", old.json(), nv.json()); err != nil {
-			return false, err
-		}
-	}
-	// Naming the collection a waiting document is already in is a choice too.
-	if r.Collection != nil && *r.Collection == d.collection && d.awaiting && e.canSeeCollection(d.collection) {
-		changed = true
-		if err := e.setColumn(d, "collection", d.collection); err != nil {
 			return false, err
 		}
 	}

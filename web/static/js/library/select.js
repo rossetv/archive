@@ -102,6 +102,8 @@ function mark() {
     const said = r.querySelector('.said');
     if (said) said.textContent = on ? 'Selected' : '';
   }
+  const count = T.picked.size ? `${T.picked.size} selected` : '';
+  if (T.said.textContent !== count && (count || T.said.textContent.endsWith(' selected'))) T.said.textContent = count;
 }
 
 function redraw() {
@@ -132,6 +134,15 @@ export function pick(id, range = shift) {
   redraw();
 }
 
+// What had the focus on the selection bar is gone: the bar takes it back where it stays, else the row now at
+// that place, else Select.
+function keepKeyboard(at) {
+  if (document.activeElement !== document.body) return;
+  if (el.isConnected) return parts.count.focus({ preventScroll: true });
+  const all = rows();
+  (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
+}
+
 export function endSelecting() {
   const onRow = document.activeElement?.closest('.entry');
   T.picked.clear();
@@ -149,9 +160,11 @@ function showHidden() {
 }
 
 function dropHidden() {
+  const held = el.contains(document.activeElement);
   T.picked = new Set(sendable());
   if (!T.picked.size) T.selecting = false;
   redraw();
+  if (held) keepKeyboard(0);
 }
 
 // sort: the list's own order, so that "first 500" are the ones on top.
@@ -228,6 +241,9 @@ async function bulk(body, message, undo = true) {
   const ids = sendable();
   if (waiting() || !ids.length) return;
   const lib = T.lib;
+  // Where the keyboard goes back to, should the bar go with what it acted on.
+  const held = el.contains(document.activeElement);
+  const at = Math.max(0, rows().findIndex((r) => ids.includes(Number(r.dataset.id))));
   busy = true;
   drawBar();
   try {
@@ -256,6 +272,7 @@ async function bulk(body, message, undo = true) {
     if (!T.picked.size) T.selecting = false;
     forgetMatched();
     await load();
+    if (held && T.lib === lib) keepKeyboard(at);
   } catch (e) {
     M.ctx.toast(e.message, { kind: 'bad' });
   } finally {

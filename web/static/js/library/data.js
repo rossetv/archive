@@ -205,6 +205,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;
+      // Every choice this person has, as last answered: what a list that finds nothing shows.
+      if (isPlain || base) T.all = base || fr;
       if (base) learnNames(base);
       learnNames(fr);
       if (isPlain) T.base = fr.total;

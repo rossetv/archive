@@ -10,10 +10,10 @@ function previewDoc() {
   return known.find((d) => d.id === T.current) || T.docs.find((d) => d.status === 'ready');
 }
 
-// With no row chosen, the pane shows a document: its row is marked as the one it is.
+// The row marked is the one the pane shows, chosen or not; with no pane, the one chosen.
 export function markShown() {
-  if (T.current != null || !T.main) return;
-  const id = innerWidth >= WIDE ? previewDoc()?.id : undefined;
+  if (!T.main) return;
+  const id = innerWidth >= WIDE ? previewDoc()?.id : T.current;
   for (const row of T.main.querySelectorAll('.entry[data-id]')) row.classList.toggle('current', Number(row.dataset.id) === id);
 }
 

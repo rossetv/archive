@@ -124,25 +124,32 @@ export function entry(d, tile = false, inMonth = false) {
   const words = m && (tile ? fromMatch(m) : m);
   const match = m && h('p', { class: 'match' }, mark(words.text, words.ranges));
   const page = m && m.page > 1 && h('span', { class: 'match-page' }, `Page ${m.page}`);
-  // The row is named by its title; the rest describes it.
+  // The row is named by its title. What describes it is written out apart from what is drawn, which changes
+  // with the window's width.
+  const about = h('span', { class: 'vh' }, [
+    ...[from, ...who].filter(Boolean).map((x) => x.textContent),
+    ready ? (d.date ? fmtDate(d.date) : 'No date') : busy ? stepLabel(d) : 'Needs a look',
+    ready && d.type?.name,
+    m && m.text,
+    page && page.textContent,
+  ].filter(Boolean).join(', '));
   const said = h('span', { class: 'vh said' }, picked ? 'Selected' : '');
-  // The side a phone hides would be read all the same, and its date twice.
-  const about = [meta, !(ready && innerWidth < 700) && side, match, page, said].filter(Boolean);
-  for (const el of about) el.id = `about-${++described}`;
+  about.id = `about-${++described}`;
+  said.id = `about-${++described}`;
   const box = thumb(d);
   // A row's picture is 44 px wide: the small one covers it on every screen.
   if (tile) box.doc = d;
   else showFirstPage(box, d, 240);
   const el = h('div', {
     class: ['entry', T.current === d.id && 'current', picked && 'picked'], role: 'link', tabindex: '0',
-    'data-id': String(d.id), 'aria-label': title(d), 'aria-describedby': about.map((x) => x.id).join(' '),
+    'data-id': String(d.id), 'aria-label': title(d), 'aria-describedby': `${about.id} ${said.id}`,
     onclick: (e) => rowClick(d, e),
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el && !selectionOn()) { e.preventDefault(); open(d); } },
   },
   h('span', { class: 'thumbwrap' }, box, canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
   h('span', { class: 'text' },
     h('span', { class: ['ttl', !d.title && 'untitled'], title: title(d) }, marked(title(d))),
-    meta, tile && side, match, page, said),
+    meta, tile && side, match, page, about, said),
   !tile && side);
   return el;
 }

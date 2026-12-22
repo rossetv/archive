@@ -1,5 +1,6 @@
 // The filters: the rail on wide screens, a sheet on phones.
 import { h, clear } from '../dom.js';
+import { ENTRY } from '../api.js';
 import { icon } from '../icons.js';
 import { thisCentury } from '../common.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing } from './state.js';
@@ -248,10 +249,11 @@ export function drawRail() {
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
     // What finds nothing has no choices of its own: the last list's stay, dimmed.
-    const nothing = Boolean(foundNothing() && drawnRail.kept);
+    const last = drawnRail.kept || T.all;
+    const nothing = Boolean(foundNothing() && last);
     if (T.matches) drawnRail.kept = T.facets;
     const focused = rail.contains(document.activeElement);
-    drawnRail.draw(nothing ? zeroed(drawnRail.kept) : T.facets);
+    drawnRail.draw(nothing ? zeroed(last) : T.facets);
     idle(rail, nothing);
     if (focused && (rail.inert || document.activeElement.inert)) T.input?.focus({ preventScroll: true });
   });
@@ -268,6 +270,7 @@ const VALUE_NAMES = { status: { processing: 'Processing', needs: 'Needs a look',
 
 // Names once seen: the counts of a search or filter leave out what has none.
 const names = new Map();
+addEventListener('hashchange', () => { if (ENTRY.test(location.hash)) names.clear(); });
 export function learnNames(facets) {
   for (const k of FACETS) for (const v of facets[k] || []) names.set(k + ':' + v.value, v.name);
 }

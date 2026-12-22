@@ -205,8 +205,9 @@ test('an upload is said to be filed once the list shows it', async ({ page, stan
   const message = page.locator('.toast:not(.leaving) .msg');
   await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
   await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0);
+  // A list that does not answer holds the message only so long.
+  await expect(message).toContainText('Filed: ', { timeout: 10_000 });
   release();
-  await expect(message).toContainText('Filed: ');
 });
 
 for (const width of [320, 390]) {
@@ -261,4 +262,104 @@ test('date boxes opened and left empty close again', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search' }).focus();
   await expect(rail.getByRole('button', { name: 'Between dates…' })).toBeVisible();
   await expect(rail.getByLabel('From date')).toBeHidden();
+});
+
+// Answers a bulk call here, and leaves what it named out of the list from then on.
+const trashed = async (page) => {
+  let gone = [];
+  await page.route('**/api/bulk', (route) => {
+    gone = route.request().postDataJSON().ids;
+    return route.fulfill({ json: { batch: 'b1', count: gone.length } });
+  });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, documents: json.documents.filter((d) => !gone.includes(d.id)) } });
+  });
+};
+
+test('after Trash the focus is on the row that took the place, or on Select when none is left', async ({ page }) => {
+  await trashed(page);
+  await open(page);
+  const bar = await choose(page);
+  const next = await rows(page).nth(2).getAttribute('data-id');
+  await rows(page).nth(1).click();
+  await bar.getByRole('button', { name: 'Trash' }).press('Enter');
+  await expect(page.locator(`#results .entry[data-id="${next}"]`)).toBeFocused();
+
+  const doc = await dated(page);
+  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await expect(rows(page)).toHaveCount(1);
+  await (await choose(page)).waitFor();
+  await rows(page).first().click();
+  await bar.getByRole('button', { name: 'Trash' }).press('Enter');
+  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeFocused();
+});
+
+test('dropping the last hidden ticks leaves the focus on a row', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  const bar = await choose(page);
+  await page.locator(`#results .entry:not([data-id="${doc.id}"])`).first().click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await expect(bar.getByText('1 hidden by filters')).toBeVisible();
+  await bar.getByRole('button', { name: 'Drop' }).press('Enter');
+  await expect(rows(page).first()).toBeFocused();
+});
+
+test('a search that found nothing still has its filters after a visit elsewhere', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trash' }).click();
+  await expect(page.locator('#results')).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await expect(rail.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await expect(rail).toHaveAttribute('inert');
+});
+
+test('a row is described alike however wide the window has become', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
+  const full = new RegExp(`${doc.sender.name}.*${doc.date.slice(0, 4)}.*${doc.type.name}`);
+  await expect(row).toHaveAccessibleDescription(full);
+  await page.setViewportSize(PHONE);
+  await expect(row).toHaveAccessibleDescription(full);
+});
+
+test('the keys start from the row marked for the preview', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  await expect(page.locator('#results .entry.current')).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await expect(rows(page).nth(1)).toBeFocused();
+  await page.reload();
+  await expect(page.locator('#results .entry.current')).toHaveCount(1);
+  const marked = await page.locator('#results .entry.current').getAttribute('data-id');
+  await page.keyboard.press('x');
+  await expect(page.locator(`#results .entry[data-id="${marked}"]`)).toHaveClass(/picked/);
+});
+
+test('a row is marked when the one chosen before is no longer listed', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  const doc = await dated(page);
+  await open(page);
+  await page.locator(`#results .entry:not([data-id="${doc.id}"])`).nth(1).click();
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, documents: json.documents.filter((d) => d.id === doc.id), total: 1, next_cursor: '' } });
+  });
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toHaveClass(/current/);
+});
+
+test('a tick made from the keyboard is said', async ({ page }) => {
+  await open(page);
+  await rows(page).first().focus();
+  await page.keyboard.press('x');
+  await expect(page.locator('#barhost [role="status"]')).toHaveText('1 selected');
 });

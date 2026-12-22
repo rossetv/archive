@@ -135,8 +135,9 @@ function paint(main) {
 function announce(all) {
   if (T.stale || T.error || T.base == null) return;
   const narrowed = S.q || filterCount();
-  const text = narrowed ? (T.matches ? `${fmtN(T.matches)} of ${all}` : 'Nothing matches') : T.said.textContent && all;
-  if (T.said.textContent !== text) T.said.textContent = text;
+  const text = narrowed ? (T.matches ? `${fmtN(T.matches)} of ${all}` : 'Nothing matches') : T.told && all;
+  // Compared with what was last told of the list, so that a redraw does not talk over a tick's count.
+  if (T.told !== text) T.said.textContent = T.told = text;
 }
 
 // The same button through every redraw: an open menu gives the focus back to it.

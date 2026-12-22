@@ -89,7 +89,7 @@ test('the recover command is folded away, and has its own row and a button to co
   await page.getByText('Only admin?').click();
   await expect(page.locator('.setup-key code')).toHaveCSS('text-align', 'left');
   await copy.click();
-  expect(await page.evaluate(() => window.copied)).toBe(`archive recover --base ${new URL(standin.url).origin}`);
+  expect(await page.evaluate(() => window.copied)).toBe(`docker exec archive /archive recover --base ${new URL(standin.url).origin}`);
 });
 
 test('a refusal starts with a capital letter', async ({ page, expectError }) => {

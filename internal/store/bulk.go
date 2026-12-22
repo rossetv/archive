@@ -221,9 +221,9 @@ func (e *editor) unreachable(doc int64, field string, own bool) (string, error) 
 	}
 	_, err := e.load(doc, other)
 	switch {
-	case err == nil:
+	case err == nil && (other == authz.Live || canSeeTrash(e.p)):
 		return why, nil
-	case !errors.Is(err, ErrNotFound):
+	case err != nil && !errors.Is(err, ErrNotFound):
 		return "", err
 	case own:
 		return "not found", nil
@@ -234,7 +234,11 @@ func (e *editor) unreachable(doc int64, field string, own bool) (string, error) 
 // restored is what a batch undo says of a document whose trashing was already
 // taken back, or nothing when p may not hear of it.
 func (e *editor) restored(doc int64, own bool) (string, error) {
-	for _, which := range []authz.Which{authz.Live, authz.InTrash} {
+	places := []authz.Which{authz.Live}
+	if canSeeTrash(e.p) {
+		places = append(places, authz.InTrash)
+	}
+	for _, which := range places {
 		_, err := e.load(doc, which)
 		if err == nil {
 			if which == authz.InTrash {

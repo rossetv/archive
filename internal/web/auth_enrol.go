@@ -225,6 +225,7 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if gateway {
+		d.log(r.Context(), seclog.UserChanged, uid, map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

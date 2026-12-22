@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -274,6 +275,28 @@ func TestAnInviteCannotBeAcceptedWithAMethodThatIsOff(t *testing.T) {
 	}
 }
 
+func TestJoiningBehindAGatewayIsWrittenToTheSecurityLog(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	token, err := e.Auth.IssueInvite(ctx, "robin@example.com", nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	authWantStatus(t, e.do("POST", "/api/invites/"+token+"/accept", `{}`), http.StatusNoContent)
+	u, err := e.Auth.GetUserByEmail(ctx, "robin@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.wantKind(t, seclog.UserChanged)
+	_, what := logWords(got)
+	if got.UserID == nil || *got.UserID != u.ID || got.Detail["email"] != "robin@example.com" || what != "Joined from an invite" {
+		t.Errorf("entry = %+v, %q, want robin's joining", got, what)
+	}
+}
+
 func TestAnInviteAcceptedBehindAGatewayMakesThePersonAndNoSession(t *testing.T) {
 	e := newAuthEnv(t)
 	ctx := context.Background()
@@ -313,7 +336,7 @@ func TestSetupRefusesAnEmailThatLooksMistyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, email := range []string{"alex@exmaple", "alex@example.", "alex@.com"} {
+	for _, email := range []string{"alex@mailserver", "alex@example.", "alex@.com"} {
 		body := `{"token":"` + token + `","name":"Alex","email":"` + email + `","method":"passkey","public_url":"https://archive.example.com"}`
 		authWantStatus(t, e.do("POST", "/api/setup", body), http.StatusBadRequest)
 	}

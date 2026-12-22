@@ -7,8 +7,6 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/emersion/go-imap/v2/imapclient"
-
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -37,22 +35,12 @@ func (s *Service) TestConfig(ctx context.Context, cfg settings.Mail, password *s
 
 func tryMailbox(ctx context.Context, cfg settings.Mail, password string) (string, error) {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	opts := &imapclient.Options{Dialer: &net.Dialer{Timeout: dialTimeout}}
-	var c *imapclient.Client
-	var err error
-	switch cfg.Security {
-	case "none":
-		c, err = imapclient.DialInsecure(addr, opts)
-	case "starttls":
-		c, err = imapclient.DialStartTLS(addr, opts)
-	default:
-		c, err = imapclient.DialTLS(addr, opts)
-	}
+	c, stop, err := dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return "", &stepError{"connect", err}
 	}
 	defer func() { _ = c.Close() }()
-	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
+	defer stop()
 	if err := c.Login(cfg.Username, password).Wait(); err != nil {
 		return "", &stepError{"login", err}
 	}

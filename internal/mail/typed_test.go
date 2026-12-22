@@ -2,8 +2,13 @@ package mail
 
 import (
 	"context"
+	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestTryingTypedValuesChecksTheLoginAndBothFolders(t *testing.T) {
@@ -46,5 +51,49 @@ func TestTheSavedPasswordIsNotTriedOnAnotherServer(t *testing.T) {
 	cfg.Host = "localhost"
 	if _, err := e.svc.TestConfig(context.Background(), cfg, nil); err == nil || !strings.Contains(err.Error(), "another server") {
 		t.Errorf("saved password with another host: %v", err)
+	}
+}
+
+func TestAServerThatGoesSilentAfterItsGreetingCannotHoldStartTLS(t *testing.T) {
+	e := newEnv(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("* OK ready\r\n"))
+			go func() { _, _ = io.Copy(io.Discard, conn); _ = conn.Close() }()
+		}
+	}()
+	cfg, err := e.svc.Settings.Mail(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Port, cfg.Security = ln.Addr().(*net.TCPAddr).Port, "starttls"
+	if err := e.svc.Settings.Put(context.Background(), settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for name, try := range map[string]func(context.Context) error{
+		"typed values": func(ctx context.Context) error { _, err := e.svc.TestConfig(ctx, cfg, nil); return err },
+		"saved values": e.svc.Test,
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		done := make(chan error, 1)
+		go func() { done <- try(ctx) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s: a silent server passed", name)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s: still waiting long after the time limit", name)
+		}
+		cancel()
 	}
 }

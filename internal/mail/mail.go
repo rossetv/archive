@@ -9,6 +9,7 @@ package mail
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -202,6 +203,32 @@ func (s *Service) failing(ctx context.Context, box string) (n int, err error) {
 	return n, err
 }
 
+// dial opens a client that the end of ctx closes, from before the server's first
+// word: a server that goes silent cannot hold the caller. stop releases that.
+func dial(ctx context.Context, security, addr string) (c *imapclient.Client, stop func() bool, err error) {
+	d := &net.Dialer{Timeout: dialTimeout}
+	var conn net.Conn
+	if security == "none" || security == "starttls" {
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = (&tls.Dialer{NetDialer: d, Config: &tls.Config{NextProtos: []string{"imap"}}}).DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
+	if security != "starttls" {
+		return imapclient.New(conn, nil), stop, nil
+	}
+	host, _, _ := net.SplitHostPort(addr) // it was dialled, so it splits
+	c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}})
+	if err != nil {
+		stop()
+		return nil, nil, err
+	}
+	return c, stop, nil
+}
+
 // connect dials, logs in and selects the read folder. The caller calls stop
 // when finished with the client, which releases the context hook.
 func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settings.Mail, uv uint32, stop func(), err error) {
@@ -227,19 +254,10 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 		}
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
-	opts := &imapclient.Options{Dialer: &net.Dialer{Timeout: dialTimeout}}
-	switch cfg.Security {
-	case "none":
-		c, err = imapclient.DialInsecure(addr, opts)
-	case "starttls":
-		c, err = imapclient.DialStartTLS(addr, opts)
-	default:
-		c, err = imapclient.DialTLS(addr, opts)
-	}
+	c, stopHook, err := dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return nil, cfg, 0, nil, &stepError{"connect", err}
 	}
-	stopHook := context.AfterFunc(ctx, func() { _ = c.Close() })
 	closeAll := func() { stopHook(); _ = c.Close() }
 	if err := c.Login(cfg.Username, pw).Wait(); err != nil {
 		closeAll()

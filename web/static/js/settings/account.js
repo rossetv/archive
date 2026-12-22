@@ -177,6 +177,13 @@ async function addPasskey(ctx, redraw, gateway, readies) {
       await redraw();
       return;
     }
+    // What to do about a refusal is too long for a passing message.
+    if (e.status === 409) {
+      dialog(ctx, { title: 'The passkey wasn’t added', desc: e.message }, (close) => ({
+        body: [], foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
+      }));
+      return;
+    }
     // A 403 here means the sign-in is old, which the server's wording does not say.
     report(ctx, e.status === 403 ? new Error(STALE) : e, gateway);
   }

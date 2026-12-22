@@ -141,4 +141,19 @@ test.describe('after a recovery link', () => {
     await notice.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
+
+  test('adding a passkey after Archive moved says where the address is changed', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    expectError(409, '/api/passkeys/begin');
+    await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
+    await expect(page).toHaveURL(/#\/settings\/signin$/);
+    // The saved address is now another one than the page's.
+    const saved = await (await page.request.get('/api/settings/signin')).json();
+    const moved = await page.request.put('/api/settings/signin', { data: { ...saved, public_url: 'https://old.example.com' }, headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin } });
+    expect(moved.status()).toBe(200);
+    await page.goto('/#/settings/account');
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(page.getByRole('dialog')).toContainText('https://old.example.com');
+    await expect(page.getByRole('dialog')).toContainText('Settings, Sign-in');
+  });
 });

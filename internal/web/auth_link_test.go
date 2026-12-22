@@ -368,3 +368,37 @@ func TestRemovingAPasskeyWithYourOwnLinkSpendsIt(t *testing.T) {
 		t.Error("the link is still live after it removed a passkey")
 	}
 }
+
+// A browser refuses a passkey for another address than its page's, and says only that it failed.
+func TestAPasskeyAskedForAtAnotherAddressSaysWhereItWorks(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	at := func(c *http.Cookie, path, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{"action":"add_passkey"}`))
+		r.Header.Set(CSRFHeader, "1")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Origin", origin)
+		r.AddCookie(c)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		return rec
+	}
+	admin := e.session(t, e.Alex, auth.KindRecovery, true)
+	link, _ := e.linkSession(t, e.Sam)
+	// Who can change the address is sent to where it is changed; anyone else is not.
+	for who, c := range map[string]struct {
+		cookie *http.Cookie
+		path   string
+		says   string
+	}{
+		"admin": {admin, "/api/passkeys/begin", "Settings, Sign-in"},
+		"link":  {link, "/api/passkeys/begin", "ask an admin"},
+		// The check made before adding another passkey fails the same way.
+		"signed in": {e.session(t, e.Sam, auth.KindNormal, true), "/api/stepup/begin", "ask an admin"},
+	} {
+		rec := at(c.cookie, c.path, "https://new.example.com")
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) || !strings.Contains(body, c.says) {
+			t.Errorf("%s at another address: %d %s", who, rec.Code, body)
+		}
+	}
+	authWantStatus(t, at(admin, "/api/passkeys/begin", authTestURL), http.StatusOK)
+}

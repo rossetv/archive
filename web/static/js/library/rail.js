@@ -307,10 +307,26 @@ export function openFilters() {
   // Or it is squeezed to what fits, which is what it is there to prevent.
   room.style.flexShrink = '0';
   body.append(room);
-  const fill = () => keepFocus(content, () => {
-    const at = body.scrollTop;
+  // The choice last pressed, by tap or key, stays where it is on screen although those above it may grow fewer.
+  let pressed = '';
+  body.addEventListener('click', (e) => { pressed = e.target.closest('[data-key]')?.dataset.key ?? ''; }, true);
+  // How far down the choices it stands, scrolled or not.
+  const stands = () => {
+    const el = pressed && body.querySelector(`[data-key="${CSS.escape(pressed)}"]`);
+    return el ? el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : null;
+  };
+  let at = 0;
+  const redraw = () => keepFocus(content, () => {
+    at = body.scrollTop;
     const seen = body.clientHeight;
+    const stood = stands();
     draw(T.facets);
+    const now = stands();
+    // One out of sight is not followed: the sheet stays where it is.
+    if (stood !== null && now !== null && stood >= at && stood < at + seen) {
+      // With less above it than there is to scroll back over, it moves up: a blank at the top would be worse.
+      at = Math.max(0, at + now - stood);
+    }
     // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
     room.style.height = '0';
     room.hidden = !at;
@@ -327,6 +343,11 @@ export function openFilters() {
     // Once on the page, where it can be measured.
     requestAnimationFrame(() => markMore(body));
   });
+  const fill = () => {
+    redraw();
+    // Giving a choice its focus back has the sheet bring it into sight, which is not to move the sheet.
+    body.scrollTop = at;
+  };
   // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
   fill();
   const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });

@@ -325,7 +325,7 @@ test('a document on the arrivals card that finishes being read does not take the
   all[100] = { ...all[100], status: 'ready' };
   now.processing = [];
   await hidden(page, false);
-  await expect(page.locator('#results .arrivals')).toHaveCount(0);
+  await expect(page.locator('#results .arrivals')).toContainText('All settled');
   expect(await page.evaluate(() => scrollY)).toBeLessThanOrEqual(120);
 });
 

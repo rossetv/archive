@@ -92,3 +92,38 @@ test.describe('someone who may only view', () => {
     await expect(veil(page)).toHaveCount(0);
   });
 });
+
+test('the upload results stay where they are when a message arrives', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ name: 'a.txt', error: 'refused' }] } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'a.txt')]));
+  const results = page.getByRole('dialog', { name: 'Upload results' });
+  const top = () => results.evaluate(async (el) => {
+    await Promise.all([el.parentElement, el, ...document.querySelectorAll('.toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
+    return el.getBoundingClientRect().top;
+  });
+  const before = await top();
+  await page.evaluate(async () => (await window.appModule('toast.js')).toast('Filed: Water bill', { action: { label: 'Open', fn: () => {} } }));
+  await expect(page.locator('.toast')).toBeVisible();
+  expect(await top()).toBe(before);
+});
+
+test('the drop sign fades away, and goes at once where motion is reduced', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  // Read in the same breath as the file leaves, before the sign is taken out.
+  const leaving = () => page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'a.pdf'));
+    for (const type of ['dragenter', 'dragleave']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }));
+    const sign = document.querySelector('.drop-veil');
+    return sign && { display: getComputedStyle(sign).display, motion: sign.getAnimations().map((a) => a.animationName) };
+  });
+  expect((await leaving()).motion).toContain('fade-out');
+  await expect(page.locator('.drop-veil')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await leaving()).display).toBe('none');
+});

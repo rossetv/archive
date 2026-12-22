@@ -5,3 +5,7 @@
 .arrivals-activity { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
 .arrivals-activity::after { content: ''; position: absolute; inset: min(0%, calc((100% - var(--size-touch)) / 2)) 0; }
 .arrivals-more { margin: var(--space-4) var(--space-12) var(--space-12); }
+/* Settled in the room it had: one quiet line in the middle of it. */
+.arrivals.settled { display: grid; place-content: center; }
+.arrivals.settled .arrivals-head { color: var(--colour-text-secondary); }
+.arrivals.settled .i { color: var(--colour-ok); }

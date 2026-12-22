@@ -54,21 +54,60 @@ test('a date chosen without typing is applied at once', async ({ page }) => {
   await applied;
 });
 
-test('a filter picked from the keyboard keeps the focus and the place', async ({ page }) => {
+test('a filter picked from the keyboard keeps the focus and the place', async ({ page, isMobile }) => {
+  // Short on a phone, so that the choice is some way down the sheet, with others above it to go.
+  if (isMobile) await page.setViewportSize({ width: 390, height: 500 });
   const filters = await openFilters(page);
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.focus();
-  const scrolled = () => bill.evaluate((el) => {
+  // The place is where the choice stands: in the sheet, under its top edge; in the rail, how far that is scrolled.
+  const place = () => bill.evaluate((el) => {
+    const body = el.closest('.panel-body');
+    if (body) return Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top);
     let box = el;
     while (box && !box.scrollTop) box = box.parentElement;
     return box ? box.scrollTop : 0;
   });
-  const before = await scrolled();
+  const before = await place();
   await page.keyboard.press('Enter');
   await expect(bill).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
   await expect(bill).toBeFocused();
-  expect(await scrolled()).toBe(before);
+  expect(await place()).toBe(before);
+});
+
+test('a filter picked near the top leaves no blank space above the first choice', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page, { dates: false });
+  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
+  const body = filters.locator('.panel-body');
+  // How far under the sheet's top edge the first choice starts.
+  const blank = () => body.evaluate((el) => {
+    const first = [...el.children].find((c) => c.offsetHeight);
+    return Math.round(first.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
+  });
+  await bill.focus();
+  // With more going from above the choice than there is to scroll back over.
+  await body.evaluate((el) => { el.scrollTop = 20; });
+  const before = await blank();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
+  await expect(bill).toBeFocused();
+  expect(await blank()).toBe(before);
+});
+
+test('a filter pressed by key while out of sight does not pull the sheet to it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  const filters = await openFilters(page, { dates: false });
+  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
+  const body = filters.locator('.panel-body');
+  await bill.focus();
+  // Far down, the choice gone off the top.
+  await body.evaluate((el) => { el.scrollTop = 700; });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
+  await expect(bill).toBeFocused();
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(700);
 });
 
 test('a sender is found without its accents, and none found is said', async ({ page }) => {

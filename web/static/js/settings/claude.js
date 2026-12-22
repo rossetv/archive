@@ -1,11 +1,13 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { date, midSentence, when, srow, sgroup, head, confirmDialog } from './ui.js';
+import { date, midSentence, when, srow, sgroup, head, toggle, confirmDialog, savebar, reload } from './ui.js';
 import { connectSteps } from './connect.js';
 
 export async function claude(c, ctx) {
-  const k = await api.get('/api/connector');
+  const [k, signin] = await Promise.all([api.get('/api/connector'), api.get('/api/settings/signin')]);
+  // Saved with the rest of the sign-in settings, against the version read here.
+  const bar = savebar(ctx, () => api.put('/api/settings/signin', signin), () => reload(ctx), () => Boolean(signin.allow_loopback_redirects));
   const connected = h('div', { class: 'connected' });
   const recent = k.recent || [];
   const end = async (path, gone) => {
@@ -55,5 +57,7 @@ export async function claude(c, ctx) {
     ]),
     sgroup('Recent Claude activity', '', k.activity.length ? k.activity.map((a) => h('div', { class: 'rule' },
       h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
-      h('div', { class: 'body' }, a.what, h('div', { class: 's' }, `For ${a.for} · ${when(a.at)}`)))) : h('div', { class: 'rule t2' }, 'Nothing yet.')));
+      h('div', { class: 'body' }, a.what, h('div', { class: 's' }, `For ${a.for} · ${when(a.at)}`)))) : h('div', { class: 'rule t2' }, 'Nothing yet.')),
+    sgroup('Claude Code', '', srow('Claude Code on this computer', toggle(Boolean(signin.allow_loopback_redirects), 'Allow Claude clients on the same computer', (v) => { signin.allow_loopback_redirects = v; bar.mark(); }),
+      'Lets Claude Code, which listens on a local port, connect. Leave off unless you use it.', 'inline')));
 }

@@ -90,17 +90,29 @@ export function failed(e, retry) {
     retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { holdHere(); retry(); } }, 'Try again')));
 }
 
-async function copy(ctx, text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    ctx.toast('Copied');
-  } catch {
-    ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
-  }
+export function copyline(ctx, text, what) {
+  const said = h('span', { class: 'vh', role: 'status' });
+  const btn = h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}` });
+  const show = (done) => {
+    btn.classList.toggle('copied', done);
+    btn.replaceChildren(icon(done ? 'check' : 'copy', 's'), done ? 'Copied' : 'Copy');
+    said.textContent = done ? 'Copied' : '';
+  };
+  let back;
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
+      return;
+    }
+    clearTimeout(back);
+    show(true);
+    back = setTimeout(show, 1800, false);
+  });
+  show(false);
+  return h('div', { class: 'copyline' }, h('code', null, text), btn, said);
 }
-
-export const copyline = (ctx, text, what) => h('div', { class: 'copyline' }, h('code', null, text),
-  h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}`, onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
 
 /* ---------- the keyboard's place ---------- */
 

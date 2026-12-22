@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +164,41 @@ func TestThumbnailOfAPageThatFailsToDraw(t *testing.T) {
 				t.Errorf("stored %s after %d opens, want %s after %d", got, s.opens, c.stored, c.opens)
 			}
 		})
+	}
+}
+
+func TestAThumbnailIsTriedAgainAfterAFailedRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := files.New(t.TempDir())
+	sha, _, err := store.Put(ctx, bytes.NewReader(textPDF("hello")), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := store.Path(sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEngine(t, time.Minute)
+	// A folder opens as a file does, and then every read of it fails.
+	if err := errors.Join(os.Rename(path, path+".aside"), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	SaveThumbnail(ctx, e, imaging.NewHeavy(), store, sha, "application/pdf")
+	if f, err := store.OpenDerived(sha, ThumbVariant); err == nil {
+		_ = f.Close()
+		t.Error("a failed read left a thumbnail")
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+".aside", path)); err != nil {
+		t.Fatal(err)
+	}
+	SaveThumbnail(ctx, e, imaging.NewHeavy(), store, sha, "application/pdf")
+	f, err := store.OpenDerived(sha, ThumbVariant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if data, err := io.ReadAll(f); err != nil || len(data) == 0 {
+		t.Errorf("%d bytes, %v, want a picture once the file reads", len(data), err)
 	}
 }

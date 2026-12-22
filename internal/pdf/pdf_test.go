@@ -416,9 +416,9 @@ func TestHasImageCountsOnlyImagesCoveringHalfThePage(t *testing.T) {
 	}
 }
 
-// a4Scan is one page filled by a grey A4 scan at 300 dpi, compressed to next to
-// nothing or stored as it is in a file of 26 MB.
-func a4Scan(compressed bool) []byte {
+// scanImage is a grey A4 scan at 300 dpi, 26 MB once decoded, compressed to
+// next to nothing or stored as it is.
+func scanImage(compressed bool) string {
 	const w, h = 2480, 3508
 	filter, data := "", bytes.Repeat([]byte{0x40}, 3*w*h)
 	if compressed {
@@ -428,13 +428,75 @@ func a4Scan(compressed bool) []byte {
 		_ = zw.Close()
 		filter, data = "/Filter /FlateDecode", z.Bytes()
 	}
+	return stream(fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 %s", w, h, filter), string(data))
+}
+
+// a4Scan is one page filled by a scan.
+func a4Scan(compressed bool) []byte {
 	return build([]string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>",
 		stream("", "q 595 0 0 842 0 0 cm /Im Do Q"),
-		stream(fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 %s", w, h, filter), string(data)),
+		scanImage(compressed),
 	}, "")
+}
+
+// scansPDF is one page, 4 by 4 units, filled by 16 scans, each its own image;
+// inForm puts them in a form that the page draws.
+func scansPDF(inForm bool) []byte {
+	var draw, names strings.Builder
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "", "", ""}
+	img := scanImage(true)
+	for i := range 16 {
+		fmt.Fprintf(&draw, "q 100 0 0 100 %d %d cm /Im%d Do Q ", i%4*100, i/4*100, i)
+		fmt.Fprintf(&names, "/Im%d %d 0 R ", i, len(objs)+1)
+		objs = append(objs, img)
+	}
+	content := draw.String()
+	if inForm {
+		content = "/Fm Do"
+	}
+	objs[2] = fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources << /XObject << /Fm 5 0 R %s >> >> >>", &names)
+	objs[3] = stream("", content)
+	objs[4] = stream(fmt.Sprintf("/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << /XObject << %s >> >>", &names), draw.String())
+	return build(objs, "")
+}
+
+// The scans together take more memory than the engine has.
+func TestAPageOfManyScansIsDrawnWholeOrRefused(t *testing.T) {
+	t.Parallel()
+	for name, inForm := range map[string]bool{"on the page": false, "in a form": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			e := newEngine(t, time.Minute)
+			d, err := e.Open(ctx, write(t, scansPDF(inForm)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, w, h, err := d.RenderPage(ctx, 1)
+			if inForm && errors.Is(err, ErrFailed) {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := jpeg.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			missing := 0
+			for i := range 16 {
+				if r, _, _, _ := img.At((2*(i%4)+1)*w/8, (2*(i/4)+1)*h/8).RGBA(); r > 0x8000 {
+					missing++
+				}
+			}
+			if missing > 0 {
+				t.Errorf("%d of 16 scans left out with no error", missing)
+			}
+		})
+	}
 }
 
 // Each case asks for more than the engine's memory holds, were it all kept

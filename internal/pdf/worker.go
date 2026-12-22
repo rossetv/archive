@@ -40,13 +40,13 @@ const (
 	// text is read at, kept for a page too tall to hold its long side.
 	tallPageWidth = 1130
 	instanceWait  = 30 * time.Second
-	// memoryLimitPages caps pdfium's WebAssembly memory at 256 MiB (64 KiB
-	// pages): a 2000 px render needs tens of MiB, and a hostile PDF must not
-	// grow it towards 4 GiB inside the 768 MB container.
-	memoryLimitPages = 4096
+	// memoryLimit caps pdfium's WebAssembly memory: a 2000 px render needs tens
+	// of MiB, and a hostile PDF must not grow it towards 4 GiB inside the 768 MB
+	// container.
+	memoryLimit = 256 << 20
 	// goMemoryLimit makes Go collect its garbage once it holds 64 MiB beside
 	// that memory.
-	goMemoryLimit = memoryLimitPages<<16 + 64<<20
+	goMemoryLimit = memoryLimit + 64<<20
 )
 
 // An init, so that every program with this package can be its own child, the
@@ -61,7 +61,32 @@ func init() {
 // worker is the child's side: one pdfium instance.
 type worker struct {
 	inst pdfium.Pdfium
+	mem  memory
 }
+
+// memory is pdfium's. An image pdfium has no memory for is left out of the
+// picture without an error, so memory remembers that it was refused.
+type memory struct {
+	buf   []byte
+	short bool
+}
+
+// Allocate reserves the memory whole: it takes room only as it is used, and
+// never has to be copied to grow.
+func (m *memory) Allocate(_, _ uint64) experimental.LinearMemory {
+	m.buf = make([]byte, memoryLimit)
+	return m
+}
+
+func (m *memory) Reallocate(size uint64) []byte {
+	if size > memoryLimit {
+		m.short = true
+		return nil
+	}
+	return m.buf[:size]
+}
+
+func (m *memory) Free() { m.buf = nil }
 
 // work answers requests until in ends or pdfium breaks.
 func work(cacheDir string, in io.Reader, out io.Writer) {
@@ -99,13 +124,13 @@ func (w *worker) start(cacheDir string) error {
 	var pool pdfium.Pool
 	var err error
 	if cacheDir != "" {
-		if pool, err = startWithFolderCache(cacheDir); err != nil {
+		if pool, err = w.startWithFolderCache(cacheDir); err != nil {
 			slog.Warn("pdf: compiled-code cache unusable, compiling at every start", "err", err)
 			pool = nil
 		}
 	}
 	if pool == nil {
-		if pool, err = initPool(wazero.NewCompilationCache()); err != nil {
+		if pool, err = w.initPool(wazero.NewCompilationCache()); err != nil {
 			return err
 		}
 	}
@@ -115,13 +140,13 @@ func (w *worker) start(cacheDir string) error {
 
 // initPool loads pdfium with the compiler, not the interpreter: it runs pdfium
 // about a hundred times faster, and with a cache folder its start costs little.
-func initPool(cache wazero.CompilationCache) (pdfium.Pool, error) {
+func (w *worker) initPool(cache wazero.CompilationCache) (pdfium.Pool, error) {
 	return webassembly.Init(webassembly.Config{
+		Context: experimental.WithMemoryAllocator(context.Background(), &w.mem),
 		Stdout:  io.Discard, // the child's own carries its answers
 		MinIdle: 1, MaxIdle: 1, MaxTotal: 1,
 		RuntimeConfig: wazero.NewRuntimeConfig().
 			WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
-			WithMemoryLimitPages(memoryLimitPages).
 			WithCompilationCache(cache),
 	})
 }
@@ -129,7 +154,7 @@ func initPool(cache wazero.CompilationCache) (pdfium.Pool, error) {
 // startWithFolderCache loads pdfium through the cache folder. A damaged entry
 // makes every start fail and wazero never deletes it, so the folder is removed
 // and the start tried once more. Older wazero folders beside it are removed.
-func startWithFolderCache(cacheDir string) (pdfium.Pool, error) {
+func (w *worker) startWithFolderCache(cacheDir string) (pdfium.Pool, error) {
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		var c wazero.CompilationCache
@@ -137,7 +162,7 @@ func startWithFolderCache(cacheDir string) (pdfium.Pool, error) {
 			return nil, err
 		}
 		var pool pdfium.Pool
-		if pool, err = initPool(c); err == nil {
+		if pool, err = w.initPool(c); err == nil {
 			pruneOldCaches(cacheDir)
 			return pool, nil
 		}
@@ -213,8 +238,7 @@ func broke(err error) bool {
 }
 
 // do loads the file for one request only: a document keeps what it has drawn
-// until it is unloaded, and once pdfium's memory is full it leaves images out of
-// a picture without an error.
+// in pdfium's memory until it is unloaded.
 func (w *worker) do(q request) (a answer, err error) {
 	doc, err := w.load(q.Path)
 	if err != nil {
@@ -245,7 +269,10 @@ func (w *worker) do(q request) (a answer, err error) {
 	default:
 		a, err = w.draw(q.Op, pg)
 	}
-	return a, check(err)
+	if err = check(err); w.mem.short && !errors.Is(err, ErrFailed) {
+		err = fmt.Errorf("%w: the page needs more memory than there is", ErrFailed)
+	}
+	return a, err
 }
 
 func (w *worker) load(path string) (references.FPDF_DOCUMENT, error) {
@@ -379,7 +406,9 @@ func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
 		return a, fmt.Errorf("%w: the page has no size", ErrInvalid)
 	}
 	width, height, tall := drawSize(op, points.Width, points.Height)
-	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height})
+	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height,
+		// Without it every image of the page is kept decoded until all are drawn.
+		RenderFlags: enums.FPDF_RENDER_FLAG_RENDER_LIMITEDIMAGECACHE})
 	if err != nil {
 		return a, fmt.Errorf("pdf: render: %w", err)
 	}

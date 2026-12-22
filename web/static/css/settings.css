@@ -14,7 +14,7 @@ textarea.field.mono { min-height: 72px; }
 .self-start { align-self: flex-start; }
 .after { margin-top: var(--space-28); }
 .toolbar { margin-bottom: var(--space-12); }
-.find { max-width: 280px; }
+.field.find { max-width: 280px; }
 .more { display: flex; justify-content: center; margin-top: var(--space-16); }
 .perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
 .badge.off { opacity: 0.55; text-decoration: line-through; }

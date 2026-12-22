@@ -14,15 +14,17 @@ export function searchBar() {
   T.hint = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
   T.filterN = h('span', { class: 'n' });
   T.filterBtn = h('button', { type: 'button', class: 'tool only-narrow', 'aria-haspopup': 'dialog', onclick: openFilters }, icon('filter', 's'), h('span', { class: 'lbl' }, 'Filters'), T.filterN);
+  const edit = M.ctx.can('edit');
   return h('div', { class: 'bar glass in-list', role: 'search' },
     h('label', { class: 'find' }, icon('search'), h('span', { class: 'vh' }, 'Search'), input),
-    T.clearQ, T.hint, h('span', { class: 'sep' }), T.filterBtn,
-    M.ctx.can('edit') && h('button', { type: 'button', class: 'tool', onclick: startSelecting }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select')));
+    T.clearQ, T.hint, // With nobody to select for, only Filters follows the divider, and wide screens have none.
+    h('span', { class: ['sep', !edit && 'only-narrow'] }), T.filterBtn,
+    edit && h('button', { type: 'button', class: 'tool', onclick: startSelecting }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select')));
 }
 
 export function drawBarCount() {
   if (!T.input) return;
-  T.input.placeholder = `Search ${fmtN(T.base)} documents`;
+  T.input.placeholder = `Search ${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
   T.clearQ.hidden = !S.q;
   T.hint.hidden = !!S.q;
   const n = filterCount();

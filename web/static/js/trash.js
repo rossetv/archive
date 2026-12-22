@@ -82,17 +82,17 @@ async function restore(rows) {
   todo.forEach((r) => busy.delete(r.id));
   buttons.forEach((b) => working(b, false));
   if (done.length) mine.ctx.refreshMe();
+  if (error) {
+    mine.ctx.toast(todo.length > 1 ? `Restored ${done.length} of ${todo.length}. ${error.message}` : `Couldn’t restore “${todo[0].title}”. ${error.message}`, { kind: 'bad' });
+  } else {
+    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
+  }
   if (!st) return;
   // The Trash was opened again while this ran: its list may still hold what has now left.
   if (st !== mine) {
     update();
     if (done.length) await load();
     return;
-  }
-  if (error) {
-    st.ctx.toast(todo.length > 1 ? `Restored ${done.length} of ${todo.length}. ${error.message}` : error.message, { kind: 'bad' });
-  } else {
-    st.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
   }
   update();
   if (done.length) await leave(done.map((r) => r.id));

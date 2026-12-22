@@ -105,6 +105,19 @@ test('no delete is sent for a restore that started while the passkey was asked',
   release();
 });
 
+test('failures of a restore are told after leaving the Trash', async ({ page, standin, expectError }) => {
+  const docs = await addTrashed(page, standin, 2);
+  const release = await holdRestores(page, [docs[1].id]);
+  expectError(500, `/api/documents/${docs[1].id}/restore`);
+  await page.goto('/#/trash');
+  for (const { title } of docs) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await page.getByRole('button', { name: 'Restore 2 selected' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'Trash' })).toHaveCount(0);
+  release();
+  await expect(page.locator('.toasts')).toContainText('Restored 1 of 2. Something broke');
+});
+
 test('a double tap on Restore asks once', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin, 1);
   let asked = 0;

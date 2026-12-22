@@ -130,7 +130,7 @@ button.chip::after { content: ''; position: absolute; inset: min(0%, calc((100% 
 button.chip:hover { background-color: var(--colour-fill-pressed); }
 .chip.on { background-color: var(--colour-accent-wash); color: var(--colour-accent); }
 button.chip.on:hover { background-color: var(--colour-accent-wash-strong); }
-.chip .count { margin-left: var(--space-4); font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-tertiary); font-variant-numeric: tabular-nums; }
+.chip .count { flex: none; white-space: nowrap; margin-left: var(--space-4); font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-tertiary); font-variant-numeric: tabular-nums; }
 .chip.on .count { color: inherit; opacity: 0.8; }
 .chip.has-x { padding-right: var(--space-4); }
 .chip .x { position: relative; display: grid; place-items: center; width: var(--size-avatar-small); height: var(--size-avatar-small); margin-left: var(--space-2); border-radius: 50%; color: var(--colour-text-secondary); }

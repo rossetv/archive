@@ -453,9 +453,9 @@ func (s *Service) FinishRegistration(ctx context.Context, userID int64, ceremony
 		if err := s.useProof(ctx, tx, c.action, userID, wa.Config.RPID); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, cred.ID, cred.PublicKey, cred.Authenticator.SignCount, p.Name, p.CreatedAt,
-			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID))
+		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host, origin)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, cred.ID, cred.PublicKey, cred.Authenticator.SignCount, p.Name, p.CreatedAt,
+			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID), wa.Config.RPOrigins[0])
 		if err != nil {
 			return err
 		}
@@ -521,18 +521,18 @@ func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, response [
 	if found.disabled {
 		return 0, auth.ErrDisabled
 	}
-	return found.id, s.recordUse(ctx, found, cred, wa.Config.RPID)
+	return found.id, s.recordUse(ctx, found, cred, wa)
 }
 
 // recordUse refuses a cloned authenticator (a sign counter that did not
-// advance) and stores the new counter, flags and the host it just worked at.
-func (s *Service) recordUse(ctx context.Context, u *waUser, cred *webauthn.Credential, host string) error {
+// advance) and stores the new counter, flags and where it just worked.
+func (s *Service) recordUse(ctx context.Context, u *waUser, cred *webauthn.Credential, at *webauthn.WebAuthn) error {
 	if cred.Authenticator.CloneWarning {
 		return fmt.Errorf("%w: sign counter did not advance", ErrVerify)
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE passkeys SET sign_count = ?, flags = ?, last_used = ?, host = ? WHERE id = ? AND user_id = ?`,
-			cred.Authenticator.SignCount, packFlags(cred.Flags), s.now().Unix(), strings.ToLower(host), u.rowIDs[string(cred.ID)], u.id)
+		_, err := tx.ExecContext(ctx, `UPDATE passkeys SET sign_count = ?, flags = ?, last_used = ?, host = ?, origin = ? WHERE id = ? AND user_id = ?`,
+			cred.Authenticator.SignCount, packFlags(cred.Flags), s.now().Unix(), strings.ToLower(at.Config.RPID), at.Config.RPOrigins[0], u.rowIDs[string(cred.ID)], u.id)
 		return err
 	})
 }
@@ -606,7 +606,7 @@ func (s *Service) FinishStepUp(ctx context.Context, userID int64, nonce string, 
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrVerify, err)
 	}
-	if err := s.recordUse(ctx, u, cred, wa.Config.RPID); err != nil {
+	if err := s.recordUse(ctx, u, cred, wa); err != nil {
 		return "", err
 	}
 	token, hash := auth.NewToken()

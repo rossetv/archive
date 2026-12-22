@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,7 +181,7 @@ func TestAMethodIsNotTurnedOffUnderTheSaver(t *testing.T) {
 	}
 	givePasskey(t, e, e.f.Alex)
 	e.ok(t, 400, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":false,"password_code":true}`)
-	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`)
+	wantAt(t, e, 200, "https://docs.example.com", "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`)
 }
 
 func TestAMethodEveryOwnerDependsOnStaysOn(t *testing.T) {
@@ -284,7 +285,7 @@ func TestAPasskeyNotYetUsedAtAnyAddressIsNotCountedAndRefusesOnlyALoss(t *testin
 	givePasskeyFor(t, e, e.f.Alex, "")
 	off := `{"mode":"own","passkeys":true,"password_code":false}`
 	// With no password, turning password sign-in off takes nothing from Alex.
-	e.ok(t, 200, "PUT", "/api/settings/signin", off)
+	wantAt(t, e, 200, "https://docs.example.com", "PUT", "/api/settings/signin", off)
 	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true}`)
 	givePassword(t, e, e.f.Alex)
 	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "sign in once with your passkey") {
@@ -361,7 +362,10 @@ func TestWithPasskeysOnlyAnotherPortOrSchemeIsSavedFromThereOnly(t *testing.T) {
 	to := func(address string) string {
 		return `{"mode":"own","passkeys":true,"password_code":false,"session_days":7,"public_url":"` + address + `"}`
 	}
-	// Leaving the address as it is asks for no proof, from anywhere.
+	// Leaving the address and the methods as they are asks for no proof, from anywhere.
+	if err := e.f.Settings.Put(context.Background(), settings.KeySignIn, settings.SignIn{Mode: settings.ModeDirect, Passkeys: true, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
 	if code, out := e.from("http://192.168.1.20:8080", "PUT", "/api/settings/signin", to(saved)); code != 200 {
 		t.Errorf("saving something else: %d %s", code, out)
 	}
@@ -460,5 +464,134 @@ func TestAGatewayWhoseKeysCannotBeFetchedSaysSo(t *testing.T) {
 		if code != 400 || !strings.Contains(out, "could not be reached") || !strings.Contains(out, "try again") {
 			t.Errorf("%s: %d %s", name, code, out)
 		}
+	}
+}
+
+// ownerAt makes Alex an owner whose passkey works at address, saved as the public address.
+func ownerAt(t *testing.T, e *settingsEnv, address string) {
+	t.Helper()
+	makeOwner(t, e)
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, address); err != nil {
+		t.Fatal(err)
+	}
+	givePasskey(t, e, e.f.Alex)
+}
+
+func ownSigninBody(passwords bool, address string) string {
+	return `{"mode":"own","passkeys":true,"password_code":` + strconv.FormatBool(passwords) + `,"public_url":"` + address + `"}`
+}
+
+// wantAt saves body on a page at origin and wants the status.
+func wantAt(t *testing.T, e *settingsEnv, want int, origin, method, path, body string) string {
+	t.Helper()
+	code, out := e.from(origin, method, path, body)
+	if code != want {
+		t.Errorf("%s %s from %s: status %d (%s), want %d", method, path, origin, code, strings.TrimSpace(out), want)
+	}
+	return out
+}
+
+func TestAWrongPortSavedFirstDoesNotSurviveTurningPasswordsOff(t *testing.T) {
+	e, _ := lockEnv(t)
+	const right, wrong = "https://docs.example.com:8443", "https://docs.example.com:9443"
+	ownerAt(t, e, right)
+	givePassword(t, e, e.f.Alex)
+	wantAt(t, e, 200, right, "PUT", "/api/settings/signin", ownSigninBody(true, wrong))
+	if out := wantAt(t, e, 400, right, "PUT", "/api/settings/signin", ownSigninBody(false, wrong)); !strings.Contains(out, wrong) || !strings.Contains(out, "Public address") {
+		t.Errorf("the refusal does not say which address, or that it can be put right: %s", out)
+	}
+	// Putting the address right, from there, leaves passwords free to go.
+	wantAt(t, e, 200, right, "PUT", "/api/settings/signin", ownSigninBody(true, right))
+	wantAt(t, e, 200, right, "PUT", "/api/settings/signin", ownSigninBody(false, right))
+}
+
+func TestAWrongPortSavedBehindTheGatewayDoesNotSurviveLeavingIt(t *testing.T) {
+	e, _ := lockEnv(t)
+	const right, wrong = "https://docs.example.com", "https://docs.example.com:9443"
+	ownerAt(t, e, wrong)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web-aud", PasswordCode: true, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	givePassword(t, e, e.f.Alex)
+	// The stand-in gateway signs nobody in here; the recover command's session works behind it too.
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.f.AlexCookie = &http.Cookie{Name: SessionCookie, Value: tok}
+	leave := func(want int, origin, body string) {
+		t.Helper()
+		r := e.f.as(e.f.Alex, "PUT", "/api/settings/signin", strings.NewReader(body))
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Errorf("leaving the gateway from %s: status %d (%s), want %d", origin, rec.Code, strings.TrimSpace(rec.Body.String()), want)
+		}
+	}
+	// With passwords off, and with them on for someone who has none, passkeys are all there is.
+	leave(400, right, ownSigninBody(false, wrong))
+	if _, err := e.f.DB.W.Exec(`UPDATE users SET password_hash = NULL WHERE id = ?`, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	leave(400, right, ownSigninBody(true, wrong))
+	leave(200, wrong, ownSigninBody(false, wrong))
+}
+
+// Someone who has had a passkey checked at the address has shown that it is right, wherever they save from.
+func TestAnAddressThePersonHasUsedAPasskeyAtNeedsNoFurtherProof(t *testing.T) {
+	e, _ := lockEnv(t)
+	const public, elsewhere = "https://docs.example.com", "http://192.168.1.20:8080"
+	ownerAt(t, e, public)
+	off := ownSigninBody(false, public)
+	wantAt(t, e, 400, elsewhere, "PUT", "/api/settings/signin", off)
+	if _, err := e.f.DB.W.Exec(`UPDATE passkeys SET origin = ? WHERE user_id = ?`, public, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", off)
+	// Saving what is saved asks for nothing.
+	if _, err := e.f.DB.W.Exec(`UPDATE passkeys SET origin = ''`); err != nil {
+		t.Fatal(err)
+	}
+	wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", off)
+}
+
+// The password of the last other owner is as much a way in as the password setting.
+func TestTheLastPasswordIsNotTakenAwayWhileTheAddressIsUnproven(t *testing.T) {
+	const right, wrong = "https://docs.example.com", "https://docs.example.com:9443"
+	for name, change := range map[string]func(e *settingsEnv, robin, owners int64) (method, path, body string){
+		"removing the person": func(_ *settingsEnv, robin, _ int64) (string, string, string) {
+			return "DELETE", "/api/users/" + itoa(robin), ""
+		},
+		"taking them out of the group": func(_ *settingsEnv, robin, _ int64) (string, string, string) {
+			return "PATCH", "/api/users/" + itoa(robin), `{"name":"Robin","group_ids":[]}`
+		},
+		"narrowing their group": func(_ *settingsEnv, _, owners int64) (string, string, string) {
+			return "PATCH", "/api/groups/" + itoa(owners), `{"name":"Second owners","perms":["view"],"all_collections":true,"collection_ids":[]}`
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := lockEnv(t)
+			ownerAt(t, e, wrong)
+			ctx := context.Background()
+			owners, err := e.f.Auth.CreateGroup(ctx, auth.Group{Name: "Second owners", Perms: everyPerm, AllCollections: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			robin, err := e.f.Auth.AddUser(ctx, "robin@example.com", "Robin", []int64{owners})
+			if err != nil {
+				t.Fatal(err)
+			}
+			givePassword(t, e, robin)
+			method, path, body := change(e, robin, owners)
+			if out := wantAt(t, e, 400, right, method, path, body); !strings.Contains(out, wrong) {
+				t.Errorf("the refusal does not say which address: %s", out)
+			}
+			code, out := e.from(wrong, method, path, body)
+			if code >= 300 {
+				t.Errorf("from the address itself: %d %s", code, out)
+			}
+		})
 	}
 }

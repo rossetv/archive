@@ -276,6 +276,9 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		return s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
 			old, err := v.UserGroups(id)
 			return slices.Concat(old, gids), err
+		}), s.keepsAnOwnersPassword(r, func(v auth.View, uid int64) (bool, error) {
+			groups, err := v.Groups()
+			return uid != id || holdsEverything(groups, gids), err
 		}))
 	})
 	if err != nil {
@@ -302,7 +305,8 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 	var ended int
 	if err == nil { // a person who owns documents is disabled, and the documents stay
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }))
+			return s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }),
+				s.keepsAnOwnersPassword(r, func(_ auth.View, uid int64) (bool, error) { return uid != id, nil }))
 		})
 	}
 	if err != nil {
@@ -550,6 +554,73 @@ func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64
 	return out
 }
 
+// holdsEverything reports whether the groups in ids give every permission and every collection.
+func holdsEverything(groups []auth.Group, ids []int64) bool {
+	var p authz.Principal
+	for _, g := range groups {
+		if slices.Contains(ids, g.ID) {
+			p.Perms |= g.Perms
+			p.AllCollections = p.AllCollections || g.AllCollections
+		}
+	}
+	return coversEverything(&p)
+}
+
+// keepsAnOwnersPassword refuses an account change that takes away the last password any owner
+// has, which leaves them all with passkeys alone, while nothing shows that the address those
+// are checked against is right. stays reports whether a person who holds everything still
+// would once the change is made.
+func (s *settingsAPI) keepsAnOwnersPassword(r *http.Request, stays func(auth.View, int64) (bool, error)) auth.Guard {
+	return func(v auth.View) error {
+		ctx := r.Context()
+		cfg, err := s.Store.SignIn(ctx)
+		if err != nil || cfg.Mode != settings.ModeDirect || !cfg.Passkeys || !cfg.PasswordCode {
+			return err
+		}
+		users, err := s.Auth.ListUsers(ctx)
+		if err != nil {
+			return err
+		}
+		had := false
+		for _, u := range users {
+			if u.Disabled {
+				continue
+			}
+			if ok, err := s.canSignIn(ctx, u.ID, true, ""); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+			p, err := v.Principal(u.ID)
+			if err != nil {
+				return err
+			}
+			if !coversEverything(&p) {
+				continue
+			}
+			had = true
+			if still, err := stays(v, u.ID); err != nil || still {
+				return err
+			}
+		}
+		if !had {
+			return nil
+		}
+		public, err := s.Store.PublicURL(ctx)
+		if err != nil {
+			return err
+		}
+		to := settings.Origin(public)
+		id, _ := IdentityFrom(ctx)
+		proven, err := s.proven(ctx, id.Principal.UserID, to, settings.Origin(r.Header.Get("Origin")))
+		if err != nil || proven || to == "" {
+			return err
+		}
+		return settingsBad("that would leave passkeys as the only way in, and from here Archive can’t tell that they will work at " + to +
+			": open Archive there and do this from there. If nothing answers there, correct the Public address under Settings, Sign-in first")
+	}
+}
+
 // unchanged refuses an edit of a group that is not as the caller read it, and
 // one that names no version but would take a collection away.
 func (s *settingsAPI) unchanged(r *http.Request, next auth.Group, version string) auth.Guard {
@@ -727,7 +798,18 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	var ended int
 	if err == nil {
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version))
+			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version),
+				s.keepsAnOwnersPassword(r, func(v auth.View, uid int64) (bool, error) {
+					groups, err := v.Groups()
+					if err != nil {
+						return false, err
+					}
+					theirs, err := v.UserGroups(uid)
+					if i := slices.IndexFunc(groups, func(o auth.Group) bool { return o.ID == g.ID }); i >= 0 {
+						groups[i] = g
+					}
+					return holdsEverything(groups, theirs), err
+				}))
 		})
 	}
 	if err != nil {

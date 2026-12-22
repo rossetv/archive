@@ -263,8 +263,18 @@ func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
 	if got := host(); got != want.Hostname() {
 		t.Fatalf("new passkey: host %q", got)
 	}
-	// As a passkey older than the column.
-	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = ''`); err != nil {
+	// The whole origin is kept too: it shows that the address, port and all, is right.
+	checkedAt := func() (o string) {
+		if err := s.DB.R.QueryRowContext(ctx, `SELECT origin FROM passkeys`).Scan(&o); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	if got := checkedAt(); got != origin {
+		t.Errorf("new passkey: origin %q", got)
+	}
+	// As a passkey older than the columns.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = '', origin = ''`); err != nil {
 		t.Fatal(err)
 	}
 	opts, id, err := s.BeginLogin(ctx)
@@ -276,6 +286,9 @@ func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
 	}
 	if got := host(); got != want.Hostname() {
 		t.Errorf("after signing in: host %q", got)
+	}
+	if got := checkedAt(); got != origin {
+		t.Errorf("after signing in: origin %q", got)
 	}
 }
 

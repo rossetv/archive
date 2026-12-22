@@ -143,11 +143,14 @@ func passwordFirst(passwordsOn bool) string {
 	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Your account"
 }
 
-// unprovenAddress refuses a new address sent from elsewhere when passkeys would be the
-// only way in: a wrong port or scheme keeps each passkey and has every one refused.
+// unprovenAddress refuses a save that takes something away and leaves passkeys as the only
+// way in, while nothing shows that the address they are checked against is right: a wrong
+// port or scheme keeps each passkey and has every one refused.
 func (s *settingsAPI) unprovenAddress(ctx context.Context, cur, next settings.SignIn, curPub, newPub, from string) error {
 	to := settings.Origin(newPub)
-	if !next.Passkeys || curPub == "" || settings.Origin(curPub) == to || from == to {
+	// With no address saved there was none for a passkey to have been made at.
+	moved := curPub != "" && settings.Origin(curPub) != to
+	if !next.Passkeys || !moved && cur.Mode == next.Mode && (next.PasswordCode || !cur.PasswordCode) {
 		return nil
 	}
 	id, _ := IdentityFrom(ctx)
@@ -155,8 +158,27 @@ func (s *settingsAPI) unprovenAddress(ctx context.Context, cur, next settings.Si
 	if err != nil || ok {
 		return err
 	}
-	return settingsBad("passkeys would be your only way in, and from here Archive can’t tell that they will work at " + to +
-		": open Archive there and save the address from there, or first " + passwordFirst(cur.PasswordCode))
+	proven, err := s.proven(ctx, id.Principal.UserID, to, from)
+	if err != nil || proven {
+		return err
+	}
+	msg := "passkeys would be your only way in, and from here Archive can’t tell that they will work at " + to +
+		": open Archive there and save from there. If nothing answers there, correct the Public address first"
+	if moved {
+		msg += ", or " + passwordFirst(cur.PasswordCode)
+	}
+	return settingsBad(msg)
+}
+
+// proven reports that passkeys are known to work at the origin: the page asking is there,
+// or the person has had a passkey checked there.
+func (s *settingsAPI) proven(ctx context.Context, userID int64, origin, from string) (bool, error) {
+	if from == origin {
+		return true, nil
+	}
+	var n int
+	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = ? AND origin = ?`, userID, origin).Scan(&n)
+	return n > 0, err
 }
 
 // gatewayLockout refuses a gateway that would not let this very request back

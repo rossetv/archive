@@ -11,6 +11,8 @@
 .toast.bad .dot { background-color: var(--colour-bad); }
 .toast .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast .pct { color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+/* Wide enough for 100%, so the message does not grow as the number does. */
+.toast .pct:not(:empty) { display: inline-block; min-width: 5.5ch; text-align: right; white-space: pre; }
 .toast .acts { display: flex; flex: none; align-items: center; gap: var(--space-8); }
 .toast:not(:has(button)) { padding-right: var(--space-20); }
 .toast .meter { position: absolute; bottom: 0; left: 0; width: 100%; height: var(--size-meter); background-color: var(--colour-accent); transform-origin: left; transition: scale var(--duration-standard) var(--easing-linear); }

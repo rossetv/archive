@@ -151,6 +151,14 @@ test('the used setup link, opened again by its admin, shows what is left to do',
   await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Done:/ })).toHaveCount(0);
+  await page.evaluate(async () => {
+    const image = await new Promise((resolve) => Object.assign(document.createElement('canvas'), { width: 40, height: 40 }).toBlob(resolve));
+    await (await window.appModule('api.js')).api.upload('/api/documents', [new File([image], 'first.png', { type: 'image/png' })]);
+  });
+  await page.goto('about:blank');
+  await page.goto(standin.info.setup_link);
+  await expect(page.getByRole('link', { name: 'Done: Upload or photograph your first document' })).toBeVisible();
 });
 
 test('on plain http from another machine the link is left unused and the way there is shown', async ({ page, standin, expectError }) => {

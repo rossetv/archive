@@ -14,3 +14,4 @@ textarea.field.mono { min-height: 64px; }
 .todo { list-style: none; gap: var(--space-4); }
 .todo a { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-touch); }
 .todo svg { flex: none; }
+.todo .ticked a { color: var(--colour-text-secondary); }

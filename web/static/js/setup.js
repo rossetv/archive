@@ -456,13 +456,15 @@ async function setup(root, token, ctx) {
     // A reload comes back to this step; going anywhere from it ends setup.
     addEventListener('hashchange', () => reached.set(''), { once: true });
     let ready = false;
+    let filed = false;
     try {
       const a = await api.get('/api/settings/ai');
       ready = !!a.read.model && !!a[a.read.provider + '_key']?.set;
+      filed = (await api.get('/api/documents?limit=1')).total > 0;
     } catch { /* listed as still to do */ }
     const todo = [
       !ready && ['sparkle', 'Add an AI key, so that documents get read and filed', '#/settings/ai'],
-      ['upload', 'Upload or photograph your first document', '#/library'],
+      [filed ? 'check' : 'upload', 'Upload or photograph your first document', '#/library', filed],
       ['mail', 'Set up the email inbox, to forward documents to', '#/settings/email'],
       ['plug', 'Connect Claude', '#/settings/claude'],
       ['users', 'Invite the rest of the household', '#/settings/users'],
@@ -470,7 +472,8 @@ async function setup(root, token, ctx) {
     view(() => root.append(stepper(5), h('p', { class: 'eyebrow' }, 'Done'), h('h1', { class: 'entry-title' }, 'Archive is ready'),
       h('p', { class: 'lede' }, 'Here is what’s left to do, now or later.'),
       h('div', { class: 'entry-form' },
-        h('ul', { class: 'entry-group todo' }, todo.map(([name, text, href]) => h('li', null, h('a', { href }, icon(name, 's'), h('span', null, text))))),
+        h('ul', { class: 'entry-group todo' }, todo.map(([name, text, href, ticked]) => h('li', { class: ticked && 'ticked' },
+          h('a', { href }, icon(name, 's'), ticked && h('span', { class: 'vh' }, 'Done: '), h('span', null, text))))),
         h('div', { class: 'actions' }, h('a', { class: 'btn primary end', href: '#/library' }, 'Open the library')))));
   };
 

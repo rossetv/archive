@@ -406,10 +406,11 @@ func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 			e.UserID == nil || *e.UserID != f.Alex.UserID {
 			t.Errorf("entry %+v", e)
 		}
+		from, _ := d["from"].(string)
 		into, _ := d["into"].(string)
-		got = append(got, fmt.Sprintf("%v %v>%s", d["action"], d["name"], into))
+		got = append(got, fmt.Sprintf("%v %s>%v>%s", d["action"], from, d["name"], into))
 	}
-	want := []string{"create Recipts>", "rename Recipts>Receipts", "create Bills>", "merge Receipts>Bills", "delete Bills>"}
+	want := []string{"create >Recipts>", "rename Recipts>Receipts>", "create >Bills>", "merge >Receipts>Bills", "delete >Bills>"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("logged %q, want %q", got, want)
 	}

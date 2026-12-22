@@ -678,14 +678,13 @@ func (t *tools) valueName(ctx context.Context, kind string, id int64) string {
 	return name
 }
 
-func (t *tools) logValueChange(ctx context.Context, kind, action string, id int64, name, into string) {
+// logValueChange records a change to a sender, type, tag or person; detail
+// carries the names it involved.
+func (t *tools) logValueChange(ctx context.Context, kind, action string, id int64, detail map[string]any) {
 	if t.SecLog == nil {
 		return
 	}
-	detail := map[string]any{"setting": "taxonomy", "kind": kind, "action": action, "id": id, "name": name, "actor": "Claude"}
-	if into != "" {
-		detail["into"] = into
-	}
+	maps.Copy(detail, map[string]any{"setting": "taxonomy", "kind": kind, "action": action, "id": id, "actor": "Claude"})
 	uid := t.p.UserID
 	_ = t.SecLog.Write(ctx, seclog.SettingChanged, &uid, clientIPFrom(ctx), detail)
 }
@@ -715,7 +714,7 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 		return nil, err
 	}
 	if known == 0 {
-		t.logValueChange(ctx, in.Kind, "create", id, t.valueName(ctx, in.Kind, id), "")
+		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, in.Kind, id)})
 	}
 	return struct {
 		ID int64 `json:"id"`
@@ -737,7 +736,7 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	t.logValueChange(ctx, in.Kind, "rename", in.ID, was, t.valueName(ctx, in.Kind, id))
+	t.logValueChange(ctx, in.Kind, "rename", in.ID, map[string]any{"from": was, "name": t.valueName(ctx, in.Kind, id)})
 	return struct {
 		ID     int64 `json:"id"`
 		Merged bool  `json:"merged"`
@@ -761,7 +760,7 @@ func (t *tools) mergeValues(ctx context.Context, in mergeIn) (any, error) {
 	if err := t.Taxonomy.Merge(ctx, t.p, in.Kind, in.From, in.Into); err != nil {
 		return nil, err
 	}
-	t.logValueChange(ctx, in.Kind, "merge", in.From, was, into)
+	t.logValueChange(ctx, in.Kind, "merge", in.From, map[string]any{"name": was, "into": into})
 	return okOut{true}, nil
 }
 
@@ -778,7 +777,7 @@ func (t *tools) deleteValue(ctx context.Context, in deleteValueIn) (any, error) 
 	if err := t.Taxonomy.Delete(ctx, t.p, in.Kind, in.ID); err != nil {
 		return nil, err
 	}
-	t.logValueChange(ctx, in.Kind, "delete", in.ID, was, "")
+	t.logValueChange(ctx, in.Kind, "delete", in.ID, map[string]any{"name": was})
 	return okOut{true}, nil
 }
 

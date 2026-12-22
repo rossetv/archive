@@ -145,3 +145,20 @@ test('a move to another address is asked about first, as the old passkeys stop w
   await expect(bar(page).getByRole('button', { name: 'Save' })).toBeEnabled();
   expect(saved).toBe(0);
 });
+
+test.describe('a proxy address that is not the proxy', () => {
+  test.use({ ownStandin: true });
+
+  test('saves with a warning that stays while it is wrong', async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ 'X-Forwarded-For': '203.0.113.9' });
+    await page.goto('/#/settings/signin');
+    await page.getByLabel('Proxy addresses').fill('192.0.2.11');
+    await page.getByLabel('Address header').fill('X-Forwarded-For');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    const warning = page.getByText('put 127.0.0.1 under Proxy addresses');
+    await expect(warning).toBeVisible();
+    await page.reload();
+    await expect(warning).toBeVisible();
+    await noSidewaysScroll(page);
+  });
+});

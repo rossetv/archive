@@ -1,4 +1,5 @@
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
@@ -93,6 +94,7 @@ export async function signin(c, ctx) {
       dirty();
     };
     return sgroup('Trusted proxies', 'Only if Archive sits behind a reverse proxy or a tunnel. Otherwise leave this empty.', [
+      proxies.warning && h('div', { class: 'callout bad' }, icon('warning'), h('div', null, proxies.warning)),
       srow('This request', [h('div', { class: 'seen' },
         h('p', null, 'Archive takes your address to be ', h('code', null, proxies.client_ip), '. It was connected to by ', h('code', null, proxies.peer), '.'),
         forwarded.map(([name, value]) => h('p', null, h('code', null, name), ': ', h('code', null, value)))),

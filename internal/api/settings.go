@@ -490,6 +490,8 @@ type ProxySettings struct {
 	Peer      string            `json:"peer,omitempty"`
 	ClientIP  string            `json:"client_ip,omitempty"`
 	Forwarded map[string]string `json:"forwarded,omitempty"`
+	// Warning says, in words for a person, that the setting does not fit this request.
+	Warning string `json:"warning,omitempty"`
 }
 
 // MaintenanceStep is one step of a nightly maintenance run.

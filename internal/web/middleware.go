@@ -66,23 +66,15 @@ func ClientIP(ctx context.Context) string {
 	return s
 }
 
-// resolveIP gives the remote address, or, when the peer is a trusted proxy,
-// the nearest address in the proxy header that is not itself a trusted proxy.
-func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
-	remote := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(remote); err == nil {
-		remote = h
-	}
-	if len(tp.CIDRs) == 0 || tp.Header == "" {
-		return remote
-	}
+// trusts says whether an address is in one of the prefixes.
+func trusts(cidrs []string) func(string) bool {
 	var nets []netip.Prefix
-	for _, c := range tp.CIDRs {
+	for _, c := range cidrs {
 		if p, err := netip.ParsePrefix(c); err == nil {
 			nets = append(nets, p)
 		}
 	}
-	trusted := func(s string) bool {
+	return func(s string) bool {
 		a, err := netip.ParseAddr(strings.TrimSpace(s))
 		if err != nil {
 			return false
@@ -94,6 +86,19 @@ func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
 		}
 		return false
 	}
+}
+
+// resolveIP gives the remote address, or, when the peer is a trusted proxy,
+// the nearest address in the proxy header that is not itself a trusted proxy.
+func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
+	remote := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		remote = h
+	}
+	if len(tp.CIDRs) == 0 || tp.Header == "" {
+		return remote
+	}
+	trusted := trusts(tp.CIDRs)
 	if !trusted(remote) {
 		return remote
 	}

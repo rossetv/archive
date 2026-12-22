@@ -936,6 +936,40 @@ const (
 	maxSessionDays = 365
 )
 
+// proxyWarning says why the setting leaves everyone behind a proxy looking like the
+// proxy, going by this request's headers; "" when it does not. It only reports:
+// nothing is trusted because of it.
+func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySettings) string {
+	var arrived string // the header a proxy in front seems to use
+	for _, h := range []string{"CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"} {
+		if out.Forwarded[h] != "" {
+			arrived = h
+			break
+		}
+	}
+	missing := tp.Header != "" && len(r.Header.Values(tp.Header)) == 0
+	same := out.ClientIP == out.Peer && (arrived != "" || tp.Header != "" && !missing)
+	var said []string
+	if missing {
+		s := "The header " + tp.Header + " did not arrive with this request."
+		if arrived != "" {
+			s = "The header " + tp.Header + " did not arrive with this request, but " + arrived + " did: name that one under Address header."
+		}
+		said = append(said, s)
+	}
+	switch {
+	case same && !trusts(tp.CIDRs)(out.Peer):
+		s := "A proxy seems to be in front, but Archive takes your address to be " + out.Peer + ", the proxy’s own, so everyone behind it looks the same. If that proxy is yours, put " + out.Peer + " under Proxy addresses"
+		if tp.Header == "" {
+			s += " and " + arrived + " under Address header"
+		}
+		said = append(said, s+".")
+	case same && !missing:
+		said = append(said, "The header "+tp.Header+" names no visitor, so Archive takes your address to be the proxy’s own, "+out.Peer+".")
+	}
+	return strings.Join(said, " ")
+}
+
 // proxyResponse is the setting with how the caller of r appears under it.
 func proxyResponse(r *http.Request, tp settings.TrustedProxies) api.ProxySettings {
 	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header, ClientIP: resolveIP(r, tp),
@@ -948,6 +982,7 @@ func proxyResponse(r *http.Request, tp settings.TrustedProxies) api.ProxySetting
 	if out.CIDRs == nil {
 		out.CIDRs = []string{}
 	}
+	out.Warning = proxyWarning(r, tp, out)
 	return out
 }
 
@@ -990,7 +1025,7 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			a, aerr := netip.ParseAddr(c)
 			if aerr != nil {
-				settingsFail(w, settingsBad("not an address or prefix: "+c))
+				settingsFail(w, settingsBad("not an address, or a range such as 192.168.1.0/24: "+c))
 				return
 			}
 			if a.Zone() != "" {

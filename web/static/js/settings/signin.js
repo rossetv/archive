@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { api, busy } from '../api.js';
+import { api, busy, SAVE_LIMIT } from '../api.js';
 import { plural, holdHere, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
@@ -33,7 +33,8 @@ export async function signin(c, ctx) {
       if (s.mode === 'sso' && !s.gateway.team_name.trim()) throw new Error('Enter the gateway’s team domain.');
       // Asked before anything is saved, so that a refusal leaves the proxies as they were too.
       if (s.mode !== was || proxyDirty || moved) {
-        const check = await api.post('/api/settings/signin/test', body());
+        const check = await api.post('/api/settings/signin/test', body(), { timeout: SAVE_LIMIT })
+          .catch((e) => { throw e.timedOut ? new Error('The check got no answer, so nothing was saved.') : e; });
         if (!check.ok) throw new Error(check.message);
       }
       if (s.mode !== was) {
@@ -41,18 +42,18 @@ export async function signin(c, ctx) {
       } else if (moved && !(await asking(() => confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move')))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
-    let saved = '';
+    let part;
     if (proxyDirty) {
       const kept = await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim(), version: proxies.version });
       // Should sign-in then be refused, a further change to the proxies starts from this one.
       proxies.version = kept.version;
       proxyDirty = false;
-      saved = 'The trusted proxies were saved, the sign-in settings were not: ';
+      part = { saved: 'The trusted proxies were saved', rest: 'the sign-in settings' };
     }
     if (signinDirty) {
-      try { await api.put('/api/settings/signin', body()); } catch (e) { throw Object.assign(new Error(saved + e.message), { stale: e.stale }); }
+      try { await api.put('/api/settings/signin', body()); } catch (e) { throw Object.assign(e, part); }
       // Signing out goes by who signs people in now; a refused read leaves what was known.
-      if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
+      if (s.mode !== was) await api.get('/api/me', { ask: false, timeout: SAVE_LIMIT }).then(ctx.refreshMe, () => {});
     }
   }, () => reload(ctx), () => [body(), proxies && [proxies.cidrs, proxies.header]]);
   const mark = () => { signinDirty = true; bar.mark(); };

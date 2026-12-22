@@ -77,6 +77,34 @@ test('a sign-in change that is refused or cancelled leaves the proxies unsaved',
   expect(saved).toEqual([]);
 });
 
+test('a change refused after its page was left says which part was saved', async ({ page, expectError }) => {
+  expectError(409, '/api/settings/signin');
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
+  // Answered here, so that the other tests find the proxies as they were.
+  await page.route('**/api/settings/proxies', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { version: 2 } }) : route.fallback()));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/settings/signin', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await held;
+    return route.fulfill({ status: 409, json: { error: 'changed', stale: true } });
+  });
+  await page.goto('/#/settings/signin');
+  await page.getByLabel('Proxy addresses').fill('192.0.2.7');
+  await page.getByLabel('Address header').fill('X-Real-IP');
+  // A change that asks no question: the same place, written differently.
+  const address = page.getByLabel('Public address');
+  await address.fill(`${await address.inputValue()}/`);
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/settings/signin'));
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await sent;
+  await page.evaluate(() => { location.hash = '#/settings/email'; });
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Email inbox' })).toBeVisible();
+  release();
+  await expect(page.locator('.toasts .msg')).toHaveText('Partly saved: Sign-in. The trusted proxies were saved, the sign-in settings were not: someone else changed them while you were here, so yours were dropped.');
+});
+
 test('behind a gateway a settings manager can set up their own sign-in, and nobody else is offered it', async ({ page, expectError }) => {
   expectError(403, '/api/password');
   let manages = true;

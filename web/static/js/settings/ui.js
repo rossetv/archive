@@ -410,21 +410,30 @@ export function savebar(ctx, onSave, onDiscard, state) {
             reload(ctx);
             hold(back);
           }
-          ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
+          // Told on another page, or as this one is left, it has to say which page it is of.
+          ctx.toast(`Saved${left || visit.leave ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
         } catch (e) {
           sending(false);
           tried = true;
           // An open question stays in front: the refusal is told once it is answered.
           const leaving = await visit.question;
-          if (gone || leaving) {
-            const why = e.stale ? 'Someone else changed it while you were here, so yours was dropped.' : sentence(e.message);
-            ctx.toast(`Not saved: ${title}. ${why}`, { kind: 'bad', sticky: true, dismiss: () => {} });
+          const tellAway = (text) => ctx.toast(text, { kind: 'bad', sticky: true, dismiss: () => {} });
+          // A save made of two may have stored the first: saved names that, rest what did not follow.
+          const not = (why) => (e.saved ? `${e.saved}, ${e.rest} were not: ${why}` : sentence(why));
+          if (e.timedOut || e.name === 'TimeoutError') {
+            tellAway(`No answer: ${title}. ${e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : 'It may or may not have been saved.'}`);
+            // What the server holds now is not known here: the page is read again.
+            remove();
+            if (!gone && !leaving) reload(ctx);
+          } else if (gone || leaving) {
+            const why = e.stale ? (e.saved ? 'someone else changed them while you were here, so yours were dropped.' : 'someone else changed it while you were here, so yours was dropped.') : e.message;
+            tellAway(`${e.saved ? 'Partly saved' : 'Not saved'}: ${title}. ${not(why)}`);
           } else if (e.stale) {
             stale = true;
             refused(true);
           } else {
             problem = e;
-            tell(sentence(e.message));
+            tell(not(e.message));
           }
         } finally {
           sending(false);

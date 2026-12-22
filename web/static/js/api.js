@@ -107,6 +107,8 @@ export const updatedTo = () => (serving === BUILD ? '' : serving);
 // Changes on their way, which a reload would cut off.
 let changing = 0;
 export const saving = () => changing > 0;
+// A save not answered in this time is given up on, so that it cannot hold its page for ever.
+export const SAVE_LIMIT = 60_000;
 
 // A refusal not in Archive's words is from a proxy or a gateway on the way to it.
 function inFront(status) {
@@ -151,7 +153,7 @@ async function request(method, path, body, opts, again) {
     res = await fetch(path, init);
   } catch {
     if (method === 'GET') losses++;
-    throw new ApiError(0, UNREACHABLE);
+    throw Object.assign(new ApiError(0, UNREACHABLE), { timedOut: Boolean(init.signal?.aborted) });
   } finally {
     changing -= change;
   }
@@ -185,7 +187,7 @@ export const api = {
   get: (path, opts) => request('GET', path, undefined, opts),
   post: (path, body, opts) => request('POST', path, body ?? {}, opts),
   patch: (path, body, opts) => request('PATCH', path, body ?? {}, opts),
-  put: (path, body, opts) => request('PUT', path, body ?? {}, opts),
+  put: (path, body, opts) => request('PUT', path, body ?? {}, { timeout: SAVE_LIMIT, ...opts }),
   del: (path, body, opts) => request('DELETE', path, body, opts),
 
   // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1, and aborting signal rejects

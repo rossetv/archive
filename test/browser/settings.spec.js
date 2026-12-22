@@ -390,10 +390,52 @@ test('a late save answers no other page’s question, and that page does not cla
   const question = page.getByRole('dialog');
   await expect(question).toBeVisible();
   release({ json: {} });
-  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
+  await expect(page.getByText('Saved: Classification rules. Recorded in the security log.').first()).toBeVisible();
   await expect(question).toContainText('is not saved');
   await question.getByRole('button', { name: 'Keep editing' }).click();
   await expect(page.getByRole('textbox', { name: 'Server', exact: true })).toHaveValue('mail.example.com');
+});
+
+test.describe('a save that is never answered', () => {
+  for (const leaves of [false, true]) {
+    test(`is given up after a minute, said to be in doubt and not sent again${leaves ? ', the page come back to being dimmed until then' : ''}`, async ({ page, expectError }) => {
+      await page.clock.install();
+      // The browser's own time limit does not follow the test's clock.
+      await page.addInitScript(() => {
+        AbortSignal.timeout = (ms) => {
+          const c = new AbortController();
+          setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+          return c.signal;
+        };
+      });
+      expectError(0, '/api/rules');
+      let sent = 0;
+      await page.route('**/api/rules', (route) => {
+        if (route.request().method() !== 'PUT') return route.fallback();
+        sent++;
+      });
+      await page.goto('/#/settings/rules');
+      await page.getByRole('button', { name: 'Add rule' }).click();
+      await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect.poll(() => sent).toBe(1);
+      if (leaves) {
+        await elsewhere(page);
+        await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+        await arrive(page, 'Classification rules');
+        await expect(page.locator('.spage')).toHaveCSS('opacity', '0.5');
+      }
+      await page.clock.runFor(61_000);
+      await expect(page.locator('.toasts .msg').filter({ hasText: 'Classification rules. It may or may not have been saved.' })).toBeVisible();
+      // Read again from the server, which never had the rule, and free.
+      await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+      await expect(page.locator('.savebar')).toHaveCount(0);
+      await expect(page.locator('.spage')).toHaveCSS('opacity', '1');
+      await page.getByRole('button', { name: 'Add rule' }).click();
+      await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeVisible();
+      expect(sent).toBe(1);
+    });
+  }
 });
 
 test('a save refused while the question is open leaves the keyboard in the question', async ({ page, expectError }) => {

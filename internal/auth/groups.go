@@ -84,6 +84,9 @@ func (s *Service) DeleteGroup(ctx context.Context, id int64) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
+		if err := dropInvitedGroup(ctx, tx, id); err != nil {
+			return err
+		}
 		return guardAdmin(ctx, tx)
 	})
 }

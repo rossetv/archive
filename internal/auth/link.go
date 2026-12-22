@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,12 +134,132 @@ func (s *Service) IssueInvite(ctx context.Context, email string, groupIDs []int6
 }
 
 // IssueNamedInvite is IssueInvite for a person the admin named; the name is kept for
-// when they accept.
+// when they accept. Earlier invites for the same address stop working.
 func (s *Service) IssueNamedInvite(ctx context.Context, name, email string, groupIDs []int64, ttl time.Duration) (string, error) {
 	if email == "" {
 		return "", errBad("email is empty")
 	}
-	return s.IssueLink(ctx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs}, ttl)
+	var plain string
+	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		if _, err = tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = 'invite' AND used_at IS NULL
+			AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email); err != nil {
+			return err
+		}
+		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs}, ttl)
+		return err
+	})
+	return plain, err
+}
+
+// Invite is an invite link that has not been used, cancelled or expired.
+type Invite struct {
+	ID        int64
+	Name      string
+	Email     string
+	GroupIDs  []int64
+	ExpiresAt int64
+}
+
+const pendingInvites = `SELECT id, payload, expires_at FROM links WHERE kind = 'invite' AND used_at IS NULL AND expires_at > ?`
+
+func scanInvites(ctx context.Context, q queryer, query string, args ...any) ([]Invite, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Invite
+	for rows.Next() {
+		var in Invite
+		var pj string
+		if err := rows.Scan(&in.ID, &pj, &in.ExpiresAt); err != nil {
+			return nil, err
+		}
+		var p invitePayload
+		if err := json.Unmarshal([]byte(pj), &p); err != nil {
+			return nil, err
+		}
+		in.Name, in.Email, in.GroupIDs = p.Name, p.Email, p.GroupIDs
+		out = append(out, in)
+	}
+	return out, rows.Err()
+}
+
+// Invites lists the pending invites, oldest first.
+func (s *Service) Invites(ctx context.Context) ([]Invite, error) {
+	return scanInvites(ctx, s.DB.R, pendingInvites+` ORDER BY id`, s.now().Unix())
+}
+
+// PendingInvite returns one pending invite, or ErrNotFound.
+func (s *Service) PendingInvite(ctx context.Context, id int64) (Invite, error) {
+	in, err := scanInvites(ctx, s.DB.R, pendingInvites+` AND id = ?`, s.now().Unix(), id)
+	if err != nil {
+		return Invite{}, err
+	}
+	if len(in) == 0 {
+		return Invite{}, ErrNotFound
+	}
+	return in[0], nil
+}
+
+// CancelInvite stops a pending invite's link from working.
+func (s *Service) CancelInvite(ctx context.Context, id int64) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.cancelInviteTx(ctx, tx, id) })
+}
+
+func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	now := s.now().Unix()
+	res, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE id = ? AND kind = 'invite' AND used_at IS NULL AND expires_at > ?`, now, id, now)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// RenewInvite replaces a pending invite with a new link for the same person.
+func (s *Service) RenewInvite(ctx context.Context, id int64, ttl time.Duration) (string, error) {
+	var plain string
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		if len(in) == 0 {
+			return ErrNotFound
+		}
+		if err := s.cancelInviteTx(ctx, tx, id); err != nil {
+			return err
+		}
+		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: in[0].Name, Email: in[0].Email, GroupIDs: in[0].GroupIDs}, ttl)
+		return err
+	})
+	return plain, err
+}
+
+// dropInvitedGroup takes a deleted group out of every unused invite.
+func dropInvitedGroup(ctx context.Context, tx *sql.Tx, group int64) error {
+	in, err := scanInvites(ctx, tx, pendingInvites, 0)
+	if err != nil {
+		return err
+	}
+	for _, i := range in {
+		n := len(i.GroupIDs)
+		i.GroupIDs = slices.DeleteFunc(i.GroupIDs, func(g int64) bool { return g == group })
+		if len(i.GroupIDs) == n {
+			continue
+		}
+		pj, err := json.Marshal(invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE links SET payload = ? WHERE id = ?`, string(pj), i.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // InviteEmail returns the email an invite is for, without using it.
@@ -161,7 +282,7 @@ func (s *Service) InviteWho(ctx context.Context, plain string) (email, name stri
 	return p.Email, p.Name, nil
 }
 
-// AcceptInvite uses the link and creates the user with the invited groups.
+// AcceptInvite uses the link and creates the user with the invited groups that still exist.
 func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, error) {
 	var id int64
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -176,7 +297,17 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, 
 		if id, err = createUserTx(ctx, tx, p.Email, name, s.now().Unix()); err != nil {
 			return err
 		}
-		return setGroupsTx(ctx, tx, id, p.GroupIDs)
+		var groups []int64
+		for _, g := range p.GroupIDs {
+			var one int
+			switch err := tx.QueryRowContext(ctx, `SELECT 1 FROM groups WHERE id = ?`, g).Scan(&one); {
+			case err == nil:
+				groups = append(groups, g)
+			case !errors.Is(err, sql.ErrNoRows):
+				return err
+			}
+		}
+		return setGroupsTx(ctx, tx, id, groups)
 	})
 	return id, err
 }

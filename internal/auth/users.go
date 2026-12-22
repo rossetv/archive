@@ -28,9 +28,12 @@ func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	return u, err
 }
 
-func loadGroupIDs(ctx context.Context, q interface {
+// queryer is what the pool and a transaction both offer for reading rows.
+type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
-}, userID int64) ([]int64, error) {
+}
+
+func loadGroupIDs(ctx context.Context, q queryer, userID int64) ([]int64, error) {
 	rows, err := q.QueryContext(ctx, `SELECT group_id FROM group_members WHERE user_id = ? ORDER BY group_id`, userID)
 	if err != nil {
 		return nil, err

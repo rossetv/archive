@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestAServerOnAnotherPortIsAnotherMailbox(t *testing.T) {
@@ -94,5 +95,38 @@ func TestAnotherMailUnderAHeldMessageIDIsStillHeld(t *testing.T) {
 	e.poll()
 	if n := e.n(`SELECT count(*) FROM held_mail`); n != 2 {
 		t.Fatalf("held = %d", n)
+	}
+}
+
+func TestAStandardPortIsNotPartOfTheMailboxName(t *testing.T) {
+	tls := settings.Mail{Host: "imap.example.com", Username: "bot"}
+	starttls, other := tls, tls
+	starttls.Security, starttls.Port = "starttls", 143
+	other.Port = 1993
+	if mailboxKey(tls) != mailboxKey(starttls) || mailboxKey(tls) == mailboxKey(other) {
+		t.Fatalf("names = %q, %q, %q", mailboxKey(tls), mailboxKey(starttls), mailboxKey(other))
+	}
+}
+
+func TestRecordsNamedWithAStandardPortAreStillMatched(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.Mail(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Port = 143
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for uid, port := range []string{"143", "993"} {
+		if _, err := e.d.W.Exec(`INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, at) VALUES (?, 1, ?, 'done', 1)`,
+			cfg.Host+"\n"+port+"\nbot\nINBOX", uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.claim()
+	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ?`, mailboxKey(cfg)); n != 2 {
+		t.Fatalf("records under the mailbox's name = %d", n)
 	}
 }

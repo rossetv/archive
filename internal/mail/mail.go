@@ -609,12 +609,17 @@ func (s *Service) Claim(ctx context.Context) error {
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		// An older version run again leaves such rows beside claimed ones; the claimed one stands.
-		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ''`, mailboxKey(cfg)); err != nil {
-			return err
+		// '' is a record kept before mailboxes had names; the others name a standard port.
+		for _, old := range []string{"", boxName(cfg, 143), boxName(cfg, 993)} {
+			// An older version run again leaves such rows beside claimed ones; the claimed one stands.
+			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ?`, mailboxKey(cfg), old); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ?`, old); err != nil {
+				return err
+			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ''`)
-		return err
+		return nil
 	})
 }
 
@@ -818,13 +823,23 @@ func readFolder(cfg settings.Mail) string {
 	return cfg.ReadFolder
 }
 
-// mailboxKey names the mailbox UIDs belong to: the server, its port, the login and the folder.
+// mailboxKey names the mailbox UIDs belong to: the server, its port, the login
+// and the folder. The standard ports are one mailbox, so changing how the
+// connection is secured does not read it all again.
 func mailboxKey(cfg settings.Mail) string {
+	port := mailPort(cfg)
+	if port == 143 || port == 993 {
+		port = 0
+	}
+	return boxName(cfg, port)
+}
+
+func boxName(cfg settings.Mail, port int) string {
 	folder := readFolder(cfg)
 	if strings.EqualFold(folder, "INBOX") {
 		folder = "INBOX"
 	}
-	return strings.ToLower(cfg.Host) + "\n" + strconv.Itoa(mailPort(cfg)) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
+	return strings.ToLower(cfg.Host) + "\n" + strconv.Itoa(port) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
 }
 
 // messageRef names a message across mailboxes.

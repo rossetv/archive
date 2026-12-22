@@ -375,13 +375,15 @@ type ConnectorRecent struct {
 }
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
-// upload_links, trash or claude.
+// upload_links, trash or claude. Subject is who or what was acted on.
 type LogEntry struct {
-	At    string `json:"at"`
-	Who   string `json:"who"`
-	What  string `json:"what"`
-	Kind  string `json:"kind"`
-	Where string `json:"where"`
+	At       string `json:"at"`
+	Who      string `json:"who"`
+	What     string `json:"what"`
+	Kind     string `json:"kind"`
+	Where    string `json:"where"`
+	Subject  string `json:"subject,omitempty"`
+	ByClaude bool   `json:"by_claude,omitempty"`
 }
 
 // SecurityLogResponse answers GET /api/security-log?kind&cursor&limit (perm
@@ -396,9 +398,16 @@ type SecurityLogResponse struct {
 // trusted to state the client address (prefixes such as 192.0.2.0/24 or a
 // single address), and Header names the header they send it in. Empty CIDRs
 // means the remote address is used as is, and then Header is empty too.
+// The answer also says how the caller appears: Peer is the address that
+// connected, ClientIP what Archive takes the caller's address to be under this
+// setting, and Forwarded the address headers present on the request. A PUT
+// ignores these three.
 type ProxySettings struct {
-	CIDRs  []string `json:"cidrs"`
-	Header string   `json:"header"`
+	CIDRs     []string          `json:"cidrs"`
+	Header    string            `json:"header"`
+	Peer      string            `json:"peer,omitempty"`
+	ClientIP  string            `json:"client_ip,omitempty"`
+	Forwarded map[string]string `json:"forwarded,omitempty"`
 }
 
 // MaintenanceStep is one step of a nightly maintenance run.

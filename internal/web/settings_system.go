@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -102,12 +103,25 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, err := s.Store.SignIn(ctx)
-	if err == nil && next.SessionDays == 0 { // left out: keep what is saved
+	curPub := ""
+	if err == nil {
+		curPub, err = s.Store.PublicURL(ctx)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	moved := next.Mode != cur.Mode || pub != "" && pub != curPub ||
+		next.Mode == settings.ModeCloudflare && (next.CFTeamDomain != cur.CFTeamDomain || next.WebAudience != cur.WebAudience || next.MCPAudience != cur.MCPAudience)
+	// The recover command's session must be able to repair sign-in whoever it is for.
+	if id, _ := IdentityFrom(ctx); moved && (!id.Recovery || id.Link) && !coversEverything(&id.Principal) {
+		settingsFail(w, &apiErr{http.StatusForbidden, "only someone with every permission and every collection can change the sign-in mode, the gateway or the public address"})
+		return
+	}
+	if next.SessionDays == 0 { // left out: keep what is saved
 		next.SessionDays = cur.SessionDays
 	}
-	if err == nil {
-		err = s.Store.Put(ctx, settings.KeySignIn, next)
-	}
+	err = s.Store.Put(ctx, settings.KeySignIn, next)
 	if err == nil && pub != "" {
 		err = s.Store.Put(ctx, settings.KeyPublicURL, pub)
 	}
@@ -218,6 +232,16 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) revokeClient(w http.ResponseWriter, r *http.Request) {
 	id, err := settingsID(r, "id")
+	var who []string
+	if err == nil {
+		var cs []oauth.Client
+		cs, err = s.OAuth.Clients(r.Context()) // read before the connection is gone
+		for _, c := range cs {
+			if n := s.userName(r.Context(), c.UserID); c.ID == id && n != "" && !slices.Contains(who, n) {
+				who = append(who, n)
+			}
+		}
+	}
 	if err == nil {
 		err = s.OAuth.RevokeClient(r.Context(), id)
 	}
@@ -225,7 +249,7 @@ func (s *settingsAPI) revokeClient(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "claude_client_revoked", "client": id})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "claude_client_revoked", "client": id, "name": joinNames(who)})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -283,11 +307,13 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 				JSON(w, http.StatusOK, out)
 				return
 			}
-			who := "Unknown"
-			if e.UserID != nil {
-				who = s.userName(r.Context(), *e.UserID)
+			subject := logSubject(e)
+			// A list value's name may come from documents the reader cannot see.
+			if p, _ := PrincipalFrom(r.Context()); e.Detail["setting"] == "taxonomy" && !p.AllCollections {
+				subject = ""
 			}
-			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: who, What: what, Kind: group, Where: e.IP})
+			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
+				Subject: subject, ByClaude: byClaude(e)})
 			cursor = e.ID
 		}
 		more = next != 0
@@ -300,6 +326,26 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 		out.NextCursor = strconv.FormatInt(cursor, 10)
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// logWho names who did it: the account, else the email that was refused.
+func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) string {
+	if e.UserID != nil {
+		if n := s.userName(ctx, *e.UserID); n != "" {
+			return n
+		}
+		return "A removed user"
+	}
+	if email, _ := e.Detail["email"].(string); email != "" {
+		return email
+	}
+	switch {
+	case e.Detail["actor"] == "system/CLI":
+		return "The recover command"
+	case e.Detail["expired"] == true:
+		return "Archive"
+	}
+	return "Unknown"
 }
 
 // count runs a count query; a failure reads as zero so one card cannot hide the rest.
@@ -434,6 +480,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 			people++
 		}
 	}
+	if pending, err := s.Auth.Invites(ctx); err == nil {
+		invites += len(pending)
+	}
 	usersSummary := plural(people, "person", "people")
 	if invites > 0 {
 		usersSummary += ", " + plural(invites, "invite", "invites") + " waiting"
@@ -454,7 +503,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	logSummary := "Nothing yet"
+	logSummary, logAt := "Nothing yet", ""
 	if s.Log != nil {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
 			k, ok := logKinds[es[0].Kind]
@@ -467,10 +516,13 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 					who = n
 				}
 			}
+			logAt = settingsTime(es[0].At)
 			logSummary = "Last: " + k[1] + " by " + who + ", " + time.Unix(es[0].At, 0).UTC().Format("2 Jan 15:04")
 		}
 	}
 
+	logCard := card("log", "Security log", "info", logSummary)
+	logCard.At = logAt
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
@@ -478,7 +530,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("signin", "Sign-in", "info", signinSummary),
 		card("rules", "Classification rules", "info", strconv.Itoa(len(classify.Builtins()))+" built-in, "+strconv.Itoa(s.count(ctx, `SELECT count(*) FROM classification_rules`))+" of your own"),
 		card("taxonomy", "Tags, types and senders", "info", plural(s.count(ctx, `SELECT count(*) FROM senders`), "sender", "senders")+" · "+plural(s.count(ctx, `SELECT count(*) FROM tags`), "tag", "tags")),
-		card("log", "Security log", "info", logSummary),
+		logCard,
 	}})
 }
 
@@ -494,8 +546,15 @@ const (
 	maxSessionDays = 365
 )
 
-func proxyResponse(tp settings.TrustedProxies) api.ProxySettings {
-	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header}
+// proxyResponse is the setting with how the caller of r appears under it.
+func proxyResponse(r *http.Request, tp settings.TrustedProxies) api.ProxySettings {
+	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header, ClientIP: resolveIP(r, tp),
+		Peer: resolveIP(r, settings.TrustedProxies{}), Forwarded: map[string]string{}}
+	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"} {
+		if v := r.Header.Values(h); len(v) > 0 {
+			out.Forwarded[h] = strings.Join(v, ", ")
+		}
+	}
 	if out.CIDRs == nil {
 		out.CIDRs = []string{}
 	}
@@ -508,7 +567,7 @@ func (s *settingsAPI) getProxies(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, proxyResponse(tp))
+	JSON(w, http.StatusOK, proxyResponse(r, tp))
 }
 
 func validHeaderName(h string) bool {
@@ -546,6 +605,14 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 			}
 			p = netip.PrefixFrom(a, a.BitLen())
 		}
+		widest := 32 // IPv6
+		if p.Addr().Is4() {
+			widest = 8
+		}
+		if p.Bits() < widest {
+			settingsFail(w, settingsBad(c+" trusts far too many addresses; use /8 or narrower for IPv4, /32 or narrower for IPv6"))
+			return
+		}
 		next.CIDRs = append(next.CIDRs, p.Masked().String())
 	}
 	if len(next.CIDRs) > 0 {
@@ -560,7 +627,7 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs)})
-	JSON(w, http.StatusOK, proxyResponse(next))
+	JSON(w, http.StatusOK, proxyResponse(r, next))
 }
 
 func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {

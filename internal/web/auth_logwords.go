@@ -5,6 +5,7 @@ import (
 
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // settingWords says which setting a setting_changed entry is about.
@@ -21,14 +22,16 @@ var settingWords = map[string]string{
 
 // userWords says what a user_changed entry did.
 var userWords = map[string]string{ //nolint:gosec // wording, not credentials
-	"created":       "Added a user",
-	"updated":       "Changed a user",
-	"deleted":       "Removed a user",
-	"invited":       "Invited someone",
-	"passkey_link":  "Made a passkey link",
-	"group_created": "Added a group",
-	"group_updated": "Changed a group",
-	"group_deleted": "Removed a group",
+	"created":          "Added a user",
+	"updated":          "Changed a user",
+	"deleted":          "Removed a user",
+	"invited":          "Invited someone",
+	"invite_cancelled": "Cancelled an invite",
+	"invite_renewed":   "Renewed an invite",
+	"passkey_link":     "Made a passkey link",
+	"group_created":    "Added a group",
+	"group_updated":    "Changed a group",
+	"group_deleted":    "Removed a group",
 }
 
 // logWords gives the screen's group and wording for a stored entry: the
@@ -60,5 +63,47 @@ func logWords(e seclog.Entry) (group, what string) {
 			what = fmt.Sprintf("%s (%d times)", what, int(n))
 		}
 	}
+	if byClaude(e) {
+		what += " by Claude"
+	}
 	return group, what
+}
+
+func byClaude(e seclog.Entry) bool { return e.Detail["actor"] == "Claude" }
+
+// logSubject says who or what an entry's action was done to, or "".
+func logSubject(e seclog.Entry) string {
+	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
+	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
+	switch e.Kind {
+	case seclog.SignInFailed: // the email tried is who, not what
+		return ""
+	case seclog.DeletedForever:
+		if n := num("document"); n > 0 {
+			return fmt.Sprintf("document %d", n)
+		}
+	case seclog.TrashEmptied:
+		if _, ok := e.Detail["count"]; ok {
+			return plural(num("count"), "document", "documents")
+		}
+	case seclog.SettingChanged:
+		if str("setting") == "signin" {
+			switch str("mode") {
+			case settings.ModeCloudflare:
+				return "Cloudflare Access"
+			case settings.ModeDirect:
+				return "Archive's own sign-in"
+			}
+		}
+	}
+	name, from, into := str("name"), str("from"), str("into")
+	switch {
+	case from != "" && name != "":
+		return from + " → " + name
+	case name != "" && into != "":
+		return name + " → " + into
+	case name != "":
+		return name
+	}
+	return str("email")
 }

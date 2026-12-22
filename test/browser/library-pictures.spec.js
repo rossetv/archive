@@ -204,3 +204,20 @@ test.describe('the preview as its window grows', () => {
     await expect(shot(page).getByRole('alert')).toHaveCount(0);
   });
 });
+
+test('a list that arrives once nobody is signed in is not drawn', async ({ page }) => {
+  await pictures(page);
+  const { answer } = await madeUp(page, 3);
+  await page.goto('/#/library');
+  await expect(rows(page)).toHaveCount(3);
+  let held;
+  await page.route(/\/api\/documents\?/, (route) => { held = route; });
+  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await expect.poll(() => Boolean(held)).toBe(true);
+  // What a session ending does, ahead of the move to the sign-in page.
+  await page.evaluate(async () => (await window.appModule('shell.js')).setMe(null));
+  const finished = page.waitForEvent('requestfinished', (r) => r === held.request());
+  await answer(held);
+  await finished;
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100))));
+});

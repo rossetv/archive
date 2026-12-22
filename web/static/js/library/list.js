@@ -111,6 +111,8 @@ export function entry(d, tile = false) {
 
 // Redraws one document's rows in place, leaving the rest of the list, the scroll and the focus alone.
 export function patchRow(d) {
+  // A reply can come after the session has ended, with the page still up.
+  if (!M.ctx.me()) return;
   for (const old of T.main?.querySelectorAll(`.entry[data-id="${d.id}"]`) || []) {
     const fresh = entry(d, !!old.closest('.cards'));
     const at = document.activeElement;

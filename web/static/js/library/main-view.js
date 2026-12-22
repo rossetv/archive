@@ -39,7 +39,8 @@ function noMatch() {
 
 export function drawMain() {
   const main = T.main;
-  if (!main || !T.loaded) return;
+  // A reply can come after the session has ended, with the page still up.
+  if (!main || !T.loaded || !M.ctx.me()) return;
   const refocus = holdFocus(main);
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);

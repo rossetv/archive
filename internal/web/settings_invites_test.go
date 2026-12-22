@@ -259,3 +259,46 @@ func TestAGroupMadeForAnInviteGoesOnlyWhileItIsNothingElse(t *testing.T) {
 		t.Error("the group made for Jo's invite is still there after Jo was removed")
 	}
 }
+
+func TestAnUnusedGroupMadeForAnInviteIsRemovedByItself(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	group := func(name, forInvite string) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"`+name+`","perms":["view"],"collection_ids":[],"for_invite":`+forInvite+`}`))
+	}
+	there := func(id int64) bool {
+		gs, err := e.f.Auth.ListGroups(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(gs, func(g auth.Group) bool { return g.ID == id })
+	}
+	moved, other := group("Moved on", "true"), group("Elsewhere", "false")
+	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(moved)+`]}`)
+	jo, err := e.f.Auth.AcceptInvite(ctx, tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.EditUser(ctx, jo, "Jo", []int64{other}); err != nil {
+		t.Fatal(err)
+	}
+	if there(moved) {
+		t.Error("the group made for Jo's invite stayed after Jo was moved to another")
+	}
+
+	unsent, byHand, renamed, waiting := group("Never sent", "true"), group("Made by hand", "false"), group("Renamed since", "true"), group("Waiting", "true")
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(renamed), `{"version":"`+groupVersionNow(t, e, renamed)+`","name":"Kept","perms":["view"],"collection_ids":[]}`)
+	inviteToken(t, e, "/api/invites", `{"name":"Kim","email":"kim@example.com","group_ids":[`+itoa(waiting)+`]}`)
+	if _, err := e.f.Auth.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if there(unsent) {
+		t.Error("the group whose invite was never sent stayed")
+	}
+	for name, id := range map[string]int64{"made by hand": byHand, "renamed since": renamed, "with an invite waiting": waiting, "with a person in it": other} {
+		if !there(id) {
+			t.Errorf("the group %s is gone", name)
+		}
+	}
+}

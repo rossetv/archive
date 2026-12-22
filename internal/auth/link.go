@@ -630,10 +630,6 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 	now := s.now().Unix()
 	var total int64
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		expired, err := scanInvites(ctx, tx, `SELECT id, payload, expires_at FROM links WHERE kind = 'invite' AND used_at IS NULL AND expires_at <= ?`, now)
-		if err != nil {
-			return err
-		}
 		for _, q := range []struct {
 			sql string
 			arg int64
@@ -649,7 +645,12 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 			n, _ := res.RowsAffected()
 			total += n
 		}
-		return s.dropInviteGroups(ctx, tx, expired)
+		// Whatever left them unused: an invite that ran out, or one never sent.
+		made, err := int64s(ctx, tx, `SELECT id FROM groups WHERE for_invite = 1`)
+		if err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: made}})
 	})
 	return total, err
 }

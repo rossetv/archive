@@ -249,7 +249,12 @@ func (s *Service) changeGroups(ctx context.Context, tx *sql.Tx, userID int64, gr
 			}
 		}
 	}
-	return s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) })
+	if err := s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) }); err != nil {
+		return err
+	}
+	// The group made to invite somebody goes once they are moved out of it.
+	left := slices.DeleteFunc(had, func(g int64) bool { return slices.Contains(groupIDs, g) })
+	return s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: left}})
 }
 
 // changeAccess runs a change to what users hold, under keepAccess.

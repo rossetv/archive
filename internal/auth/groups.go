@@ -36,6 +36,12 @@ func (v View) Principal(userID int64) (authz.Principal, error) {
 // Groups lists every group.
 func (v View) Groups() ([]Group, error) { return listGroups(v.ctx, v.tx) }
 
+// UserName is the name a user has.
+func (v View) UserName(userID int64) (name string, err error) {
+	err = v.tx.QueryRowContext(v.ctx, `SELECT name FROM users WHERE id = ?`, userID).Scan(&name)
+	return name, mapNoRows(err)
+}
+
 // UserGroups returns the ids of the groups a user is in.
 func (v View) UserGroups(userID int64) ([]int64, error) { return loadGroupIDs(v.ctx, v.tx, userID) }
 

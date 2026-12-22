@@ -1,6 +1,6 @@
 # Archive behind Cloudflare Access
 
-In Cloudflare mode Archive checks the Access token (header `Cf-Access-Jwt-Assertion`) on every request: signature, issuer, audience and expiry. It finds the user by the token's email, so the person must already be an invited Archive user; anyone else Access lets in is refused.
+With single sign-on through a gateway, here Cloudflare Access, Archive checks the Access token (header `Cf-Access-Jwt-Assertion`) on every request: signature, issuer, audience and expiry. It finds the user by the token's email, so the person must already be an invited Archive user; anyone else Access lets in is refused.
 
 ## Set up
 

@@ -48,7 +48,7 @@ Then start the older image with the `docker run` command above.
 
 ## HTTPS and the public address
 
-Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and in direct mode Claude's connector signs in through it.
+Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and with Archive's own sign-in Claude's connector signs in through it.
 
 At first-run setup the public address is required for passkey sign-in and optional for password sign-in. Setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain HTTP at any other address, so Archive refuses setup there. Reach it at `http://localhost:8080` through an ssh tunnel (`ssh -L 8080:localhost:8080 <host>`) or a port published on localhost, finish setup, then set the HTTPS address in Settings, Sign-in.
 
@@ -67,8 +67,8 @@ Do not name a header the proxy passes through untouched: anyone could forge it.
 
 ## Sign-in modes
 
-- Direct: Archive signs people in with passkeys, or password plus authenticator code, and is its own OAuth server for Claude. Needs nothing else.
-- Cloudflare: see [cloudflare.md](cloudflare.md).
+- Archive's own sign-in: passkeys, or password plus authenticator code, and Archive is its own OAuth server for Claude. Needs nothing else.
+- Single sign-on through a gateway (Cloudflare Access): see [cloudflare.md](cloudflare.md).
 
 An admin can change the mode later in Settings, Sign-in.
 

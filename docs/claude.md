@@ -6,8 +6,8 @@ Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts a
 
 In Claude, add a custom connector with the address above, then sign in when asked.
 
-- Direct mode: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Sign-in › "Claude Code on this computer". Approve the consent screen.
-- Cloudflare mode: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
+- Archive's own sign-in: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Sign-in › "Claude Code on this computer". Approve the consent screen.
+- Single sign-on through a gateway: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
 
 ## Uploading from Claude
 
@@ -20,7 +20,7 @@ The sandbox can only reach hosts on an allow list, so add your Archive host:
 
 (Where this setting sits in claude.ai's menus changes; look for "allowed domains" under capabilities.)
 
-In Cloudflare mode `/drop/*` also needs its own Access Bypass application.
+Behind Cloudflare Access `/drop/*` also needs its own Access Bypass application.
 
 ## Other ways in
 

@@ -15,8 +15,8 @@ The container runs as uid 65532 and needs a writable `/data`. A named volume wor
 
 Put it behind HTTPS at a hostname of your own (for example `archive.example.com`), then:
 
-- Without Cloudflare: pick **direct** sign-in at setup. Archive signs people in with passkeys, or a password plus an authenticator code.
-- With Cloudflare Access: pick **Cloudflare** at setup. See [docs/cloudflare.md](docs/cloudflare.md).
+- On its own: pick **Archive’s own sign-in** at setup. Archive signs people in with passkeys, or a password plus an authenticator code.
+- Behind Cloudflare Access: pick **Single sign-on through a gateway** at setup. See [docs/cloudflare.md](docs/cloudflare.md).
 
 Everything else (AI keys, mailbox, users, collections) is set in the web app. Only three environment variables exist: `ARCHIVE_DATA` (default `/data`), `ARCHIVE_ADDR` (default `:8080`) and `ARCHIVE_KEY` (key file, default `/data/archive.key`). More in [docs/running.md](docs/running.md).
 

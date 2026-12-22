@@ -107,18 +107,6 @@ test('putting off setting up a way to sign in goes on to the page that was opene
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
 });
 
-test('putting off setting up a way to sign in goes on to the page that was opened', async ({ page }) => {
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), needs_method: true } });
-  });
-  await page.goto('/#/trash');
-  await expect(page).toHaveURL(/#\/setup$/);
-  await page.getByRole('link', { name: 'Not now' }).click();
-  await expect(page).toHaveURL(/#\/trash$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
-});
-
 test('a server that is away at load says so and comes back by itself', async ({ page, expectError }) => {
   expectError(502, '/api/me');
   expectError(502, '/healthz');

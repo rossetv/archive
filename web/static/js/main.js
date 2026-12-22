@@ -60,7 +60,6 @@ onSignedOut(() => {
       return signin.offerReload();
     }
     if (!await signin.signInAgain(was, on)) {
-
       toSignIn(was.user.id);
       shell.setMe(null);
       return false;

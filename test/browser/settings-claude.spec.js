@@ -48,7 +48,7 @@ test('behind a gateway the page names who has connected and offers no Disconnect
   await page.goto('/#/settings/claude');
   for (const x of gatewayPeople) await expect(page.locator('.connected .rule', { hasText: x.user.name })).toContainText(/Connected since .*2026.*last used .*Feb/);
   await expect(page.getByRole('button', { name: /Disconnect/ })).toHaveCount(0);
-  await expect(page.locator('.connected')).toContainText('at your gateway');
+  await expect(page.locator('.connected')).toContainText('at the gateway');
   await expect(page.getByText('Searching and reading are not listed.')).toBeVisible();
   await noSidewaysScroll(page);
 });

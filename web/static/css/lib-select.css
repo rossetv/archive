@@ -64,3 +64,16 @@
   .finder .value-results { margin-top: 0; }
   .finder > .panel-foot { position: static; margin-block: var(--space-8) 0; padding-block: 0 var(--space-12); }
 }
+
+/* Too low for two bars: the search bar steps aside while choosing, and the selection's takes its place. */
+@media (height < 500px) {
+  #barhost:has(.bar.selection:not(.leaving)) .bar.in-list:not(.selection) { visibility: hidden; }
+  #barhost .bar.selection { bottom: calc(var(--safe-bottom) + var(--space-20)); }
+  :where(body:has(#barhost .bar.selection:not(.leaving))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); }
+  :where(body:has(#barhost .selection:not(.leaving) .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12) + var(--size-touch)); }
+}
+@media (width < 700px) and (height < 500px) {
+  #barhost .bar.selection { bottom: calc(var(--safe-bottom) + var(--space-10)); }
+  :where(body:has(#barhost .bar.selection:not(.leaving))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-12)); }
+  :where(body:has(#barhost .selection:not(.leaving) .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-12) + var(--size-touch)); }
+}

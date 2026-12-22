@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/sandbox"
 )
 
 func main() {
@@ -111,6 +112,9 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	}
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return err
+	}
+	if err := sandbox.Available(); err != nil {
+		slog.Warn("PDFs and photos are opened without a sandbox: Landlock is not available here", "err", err)
 	}
 	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
 	a, err := app.New(ctx, cfg)

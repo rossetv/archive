@@ -31,6 +31,7 @@ import (
 
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
@@ -62,6 +63,7 @@ func init() {
 type worker struct {
 	inst pdfium.Pdfium
 	mem  memory
+	open func(path string) (*os.File, error) // takeFile, or a test's os.Open
 }
 
 // memory is pdfium's. An image pdfium has no memory for is left out of the
@@ -104,12 +106,15 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 			requests <- q
 		}
 	}()
-	var w worker
+	w := worker{open: takeFile}
 	var ready answer
 	err := w.start(cacheDir)
 	if err != nil {
 		ready.setErr(err)
 	}
+	// Only now: loading pdfium needs the cache folder. Where it cannot be closed
+	// in the page is still wanted; the log said so at the program's start.
+	_ = sandbox.Enter()
 	if answers.Encode(ready) != nil || err != nil {
 		return
 	}
@@ -251,7 +256,7 @@ func broke(err error) bool {
 // do loads the file for one request only: a document keeps what it has drawn
 // in pdfium's memory until it is unloaded.
 func (w *worker) do(q request) (a answer, err error) {
-	f, err := os.Open(q.Path)
+	f, err := w.open(q.Path)
 	if err != nil {
 		return a, fmt.Errorf("%w: %v", ErrUnread, err)
 	}

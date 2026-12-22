@@ -320,10 +320,7 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 	e.fake.set("title", "Another title")
 	e.fake.set("sender", "Beta Water")
 
-	n, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "classify", 0)
-	if err != nil || n != 1 {
-		t.Fatalf("rerun: %d, %v", n, err)
-	}
+	e.rerun(t, id, "classify")
 	e.until(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = 'sender'`, []any{id}, "2")
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT title FROM documents WHERE id = ?`, id); got != title {
@@ -384,6 +381,7 @@ func TestChangingTheEmbeddingModelReembedsEveryDocument(t *testing.T) {
 	b := e.upload(t, "b.pdf", pdfOf(billText+" Second copy."))
 	e.status(t, a, "ready")
 	e.status(t, b, "ready")
+	e.jobsIdle(t)
 
 	cfg, _ := e.set.AI(ctx)
 	cfg.Embed.Model = "embed-b"
@@ -419,9 +417,7 @@ func TestRerunChecksPermissionAndScope(t *testing.T) {
 	if _, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "bogus", 0); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("unknown what: %v", err)
 	}
-	if n, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "text", 0); err != nil || n != 1 {
-		t.Fatalf("text rerun %d, %v", n, err)
-	}
+	e.rerun(t, id, "text")
 	e.status(t, id, "ready")
 	if len(e.fake.ocrCalls) == 0 {
 		t.Error("re-reading the text did not use the reading model")

@@ -241,3 +241,14 @@ test('a filter over a Trash too full to list says it searched only part', async 
   await page.getByRole('searchbox', { name: 'Filter the Trash' }).fill('nothing like it');
   await expect(page.locator('.trash-none')).toContainText(/Only the newest \d+ were searched/);
 });
+
+test('Restore selected shows only once something is ticked', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  await page.goto('/#/trash');
+  const button = page.locator('.trash-bar button.btn');
+  await expect(button).toBeHidden();
+  await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await expect(button).toBeVisible();
+  await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await expect(button).toBeHidden();
+});

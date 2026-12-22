@@ -83,3 +83,25 @@ test('somebody who may not view documents is offered no Trash, and its address s
   await expect(page.getByText('Your groups don’t let you view documents.')).toBeVisible();
   await expect(page.locator('a[data-tab="trash"]')).toHaveCount(0);
 });
+
+test('somebody who may empty the Trash but not restore sees it with no Restore', async ({ page, standin }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => p !== 'restore') } });
+  });
+  await page.goto('/#/trash');
+  await page.reload();
+  await expect(page.locator('a[data-tab="trash"]')).toBeVisible();
+  const row = page.locator('.li', { hasText: title });
+  await expect(row.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /restore/i })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await noSidewaysScroll(page);
+});

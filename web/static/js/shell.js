@@ -179,7 +179,7 @@ function renderChrome() {
 
   // A recovery session may fix sign-in and nothing else.
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library'], ['activity', 'Activity']];
-  if (!recovering && can('view') && can('restore')) tabs.push(['trash', 'Trash']);
+  if (!recovering && can('view') && (can('restore') || can('empty_trash'))) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
   drawNav(nav, tabs, route === 'doc' ? 'library' : route);
 }

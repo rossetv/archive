@@ -104,6 +104,12 @@ func (d *AuthDeps) startSession(w http.ResponseWriter, r *http.Request, uid int6
 	if err != nil {
 		return err
 	}
+	return d.signedIn(w, r, uid, kind, tok)
+}
+
+// signedIn hands the browser a session already made.
+func (d *AuthDeps) signedIn(w http.ResponseWriter, r *http.Request, uid int64, kind, tok string) error {
+	ctx := r.Context()
 	ttl, err := d.Auth.SessionLifetime(ctx, kind)
 	if err != nil {
 		return err

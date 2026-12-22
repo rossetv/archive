@@ -74,6 +74,11 @@ func adminSetup(t *testing.T, s *Service) int64 {
 	return id
 }
 
+func login(s *Service, email, password, code string) (int64, error) {
+	_, id, err := s.PasswordSignIn(ctx, email, password, code, "192.0.2.1", "test")
+	return id, err
+}
+
 // loginUser gives a user a password and TOTP, returning the secret.
 func loginUser(t *testing.T, s *Service, c *clock, id int64) string {
 	t.Helper()
@@ -125,24 +130,24 @@ func TestLoginErrorsAreGenericAndLockoutResets(t *testing.T) {
 		{"alex@example.com", "wrong horse battery", code(t, secret, c.now())},
 		{"alex@example.com", "correct horse battery", "000000"},
 	} {
-		if _, err := s.PasswordLogin(ctx, tc.email, tc.pw, tc.code, "1.2.3.4"); err != ErrInvalidCredentials {
+		if _, err := login(s, tc.email, tc.pw, tc.code); err != ErrInvalidCredentials {
 			t.Fatalf("err = %v", err)
 		}
 	}
 	// 3 failures so far; a success resets the counter.
-	if got, err := s.PasswordLogin(ctx, "ALEX@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil || got != id {
+	if got, err := login(s, "ALEX@example.com", "correct horse battery", code(t, secret, c.now())); err != nil || got != id {
 		t.Fatal(got, err)
 	}
 	c.add(time.Minute)
 	for i := 0; i < limits.LoginFailuresBeforeLock; i++ {
-		_, _ = s.PasswordLogin(ctx, "alex@example.com", "wrong horse battery", "000000", "")
+		_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
 	}
 	// Locked: even correct credentials fail, with the same error.
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != ErrInvalidCredentials {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != ErrInvalidCredentials {
 		t.Fatalf("locked login: %v", err)
 	}
 	c.add(limits.LockDuration + time.Second)
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
 		t.Fatalf("after lock: %v", err)
 	}
 }
@@ -153,10 +158,10 @@ func TestFailuresBeforeSuccessDoNotAccumulateAcrossResets(t *testing.T) {
 	secret := loginUser(t, s, c, id)
 	for round := 0; round < 3; round++ {
 		for i := 0; i < limits.LoginFailuresBeforeLock-1; i++ {
-			_, _ = s.PasswordLogin(ctx, "alex@example.com", "bad bad bad bad", "000000", "")
+			_, _ = login(s, "alex@example.com", "bad bad bad bad", "000000")
 		}
 		c.add(time.Minute)
-		if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil {
+		if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
 	}
@@ -167,7 +172,7 @@ func TestTOTPReplayAndSkew(t *testing.T) {
 	id := adminSetup(t, s)
 	secret := loginUser(t, s, c, id)
 	login := func(at time.Time) error {
-		_, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, at), "")
+		_, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, at))
 		return err
 	}
 	if err := login(c.now().Add(-30 * time.Second)); err != nil { // one step behind
@@ -489,7 +494,7 @@ func TestParallelWrongGuessesStopAtTheFailureLimit(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = s.PasswordLogin(ctx, "alex@example.com", "wrong horse battery", "000000", "")
+			_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
 		}()
 	}
 	wg.Wait()
@@ -503,7 +508,7 @@ func TestParallelWrongGuessesStopAtTheFailureLimit(t *testing.T) {
 	if failed != 0 || locked == nil {
 		t.Fatalf("failed=%d locked=%v", failed, locked)
 	}
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != ErrInvalidCredentials {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != ErrInvalidCredentials {
 		t.Fatalf("locked login: %v", err)
 	}
 }

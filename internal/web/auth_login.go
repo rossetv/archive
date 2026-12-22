@@ -101,7 +101,7 @@ func (d *AuthDeps) loginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	uid, err := d.Auth.PasswordLogin(ctx, t.Email, t.Password, req.Code, ClientIP(ctx))
+	tok, uid, err := d.Auth.PasswordSignIn(ctx, t.Email, t.Password, req.Code, ClientIP(ctx), r.UserAgent())
 	// A lost authenticator secret answers like any wrong guess, so it tells a stranger nothing.
 	if isInvalidCreds(err) || errors.Is(err, auth.ErrTOTPLost) {
 		d.logFailed(ctx, "password")
@@ -112,7 +112,7 @@ func (d *AuthDeps) loginCode(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+	if err := d.signedIn(w, r, uid, auth.KindNormal, tok); err != nil {
 		Fail(w, err)
 		return
 	}

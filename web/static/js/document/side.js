@@ -9,20 +9,33 @@ import { undo } from './actions.js';
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
+// What was pressed may go with what it did, leaving the keyboard on nothing: next is what it is given then.
+export function keepPlace(act, next) {
+  const mine = st;
+  const from = document.activeElement;
+  return Promise.resolve(act()).then(() => {
+    if (st !== mine || from.isConnected || document.activeElement !== document.body) return;
+    (next() || document.getElementById('page')).focus({ preventScroll: true });
+  });
+}
+
 // Under what could not be saved, which is kept until it is retried or discarded.
 export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
     const { value: typed, send } = st.drafts[key];
-    save(key, typed, send);
+    const saved = save(key, typed, send);
     draw();
+    return saved;
   };
+  const box = () => st.root.querySelector(`.doc-side [data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
+    || (/^(un)?tag:/.test(key) ? addTagButton() : st.root.querySelector(`.doc-side [data-field="${key}"]`));
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, d.send ? what : `${what}: ${d.failed}`),
-    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
+    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
     // A click takes the focus first, and a box sends what it holds when it is left.
-    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => discard(key) }, 'Discard'));
+    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(() => discard(key), box) }, 'Discard'));
 }
 
 // Title and note: saved on leaving the field, put back by Escape.
@@ -65,8 +78,8 @@ export function head() {
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
-  return h('div', { class: 'doc-head', 'data-key': 'head' }, title, unsaved('title'),
-    h('div', { class: 'byline' }, h('span', null, (d.sender && d.sender.name) || 'Sender not known yet'), h('span', { id: 'savepill' }, pill())));
+  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'),
+    h('div', { class: 'byline' }, h('span', null, (d.sender && d.sender.name) || 'Sender not known yet'), h('span', { id: 'savepill', role: 'status' }, pill())));
 }
 
 const collections = () => (st.ctx.me() || {}).collections || [];
@@ -208,7 +221,8 @@ function collectionEditor() {
     const moved = to.id !== d.collection?.id;
     sel.dataset.done = 'true';
     st.editing = null;
-    patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' }));
+    keepPlace(() => patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' })),
+      () => row('collection')?.querySelector('.edit'));
   });
   sel.addEventListener('blur', () => setTimeout(() => { if (st === mine) close('collection'); }, 200));
   sel.addEventListener('keydown', (e) => { if (e.key === 'Escape') backTo('collection'); });
@@ -283,6 +297,8 @@ export function details() {
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
 }
 
+const addTagButton = () => st.root.querySelector('.tags-edit .chip.outline');
+
 function tagPicker() {
   const stop = () => {
     st.addingTag = false;
@@ -293,10 +309,10 @@ function tagPicker() {
       const dup = st.doc.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === name.toLowerCase());
       if (!name || dup) { stop(); return; }
       st.addingTag = false;
-      patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name);
+      keepPlace(() => patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name), addTagButton);
     },
-    cancel: stop,
-    entered: () => draw(),
+    cancel: () => { stop(); addTagButton()?.focus(); },
+    entered: () => { draw(); addTagButton()?.focus(); },
   });
   return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }
@@ -304,8 +320,10 @@ function tagPicker() {
 export function tags() {
   const d = st.doc;
   const edit = canEdit();
-  const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name) }, icon('close', 's'))));
+  const remove = (t, i) => keepPlace(() => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name),
+    () => st.root.querySelectorAll('.tags-edit .x')[i] || addTagButton());
+  const chips = d.tags.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
   let add = null;
   if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
@@ -327,14 +345,17 @@ export function note() {
 
 export function historyList() {
   const d = st.doc;
+  // The next Undo down, or where the list starts.
+  const undoAt = (i) => st.root.querySelectorAll('.history button')[i] || st.root.querySelector('.history-h');
+  const undoable = d.history.filter((e) => e.can_undo && !e.undone);
   const rows = d.history.map((e) => h('div', { class: ['ev', e.undone && 'undone'], 'data-key': e.id },
     h('span', { class: ['mk', e.by_claude && 'claude'] }, icon(KIND_ICON[e.kind] || 'edit')),
     h('div', null, h('div', { class: 'what' }, e.what),
       h('div', { class: 'who' }, `${e.by_claude ? 'Claude for ' : ''}${e.who} · ${when(e.at)}`)),
     e.can_undo && !e.undone && can('edit')
-      ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => undo(e) }, icon('undo', 's'), 'Undo')
+      ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(() => undo(e), () => undoAt(undoable.indexOf(e))) }, icon('undo', 's'), 'Undo')
       : h('span')));
   return h('section', { 'data-key': 'history' },
-    h('h2', { class: 'section-h' }, 'History ', h('span', { class: 'fn t3 count-note' }, `${d.history.length} ${d.history.length === 1 ? 'event' : 'events'}`)),
+    h('h2', { class: 'section-h history-h', tabindex: '-1' }, 'History ', h('span', { class: 'fn t3 count-note' }, `${d.history.length} ${d.history.length === 1 ? 'event' : 'events'}`)),
     h('div', { class: 'history' }, rows));
 }

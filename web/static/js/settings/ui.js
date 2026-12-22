@@ -94,11 +94,64 @@ async function copy(ctx, text) {
 export const copyline = (ctx, text, what) => h('div', { class: 'copyline' }, h('code', null, text),
   h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}`, onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
 
+/* ---------- the keyboard's place ---------- */
+
+const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
+const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled'));
+const nameOf = (el) => el.getAttribute('aria-label') || el.textContent;
+const ROWS = 'tr,.rule,.srow';
+// What tells a row from the others after it has been drawn anew.
+const rowOf = (row) => row && (row.dataset.row || row.querySelector('.head,.body,input')?.value || row.querySelector('.head,.body,td')?.textContent);
+
+function placeOf(el) {
+  const page = el?.closest?.('.spage');
+  if (!page) return null;
+  return { el, name: nameOf(el), row: rowOf(el.closest(ROWS)), at: controls(page).indexOf(el) };
+}
+
+// The same control, else the same row's, else the nearest one of that name, else whatever stands there now.
+function find({ el, name, row, at }) {
+  if (el.isConnected && !el.matches(':disabled')) return el;
+  const page = document.querySelector('.spage');
+  if (!page) return null;
+  const all = controls(page);
+  const near = (list) => list.sort((a, b) => Math.abs(all.indexOf(a) - at) - Math.abs(all.indexOf(b) - at))[0];
+  const same = row && [...page.querySelectorAll(ROWS)].find((r) => rowOf(r) === row);
+  if (same) {
+    const mine = controls(same);
+    if (mine.length) return mine.find((x) => nameOf(x) === name) || mine[0];
+  }
+  return near(all.filter((x) => nameOf(x) === name)) || all[Math.min(at, all.length - 1)];
+}
+
+let letGo = () => {};
+
+// Holds the keyboard at `place` while the page is drawn anew under it, until the person moves on.
+function hold(place) {
+  letGo();
+  if (!place) return;
+  const root = document.getElementById('page');
+  const put = () => {
+    const at = document.activeElement;
+    if (!at || at === document.body || at === root) find(place)?.focus();
+  };
+  const watch = new MutationObserver(put);
+  const moved = ['pointerdown', 'keydown', 'hashchange'];
+  letGo = () => {
+    watch.disconnect();
+    moved.forEach((type) => removeEventListener(type, letGo, true));
+  };
+  watch.observe(root, { childList: true, subtree: true });
+  moved.forEach((type) => addEventListener(type, letGo, true));
+  put();
+}
+
 /* ---------- dialogs ---------- */
 
 // build(close) returns {body, foot}; the dialog is a sheet over the page.
 export function dialog(ctx, { title, desc, wide, onClose }, build) {
   let handle;
+  const place = placeOf(document.activeElement);
   const close = () => handle.close();
   const { body, foot } = build(close);
   const content = document.createDocumentFragment();
@@ -107,7 +160,7 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
     desc ? h('p', { class: 'desc' }, desc) : '',
     h('div', { class: 'panel-body' }, body),
     foot ? h('div', { class: 'panel-foot' }, foot) : '');
-  handle = ctx.sheet(content, { label: title, wide, onClose });
+  handle = ctx.sheet(content, { label: title, wide, onClose: () => { onClose?.(); queueMicrotask(() => hold(place)); } });
   return handle;
 }
 

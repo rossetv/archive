@@ -43,3 +43,39 @@ test.describe('saving', () => {
     await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File anything about the boiler under Home');
   });
 });
+
+const tags = [{ id: 1, name: 'Boiler', count: 0 }, { id: 2, name: 'Car', count: 0 }, { id: 3, name: 'Dentist', count: 0 }];
+
+// The senders list, made up: renaming and deleting change it and nothing on the server.
+async function madeUpSenders(page) {
+  let values = tags.map((t) => ({ ...t }));
+  await page.route('**/api/taxonomy/sender**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const [, id, op] = /sender\/(\d+)(?:\/(\w+))?$/.exec(pathname) || [];
+    if (op === 'impact') return route.fulfill({ json: { documents: 0, samples: [] } });
+    if (op === 'rename') values.find((v) => v.id === Number(id)).name = route.request().postDataJSON().name;
+    else if (route.request().method() === 'DELETE') values = values.filter((v) => v.id !== Number(id));
+    else return route.fulfill({ json: { values: [...values].sort((a, b) => a.name.localeCompare(b.name)) } });
+    return route.fulfill({ json: {} });
+  });
+}
+
+const actions = (page, name) => page.getByRole('button', { name: `Actions for ${name}` });
+
+async function fromActions(page, name, item) {
+  await actions(page, name).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
+  await madeUpSenders(page);
+  await page.goto('/#/settings/taxonomy');
+  await fromActions(page, 'Boiler', 'Rename');
+  await page.getByRole('textbox', { name: 'New name' }).fill('Water heater');
+  await page.keyboard.press('Enter');
+  await expect(actions(page, 'Water heater')).toBeFocused();
+  await fromActions(page, 'Dentist', 'Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(actions(page, 'Water heater')).toBeFocused();
+});

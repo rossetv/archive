@@ -33,7 +33,7 @@ export async function taxonomy(c, ctx) {
       const shown = values.filter((v) => v.name.toLowerCase().includes(find.toLowerCase()));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
-        h('tbody', null, shown.length ? shown.map((v) => h('tr', null,
+        h('tbody', null, shown.length ? shown.map((v) => h('tr', { 'data-row': v.id },
           h('td', null, v.name), counts && h('td', { class: 'num t2 nowrap' }, v.count.toLocaleString('en-GB'), !full && ' you can see'),
           h('td', { class: 'num nowrap' }, h('button', {
             type: 'button', class: 'icon-btn small', 'aria-label': `Actions for ${v.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',

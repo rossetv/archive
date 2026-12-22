@@ -27,7 +27,8 @@ function unsaved(key, what = 'Not saved') {
 // Title and note: saved on leaving the field, put back by Escape.
 function textField(key, el) {
   const saved = () => st.doc[key] || '';
-  el.value = value(key, saved());
+  // The default, not only the value, so that what has been typed since can be told apart.
+  el.defaultValue = value(key, saved());
   el.addEventListener('change', () => {
     const v = key === 'title' ? el.value.trim() : el.value;
     if (key === 'title' && !v) {

@@ -16,6 +16,7 @@ export async function render(root, params, ctx) {
   const mine = st;
   addEventListener('resize', placeBar);
   document.addEventListener('visibilitychange', onVisibility);
+  addEventListener('beforeunload', beforeUnload);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
   if (st === mine) await load();
 }
@@ -24,6 +25,7 @@ export function destroy() {
   if (!st) return;
   removeEventListener('resize', placeBar);
   document.removeEventListener('visibilitychange', onVisibility);
+  removeEventListener('beforeunload', beforeUnload);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -42,6 +44,17 @@ export async function canLeave() {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await mine.queue;
   if (st !== mine || !Object.values(mine.drafts).some((d) => d.failed)) return true;
   return confirm('A change was not saved. Leave and lose it?');
+}
+
+// Typed into a box and not handed over yet. A box writes every line ending its own way.
+const typed = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].some((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
+
+// A reload or closing the tab goes past canLeave.
+function beforeUnload(e) {
+  // Not once the page has been emptied for someone else, who must not be held on a blank screen.
+  if (!st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;
+  e.preventDefault();
+  e.returnValue = '';
 }
 
 function onVisibility() {

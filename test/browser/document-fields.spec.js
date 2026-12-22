@@ -322,6 +322,48 @@ test('every tag that could not be saved or removed stays with its own Retry', as
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
+// Whether a reload or closing the tab would be questioned.
+const asks = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('a reload is questioned only while something typed or picked is not saved', async ({ page, standin, expectError }) => {
+  const { id, field, note } = await open(page, standin);
+  await expect(note).toBeVisible();
+  expect(await asks(page)).toBe(false);
+  // A note written by another program may end its lines as Windows does, which a box shows its own way.
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { note: 'one\r\ntwo' } });
+  await page.reload();
+  await expect(note).toHaveValue('one\ntwo');
+  expect(await asks(page)).toBe(false);
+  await note.fill('half a note');
+  expect(await asks(page)).toBe(true);
+  await note.blur();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await asks(page)).toBe(false);
+
+  await page.getByRole('button', { name: /^Sender:/ }).click();
+  expect(await asks(page)).toBe(false);
+  await page.getByRole('combobox', { name: 'Sender' }).fill('Someone new');
+  expect(await asks(page)).toBe(true);
+  await page.getByRole('combobox', { name: 'Sender' }).press('Escape');
+  expect(await asks(page)).toBe(false);
+
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await field.fill('Slow to save');
+  await field.press('Enter');
+  expect(await asks(page)).toBe(true);
+  release();
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Not to be');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  expect(await asks(page)).toBe(true);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  expect(await asks(page)).toBe(false);
+});
+
 test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { sender: { name: 'x'.repeat(200) } } });

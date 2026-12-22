@@ -44,8 +44,10 @@ export function callout() {
       st.confirming ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('check', 's'), 'Looks right');
     let fix;
     if (d.fix === 'date' && can('edit')) {
-      // Kept in st, so that a redraw does not empty the field.
-      const input = h('input', { class: 'field compact auto', type: 'date', value: value('date', st.needsDate || ''), 'aria-label': 'Date of the document' });
+      const input = h('input', { class: 'field compact auto', type: 'date', 'aria-label': 'Date of the document' });
+      // Kept in st, so that a redraw does not empty the field; set as the value, not the default, so that
+      // it counts as typed until it is saved.
+      input.value = value('date', st.needsDate || '');
       const take = (box) => {
         if (!box.value || Number(box.value.split('-')[0]) < 1000) return false;
         const mine = st;

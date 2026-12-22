@@ -178,6 +178,13 @@ func (d *Docs) pageBlob(ctx context.Context, p authz.Principal, id int64, n int)
 	return d.docsBlobOf(ctx, id)
 }
 
+// dropPictures takes the page pictures of what was just deleted for good. The nightly run takes any it misses.
+func (d *Docs) dropPictures() {
+	if err := d.Files.DropPictures(); err != nil {
+		slog.Warn("web: drop page pictures", "err", err)
+	}
+}
+
 // pageData returns page n of the stored file as a JPEG, from the cache or rendered into it.
 func (d *Docs) pageData(ctx context.Context, b docsBlob, n int, variant string) ([]byte, error) {
 	if f, err := d.Files.OpenCachedPage(b.sha, n, variant); err == nil {

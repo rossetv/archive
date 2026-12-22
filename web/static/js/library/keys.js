@@ -19,7 +19,7 @@ export function onKey(e) {
     return;
   }
   const focused = document.activeElement?.closest('.entry');
-  const at = focused ? rows.indexOf(focused) : rows.findIndex((r) => Number(r.dataset.id) === T.current);
+  const at = rows.indexOf(focused || rows.find((r) => r.classList.contains('current')));
   const toggles = e.key.toLowerCase() === 'x' || (selectionOn() && (e.key === 'Enter' || e.key === ' ') && t === focused);
   if (e.key === 'Escape') {
     if (selectionOn()) endSelecting();

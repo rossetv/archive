@@ -70,7 +70,7 @@ async function resend(sentAt) {
 
 // The command that prints a recovery link to this page's address, for somebody to paste: nothing is put in it
 // that a shell would read as more than an address.
-export const recoverCommand = () => `archive recover --base ${/^https?:\/\/[\w.:[\]-]+$/.test(location.origin) ? location.origin : 'https://YOUR-ADDRESS'}`;
+export const recoverCommand = () => `docker exec archive /archive recover --base ${/^https?:\/\/[\w.:[\]-]+$/.test(location.origin) ? location.origin : 'https://YOUR-ADDRESS'}`;
 
 const signedOutMessage = () => (mode === 'sso'
   ? 'Your sign-in has ended. Reload the page to sign in again.'
@@ -227,8 +227,13 @@ export const api = {
 
 // Disables a button while its action runs, so a double click can't send twice.
 export async function busy(button, fn) {
+  const held = document.activeElement === button;
   button.disabled = true;
-  try { return await fn(); } finally { button.disabled = false; }
+  try { return await fn(); } finally {
+    button.disabled = false;
+    // Disabling a focused button drops the focus to the page.
+    if (held && document.activeElement === document.body) button.focus();
+  }
 }
 
 /* ---------- passkeys: JSON from the API to the browser and back ---------- */

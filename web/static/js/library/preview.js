@@ -2,12 +2,19 @@
 import { h, clear } from '../dom.js';
 import { pageWidth, widthOf } from '../common.js';
 import { icon } from '../icons.js';
-import { fmtDate, pageOf, put, title, T, M } from './state.js';
+import { WIDE, fmtDate, pageOf, put, title, T, M } from './state.js';
 import { docQuery } from './list.js';
 
 function previewDoc() {
   const known = T.docs.concat(T.arrivals ? T.arrivals.needs_look.concat(T.arrivals.processing) : []);
   return known.find((d) => d.id === T.current) || T.docs.find((d) => d.status === 'ready');
+}
+
+// The row marked is the one the pane shows, chosen or not; with no pane, the one chosen.
+export function markShown() {
+  if (!T.main) return;
+  const id = innerWidth >= WIDE ? previewDoc()?.id : T.current;
+  for (const row of T.main.querySelectorAll('.entry[data-id]')) row.classList.toggle('current', Number(row.dataset.id) === id);
 }
 
 // The previewed page. A redraw of the same page keeps it as it is; another page replaces it once loaded.

@@ -205,6 +205,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;
+      // Every choice this person has, as last answered: what a list that finds nothing shows.
+      if (isPlain || base) T.all = base || fr;
       if (base) learnNames(base);
       learnNames(fr);
       if (isPlain) T.base = fr.total;
@@ -281,6 +283,12 @@ async function refresh() {
   const same = unchanged(before);
   for (const d of rows()) if (!same.has(d.id)) patchRow(d);
   schedule();
+}
+
+// An upload has been seen filed. A fetch already under way brings it without another.
+export function filed() {
+  T.since = Date.now();
+  if (!T.busy) return load({ quiet: true });
 }
 
 export function onVisibility() {

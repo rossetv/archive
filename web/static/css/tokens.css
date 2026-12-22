@@ -36,8 +36,8 @@
 
   /* A text field is a well, darker than the page, with a faint edge. */
   --colour-field-bg:             rgb(0 0 0 / 30%);
-  --colour-field-edge:           rgb(255 255 255 / 10%);
-  --colour-field-edge-hover:     rgb(255 255 255 / 18%);
+  --colour-field-edge:           rgb(255 255 255 / 36%);
+  --colour-field-edge-hover:     rgb(255 255 255 / 52%);
 
   /* Native <option> popups ignore translucency. */
   --colour-option-bg:            #222226;
@@ -112,7 +112,7 @@
   --edge-field-invalid:          inset 0 0 0 1px var(--colour-bad), 0 0 0 3px var(--colour-bad-wash);
   --edge-outline:                inset 0 0 0 1px var(--colour-line-strong);
   --edge-track:                  inset 0 0 0 1px var(--colour-line);
-  --edge-check:                  inset 0 0 0 1.5px var(--colour-line-strong);
+  --edge-check:                  inset 0 0 0 1.5px var(--colour-field-edge);
 
   /* ---------- type ---------- */
 
@@ -121,23 +121,23 @@
   --font-mono:     ui-monospace, "SF Mono", sfmono-regular, menlo, monospace;
 
   /* Sizes, largest first. The idle Ask heading is the only display size. */
-  --font-size-display:           40px;
-  --font-size-title-1:           32px;
-  --font-size-title-2:           24px;
-  --font-size-title-3:           20px;
-  --font-size-headline:          17px;
-  --font-size-body:              15px;
-  --font-size-callout:           14px;
-  --font-size-footnote:          13px;
-  --font-size-caption:           12px;
-  --font-size-micro:             12px;
+  --font-size-display:           2.5rem;
+  --font-size-title-1:           2rem;
+  --font-size-title-2:           1.5rem;
+  --font-size-title-3:           1.25rem;
+  --font-size-headline:          1.0625rem;
+  --font-size-body:              0.9375rem;
+  --font-size-callout:           0.875rem;
+  --font-size-footnote:          0.8125rem;
+  --font-size-caption:           0.75rem;
+  --font-size-micro:             0.75rem;
 
   /* iOS zooms into any field set smaller than this, so touch fields use it. */
-  --font-size-field-touch:       16px;
+  --font-size-field-touch:       max(16px, 1rem);
 
   /* On a phone the titles step down one notch. */
-  --font-size-display-phone:     32px;
-  --font-size-title-1-phone:     26px;
+  --font-size-display-phone:     2rem;
+  --font-size-title-1-phone:     1.625rem;
   --font-weight-regular:         400;
   --font-weight-medium:          500;
   --font-weight-semibold:        600;
@@ -363,8 +363,8 @@
   --colour-fill-strong:          rgb(0 0 0 / 8.5%);
   --colour-fill-pressed:         rgb(0 0 0 / 12%);
   --colour-field-bg:             rgb(255 255 255 / 85%);
-  --colour-field-edge:           rgb(0 0 0 / 14%);
-  --colour-field-edge-hover:     rgb(0 0 0 / 24%);
+  --colour-field-edge:           rgb(0 0 0 / 45%);
+  --colour-field-edge-hover:     rgb(0 0 0 / 60%);
   --colour-option-bg:            #fff;
   --colour-scrim:                rgb(0 0 0 / 28%);
   --colour-accent:               #8a5300;

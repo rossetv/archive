@@ -589,7 +589,7 @@ func TestSetupAtABareIPKeepsItsLinkWhenAPasskeyIsChosen(t *testing.T) {
 func TestTheRefusalAfterAMoveNamesTheCommandWithThisAddress(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	for origin, says := range map[string]string{
-		"https://new.example.com:8443": "archive recover --base https://new.example.com:8443”",
+		"https://new.example.com:8443": "docker exec archive /archive recover --base https://new.example.com:8443”",
 		// What could run as more than an address in a shell is not put on the command line.
 		"https://$(id).example.com": "archive recover --base https://YOUR-ADDRESS”",
 	} {

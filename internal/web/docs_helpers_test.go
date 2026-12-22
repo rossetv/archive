@@ -130,6 +130,7 @@ func (f *fakeHeld) HeldAttachment(_ context.Context, _ int64, n int) ([]byte, er
 // newTestDocs builds Docs over the fixture's database with files under dir.
 func newTestDocs(f *sweepFixture, dir string) (*Docs, *fakeStepUp, *fakeRerun, *fakeHeld) {
 	fs := files.New(dir)
+	fs.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), f.DB.R, sha) }
 	heavy := imaging.NewHeavy()
 	su, rr, held := newFakeStepUp(), &fakeRerun{}, &fakeHeld{}
 	return &Docs{

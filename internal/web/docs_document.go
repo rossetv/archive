@@ -256,6 +256,7 @@ func (d *Docs) deleteForever(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	d.dropPictures()
 	d.audit(r, seclog.DeletedForever, map[string]any{"document": id})
 	w.WriteHeader(http.StatusNoContent)
 }

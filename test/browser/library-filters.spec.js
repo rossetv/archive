@@ -12,12 +12,17 @@ async function facets(page, change) {
 }
 
 // The rail on a wide window, the sheet on a phone.
-async function openFilters(page) {
+async function openFilters(page, { dates = true } = {}) {
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
-  if (page.viewportSize().width >= 1100) return page.getByRole('complementary', { name: 'Filters' });
-  await page.locator('.bar button[aria-haspopup="dialog"]').click();
-  return page.getByRole('dialog', { name: 'Filters' });
+  let filters = page.getByRole('complementary', { name: 'Filters' });
+  if (page.viewportSize().width < 1100) {
+    await page.locator('.bar button[aria-haspopup="dialog"]').click();
+    filters = page.getByRole('dialog', { name: 'Filters' });
+  }
+  // The two date boxes stay shut until asked for.
+  if (dates) await filters.getByRole('button', { name: 'Between dates…' }).click();
+  return filters;
 }
 
 const listRequest = (page, part) => page.waitForRequest((r) => r.url().includes('/api/documents?') && r.url().includes(part));
@@ -209,8 +214,9 @@ for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
 
 test('Clear all takes a refused date and its message away too', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
-  const filters = await openFilters(page);
+  const filters = await openFilters(page, { dates: false });
   await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await filters.getByRole('button', { name: 'Between dates…' }).click();
   const from = filters.getByLabel('From date');
   await from.focus();
   // A date left half typed is none, however the field orders its parts.
@@ -234,11 +240,11 @@ test('dates the wrong way round are said beside them in the sheet', async ({ pag
 
 test('the filter sheet opens at its top, and the sender finder is tabbed to above its buttons', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const filters = await openFilters(page);
+  const filters = await openFilters(page, { dates: false });
   await expect(filters.getByRole('button', { name: /^Show \d+/ })).toBeFocused();
   expect(await filters.evaluate((el) => el.scrollTop)).toBe(0);
   const find = filters.getByRole('searchbox', { name: 'Find a sender' });
-  await filters.getByLabel('From date').focus();
+  await filters.getByRole('button', { name: 'Between dates…' }).click();
   // WebKit tabs past buttons unless Option is held.
   const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   for (let i = 0; i < 60 && !(await find.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(tab);

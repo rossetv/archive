@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { dropFiles } from '../upload.js';
 import { T, M } from './state.js';
-import { load } from './data.js';
+import { load, filed } from './data.js';
 
 export function listen(target, type, fn, opts) {
   target.addEventListener(type, fn, opts);
@@ -38,4 +38,5 @@ export function dropEvents() {
   M.stops.push(hide);
   // The wait for new arrivals is short again, as after coming back to the tab.
   listen(window, 'archive:uploaded', () => { T.since = Date.now(); load(); });
+  listen(window, 'archive:filed', (e) => e.detail.push(filed()));
 }

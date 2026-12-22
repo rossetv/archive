@@ -35,9 +35,12 @@ function sendable() {
 }
 
 export function startSelecting() {
+  const pressed = document.activeElement === T.selectBtn;
   T.selecting = true;
   drawBar();
   mark();
+  // Select goes, and must not take the focus with it.
+  if (pressed) el.querySelector('button.tool').focus({ preventScroll: true });
 }
 
 function tool(cls, ic, label, fn) {
@@ -49,16 +52,19 @@ function tool(cls, ic, label, fn) {
 
 function build() {
   parts = { tools: [] };
-  parts.count = h('span', { class: 'tabular' });
+  parts.num = h('span', { class: 'num' });
+  parts.word = h('span', { class: 'word' });
+  parts.count = h('button', { type: 'button', class: 'tool sel-count', 'aria-haspopup': 'menu', onclick: selectMenu },
+    h('span', { class: 'tabular' }, parts.num, parts.word), icon('chevron-down', 's'));
   parts.hidden = h('span');
   parts.show = h('button', { type: 'button', class: 'btn ghost small', onclick: showHidden }, 'Show');
   parts.note = h('div', { class: 'sel-note' }, parts.hidden, parts.show,
     h('button', { type: 'button', class: 'btn ghost small', onclick: dropHidden }, 'Drop'));
   return h('div', { class: 'bar glass fit in-list selection', role: 'toolbar', 'aria-label': 'Selection' },
     parts.note,
-    h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', onclick: selectMenu }, parts.count, icon('chevron-down', 's')),
+    parts.count,
     h('span', { class: 'sep' }),
-    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Set', setMenu), tool('', 'refresh', 'Re-run', rerunMenu),
+    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
@@ -70,7 +76,11 @@ export function selectionBar() {
   const n = T.picked.size;
   const can = sendable().length;
   const touch = matchMedia('(pointer: coarse)').matches;
-  parts.count.textContent = n ? `${n} selected` : `${touch ? 'Tap' : 'Click'} documents`;
+  const empty = innerWidth < 700 ? 'None yet' : `${touch ? 'Tap' : 'Click'} documents`;
+  parts.num.textContent = String(n);
+  parts.word.textContent = n ? ' selected' : empty;
+  parts.count.classList.toggle('none', !n);
+  parts.count.setAttribute('aria-label', n ? `${n} selected` : empty);
   const filtered = Boolean(S.q || filterCount());
   parts.note.hidden = n === can;
   parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
@@ -89,7 +99,11 @@ function mark() {
     const on = T.picked.has(Number(r.dataset.id));
     r.classList.toggle('picked', on);
     r.querySelector('.check')?.setAttribute('aria-checked', String(on));
+    const said = r.querySelector('.said');
+    if (said) said.textContent = on ? 'Selected' : '';
   }
+  const count = T.picked.size ? `${T.picked.size} selected` : '';
+  if (T.said.textContent !== count && (count || T.said.textContent.endsWith(' selected'))) T.said.textContent = count;
 }
 
 function redraw() {
@@ -120,6 +134,15 @@ export function pick(id, range = shift) {
   redraw();
 }
 
+// What had the focus on the selection bar is gone: the bar takes it back where it stays, else the row now at
+// that place, else Select.
+function keepKeyboard(at) {
+  if (document.activeElement !== document.body) return;
+  if (el.isConnected) return parts.count.focus({ preventScroll: true });
+  const all = rows();
+  (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
+}
+
 export function endSelecting() {
   const onRow = document.activeElement?.closest('.entry');
   T.picked.clear();
@@ -131,15 +154,17 @@ export function endSelecting() {
 
 function showHidden() {
   // The button goes with the filters, and must not take the focus with it.
-  parts.count.parentElement.focus({ preventScroll: true });
+  parts.count.focus({ preventScroll: true });
   clearAll();
   if (S.q) clearSearch();
 }
 
 function dropHidden() {
+  const held = el.contains(document.activeElement);
   T.picked = new Set(sendable());
   if (!T.picked.size) T.selecting = false;
   redraw();
+  if (held) keepKeyboard(0);
 }
 
 // sort: the list's own order, so that "first 500" are the ones on top.
@@ -216,6 +241,9 @@ async function bulk(body, message, undo = true) {
   const ids = sendable();
   if (waiting() || !ids.length) return;
   const lib = T.lib;
+  // Where the keyboard goes back to, should the bar go with what it acted on.
+  const held = el.contains(document.activeElement);
+  const at = Math.max(0, rows().findIndex((r) => ids.includes(Number(r.dataset.id))));
   busy = true;
   drawBar();
   try {
@@ -244,6 +272,7 @@ async function bulk(body, message, undo = true) {
     if (!T.picked.size) T.selecting = false;
     forgetMatched();
     await load();
+    if (held && T.lib === lib) keepKeyboard(at);
   } catch (e) {
     M.ctx.toast(e.message, { kind: 'bad' });
   } finally {
@@ -253,23 +282,23 @@ async function bulk(body, message, undo = true) {
 }
 
 // Marks a list that goes on below what shows of it.
-function markMore(el) {
+export function markMore(el) {
   const check = () => el.classList.toggle('more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
   el.onscroll = check;
   check();
 }
 
 function tagMenu(e) {
-  const tags = list('tag').slice(0, 14);
+  const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
   const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
+  const newTag = (name) => bulk({ op: 'add_tag', value: { name } }, (n) => `Tag “${name}” added to ${docs(n)}`);
   const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
     { title: `Add a tag to ${docs(n)}` },
+    { label: 'Find or add a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag, newTag) },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
-    { label: 'Find a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag) },
-    { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },
     { sep: true },
     { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
   ], marker);
@@ -341,16 +370,11 @@ function collectionSheet(cols, n) {
   select.addEventListener('change', () => { go.disabled = !select.value; });
 }
 
-function nameSheet(heading, label, fn) {
-  const input = h('input', { class: 'field', type: 'text', 'aria-label': label, placeholder: label });
-  sheetShell(heading, [input], 'Add', () => { const v = input.value.trim(); if (!v) return false; fn(v); });
-}
-
 function rerunMenu(e) {
   const run = (what, text) => () => bulk({ op: 'rerun', what }, (n) => `${docs(n)} queued ${text}`, false);
   M.ctx.menu(e.currentTarget, [
-    { label: 'Classify again', icon: 'sparkle', fn: run('classify', 'to classify again') },
-    { label: 'Re-read text', icon: 'paragraph', fn: run('text', 'to re-read') },
+    { label: 'File again with AI', icon: 'sparkle', fn: run('classify', 'to file again') },
+    { label: 'Read the text again', icon: 'paragraph', fn: run('text', 'to read the text again') },
   ]);
 }
 

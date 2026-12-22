@@ -659,7 +659,7 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .entry-col { display: flex; flex: 1; flex-direction: column; justify-content: flex-start; width: 100%; max-width: var(--width-modal); margin: 0 auto; padding: clamp(var(--space-40), 16vh, 168px) 0 var(--space-64); }
 /* Each step arrives by itself; the stepper stays put while the others change. */
 .entry-col.rise-in { animation: none; }
-.entry-col > :not(.stepper) { animation: fade-in var(--duration-standard) var(--easing-out), rise-in var(--duration-standard) var(--easing-spring); }
+.entry-col > :not(.stepper, .visit), .entry-col > .visit > :not(.stepper) { animation: fade-in var(--duration-standard) var(--easing-out), rise-in var(--duration-standard) var(--easing-spring); }
 .eyebrow { margin-bottom: var(--space-8); color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); }
 .entry-title { color: var(--colour-text-strong); font-size: var(--font-size-title-1); font-weight: var(--font-weight-bold); line-height: var(--line-height-title); letter-spacing: var(--letter-spacing-title); }
 .entry-title:focus { outline: none; }

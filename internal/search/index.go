@@ -189,9 +189,15 @@ func chains(ws []word, joined func(a, b word) bool) [][]word {
 
 // punctuated reports whether b is stuck to the word before it, as in
 // Sainsbury's, e-mail, J.P. and AB/1234.
-func punctuated(_, b word) bool {
+func punctuated(a, b word) bool {
 	r, n := utf8.DecodeRuneInString(b.sep)
-	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r)
+	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || thousands(a, b)
+}
+
+// thousands reports whether b follows a comma inside a number, as in 2,314.
+func thousands(a, b word) bool {
+	other := func(r rune) bool { return !unicode.IsDigit(r) }
+	return b.sep == "," && len(b.text) == 3 && !strings.ContainsFunc(a.text, other) && !strings.ContainsFunc(b.text, other)
 }
 
 func hasDigit(w word) bool { return strings.ContainsFunc(w.text, unicode.IsDigit) }
@@ -279,6 +285,10 @@ func spellings(text string) string {
 		endings(w.text)
 	}
 	for _, c := range chains(ws, punctuated) {
+		joined(c)
+	}
+	// An amount may be typed without its pence.
+	for _, c := range chains(ws, thousands) {
 		joined(c)
 	}
 	upper := func(s string) bool { return strings.ToUpper(s) == s }

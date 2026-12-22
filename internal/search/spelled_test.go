@@ -65,3 +65,10 @@ func TestPluralsFindSingularsAndBack(t *testing.T) {
 	}
 }
 
+func TestAnAmountIsFoundWithoutItsThousandsComma(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "total 2,314.77 due")
+	})
+	finds(t, d, map[string][]int64{"2314.77": {1}, "2,314.77": {1}, "2314 due": {1}})
+}

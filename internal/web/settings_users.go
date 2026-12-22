@@ -1,11 +1,9 @@
 package web
 
 import (
-	"database/sql"
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -13,7 +11,6 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -252,15 +249,6 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditUser(r, "deleted", u, nil)
-	err = s.DB.Write(r.Context(), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(r.Context(), `DELETE FROM collection_rules WHERE kind = ? AND value = ?
-			AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)`, collections.BroughtBy, strconv.FormatInt(id, 10), id)
-		return err
-	})
-	if err != nil {
-		settingsFail(w, err)
-		return
-	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

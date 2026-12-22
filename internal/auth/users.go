@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/collections"
 )
 
 // User is an account. Secrets are never part of it.
@@ -159,7 +161,8 @@ var userOwnedRows = []string{
 // owns documents cannot be removed without them, so they are retired
 // instead: disabled, their credentials, sessions, tokens and groups ended and
 // their email freed, with the documents and the name kept. Retiring an
-// already retired user is ErrNotFound.
+// already retired user is ErrNotFound. A removed account's collection rules go
+// with it.
 func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) error {
 	return s.write(ctx, guards, func(tx *sql.Tx) error {
 		var owned int
@@ -180,7 +183,8 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			if n, _ := res.RowsAffected(); n == 0 {
 				return ErrNotFound
 			}
-			return nil
+			_, err = tx.ExecContext(ctx, `DELETE FROM collection_rules WHERE kind = ? AND value = ?`, collections.BroughtBy, strconv.FormatInt(id, 10))
+			return err
 		})
 	})
 }

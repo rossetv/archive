@@ -32,17 +32,17 @@ func TestRulesNamingARemovedPersonAreMarked(t *testing.T) {
 	col := itoa(e.f.AlexCol)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"uploader","user_id":`+itoa(e.f.Alex)+`,"collection_id":`+col+
 		`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+col+`},{"kind":"uploader","user_id":`+itoa(robin)+`,"collection_id":`+col+`}]}`)
-	// Sam owns a document, so he is retired; Robin owns none and is deleted.
+	// Sam owns a document, so he is retired; Robin owns none and is deleted, rule and all.
 	for _, id := range []int64{e.f.Sam, robin} {
 		if err := e.f.Auth.DeleteUser(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var got api.CollectionRulesResponse
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/collection-rules", "")), &got); err != nil || len(got.Rules) != 3 {
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/collection-rules", "")), &got); err != nil || len(got.Rules) != 2 {
 		t.Fatalf("rules: %+v %v", got, err)
 	}
-	for i, removed := range []bool{false, true, true} {
+	for i, removed := range []bool{false, true} {
 		if got.Rules[i].UserRemoved != removed {
 			t.Errorf("rule %d: user_removed %v, want %v", i, got.Rules[i].UserRemoved, removed)
 		}

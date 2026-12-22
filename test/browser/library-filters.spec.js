@@ -95,3 +95,15 @@ test('documents added this week are offered once the server counts them', async 
   await expect(added).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Remove Added this week' })).toBeAttached();
 });
+
+test('a filter taken off after its search failed no longer looks pressed', async ({ page, expectError }) => {
+  const filters = await openFilters(page);
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  expectError(500, '/api/documents');
+  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
+  await bill.click();
+  await expect(page.getByText('The disk is full').first()).toBeVisible();
+  await bill.click();
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
+  await expect(bill).toHaveAttribute('aria-pressed', 'false');
+});

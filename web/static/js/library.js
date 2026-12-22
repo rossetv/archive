@@ -20,7 +20,7 @@ export function drawAll(keep) {
     return drawBar();
   }
   if (!T.lib.isConnected) put(T.root, T.lib);
-  if (!keep || !T.rail.contains(document.activeElement)) drawRail();
+  drawRail();
   if (keep) redrawMain(keep);
   else drawMain();
   // Drawing the preview again would blink its picture.

@@ -77,8 +77,8 @@ func TestInvitesAreListedRenewedAndCancelled(t *testing.T) {
 
 func TestASecondInviteForAnAddressVoidsTheFirst(t *testing.T) {
 	e := newSettingsEnv(t)
-	first := inviteToken(t, e, "/api/invites", `{"email":"robin@example.com"}`)
-	second := inviteToken(t, e, "/api/invites", `{"email":"Robin@Example.com"}`)
+	first := inviteToken(t, e, "/api/invites", `{"name":"Robin","email":"robin@example.com"}`)
+	second := inviteToken(t, e, "/api/invites", `{"name":"Robin","email":"Robin@Example.com"}`)
 	if _, err := e.f.Auth.InviteEmail(context.Background(), first); err == nil {
 		t.Error("the first link still works")
 	}

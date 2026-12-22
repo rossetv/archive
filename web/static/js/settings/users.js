@@ -1,76 +1,140 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { when, plural, sgroup, head, seg, checkbox, notice, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
+import { when, plural, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
 
 export async function users(c, ctx) {
+  const tabs = () => h('div', { class: 'tabs', role: 'tablist' }, [['people', 'People'], ['groups', 'Groups']].map(([k, l]) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: () => { usersTab = k; draw(); },
+  }, l)));
+  const top = (action) => head('Users and groups', 'A person sees only the collections their groups see, and can do only what their groups allow.', action);
   const draw = async () => {
-    const [{ users: people }, { groups }, cols] = await Promise.all([api.get('/api/users'), api.get('/api/groups'), api.get('/api/collections')]);
-    const collections = cols.collections;
-    const tabs = h('div', { class: 'tabs', role: 'tablist' }, [['people', 'People'], ['groups', 'Groups']].map(([k, l]) => h('button', {
-      type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: () => { usersTab = k; draw(); },
-    }, l)));
+    let data;
+    try {
+      data = await Promise.all([api.get('/api/users'), api.get('/api/groups'), api.get('/api/invites')]);
+    } catch (e) {
+      c.replaceChildren(top(), tabs(), failed(e, draw));
+      return;
+    }
+    const [{ users: people }, { groups, collections = [] }, { invites }] = data;
+    const all = { people, groups, collections, invites, draw };
     const action = usersTab === 'people'
-      ? h('button', { type: 'button', class: 'btn primary', onclick: () => inviteDialog(ctx, groups, draw) }, icon('plus', 's'), 'Invite')
-      : h('button', { type: 'button', class: 'btn primary', onclick: () => groupDialog(ctx, null, collections, draw) }, icon('plus', 's'), 'New group');
-    c.replaceChildren(head('Users and groups', 'A person sees only the collections their groups see, and can do only what their groups allow.', action), tabs,
-      usersTab === 'people' ? peopleTable(ctx, people, groups, draw) : groupList(ctx, groups, collections, draw));
+      ? h('button', { type: 'button', class: 'btn primary', onclick: () => inviteDialog(ctx, all) }, icon('plus', 's'), 'Invite')
+      : h('button', { type: 'button', class: 'btn primary', onclick: () => groupDialog(ctx, null, all) }, icon('plus', 's'), 'New group');
+    c.replaceChildren(top(action), tabs(), ...(usersTab === 'people' ? [peopleTable(ctx, all), inviteList(ctx, all)] : [groupList(ctx, all)]));
   };
   await draw();
 }
 
 const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Not set up', needs_setup: 'Password, code lost' };
 
-function peopleTable(ctx, people, groups, draw) {
-  return h('div', { class: 'card' }, h('table', { class: 'tbl' },
+const sees = (g) => (g.all_collections ? 'all collections' : g.collections.map((x) => x.name).join(', ') || 'no collections');
+
+// Whether a group gives something the signed-in person does not have, so they may not give or change it.
+function beyond(ctx, g, collections) {
+  return g.perms.some((p) => !ctx.can(p)) || (g.all_collections ? !ctx.me().all_collections : g.collections.some((x) => !collections.some((y) => y.id === x.id)));
+}
+
+const badges = (list) => h('div', { class: 'row-flex' }, list.map((g) => h('span', { class: 'badge' }, g.name)));
+
+function peopleTable(ctx, all) {
+  return h('div', { class: 'card' }, h('table', { class: 'tbl people-tbl' },
     h('thead', null, h('tr', null, h('th', null, 'Person'), h('th', null, 'Groups'), h('th', { class: 'hide-phone' }, 'Signs in with'), h('th', { class: 'hide-phone' }, 'Last seen'))),
-    h('tbody', null, people.map((p) => {
-      const open = () => userDialog(ctx, p, groups, draw);
-      const tr = h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (e) => { if (e.key === 'Enter') open(); } },
+    h('tbody', null, all.people.map((p) => {
+      const open = () => userDialog(ctx, p, all);
+      return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (e) => { if (e.key === 'Enter') open(); } },
         h('td', null, h('div', { class: 'row-flex nowrap' }, h('span', { class: 'avatar small' }, p.initials),
           h('div', { class: 'grow' }, h('div', null, p.name), h('div', { class: 'fn t3' }, p.email),
             p.signin === 'needs_setup' && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
-        h('td', null, h('div', { class: 'row-flex' }, p.groups.map((g) => h('span', { class: 'badge' }, g.name)))),
+        h('td', null, badges(p.groups)),
         h('td', { class: 'hide-phone t2' }, p.invited ? h('span', { class: 'badge tiny accent' }, 'Invited') : SIGNIN_LABELS[p.signin] || p.signin),
         h('td', { class: 'hide-phone t2' }, p.last_seen_at ? when(p.last_seen_at) : '—'));
-      return tr;
     }))));
 }
 
-function groupBoxes(groups, picked) {
-  return groups.map((g) => checkbox(g.name, g.all_collections ? 'Sees all collections' : `Sees ${g.collections.map((x) => x.name).join(', ') || 'no collections'}`, picked.includes(g.id)));
+function inviteList(ctx, { invites, draw }) {
+  if (!invites.length) return '';
+  return sgroup('Invites not used yet', 'Each link works once. If one was lost, renew it to get a new one.', invites.map((i) => {
+    const who = i.name || i.email;
+    const renew = h('button', { type: 'button', class: 'btn small', 'aria-label': `Renew the invite for ${who}` }, 'Renew link');
+    renew.addEventListener('click', () => busy(renew, async () => {
+      try {
+        const link = await api.post(`/api/invites/${i.id}/renew`);
+        showLink(ctx, `New invite link for ${who}`, 'Send this link yourself. The old one no longer works.', link);
+        await draw();
+      } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
+    }));
+    const cancel = h('button', { type: 'button', class: 'btn small ghost danger', 'aria-label': `Cancel the invite for ${who}`, onclick: () => {
+      confirmDialog(ctx, { title: `Cancel the invite for ${who}?`, desc: 'The link stops working.', label: 'Cancel invite' },
+        async () => { await api.del('/api/invites/' + i.id); await draw(); });
+    } }, 'Cancel invite');
+    return h('div', { class: 'invite-row' },
+      h('div', { class: 'grow' }, h('div', null, who), i.name && h('div', { class: 'fn t3' }, i.email), badges(i.groups),
+        h('div', { class: 'fn t2' }, i.ended ? 'Ended: a group in it now gives more than when it was sent. Renew it to send a new link.' : `Expires ${when(i.expires_at)}`)),
+      h('div', { class: 'row-flex' }, renew, cancel));
+  }));
 }
 
-function inviteDialog(ctx, groups, draw) {
+const groupBoxes = (groups, picked) => groups.map((g) => ({ id: g.id, ...checkbox(g.name, `Sees ${sees(g)}`, picked.includes(g.id)) }));
+const ticked = (boxes) => boxes.filter((b) => b.get()).map((b) => b.id);
+const boxList = (label, boxes, hint) => (boxes.length ? h('div', null, h('span', { class: 'label' }, label), boxes.map((b) => b.el), hint && h('p', { class: 'hint' }, hint)) : '');
+const field = (label, input) => h('label', null, h('span', { class: 'label' }, label), input);
+
+// Each person picked for by collection gets a group of their own, under a name no other group has.
+function ownGroupName(groups, who) {
+  const taken = new Set(groups.map((g) => g.name.toLowerCase()));
+  let name = `Shared with ${who}`;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Shared with ${who} ${n}`;
+  return name;
+}
+
+function inviteDialog(ctx, { groups, collections, draw }) {
   dialog(ctx, { title: 'Invite someone', desc: 'They get a one-time link to set up their own passkey or password.' }, (close) => {
     const name = h('input', { class: 'field', autocomplete: 'off', 'aria-label': 'Name' });
     const email = h('input', { class: 'field', type: 'email', autocomplete: 'off', placeholder: 'name@example.com', 'aria-label': 'Email' });
-    const boxes = groupBoxes(groups, []);
+    const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), []);
+    const picks = ctx.can('view') ? collections.map((x) => ({ id: x.id, ...checkbox(x.name, '', false) })) : [];
     const { note, btn } = submitter('Create invite link', async () => {
-      const link = await api.post('/api/invites', {
-        name: name.value.trim(), email: email.value.trim(), group_ids: groups.filter((_, i) => boxes[i].get()).map((g) => g.id),
-      });
+      const who = name.value.trim() || email.value.trim();
+      const only = ticked(picks);
+      const own = only.length ? await api.post('/api/groups', { name: ownGroupName(groups, who), perms: ['view'], all_collections: false, collection_ids: only }) : null;
+      let link;
+      try {
+        link = await api.post('/api/invites', { name: name.value.trim(), email: email.value.trim(), group_ids: [...ticked(boxes), ...(own ? [own.id] : [])] });
+      } catch (e) {
+        if (own) await api.del('/api/groups/' + own.id).catch(() => {});
+        throw e;
+      }
       close();
       showLink(ctx, 'Invite link', 'Send this link yourself.', link);
       await draw();
     });
     return {
-      body: [h('label', null, h('span', { class: 'label' }, 'Name'), name), h('label', null, h('span', { class: 'label' }, 'Email'), email),
-        h('div', null, h('span', { class: 'label' }, 'Groups'), boxes.map((b) => b.el)), note],
+      body: [field('Name', name), field('Email', email),
+        boxList('Groups', boxes, 'With no group and nothing ticked to see, they can sign in but see nothing.'),
+        boxList('Can see', picks, 'They can read the documents in these. A group is made for them, which you can change later.'), note],
       foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };
   });
 }
 
-function userDialog(ctx, p, groups, draw) {
-  dialog(ctx, { title: p.name, desc: p.invited ? 'Invited, hasn’t joined yet.' : p.email }, (close) => {
+function userDialog(ctx, p, { groups, collections, draw }) {
+  const who = p.name || p.email;
+  const more = p.groups.some((mine) => groups.some((g) => g.id === mine.id && beyond(ctx, g, collections)));
+  dialog(ctx, { title: who, desc: p.invited ? 'Invited, hasn’t joined yet.' : p.email }, (close) => {
+    if (more) {
+      return {
+        body: [badges(p.groups), h('p', { class: 'hint' }, 'They have more than you do, so only someone who has as much can change or remove them.')],
+        foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Done')],
+      };
+    }
     const name = h('input', { class: 'field', value: p.name, 'aria-label': 'Name' });
     const email = h('input', { class: 'field', type: 'email', value: p.email, 'aria-label': 'Email' });
-    const boxes = groupBoxes(groups, p.groups.map((g) => g.id));
+    const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), p.groups.map((g) => g.id));
     const { note, btn } = submitter('Save', async () => {
-      await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: groups.filter((_, i) => boxes[i].get()).map((g) => g.id) });
+      await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes) });
       close();
       await draw();
     });
@@ -79,57 +143,73 @@ function userDialog(ctx, p, groups, draw) {
       try {
         const l = await api.post(`/api/users/${p.id}/passkey-link`);
         close();
-        showLink(ctx, `Recovery link for ${p.name}`, 'Send this link yourself. It lets them add a passkey and set up a new authenticator.', l);
+        showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. It lets them add a passkey and set up a new authenticator.', l);
       } catch (e) { note.replaceChildren(notice(e.message)); }
     }));
     const remove = h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => {
       close();
-      confirmDialog(ctx, { title: p.invited ? `Cancel the invite for ${p.name}?` : `Remove ${p.name}?`, desc: p.invited ? 'The link stops working.' : 'They lose access at once. Their documents stay.', label: p.invited ? 'Cancel invite' : 'Remove access' },
-        async () => { await api.del('/api/users/' + p.id); await draw(); });
+      confirmDialog(ctx, {
+        title: p.invited ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
+        desc: p.invited ? 'The link stops working.' : 'They lose access at once. Their documents stay. Classification rules about what they upload stop applying.',
+        label: p.invited ? 'Cancel invite' : 'Remove access',
+      }, async () => { await api.del('/api/users/' + p.id); await draw(); });
     } }, p.invited ? 'Cancel invite' : 'Remove access');
     return {
-      body: [h('label', null, h('span', { class: 'label' }, 'Name'), name), h('label', null, h('span', { class: 'label' }, 'Email'), email),
-        h('div', null, h('span', { class: 'label' }, 'Groups'), boxes.map((b) => b.el)), link,
+      body: [field('Name', name), field('Email', email), boxList('Groups', boxes), link,
         h('p', { class: 'hint' }, 'Lets them add a passkey and set up a new authenticator.'), note],
       foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };
-  });
+  }).panel.classList.add('people-dialog');
 }
 
-function groupList(ctx, groups, collections, draw) {
-  return h('div', null, groups.map((g) => sgroup(g.name,
-    `${plural(g.members, 'member', 'members')} · sees ${g.all_collections ? 'all collections' : (g.collections.map((x) => x.name).join(', ') || 'no collections')}`,
-    h('div', { class: 'perm-badges' }, Object.keys(PERM_LABELS).map((p) => h('span', { class: ['badge', g.perms.includes(p) ? 'accent' : 'off'] }, PERM_LABELS[p]))),
-    h('button', { type: 'button', class: 'btn small', onclick: () => groupDialog(ctx, g, collections, draw) }, 'Edit'))));
+function groupList(ctx, all) {
+  return h('div', { class: 'group-list' }, all.groups.map((g) => {
+    const locked = beyond(ctx, g, all.collections);
+    return sgroup(g.name, `${plural(g.members, 'member', 'members')} · sees ${sees(g)}`,
+      [h('div', { class: 'perm-badges' }, Object.keys(PERM_LABELS).map((p) => h('span', { class: ['badge', g.perms.includes(p) ? 'accent' : 'off'] }, PERM_LABELS[p]))),
+        locked && h('p', { class: 'hint group-locked' }, 'This group gives more than you have, so only someone who has as much can change it.')],
+      !locked && h('button', { type: 'button', class: 'btn small', 'aria-label': `Edit ${g.name}`, onclick: () => groupDialog(ctx, g, all) }, 'Edit'));
+  }));
 }
 
-function groupDialog(ctx, g, collections, draw) {
+function deleteGroup(ctx, g, { invites, draw }) {
+  const title = `Delete “${g.name}”?`;
+  if (g.members) {
+    dialog(ctx, { title, desc: `${plural(g.members, 'person is', 'people are')} in it. Move them to another group first.` },
+      (close) => ({ foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Done')] }));
+    return;
+  }
+  const waiting = invites.filter((i) => i.groups.some((x) => x.id === g.id)).length;
+  confirmDialog(ctx, { title, desc: waiting ? `No one is in it. ${plural(waiting, 'unused invite includes', 'unused invites include')} it and will no longer give it.` : 'No one is in it.', label: 'Delete group' },
+    async () => { await api.del('/api/groups/' + g.id); await draw(); });
+}
+
+// A group offered here holds nothing the signed-in person lacks, so filtering the choices to theirs drops nothing.
+function groupDialog(ctx, g, everything) {
+  const { collections, draw } = everything;
   dialog(ctx, { title: g ? `Group: ${g.name}` : 'New group', wide: true }, (close) => {
     const name = h('input', { class: 'field', value: g ? g.name : '', 'aria-label': 'Name' });
-    const perms = Object.keys(PERM_LABELS).map((p) => checkbox(PERM_LABELS[p], '', g ? g.perms.includes(p) : p === 'view'));
+    const allowed = Object.keys(PERM_LABELS).filter((p) => ctx.can(p));
+    const perms = allowed.map((p) => checkbox(PERM_LABELS[p], '', g ? g.perms.includes(p) : p === 'view'));
     let all = g ? g.all_collections : false;
     const picks = collections.map((x) => checkbox(x.name, '', g ? g.collections.some((y) => y.id === x.id) : false));
     const list = h('div', { class: 'perm-grid', hidden: all }, picks.map((b) => b.el));
-    const scope = seg([['all', 'All collections'], ['some', 'Only these']], all ? 'all' : 'some', 'Collections', (v) => { all = v === 'all'; list.hidden = all; });
+    const scope = ctx.me().all_collections && seg([['all', 'All collections'], ['some', 'Only these']], all ? 'all' : 'some', 'Collections', (v) => { all = v === 'all'; list.hidden = all; });
     const { note, btn } = submitter(g ? 'Save' : 'Create group', async () => {
       const body = {
-        name: name.value.trim(), perms: Object.keys(PERM_LABELS).filter((_, i) => perms[i].get()), all_collections: all,
+        name: name.value.trim(), perms: allowed.filter((_, i) => perms[i].get()), all_collections: all,
         collection_ids: all ? [] : collections.filter((_, i) => picks[i].get()).map((x) => x.id),
       };
       if (g) await api.patch('/api/groups/' + g.id, body); else await api.post('/api/groups', body);
       close();
       await draw();
     });
-    const del = g && h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => {
-      close();
-      confirmDialog(ctx, { title: `Delete “${g.name}”?`, desc: g.members ? `${plural(g.members, 'person is', 'people are')} in it. Move them to another group first.` : 'No one is in it.', label: 'Delete group' },
-        async () => { await api.del('/api/groups/' + g.id); await draw(); });
-    } }, 'Delete');
+    const del = g && h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => { close(); deleteGroup(ctx, g, everything); } }, 'Delete');
     return {
-      body: [h('label', null, h('span', { class: 'label' }, 'Name'), name),
+      body: [field('Name', name),
         h('div', null, h('span', { class: 'label' }, 'Allows'), h('div', { class: 'perm-grid' }, perms.map((b) => b.el))),
         h('div', null, h('span', { class: 'label' }, 'Sees'), scope, list), note],
       foot: [del, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };
-  });
+  }).panel.classList.add('people-dialog');
 }

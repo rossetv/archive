@@ -1,9 +1,11 @@
 package web
 
 import (
+	"database/sql"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -11,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -32,6 +35,8 @@ func initials(name, email string) string {
 	}
 	return string(out)
 }
+
+var errNoName = settingsBad("a person needs a name")
 
 func validEmail(e string) bool {
 	return len(e) <= 254 && strings.Contains(e, "@") && !strings.ContainsAny(e, " \t\r\n")
@@ -137,6 +142,10 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "email is not valid")
 		return
 	}
+	if req.Name == "" {
+		settingsFail(w, errNoName)
+		return
+	}
 	names, err := s.groupNames(r)
 	if err != nil {
 		settingsFail(w, err)
@@ -208,6 +217,10 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		settingsFail(w, errNoName)
+		return
+	}
 	err = s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
 		old, err := v.UserGroups(id)
 		return slices.Concat(old, gids), err
@@ -239,6 +252,15 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditUser(r, "deleted", u, nil)
+	err = s.DB.Write(r.Context(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(r.Context(), `DELETE FROM collection_rules WHERE kind = ? AND value = ?
+			AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)`, collections.BroughtBy, strconv.FormatInt(id, 10), id)
+		return err
+	})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -254,9 +276,13 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 	if !settingsDecode(w, r, &req) {
 		return
 	}
-	req.Email = strings.TrimSpace(req.Email)
+	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
 	if !validEmail(req.Email) {
 		Error(w, http.StatusBadRequest, "email is not valid")
+		return
+	}
+	if req.Name == "" {
+		settingsFail(w, errNoName)
 		return
 	}
 	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
@@ -289,7 +315,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.auditInvite(r, "invited", auth.Invite{Name: strings.TrimSpace(req.Name), Email: req.Email})
+	s.auditInvite(r, "invited", auth.Invite{Name: req.Name, Email: req.Email})
 	s.link(w, r, tok, "invite/", inviteTTL)
 }
 
@@ -398,10 +424,20 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 	s.link(w, r, tok, "setup/link/", passkeyLinkTTL)
 }
 
-func (s *settingsAPI) apiGroup(g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
+// apiGroup names the collections the caller may see, and says only that there are others.
+func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
+	p, _ := PrincipalFrom(r.Context())
 	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID]}
+	others := false
 	for _, c := range g.Collections {
-		out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
+		if p.Admin() || p.AllCollections || slices.Contains(p.Collections, c) {
+			out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
+		} else {
+			others = true
+		}
+	}
+	if others {
+		out.Collections = append(out.Collections, api.Ref{Name: "another collection"})
 	}
 	return out
 }
@@ -463,7 +499,13 @@ func (s *settingsAPI) writeGroups(w http.ResponseWriter, r *http.Request, gs []a
 	}
 	out := api.GroupsResponse{Groups: []api.Group{}}
 	for _, g := range gs {
-		out.Groups = append(out.Groups, s.apiGroup(g, cn, mc))
+		out.Groups = append(out.Groups, s.apiGroup(r, g, cn, mc))
+	}
+	p, _ := PrincipalFrom(r.Context())
+	for _, id := range slices.Sorted(maps.Keys(cn)) {
+		if p.AllCollections || slices.Contains(p.Collections, id) {
+			out.Collections = append(out.Collections, api.Ref{ID: id, Name: cn[id]})
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }
@@ -514,7 +556,7 @@ func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int6
 	}
 	for _, g := range gs {
 		if g.ID == id {
-			JSON(w, status, s.apiGroup(g, cn, mc))
+			JSON(w, status, s.apiGroup(r, g, cn, mc))
 			return
 		}
 	}
@@ -575,7 +617,14 @@ func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 		names, err = s.groupNames(r)
 	}
 	if err == nil {
-		err = s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)))
+		empty := func(auth.View) error {
+			members, err := s.memberCounts(r)
+			if err == nil && members[id] > 0 {
+				err = settingsConflict("people are still in this group: move them to another group first")
+			}
+			return err
+		}
+		err = s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)), empty)
 	}
 	if err != nil {
 		settingsFail(w, err)

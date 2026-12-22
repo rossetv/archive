@@ -367,7 +367,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 		t.Error("an unknown group was accepted")
 	}
 	var link struct{ URL string }
-	inv := e.ok(t, 201, "POST", "/api/invites", `{"email":"new@example.com","group_ids":[`+itoa(grp.ID)+`]}`)
+	inv := e.ok(t, 201, "POST", "/api/invites", `{"name":"Newt","email":"new@example.com","group_ids":[`+itoa(grp.ID)+`]}`)
 	if err := json.Unmarshal([]byte(inv), &link); err != nil || !strings.HasPrefix(link.URL, "https://archive.example/#/invite/") {
 		t.Fatalf("invite: %s %v", inv, err)
 	}
@@ -375,7 +375,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 	if email, err := e.f.Auth.InviteEmail(context.Background(), tok); err != nil || email != "new@example.com" {
 		t.Errorf("the invite link does not work: %q %v", email, err)
 	}
-	if e.do(e.f.Alex, "POST", "/api/invites", `{"email":"mia@example.com"}`).Code != 409 {
+	if e.do(e.f.Alex, "POST", "/api/invites", `{"name":"Mia","email":"mia@example.com"}`).Code != 409 {
 		t.Error("invited an existing user")
 	}
 	e.ok(t, 201, "POST", "/api/users/"+itoa(mu.ID)+"/passkey-link", "")

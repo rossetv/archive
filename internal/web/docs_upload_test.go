@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -49,5 +52,32 @@ func TestDocsUploadOverTheFileCapKeepsTheResultsSoFar(t *testing.T) {
 	}
 	if n := e.count(t, `SELECT COUNT(*) FROM documents WHERE filename LIKE 'f%.pdf'`); n != docsUploadMaxFiles {
 		t.Errorf("%d documents stored", n)
+	}
+}
+
+func TestAnUploadThatCannotBeStoredIsTheServersFault(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `CREATE TRIGGER full_disk BEFORE INSERT ON documents WHEN NEW.filename LIKE 'lost%' BEGIN SELECT RAISE(ABORT, 'disk is full'); END`)
+	rec := upload(e, e.Alex, [2]string{"lost.pdf", pdfBytes + "a"})
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "Archive could not store the file") {
+		t.Errorf("alone: %d %s", rec.Code, rec.Body)
+	}
+	rec = upload(e, e.Alex, [2]string{"kept.pdf", pdfBytes + "b"}, [2]string{"lost.pdf", pdfBytes + "c"}, [2]string{"also.pdf", pdfBytes + "d"})
+	res := decodeInto[api.UploadResponse](t, rec).Results
+	if rec.Code != 200 || len(res) != 3 || res[0].DocumentID == 0 || res[1].Error != "Archive could not store the file" || res[2].DocumentID == 0 {
+		t.Errorf("among others: %d %+v", rec.Code, res)
+	}
+}
+
+func TestAnUploadCutShortIsTheSendersFault(t *testing.T) {
+	e := newDocsEnv(t)
+	body, ct := multipartBody([2]string{"cut.pdf", pdfBytes + strings.Repeat("x", 8<<10)})
+	whole, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := e.call(e.Alex, "POST", "/api/documents", bytes.NewReader(whole[:len(whole)/2]), "Content-Type", ct)
+	if rec.Code != 400 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

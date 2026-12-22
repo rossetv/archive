@@ -1,9 +1,10 @@
 import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, passkey, session } from '../api.js';
-import { signOut } from '../shell.js';
+import { loadStyles, signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, copyline, PERM_LABELS, addCleanup } from './ui.js';
+import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
+import { connectSteps } from './connect.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
 const qrBox = (uri) => {
@@ -24,11 +25,9 @@ function sessionRows(ctx, list, redraw) {
     }, 'Sign out'))));
 }
 
-// The person's own Claude connections, or how to make one. Draws nothing where Claude cannot be connected.
+// The person's own Claude connections, and how to make one. Draws nothing where Claude cannot be connected.
 function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
   let list = clients;
-  const address = () => copyline(ctx, url || location.origin + '/mcp', 'address');
-  const how = (text) => h('div', { class: 'rule' }, h('div', { class: 'body' }, h('p', { class: 't2 cl' }, text), address()));
   const row = (x) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
     h('div', { class: 'body' }, `Connected since ${date(x.since)}`,
@@ -43,14 +42,13 @@ function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
         draw();
       }),
     }, 'Disconnect')));
+  const steps = setUp ? [sgroup('Connect Claude', 'Claude acts as you: it sees and changes what you can.', connectSteps(ctx, { url, mode }))] : [];
   const draw = () => {
     let rows = list.map(row);
     if (mode === 'sso') {
-      rows = setUp ? [how('Your gateway signs Claude in, so there is no connection here to end. To stop Claude, remove Archive from Claude’s connectors. To connect it, add a custom connector there with this address.')] : [];
-    } else if (!rows.length && setUp) {
-      rows = [how('To connect Claude, add a custom connector in Claude’s settings with this address, then sign in to Archive.')];
+      rows = setUp ? [h('div', { class: 'rule' }, h('div', { class: 'body t2' }, 'Your gateway signs Claude in, so there is no connection here to end. To stop Claude, remove Archive from Claude’s connectors.'))] : [];
     }
-    box.replaceChildren(...(rows.length ? [sgroup('Claude', 'Claude acts as you: it sees and changes what you can.', rows)] : []));
+    box.replaceChildren(...(rows.length ? [sgroup('Claude', '', rows)] : []), ...steps);
   };
   draw();
 }
@@ -324,6 +322,10 @@ export async function account(c, ctx) {
   c.append(sgroup('Appearance', '', srow('Theme', themes)));
   if (own && !me.recovery) c.append(h('div', { class: 'after' }, leave));
   // A recovery session is refused the connections.
-  const drawClaude = async () => claudeSection(ctx, claude, await read('/api/me/claude'));
+  const drawClaude = async () => {
+    // The steps are laid out as on the Claude page.
+    const [mine] = await Promise.all([read('/api/me/claude'), loadStyles('settings/claude')]);
+    claudeSection(ctx, claude, mine);
+  };
   await Promise.all([drawKeys(), !me.link_session && drawSessions(), !me.recovery && drawClaude()]);
 }

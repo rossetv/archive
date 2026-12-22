@@ -12,6 +12,14 @@ const toast = (page, text) => page.getByRole('status').filter({ hasText: text })
 test.describe('a limited person', () => {
   test.use({ user: 'sam', ownStandin: true });
 
+  test('is shown every step for connecting Claude, the one uploads need included', async ({ page }) => {
+    await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [] } }));
+    await open(page);
+    await expect(page.getByText('Allow network egress')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy upload domain' })).toBeVisible();
+    await noSidewaysScroll(page);
+  });
+
   test('loads the page without a refused request and changes the password there', async ({ page }) => {
     await open(page);
     await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
@@ -50,7 +58,7 @@ test('a person sees their Claude connection and ends it only after being asked',
   expect(sent).toEqual([]);
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('Connected since')).toHaveCount(0);
-  await expect(page.getByText('add a custom connector')).toBeVisible();
+  await expect(page.getByText('Allow network egress')).toBeVisible();
   expect(sent).toEqual(['DELETE 7']);
   await noSidewaysScroll(page);
 });

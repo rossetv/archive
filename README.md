@@ -32,7 +32,7 @@ It prints a fresh one-time admin sign-in link. After a hostname change, add `--b
 
 ## Connect Claude
 
-Add `https://archive.example.com/mcp` as a custom connector in Claude. To let Claude send files, also add `archive.example.com` to the allowed domains for code execution in claude.ai's settings, since Claude uploads by posting the file to a one-time link on your host. Details in [docs/claude.md](docs/claude.md).
+Add `https://archive.example.com/mcp` as a custom connector in Claude. To let Claude send files, open Settings, Capabilities in claude.ai, turn on Code execution and file creation and Allow network egress, and add `archive.example.com` under Additional allowed domains, since Claude uploads by posting the file to a one-time link on your host. Details in [docs/claude.md](docs/claude.md).
 
 ## Backup and restore
 

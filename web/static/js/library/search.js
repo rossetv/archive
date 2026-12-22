@@ -8,7 +8,7 @@ import { openFilters } from './rail.js';
 import { startSelecting } from './select.js';
 
 export function searchBar() {
-  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', value: S.q, oninput: onSearchInput });
+  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', maxlength: '200', value: S.q, oninput: onSearchInput });
   T.input = input;
   T.clearQ = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: clearSearch }, icon('close', 's'));
   T.hint = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');

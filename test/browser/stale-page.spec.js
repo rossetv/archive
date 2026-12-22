@@ -45,14 +45,16 @@ test('a refused save keeps what was typed beside the newer values, to send again
   await expect(field).toHaveValue(`${title}, mine`);
 });
 
-test('Empty Trash asks again when more has come into the Trash since it was listed', async ({ page, standin, expectError }) => {
-  const trash = async () => {
-    const doc = await addDocument(page, standin);
-    const res = await page.request.post(`/api/documents/${doc.id}/trash`, { headers: headers(standin) });
-    expect(res.ok(), await res.text()).toBe(true);
-    return doc;
-  };
-  // The passkey always says yes; the server's answer to the delete is made up, so that it deletes nothing.
+async function addTrashed(page, standin) {
+  const doc = await addDocument(page, standin);
+  const res = await page.request.post(`/api/documents/${doc.id}/trash`, { headers: headers(standin) });
+  expect(res.ok(), await res.text()).toBe(true);
+  return doc;
+}
+
+// The passkey always says yes, and the server's answers to the delete are made up, so that it deletes nothing.
+// Returns what each delete sent.
+async function fakeEmptying(page, answers) {
   await page.addInitScript(() => {
     const bytes = new ArrayBuffer(1);
     const get = async () => ({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes } });
@@ -63,14 +65,22 @@ test('Empty Trash asks again when more has come into the Trash since it was list
   const sent = [];
   await page.route('**/api/trash/empty', (route) => {
     sent.push(route.request().postDataJSON());
-    return route.fulfill(sent.length === 1 ? { status: 409, json: { error: 'more', stale: true } } : { json: { count: 2 } });
+    return route.fulfill(answers[sent.length - 1]);
   });
-  await trash();
+  return sent;
+}
+
+const refusal = { status: 409, json: { error: 'changed', stale: true } };
+const listed = async (page) => (await page.request.get('/api/trash', { headers: { 'X-Archive-Trash-Seen': '1' } })).json();
+
+test('Empty Trash asks again when more has come into the Trash since it was listed', async ({ page, standin, expectError }) => {
+  const sent = await fakeEmptying(page, [refusal, { json: { count: 2 } }]);
+  await addTrashed(page, standin);
   await page.goto('/#/trash');
   const empty = page.getByRole('button', { name: 'Empty Trash…' });
   await expect(empty).toBeVisible();
-  const later = await trash();
-  const { total } = await (await page.request.get('/api/trash')).json();
+  const later = await addTrashed(page, standin);
+  const { total } = await listed(page);
 
   expectError(409, '/api/trash/empty');
   await empty.click();
@@ -85,4 +95,49 @@ test('Empty Trash asks again when more has come into the Trash since it was list
   await expect(page.locator('.toasts')).toContainText('2 documents deleted for good');
   expect(sent[0].seen).toBeTruthy();
   expect(sent[1].seen).not.toBe(sent[0].seen);
+});
+
+// The newcomer that got it refused has left again, so the page's list is the same as before.
+test('a refused Empty Trash says that nothing was deleted when the list has not changed', async ({ page, standin, expectError }) => {
+  await fakeEmptying(page, [refusal]);
+  await addTrashed(page, standin);
+  await page.goto('/#/trash');
+  expectError(409, '/api/trash/empty');
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog')).toContainText('nothing was deleted');
+});
+
+test('after a Restore the page empties by what it now lists', async ({ page, standin }) => {
+  const sent = await fakeEmptying(page, [{ json: { count: 1 } }]);
+  await addTrashed(page, standin);
+  const { id, title } = await addTrashed(page, standin);
+  await page.goto('/#/trash');
+  const again = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/trash');
+  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Restore' }).click();
+  await (await again).finished();
+  await expect(page.locator(`a[href="#/doc/${id}"]`)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent[0].seen).toBe((await listed(page)).seen);
+});
+
+test('each tab empties by its own listing, not by what another has listed', async ({ page, context, standin }) => {
+  const sent = await fakeEmptying(page, [{ json: { count: 1 } }]);
+  await addTrashed(page, standin);
+  const first = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/trash');
+  await page.goto('/#/trash');
+  const { seen } = await (await first).json();
+  const empty = page.getByRole('button', { name: 'Empty Trash…' });
+  await expect(empty).toBeVisible();
+  await addTrashed(page, standin);
+  const other = await context.newPage();
+  await other.goto('/#/trash');
+  await expect(other.getByRole('button', { name: 'Empty Trash…' })).toBeVisible();
+  await page.bringToFront();
+  await empty.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent[0].seen).toBe(seen);
 });

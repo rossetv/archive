@@ -21,12 +21,15 @@ func TestDocsEmptyTrashDeletesOnlyWhatThePageListed(t *testing.T) {
 		e.trashDoc(t, id)
 		return id
 	}
-	list := func(hdr string) (seen string, cookies []*http.Cookie) {
+	list := func(hdr string, kept ...*http.Cookie) (seen string, cookies []*http.Cookie) {
 		r := e.as(e.Robin, "GET", "/api/trash", nil)
 		r.Header.Del("Cookie")
 		r.AddCookie(e.robinC)
 		if hdr != "" {
 			r.Header.Set(TrashSeenHeader, hdr)
+		}
+		for _, c := range kept {
+			r.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
 		e.H.ServeHTTP(rec, r)
@@ -81,4 +84,12 @@ func TestDocsEmptyTrashDeletesOnlyWhatThePageListed(t *testing.T) {
 	if rec := empty(`{}`, old); rec.Code != http.StatusOK || left() != 0 {
 		t.Fatalf("a page that sends nothing, with nothing new: %d %s", rec.Code, rec.Body)
 	}
+	// Two such pages share the cookie, so once they were listed different things neither is believed.
+	add()
+	_, first := list("")
+	add()
+	_, second := list("", first...)
+	refused(empty(`{}`, second), 2)
+	_, third := list("", second...)
+	refused(empty(`{}`, third), 2)
 }

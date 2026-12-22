@@ -12,7 +12,9 @@ import (
 )
 
 // TrashSeenHeader marks a listing whose page hands the response's seen back
-// itself. An older page does not, so for it the cookie carries the mark.
+// itself. An older page does not, so for it the cookie carries the mark, which
+// every tab shares: once two listings differ it stays unsure, and reloading the
+// page, which brings the newer one, is the way on.
 const (
 	TrashSeenHeader = "X-Archive-Trash-Seen"
 	trashSeenCookie = "__Host-archive-trash"
@@ -38,7 +40,10 @@ func (d *Docs) trashList(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get(TrashSeenHeader) != "" {
 		out.Seen = seen
-	} else {
+	} else if len(out.Documents) > 0 {
+		if c, err := r.Cookie(trashSeenCookie); err == nil && c.Value != seen {
+			seen = "unsure"
+		}
 		http.SetCookie(w, &http.Cookie{Name: trashSeenCookie, Value: seen, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
 	JSON(w, http.StatusOK, out)
@@ -57,9 +62,9 @@ func (d *Docs) trashEmpty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, err := d.Store.EmptyTrash(r.Context(), p, req.Seen, true)
-	var grew *store.TrashGrewError
-	if errors.As(err, &grew) {
-		JSON(w, http.StatusConflict, map[string]any{"error": grew.Error(), "stale": true})
+	var changed *store.TrashChangedError
+	if errors.As(err, &changed) {
+		JSON(w, http.StatusConflict, map[string]any{"error": changed.Error(), "stale": true})
 		return
 	}
 	if err != nil {

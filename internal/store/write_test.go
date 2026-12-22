@@ -472,23 +472,42 @@ func TestEmptyTrashRefusesWhatArrivedSinceTheListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	trash(2)
-	var grew *TrashGrewError
-	if _, err := s.EmptyTrash(ctx, boss, shown, true); !errors.As(err, &grew) || grew.Now != 2 {
+	var changed *TrashChangedError
+	if _, err := s.EmptyTrash(ctx, boss, shown, true); !errors.As(err, &changed) || changed.Now != 2 {
 		t.Fatalf("after a swap: %v", err)
 	}
 	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (2, 8)") != 2 {
 		t.Fatal("a refused emptying deleted something")
 	}
+	// One boss may not see, moved after the listing, is not in the way.
 	shown = mark(t, s, boss)
-	// Fewer than listed, and one that boss may not see moved after the listing: neither is in the way.
-	if err := s.Restore(ctx, boss, 2); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.MoveToTrash(ctx, authz.Principal{UserID: 2, Collections: []int64{2}, Perms: authz.View | authz.Trash}, 6); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.EmptyTrash(ctx, boss, shown, true); err != nil || n != 1 {
+	if n, err := s.EmptyTrash(ctx, boss, shown, true); err != nil || n != 2 {
 		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+// One leaves and an older one comes into sight: as many, and none trashed later than what was listed.
+func TestEmptyTrashRefusesWhatCameIntoSightSinceTheListing(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if err := s.MoveToTrash(ctx, alex, 1); err != nil {
+		t.Fatal(err)
+	}
+	shown := mark(t, s, boss)
+	if err := s.Restore(ctx, boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	wider := boss
+	wider.Collections = []int64{1, 2}
+	var changed *TrashChangedError
+	if _, err := s.EmptyTrash(ctx, wider, shown, true); !errors.As(err, &changed) {
+		t.Fatalf("err=%v", err)
+	}
+	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (7, 8)") != 2 {
+		t.Fatal("a refused emptying deleted something")
 	}
 }
 

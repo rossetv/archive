@@ -31,11 +31,15 @@ async function load() {
     const r = await mine.ctx.api.get('/api/trash', { headers: { 'X-Archive-Trash-Seen': '1' } });
     if (st !== mine) return;
     st.rows = r.documents;
-    st.total = r.total || r.documents.length;
+    const total = r.total || r.documents.length;
     st.seen = r.seen;
+    // Listing what is already on the screen redraws nothing, so that a row sliding up is left to finish.
+    if (st.ui && total === st.total && r.documents.length === st.rows.length && r.documents.every((d, i) => d.id === st.rows[i].id)) return true;
+    st.total = total;
     const ids = new Set(st.rows.map((d) => d.id));
     for (const id of st.picked) if (!ids.has(id)) st.picked.delete(id);
     draw();
+    return true;
   } catch (e) {
     if (st !== mine) return;
     if (mine.ui) return fail(e);
@@ -149,6 +153,8 @@ export function emptyWords(total, shown, waiting) {
   return `${moved.join(', and ')}. ${all}`;
 }
 
+const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';
+
 // since says why the question is being asked a second time.
 async function emptyTrash(since) {
   const mine = st;
@@ -158,7 +164,8 @@ async function emptyTrash(since) {
   const { total: n, seen } = mine;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
   let deleted = n;
-  let grew = false;
+  let changed = false;
+  let closed = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
@@ -169,15 +176,17 @@ async function emptyTrash(since) {
         deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
       } catch (e) {
         if (!e.stale) throw e;
-        grew = true;
+        changed = true;
+        // Nobody is left to ask again once the dialog has been closed.
+        if (closed) ctx.toast(NOTHING_DELETED, { kind: 'bad' });
       }
     },
   });
+  closed = true;
   mine.asking = false;
-  if (done && st === mine && grew) {
-    await load();
-    // Without the new list there is nothing new to ask about; load has said why.
-    if (st === mine && mine.seen !== seen) await emptyTrash('More came into the Trash since you were asked, so nothing was deleted.');
+  if (done && changed) {
+    if (st === mine && await load() && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
+    else ctx.toast(NOTHING_DELETED, { kind: 'bad' });
   } else if (done && st === mine) {
     ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
     ctx.refreshMe();
@@ -223,6 +232,8 @@ async function leave(ids) {
     void el.offsetWidth;
     el.classList.add('sliding');
   }
+  // The mark is of what was listed, which has just changed.
+  await load();
 }
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

@@ -1,7 +1,7 @@
 // What can be done to the open document.
-import { sendStepup, confirmStepUp } from '../stepup.js';
+import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
-import { restoring, RESTORING } from '../trash.js';
+import { restoring, RESTORING, deletePending, DELETING, sendDelete } from '../trash.js';
 import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
@@ -71,7 +71,8 @@ export async function deleteForever() {
   const { ctx } = mine;
   const d = mine.doc;
   const path = url();
-  let refusal;
+  if (deletePending()) return ctx.toast(DELETING);
+  let failed = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
@@ -79,9 +80,9 @@ export async function deleteForever() {
     run: async (token) => {
       if (restoring(d.id)) throw new Error(RESTORING);
       try {
-        await sendStepup('DELETE', path, token);
+        await sendDelete(token, (opts) => ctx.api.del(path, undefined, opts));
       } catch (e) {
-        refusal = e;
+        failed = true;
         throw e;
       }
     },
@@ -90,7 +91,7 @@ export async function deleteForever() {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
     ctx.toast('Deleted for good', { kind: 'ok' });
-  } else if (refusal) await reloadRefused(mine, refusal);
+  } else if (failed && st === mine) await load();
 }
 
 export async function noDate() {

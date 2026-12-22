@@ -90,7 +90,7 @@ export function barParts({ step, data, edit, previous, on, me }) {
     }
     return {
       why: why(LABEL[field], ASK[field]),
-      value,
+      value: step.kept[field] === undefined ? value : [value, h('div', { class: 'rv-why' }, `Saved now: ${shown(field, current(doc, field))}`)],
       chips: [],
       actions: [button('Cancel', on.cancel, 'ghost'), field !== 'type' && primary('File it', on.save)],
     };

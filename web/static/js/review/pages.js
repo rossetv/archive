@@ -161,8 +161,9 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
     if (on) {
       const fast = Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45 && Math.abs(dx) > 24;
       const go = e.type === 'pointerup' && (Math.abs(dx) > 84 || fast);
-      if (go && dx < 0) return next();
-      if (go && dx > 0 && canBack()) return back();
+      // next and back answer false when nothing moved, and the page goes back where it was.
+      if (go && dx < 0 && next() !== false) return;
+      if (go && dx > 0 && canBack() && back() !== false) return;
       const from = el.style.transform;
       el.style.transform = '';
       if (!calm()) el.animate([{ transform: from }, { transform: 'none' }], { duration: 240, easing: token('--easing-spring') });

@@ -591,3 +591,69 @@ test('a pile waiting for both keys is not said to be on its way after one', asyn
   await expect(toast(page)).toContainText('Reading still needs the OpenAI key');
   await expect(bar(page)).toContainText('3 documents are waiting');
 });
+
+// Lets something happen between the screen reading a document and saving the answer to it.
+async function beforeSave(page, id, what) {
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await what();
+    await route.fallback();
+  });
+}
+
+test('an answer to a document settled meanwhile moves on and offers no Undo', async ({ page, standin, expectError }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+  await doubts(page, first, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  await doubts(page, second, ONE_FIELD);
+  await beforeSave(page, first, () => page.request.post(`/api/documents/${first}/confirm`, { headers: headers(standin) }));
+  expectError(409, `/api/documents/${first}`);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('was already sorted out');
+  expect(await button(toast(page), 'Undo').count()).toBe(0);
+  expect((await read(page, first)).status).toBe('ready');
+});
+
+test.describe('a finger during a save', () => {
+  test.use({ hasTouch: true });
+
+  test('a swipe while a save that fails is on its way leaves the page in place', async ({ page, standin, browserName, expectError }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can be told to move a finger');
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  let fail;
+  const held = new Promise((resolve) => { fail = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await held;
+    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await (await typeTitle(page, 'Not yet')).press('Enter');
+  await swipe(page, 300, 30);
+  fail();
+  await expect(toast(page)).toContainText('Not saved');
+  await expect.poll(() => sheet(page).evaluate((el) => el.getBoundingClientRect().left)).toBe(0);
+});
+});
+
+test('a typed value refused because the document changed stays in the field, beside the saved one', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  expectError(409, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'Mine');
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Theirs' } });
+  await read_it(page);
+  await field.press('Enter');
+  await expect(toast(page)).toContainText('changed meanwhile');
+  await expect(bar(page)).toContainText('Saved now: Theirs');
+  await expect(field).toHaveValue('Mine');
+  await read_it(page);
+  await field.press('Enter');
+  await expect.poll(async () => (await read(page, id)).title).toBe('Mine');
+});

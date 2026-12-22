@@ -53,7 +53,7 @@ export async function render(root, params, ctx) {
   addEventListener('beforeunload', beforeUnload);
   window.visualViewport?.addEventListener('resize', onKeyboard);
   gestures($('.rv-stage'), {
-    active: () => R && !R.ended && R.pos >= 0,
+    active: () => R && !R.ended && R.pos >= 0 && !R.saving,
     canBack: () => R.pos > 0 || unsent(),
     next: () => forward('next'),
     back: () => backward(),
@@ -88,9 +88,9 @@ const unsent = () => {
 // A typed answer to a document's first question is not saved until its last one is answered.
 const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
 
-function fresh(step) {
-  Object.assign(step, { at: 0, picks: {}, seen: {} });
-  step.typed.clear();
+// kept holds typed answers that were not saved, which their fields open with again.
+function fresh(step, kept = {}) {
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)) });
 }
 
 export function canLeave() {
@@ -122,7 +122,7 @@ async function start(mine, wanted) {
   if (R !== mine) return;
   // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
   const admin = mine.ctx.can('manage_settings');
-  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, typed: new Set(), skips: 0, done: null, undo: [] });
+  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, kept: {}, typed: new Set(), skips: 0, done: null, undo: [] });
   R.steps = rows.filter((d) => !needsKey(d)).map((d) => step([d], false));
   const held = admin ? rows.filter(needsKey) : [];
   if (held.length) R.steps.push(step(held, true));
@@ -202,7 +202,7 @@ function forward(how) {
   const from = cur();
   // While a save is on its way the screen stays where it is.
   const filed = how === 'filed';
-  if (!from || (R.saving && !filed)) return;
+  if (!from || (R.saving && !filed)) return false;
   if (!filed && unsent()) return turn(1);
   // After going back, forward returns to where the person was.
   if (R.pos < R.trail.length - 1 && !filed) { R.pos++; visit(cur(), 'next'); return; }
@@ -216,7 +216,7 @@ function forward(how) {
 }
 
 function backward() {
-  if (R.saving) return;
+  if (R.saving) return false;
   if (unsent()) return turn(-1);
   if (R.ended) {
     if (R.pos >= 0) visit(cur(), 'back');
@@ -230,10 +230,10 @@ function backward() {
 // While the field holds something not sent, a turn goes through this document's pages, so the text stays.
 function turn(by) {
   const el = sheet();
-  el.style.transform = '';
   const tops = [...el.querySelectorAll('.rv-page')].map((p) => p.offsetTop - 4);
   const to = by > 0 ? tops.find((t) => t > el.scrollTop + 1) : tops.findLast((t) => t < el.scrollTop - 1);
-  if (to === undefined) return;
+  if (to === undefined) return false;
+  el.style.transform = '';
   R.scrolled = true;
   el.scrollTo({ top: Math.max(0, to), behavior: calm() ? 'auto' : 'smooth' });
 }
@@ -288,6 +288,7 @@ function answer(value, byHand) {
     step.picks[q.field] = value;
     step.seen[q.field] = current(step.data.doc, q.field) ?? '';
     step.typed[byHand ? 'add' : 'delete'](q.field);
+    delete step.kept[q.field];
   }
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
@@ -307,7 +308,7 @@ function answer(value, byHand) {
       result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : { title: step.data.doc.title || '' });
     } catch (e) {
       if (e.status !== 409) throw e;
-      fresh(step);
+      fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
       if (stillHere()) await visit(step);
       if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
       return;
@@ -471,6 +472,8 @@ function peek(e, on) {
 function drawBar() {
   const step = cur();
   const bar = $('.rv-bar');
+  const kept = !step.done && !step.key && step.data ? step.kept[doubt().field] : undefined;
+  if (kept !== undefined) R.edit = true;
   const parts = barParts({
     step, data: step.data, edit: R.edit, previous: R.pos > 0, me: R.ctx.me(),
     on: {
@@ -500,6 +503,7 @@ function drawBar() {
   measure();
   const input = $('#rv-input');
   if (!input) { q.focus({ preventScroll: true }); return; }
+  if (kept !== undefined) input.value = kept;
   input.focus();
   if (input.type === 'text') input.select();
   else try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
@@ -517,6 +521,7 @@ function save() {
 function cancel() {
   const { field } = doubt();
   cur().typed.delete(field);
+  delete cur().kept[field];
   delete cur().picks[field];
   delete cur().seen[field];
   R.edit = false;

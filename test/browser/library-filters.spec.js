@@ -117,3 +117,9 @@ test('the filter sheet says a filter failed, and counts nothing', async ({ page,
   await expect(filters.getByRole('alert')).toContainText('The disk is full');
   await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
 });
+
+test('a filter that matches nothing is still named on its chip', async ({ page }) => {
+  const [sender] = (await (await page.request.get('/api/facets')).json()).sender;
+  await page.goto(`/#/library?q=zzzzzz&sender=${sender.value}`);
+  await expect(page.getByRole('button', { name: `Remove ${sender.name}` })).toBeVisible();
+});

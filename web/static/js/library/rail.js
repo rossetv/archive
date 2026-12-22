@@ -178,9 +178,16 @@ export function chipFor(k, v) {
 // Shown when the facet list doesn't carry the value, e.g. before it loads.
 const VALUE_NAMES = { status: { processing: 'Processing', needs: 'Needs a look', ready: 'Ready' }, added: { '7d': 'Added this week' } };
 
+// Names once seen: the counts of a search or filter leave out what has none.
+const names = new Map();
+export function learnNames(facets) {
+  for (const k of FACETS) for (const v of facets[k] || []) names.set(k + ':' + v.value, v.name);
+}
+
+const KINDS = { type: 'Type', person: 'Person', collection: 'Collection', sender: 'Sender', tag: 'Tag' };
+
 function nameOf(k, value) {
-  const v = list(k).find((x) => x.value === value);
-  return v ? v.name : VALUE_NAMES[k]?.[value] || value;
+  return names.get(k + ':' + value) || VALUE_NAMES[k]?.[value] || KINDS[k] || value;
 }
 
 export function activeChips() {

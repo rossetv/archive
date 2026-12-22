@@ -5,6 +5,7 @@ import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
+import { learnNames } from './rail.js';
 import { setList, getPlace, setPlace } from './context.js';
 import { matchTicked } from './select.js';
 
@@ -143,6 +144,8 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;
+      if (base) learnNames(base);
+      learnNames(fr);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
     }

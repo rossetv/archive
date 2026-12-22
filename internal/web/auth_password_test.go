@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -241,5 +242,38 @@ func TestTheLinkPageAndAccountSayWhatThePersonCanUse(t *testing.T) {
 	}
 	if got := has(); !got.HasPassword || got.HasCode {
 		t.Errorf("with a password only: %+v", got)
+	}
+}
+
+// Only a young sign-in may add a first way in, so the page has to say what an old one cannot do.
+func TestAnOldSignInWithNoWayToSignInAgainIsSaidToTheirOwnAccountOnly(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	c := e.session(t, e.Sam, auth.KindNormal, false)
+	noWayIn := func() bool {
+		var out api.PasskeysResponse
+		authDecodeInto(t, e.do("GET", "/api/passkeys", "", c), &out)
+		return out.NoWayIn
+	}
+	if noWayIn() {
+		t.Error("a sign-in young enough to add a first way in was told there is none")
+	}
+	if _, err := e.DB.W.Exec(`UPDATE sessions SET created_at = created_at - ?`, int64(2*limits.RecoverySessionTTL/time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if !noWayIn() {
+		t.Error("an old sign-in with no passkey or password was not told")
+	}
+	if err := e.Auth.SetPassword(ctx, e.Sam, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if !noWayIn() {
+		t.Error("a password without a code is no way in yet")
+	}
+	if _, err := e.DB.W.Exec(`UPDATE users SET totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
+	if noWayIn() {
+		t.Error("someone with a password and a code was told there is no way in")
 	}
 }

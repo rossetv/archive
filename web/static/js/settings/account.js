@@ -221,6 +221,12 @@ export async function account(c, ctx) {
         : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.'),
       h('div', { class: 'acts' }, leave)));
   }
+  const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
+    'You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “archive recover” on the server.'));
+  c.append(stranded);
+  // What adds a way in, all of which the server would refuse someone stranded.
+  const adding = [];
+  const addsAWay = (n) => { adding.push(n); return n; };
   // A link session reaches no page but this one.
   const renames = !me.link_session && me.perms.includes('manage_users');
   c.append(sgroup('Profile', '', [
@@ -237,7 +243,9 @@ export async function account(c, ctx) {
   const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => Promise.all([drawKeys(), !me.link_session && drawSessions()]), gateway) }, 'Set password');
   const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
   const drawKeys = async () => {
-    const { passkeys = [], has_password: password, has_code: code } = await read('/api/passkeys');
+    const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
+    stranded.hidden = !noWayIn;
+    for (const n of adding) n.hidden = Boolean(noWayIn);
     hasPassword = Boolean(password);
     setPassword.textContent = hasPassword ? 'Change password' : 'Set password';
     needsCode.hidden = !hasPassword || Boolean(code);
@@ -247,7 +255,7 @@ export async function account(c, ctx) {
       h('span', { class: 'avatar small' }, icon('passkey', 's')),
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, k.other_address && 'Made for another address, so it can’t be used here · ',
         `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
-      !me.link_session && h('div', { class: 'acts' }, h('button', {
+      !me.link_session && !noWayIn && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
         onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'Archive will no longer accept it.', label: 'Remove' }, async (btn) => {
           try {
@@ -283,18 +291,18 @@ export async function account(c, ctx) {
   let purpose = 'Sign in with your fingerprint, face or a security key. No password to remember.';
   if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
   else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for ever.';
-  keysGroup = sgroup('Passkeys', purpose, keys,
-    passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, drawKeys, gateway, preparing && on.passkeys) }, icon('plus', 's'), 'Add a passkey'));
+  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, drawKeys, gateway, preparing && on.passkeys) }, icon('plus', 's'), 'Add a passkey');
+  keysGroup = sgroup('Passkeys', purpose, keys, add && addsAWay(add));
   c.append(keysGroup);
   if (passwords) {
-    c.append(sgroup('Password', 'For signing in with your email address.', h('div', { class: 'rule' },
+    c.append(addsAWay(sgroup('Password', 'For signing in with your email address.', h('div', { class: 'rule' },
       h('div', { class: 'body' }, 'Your password', needsCode),
-      h('div', { class: 'acts' }, setPassword))));
+      h('div', { class: 'acts' }, setPassword)))));
   }
   if (own || preparing) {
-    c.append(sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
+    c.append(addsAWay(sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
       h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
-      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up')))));
+      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up'))))));
   }
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions, elsewhere));
   const claude = h('div');

@@ -145,11 +145,13 @@ type Passkey struct {
 
 // PasskeysResponse answers GET /api/passkeys (any signed-in user).
 // DELETE /api/passkeys/{id} removes one (204). HasPassword and HasCode say
-// whether the caller has a password and an authenticator code.
+// whether the caller has a password and an authenticator code. NoWayIn says
+// they have no way to sign in again and this sign-in is too old to add one.
 type PasskeysResponse struct {
 	Passkeys    []Passkey `json:"passkeys"`
 	HasPassword bool      `json:"has_password,omitempty"`
 	HasCode     bool      `json:"has_code,omitempty"`
+	NoWayIn     bool      `json:"no_way_in,omitempty"`
 }
 
 // TOTPBeginResponse answers POST /api/totp/begin (signed in): the one-time

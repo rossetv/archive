@@ -157,3 +157,11 @@ test.describe('after a recovery link', () => {
     await expect(page.getByRole('dialog')).toContainText('Settings, Sign-in');
   });
 });
+
+test('someone who cannot sign in again is told, and offered nothing that would fail', async ({ page }) => {
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], no_way_in: true } }));
+  await open(page);
+  await expect(page.getByText('once you sign out you can’t get back in')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeHidden();
+  await expect(page.getByRole('button', { name: /password|^Set up$/i })).toHaveCount(0);
+});

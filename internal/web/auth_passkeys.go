@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +31,12 @@ func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	out := api.PasskeysResponse{Passkeys: []api.Passkey{}, HasPassword: u.HasPassword, HasCode: u.HasTOTP}
+	stranded, err := d.stranded(r.Context(), id)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	out := api.PasskeysResponse{Passkeys: []api.Passkey{}, HasPassword: u.HasPassword, HasCode: u.HasTOTP, NoWayIn: stranded}
 	for _, p := range list {
 		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt), OtherAddress: p.OtherAddress}
 		if p.LastUsed > 0 {
@@ -39,6 +45,21 @@ func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
 		out.Passkeys = append(out.Passkeys, k)
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// stranded reports that the person has no way to sign in again and that this
+// sign-in is too old to add one.
+func (d *AuthDeps) stranded(ctx context.Context, id Identity) (bool, error) {
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil || cfg.Mode != settings.ModeDirect || id.Fresh || id.Recovery {
+		return false, err
+	}
+	needs, err := d.needsMethod(ctx, id.Principal.UserID, cfg)
+	if err != nil || !needs {
+		return false, err
+	}
+	young, err := d.addingFirstWay(ctx, id, cfg.Passkeys)
+	return !young, err
 }
 
 // passkeyBegin proves the right to add a passkey from, in turn, a one-time

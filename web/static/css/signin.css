@@ -7,6 +7,8 @@
 /* Asking again over the page. */
 .reauth.panel { position: fixed; margin: auto; border: 0; color: var(--colour-text-primary); }
 .reauth::backdrop { background-color: var(--colour-scrim); }
+/* On its way out it is no longer modal: the layer places it where it was. */
+.sheet-layer > .reauth.panel { position: relative; margin: 0; }
 .reauth .entry-form { margin-top: var(--space-20); gap: var(--space-16); }
 .reauth .entry-group { padding: 0; background: none; box-shadow: none; }
 .reauth > div > div + .btn { margin-top: var(--space-12); }

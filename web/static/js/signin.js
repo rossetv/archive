@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, session, takeReturn } from './api.js';
 import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
+import { leave } from './sheet.js';
 import { lock } from './steps.js';
 
 // The ticket from the password step lives only in memory, for the code step that follows.
@@ -256,7 +257,10 @@ function overlay(title, text, build) {
       answered = true;
       removeEventListener('keydown', shut, true);
       box.close();
-      box.remove();
+      // Closed, the page is free at once; what leaves, as other dialogs do, is only the picture.
+      const layer = h('div', { class: 'sheet-layer' }, h('div', { class: 'scrim' }), box);
+      document.body.append(layer);
+      leave(layer);
       // The button that was pressed may have been disabled while its request waited, and lost the focus.
       if (document.activeElement === document.body) {
         (opener && opener !== document.body && opener.isConnected ? opener : document.getElementById('page'))?.focus();

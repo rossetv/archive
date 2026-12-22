@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
+
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -128,5 +130,25 @@ func TestRecordsNamedWithAStandardPortAreStillMatched(t *testing.T) {
 	e.claim()
 	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ?`, mailboxKey(cfg)); n != 2 {
 		t.Fatalf("records under the mailbox's name = %d", n)
+	}
+}
+
+func TestDroppedHeldMailMovedBackToTheInboxIsHeldAgain(t *testing.T) {
+	e := newEnv(t)
+	e.folders("INBOX", "Processed")
+	held := e.holdAll(msg("stranger@example.net", acceptAddr, "s1@example.net", goodAuth, pdfAtt("a.pdf", "a")))
+	if err := e.svc.DropHeld(context.Background(), held[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	c := e.client()
+	if _, err := c.Select("Processed", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Move(imap.UIDSetNum(1), "INBOX").Wait(); err != nil {
+		t.Fatal(err)
+	}
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM held_mail`); n != 1 {
+		t.Fatalf("held = %d", n)
 	}
 }

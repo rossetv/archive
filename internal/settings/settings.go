@@ -57,10 +57,16 @@ func (s *Store) Put(ctx context.Context, key string, v any) error {
 // Change saves what judge returns while nothing else can write, so what it judged
 // still holds when the values are saved. judge must neither write nor use the network.
 func (s *Store) Change(ctx context.Context, judge func() (map[string]any, error)) error {
+	return s.ChangeWith(ctx, func(*sql.Tx) (map[string]any, error) { return judge() })
+}
+
+// ChangeWith is Change for a judge that also writes what belongs with the
+// values, in the same transaction.
+func (s *Store) ChangeWith(ctx context.Context, judge func(*sql.Tx) (map[string]any, error)) error {
 	var values map[string]any
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var err error
-		if values, err = judge(); err != nil {
+		if values, err = judge(tx); err != nil {
 			return err
 		}
 		for key, v := range values {

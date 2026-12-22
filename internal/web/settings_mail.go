@@ -72,7 +72,7 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 	if err != nil {
 		return out, err
 	}
-	out.Version = versionOf(owners)
+	out.Version = mailVersion(cfg, owners)
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT m.address, u.id, u.name FROM mail_senders m JOIN users u ON u.id = m.user_id ORDER BY m.address`)
 	if err != nil {
 		return out, err
@@ -198,42 +198,44 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 		IntervalMinutes: interval, RequireAuthenticated: req.RequireAuthenticatedSender, TrustedAuthservID: strings.TrimSpace(req.TrustedAuthservID),
 	}
 	me, _ := PrincipalFrom(ctx)
-	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+	// The settings and the senders are one page, judged and saved together.
+	err = s.Store.ChangeWith(ctx, func(tx *sql.Tx) (map[string]any, error) {
 		stored, err := senderOwners(ctx, tx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if req.Version != "" && req.Version != versionOf(stored) {
-			return errStale
+		was, err := s.Store.Mail(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if req.Version != "" && req.Version != mailVersion(was, stored) {
+			return nil, errStale
 		}
 		owners := map[string]int64{}
 		for _, sd := range senders {
 			owners[sd.addr] = sd.user
 		}
 		if !me.AllCollections && !maps.Equal(owners, stored) {
-			return errNeedsAllCollections
+			return nil, errNeedsAllCollections
 		}
 		// Without a version every stored sender must still be sent, filed as before.
 		if req.Version == "" {
 			for addr, user := range stored {
 				if owners[addr] != user {
-					return errStale
+					return nil, errStale
 				}
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_senders`); err != nil {
-			return err
+			return nil, err
 		}
 		for _, sd := range senders {
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO mail_senders (address, user_id) VALUES (?, ?)`, sd.addr, sd.user); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		return nil
+		return map[string]any{settings.KeyMail: next}, nil
 	})
-	if err == nil {
-		err = s.Store.Put(ctx, settings.KeyMail, next)
-	}
 	// The password is touched only once the rest is saved, so a failed save
 	// leaves it as it was.
 	if err == nil {
@@ -256,6 +258,11 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "mail", "security": security})
 	s.getMail(w, r)
+}
+
+// mailVersion stands for what the email page saves, apart from the password.
+func mailVersion(cfg settings.Mail, owners map[string]int64) string {
+	return versionOf([]any{cfg, owners})
 }
 
 func senderOwners(ctx context.Context, q querier) (map[string]int64, error) {

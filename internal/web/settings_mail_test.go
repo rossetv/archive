@@ -147,3 +147,29 @@ func TestTryingTheSavedPasswordWithWeakerSecurityIsLogged(t *testing.T) {
 		t.Error("a weaker test left no line")
 	}
 }
+
+func TestASaveOfTheEmailPageFromAnEarlierReadDropsNoSettingMadeSince(t *testing.T) {
+	e := newSettingsEnv(t)
+	body := func(version, accept string) string {
+		return mailBody(t, func(r *api.MailSettingsRequest) { r.Version, r.AcceptFor = version, accept }, e)
+	}
+	read := func() api.MailSettingsResponse { return readAs[api.MailSettingsResponse](t, e, "/api/settings/mail") }
+	opened := read().Version
+	e.ok(t, 200, "PUT", "/api/settings/mail", body(opened, "docs@example.com"))
+	opened = read().Version
+	e.ok(t, 200, "PUT", "/api/settings/mail", body(opened, "docs@example.com, more@example.com"))
+	e.ok(t, 409, "PUT", "/api/settings/mail", body(opened, "docs@example.com"))
+	if got := read().AcceptFor; !strings.Contains(got, "more@example.com") {
+		t.Errorf("accept for %q", got)
+	}
+}
+
+func TestAWeakerTestIsLoggedAsATest(t *testing.T) {
+	e, _ := newMailEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e))
+	e.ok(t, 200, "POST", "/api/settings/mail/test", mailBody(t, func(r *api.MailSettingsRequest) { r.Security = "none" }, e))
+	newest := readAs[api.SecurityLogResponse](t, e, "/api/security-log").Entries[0].What
+	if !strings.HasPrefix(newest, "Tried") {
+		t.Errorf("logged as %q", newest)
+	}
+}

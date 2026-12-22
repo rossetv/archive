@@ -150,7 +150,7 @@ function userDialog(ctx, p, { groups, collections, draw }) {
       close();
       confirmDialog(ctx, {
         title: p.invited ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
-        desc: p.invited ? 'The link stops working.' : 'They lose access at once. Their documents stay. Classification rules about what they upload stop applying.',
+        desc: p.invited ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
         label: p.invited ? 'Cancel invite' : 'Remove access',
       }, async () => { await api.del('/api/users/' + p.id); await draw(); });
     } }, p.invited ? 'Cancel invite' : 'Remove access');

@@ -1,9 +1,10 @@
 // The document's floating bar.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
+import { getList, setList } from '../library/context.js';
 import { draw } from '../document.js';
 import { turn, beingRead } from './reader.js';
-import { st, url, can } from './state.js';
+import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
 function actions() {
@@ -22,17 +23,50 @@ function actions() {
   return items;
 }
 
+// Where the open document stands in the list it came from, if it is in one.
+function place() {
+  const list = getList();
+  const at = list ? list.ids.indexOf(Number(st.id)) : -1;
+  return at < 0 ? null : { list, at };
+}
+
+async function walk(by) {
+  const mine = st;
+  const here = place();
+  if (!here) return;
+  let { list } = here;
+  const to = here.at + by;
+  if (to >= list.ids.length && list.cursor) {
+    try {
+      const more = await st.ctx.api.get(`/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
+      list = { ...list, ids: list.ids.concat(more.documents.map((d) => d.id)), cursor: more.next_cursor || '' };
+      setList(list);
+    } catch (e) { return fail(e); }
+    if (st !== mine) return;
+  }
+  if (list.ids[to] !== undefined) st.ctx.navigate(`#/doc/${list.ids[to]}${st.q ? '?q=' + encodeURIComponent(st.q) : ''}`);
+}
+
+function documents({ list, at }) {
+  return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
+    h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous document', disabled: at <= 0, onclick: () => walk(-1) }, icon('chevron-left', 's')),
+    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${Math.max(list.total || 0, list.ids.length)}`),
+    h('button', { type: 'button', class: 'tool', 'aria-label': 'Next document', disabled: at >= list.ids.length - 1 && !list.cursor, onclick: () => walk(1) }, icon('chevron-right', 's')));
+}
+
 export function drawBar() {
   const { ctx, doc: d } = st;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
+  const here = place();
   const next = h('div', { class: 'bar glass fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('chevron-left'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
-    paged && h('span', { class: 'walk' },
-      h('span', { class: 'pages row-flex' },
+    h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
+    (here || paged) && h('span', { class: 'walk' },
+      here && documents(here), here && h('span', { class: 'sep' }),
+      paged && h('span', { class: 'pages row-flex' },
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', disabled: st.page <= 1, onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
         h('span', { class: 'count' }, `${st.page} of ${d.pages}`),
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', disabled: st.page >= d.pages, onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
-      h('span', { class: 'sep' })),
+      paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => { st.mode = m; draw(); } },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),

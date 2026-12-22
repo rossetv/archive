@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
@@ -27,9 +29,9 @@ func cause(step, reason string, blocked int, doubt, unread bool) (string, bool) 
 			name = "no_key"
 		case reason == ReasonProviderDown:
 			name = "ai_down"
-		case strings.Contains(reason, "key was refused") || strings.Contains(reason, "refused access"):
+		case slices.ContainsFunc(ai.KeyRefusals, func(said string) bool { return strings.Contains(reason, said) }):
 			name = "key_refused"
-		case strings.Contains(reason, "out of credit"):
+		case strings.Contains(reason, ai.OutOfCredit):
 			name = "no_credit"
 		case strings.Contains(reason, "too large"):
 			name = "too_large"

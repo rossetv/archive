@@ -62,6 +62,12 @@ export function navigate(hash) {
   } else location.hash = hash;
 }
 
+// Leaves the app. A step of ours still on its way would cancel the navigation.
+export async function leaveFor(url) {
+  await landed();
+  location.assign(url);
+}
+
 // Loads the page anew at hash, so that nothing in memory is carried over.
 export async function reloadAt(hash) {
   await landed();

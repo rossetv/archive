@@ -3,7 +3,7 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
 import { navigate } from './router.js';
-import { reloadAt } from './steps.js';
+import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
 import { toast, host as messageHost } from './toast.js';
@@ -111,7 +111,7 @@ export async function signOut(then = '#/login') {
   if (gateway) {
     // Back may bring this page out of the browser's cache, with what it showed.
     addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
-    location.assign(GATEWAY_SIGN_OUT);
+    await leaveFor(GATEWAY_SIGN_OUT);
   } else await reloadAt(then);
 }
 

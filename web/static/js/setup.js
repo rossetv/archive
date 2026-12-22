@@ -2,7 +2,7 @@
 // the person enrolling a passkey or an authenticator code.
 import { h, clear, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, recoverCommand, session } from './api.js';
+import { api, busy, passkey, recoverCommand, session, CHANGED } from './api.js';
 import { loadStyles, signOut } from './shell.js';
 import { methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
@@ -349,7 +349,7 @@ async function setup(root, token, ctx) {
           }
           ai();
         } catch (e) {
-          note.append(alertBox(e.message));
+          note.append(alertBox(e.stale ? CHANGED : e.message));
         }
       }));
       root.append(stepper(3), h('p', { class: 'eyebrow' }, 'Step 3 of 5'), h('h1', { class: 'entry-title' }, 'How will everyone sign in?'),

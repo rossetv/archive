@@ -1,7 +1,7 @@
 // What the settings pages share: small helpers, dialogs, the unsaved-changes bar and what a page must undo.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { busy } from '../api.js';
+import { busy, CHANGED } from '../api.js';
 import { leave as animateOut } from '../sheet.js';
 
 /* ---------- small helpers ---------- */
@@ -167,9 +167,6 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
-// What a page says when a save is refused because someone changed what it was made from.
-const STALE = 'Not saved: this changed since you opened it. What you typed stays here until you reload.';
-
 // A save button that runs fn, shows its error in the dialog and closes on success.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
@@ -177,8 +174,12 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
     try { await fn(); } catch (e) {
-      note.append(notice(e.stale ? STALE : e.message));
-      if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+      note.append(notice(e.stale ? CHANGED : e.message));
+      if (e.stale) {
+        note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+        // Centred, so that buttons pinned to the foot of a sheet do not cover it.
+        note.scrollIntoView({ block: 'center' });
+      }
     }
   }));
   return { note, btn };
@@ -327,7 +328,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
           const leaving = await visit.question;
           if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
           // Nothing to say on a page that has since been left.
-          else if (!gone && !leaving) refusal = ctx.toast(STALE, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
+          else if (!gone && !leaving) refusal = ctx.toast(CHANGED, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
         } finally {
           sending(false);
           page.inert = discard.disabled = false;

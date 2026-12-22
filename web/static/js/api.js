@@ -7,6 +7,9 @@ export class ApiError extends Error {
   }
 }
 
+// What a page says when a save is refused because someone changed what it was made from.
+export const CHANGED = 'Not saved: this changed since you opened it. What you typed stays here until you reload.';
+
 // A wrong password or code answers 401 too; those screens show the message themselves.
 const OWN_401 = /^\/api\/(login|setup|invites)\b/;
 // The pages a signed-out visitor may be on.

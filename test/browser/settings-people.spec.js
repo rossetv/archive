@@ -167,7 +167,13 @@ test('a person saved from a dialog opened before their groups changed is refused
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByRole('alert')).toContainText('changed since you opened it');
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Sasha Renamed');
-  await dialog.getByRole('button', { name: 'Reload' }).click();
+  // In sight, not behind the buttons a phone pins to the foot of the sheet.
+  const reload = dialog.getByRole('button', { name: 'Reload' });
+  await expect.poll(() => reload.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })).toBe(true);
+  await reload.click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' })).toContainText(group.name);
 });

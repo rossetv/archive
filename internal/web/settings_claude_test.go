@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -226,5 +228,37 @@ func TestClaudesMoveToTheTrashIsListedOnlyForWhoMaySeeTheTrash(t *testing.T) {
 	}
 	if got := listed(); len(got) != 0 {
 		t.Errorf("without it: %q", got)
+	}
+}
+
+func TestTheOverviewSaysWhenClaudeWasLastUsedAndIsGreenOnlyWhileThatIsRecent(t *testing.T) {
+	e := claudeEnv(t)
+	if err := e.f.Settings.Put(t.Context(), settings.KeySignIn, settings.SignIn{Mode: settings.ModeDirect}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	card := func(lastUsed int64) (api.HealthPart, bool) {
+		t.Helper()
+		if _, err := e.f.DB.W.Exec(`UPDATE oauth_tokens SET last_used = ?`, lastUsed); err != nil {
+			t.Fatal(err)
+		}
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+			t.Fatal(err)
+		}
+		asked := slices.ContainsFunc(h.Todo, func(x api.Todo) bool { return x.Key == "claude" })
+		for _, p := range h.Parts {
+			if p.Key == "claude" {
+				return p, asked
+			}
+		}
+		t.Fatal("no claude card")
+		return api.HealthPart{}, false
+	}
+	if c, _ := card(now - 3600); c.State != "ok" || c.At != settingsTime(now-3600) {
+		t.Errorf("used an hour ago: %+v", c)
+	}
+	if c, asked := card(now - 31*24*3600); c.State != "info" || c.At != settingsTime(now-31*24*3600) || asked {
+		t.Errorf("used a month ago: %+v, asked to connect: %v", c, asked)
 	}
 }

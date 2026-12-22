@@ -327,11 +327,7 @@ func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal
 		return authz.Principal{}, err
 	}
 	if mode.Mode != settings.ModeCloudflare {
-		p, err := v.a.OAuth.Verify(ctx, token)
-		if err == nil {
-			v.noteUse(ctx, p.UserID, 0, false)
-		}
-		return p, err
+		return v.a.OAuth.Verify(ctx, token)
 	}
 	claims, err := v.cf.Verify(ctx, token, mode.CFTeamDomain, mode.MCPAudience)
 	if err != nil {
@@ -351,7 +347,7 @@ func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal
 		return authz.Principal{}, oauth.ErrInvalidToken
 	}
 	if err == nil {
-		v.noteUse(ctx, u.ID, u.LastSeenAt, true)
+		v.noteUse(ctx, u.ID, u.LastSeenAt)
 	}
 	return p, err
 }
@@ -361,10 +357,10 @@ func (v *mcpVerifier) addr(ctx context.Context) string {
 	return ip
 }
 
-// noteUse records that Claude came for a person. It runs on its own, so that a
-// busy or failing database never delays or fails the request; one at a time for
-// each person, so that a busy one does not pile them up.
-func (v *mcpVerifier) noteUse(ctx context.Context, userID, lastSeen int64, gateway bool) {
+// noteUse records that Claude came through the gateway for a person. It runs on
+// its own, so that a busy or failing database never delays or fails the request;
+// one at a time for each person, so that a busy one does not pile them up.
+func (v *mcpVerifier) noteUse(ctx context.Context, userID, lastSeen int64) {
 	if _, busy := v.writing.LoadOrStore(userID, true); busy {
 		return
 	}
@@ -374,50 +370,44 @@ func (v *mcpVerifier) noteUse(ctx context.Context, userID, lastSeen int64, gatew
 	go func() {
 		defer v.writes.Done()
 		defer v.writing.Delete(userID)
-		// Connecting Claude is a visit too; at most hourly. Own sign-in notes its visits itself.
-		if gateway && now.Sub(time.Unix(lastSeen, 0)) >= time.Hour {
+		// Connecting Claude is a visit too; at most hourly.
+		if now.Sub(time.Unix(lastSeen, 0)) >= time.Hour {
 			if err := v.a.Auth.Seen(ctx, userID, now); err != nil {
 				slog.Error("app: note last seen", "err", err)
 			}
 		}
-		first, err := v.recordUse(ctx, userID, now)
-		if err != nil {
+		if err := v.recordUse(ctx, userID, ip, now); err != nil {
 			slog.Error("app: note Claude's use", "err", err)
-		}
-		// Own sign-in logs a connection when it is consented to.
-		if first && gateway && v.log != nil {
-			if err := v.log.Write(ctx, seclog.ClaudeConnected, &userID, ip, map[string]any{"via": "cloudflare"}); err != nil {
-				slog.Error("app: log Claude's connection", "err", err)
-			}
 		}
 	}()
 }
 
-// recordUse notes a use, at most every claudeUsedEvery, and reports the person's first.
-func (v *mcpVerifier) recordUse(ctx context.Context, userID int64, now time.Time) (first bool, err error) {
+// recordUse notes a use, at most every claudeUsedEvery, and logs the person's first.
+func (v *mcpVerifier) recordUse(ctx context.Context, userID int64, ip string, now time.Time) error {
 	var last int64
-	err = v.a.DB.R.QueryRowContext(ctx, `SELECT last_used FROM claude_use WHERE user_id = ?`, userID).Scan(&last)
+	err := v.a.DB.R.QueryRowContext(ctx, `SELECT last_used FROM claude_use WHERE user_id = ?`, userID).Scan(&last)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return false, err
+		return err
 	case now.Sub(time.Unix(last, 0)) < claudeUsedEvery:
-		return false, nil
+		return nil
 	}
-	err = v.a.DB.Write(ctx, func(tx *sql.Tx) error {
+	return v.a.DB.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO claude_use (user_id, since, last_used) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, userID, now.Unix(), now.Unix())
 		if err != nil {
 			return err
 		}
 		n, err := res.RowsAffected()
-		if err != nil || n == 1 {
-			first = n == 1
+		switch {
+		case err != nil:
 			return err
+		case n == 1:
+			return v.log.WriteTx(ctx, tx, seclog.ClaudeConnected, &userID, ip, map[string]any{"via": "cloudflare"})
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE claude_use SET last_used = ? WHERE user_id = ?`, now.Unix(), userID)
 		return err
 	})
-	return first && err == nil, err
 }
 
 // logRefused records a signed-in Access identity that Archive has no user for

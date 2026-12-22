@@ -573,6 +573,9 @@ var logKinds = map[string][2]string{
 
 const logPageMax, logPagesMax = 100, 20
 
+// claudeQuietAfter is how long unused before the overview stops showing Claude's connection as working.
+const claudeQuietAfter = 30 * 24 * time.Hour
+
 func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 50
@@ -766,6 +769,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	// Behind a gateway Archive holds no connections, only who Claude has come for.
 	signIn, _ := s.Store.SignIn(ctx)
 	var connected []string
+	var lastUsed, lastSince int64 // the latest of anybody's, and of those never used
+	lastBy := ""
 	if signIn.Mode == settings.ModeCloudflare {
 		people, err := s.claudePeople(ctx)
 		if err != nil {
@@ -775,15 +780,42 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		for _, x := range people {
 			connected = append(connected, x.User.Name)
 		}
+		if len(people) > 0 {
+			t, _ := time.Parse(time.RFC3339, people[0].At)
+			lastUsed, lastBy = t.Unix(), people[0].User.Name
+		}
 	} else if cs, err := s.OAuth.Clients(ctx); err == nil {
 		for _, c := range cs {
-			if n := s.userName(ctx, c.UserID); n != "" && !slices.Contains(connected, n) {
+			n := s.userName(ctx, c.UserID)
+			if n == "" {
+				continue
+			}
+			if !slices.Contains(connected, n) {
 				connected = append(connected, n)
+			}
+			if c.LastUsed == 0 {
+				lastSince = max(lastSince, c.Since)
+			} else if c.LastUsed > lastUsed {
+				lastUsed, lastBy = c.LastUsed, n
 			}
 		}
 	}
 	if len(connected) > 0 {
-		claudeCard = card("claude", "Claude connector", "ok", "Connected for "+joinNames(connected))
+		state, summary, at := "ok", "Connected for "+joinNames(connected), ""
+		if max(lastUsed, lastSince) < s.now().Add(-claudeQuietAfter).Unix() {
+			state = "info"
+		}
+		// The page puts the time after the summary.
+		if lastUsed > 0 {
+			at = settingsTime(lastUsed)
+			if len(connected) == 1 {
+				summary = "Last used for " + lastBy
+			} else {
+				summary += ", last used by " + lastBy
+			}
+		}
+		claudeCard = card("claude", "Claude connector", state, summary)
+		claudeCard.At = at
 	}
 	if msg := failed(health.Connector); msg != "" {
 		claudeCard = card("claude", "Claude connector", "bad", msg)
@@ -808,7 +840,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0 && mayAddSenders(ctx):
 		add("mail_sender", "Say whose email is let in", "email")
 	}
-	if claudeCard.State == "info" {
+	if len(connected) == 0 && claudeCard.State == "info" {
 		add("claude", "Connect Claude, to find and file documents by asking", "claude")
 	}
 

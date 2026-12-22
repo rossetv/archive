@@ -224,7 +224,7 @@ func TestClaudesRequestNeitherWaitsForNorFailsWithTheRecordOfIt(t *testing.T) {
 	}
 }
 
-func TestOwnSignInRecordsClaudesUseAndLeavesTheLogToConsent(t *testing.T) {
+func TestOwnSignInKeepsNoRecordOfItsOwn(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 	token, h := auth.NewToken()
@@ -247,8 +247,24 @@ func TestOwnSignInRecordsClaudesUseAndLeavesTheLogToConsent(t *testing.T) {
 	if err := f.app.DB.R.QueryRow(`SELECT count(*) FROM claude_use WHERE user_id = ?`, f.alex.UserID).Scan(&people); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusOK || people != 1 || f.securityKinds(t, seclog.ClaudeConnected) != 0 {
+	if rec.Code != http.StatusOK || people != 0 || f.securityKinds(t, seclog.ClaudeConnected) != 0 {
 		t.Errorf("status %d, %d rows, %d log entries", rec.Code, people, f.securityKinds(t, seclog.ClaudeConnected))
+	}
+}
+
+func TestAConnectionIsRecordedWithItsLogEntryOrNotAtAll(t *testing.T) {
+	e := newCFEnv(t)
+	tok := e.token(t, cfMCP, "alex@example.com")
+	if _, err := e.f.app.DB.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.mcp(tok)
+	if _, err := e.f.app.DB.W.Exec(`DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	e.mcp(tok)
+	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 1 {
+		t.Errorf("%d connections logged once the log could be written, want 1", n)
 	}
 }
 

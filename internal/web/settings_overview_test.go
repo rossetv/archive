@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
@@ -76,7 +77,7 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 
 func TestOverviewCardsHaveRealContent(t *testing.T) {
 	e := newSettingsEnv(t)
-	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000}}
+	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: time.Now().Unix()}}
 	var h api.HealthResponse
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
 		t.Fatal(err)

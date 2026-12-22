@@ -572,9 +572,9 @@ async function invite(root, token, ctx) {
   const me = ctx.me();
   if (!info.valid) {
     if (me?.needs_method) return secureIt(root, ctx, { done: () => goOn(ctx) });
-    // Signed in already, most often through this very invite.
+    // The server does not say whose the invite was, so the words must be true for anyone signed in.
     if (me) {
-      ctx.toast('You’re already in', { kind: 'ok' });
+      ctx.toast('You’re signed in. That invite was already used or has expired.');
       return location.replace('#/library');
     }
     return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.');

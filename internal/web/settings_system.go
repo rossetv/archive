@@ -560,7 +560,7 @@ var logKinds = map[string][2]string{
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Discarded held mail"},
-	seclog.HeldRestored:     {"settings", "Brought back dropped mail"},
+	seclog.HeldRestored:     {"settings", "Brought back discarded mail"},
 	seclog.ClaudeConnected:  {"claude", "Connected Claude"},
 	seclog.RecoveryLink:     {"signin", "Made a recovery link"},
 	seclog.DeletedForever:   {"trash", "Deleted a document forever"},

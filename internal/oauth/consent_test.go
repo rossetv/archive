@@ -223,6 +223,10 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 					t.Errorf("page lacks %q", line)
 				}
 			}
+			// Its picture is a data: address, which the page's policy refuses.
+			if strings.Contains(body, `class="grain"`) {
+				t.Error("the page draws the grain")
+			}
 			if !strings.Contains(cannot, tc.cannot) || strings.Contains(cannot, tc.notCannot) {
 				t.Errorf("cannot = %s", cannot)
 			}

@@ -331,7 +331,7 @@ function draw() {
       h('div', null, head, ui.sub),
       ui.empty),
     h('div', { class: 'callout neutral trash-note' }, icon('info'), h('div', null,
-      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash. Emptying asks for your passkey.')),
+      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash.', ctx.can('empty_trash') && ' Emptying asks for your passkey.')),
     filter,
     h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));

@@ -14,7 +14,7 @@ var settingWords = map[string]string{
 	"signin":                "Changed the sign-in settings",
 	"ai":                    "Changed the AI settings",
 	"mail":                  "Changed the email inbox settings",
-	"rules":                 "Changed the filing rules",
+	"rules":                 "Changed the classification rules",
 	"collections":           "Changed the collections",
 	"collection_rules":      "Changed the collection rules",
 	"trusted_proxies":       "Changed the trusted proxy settings",

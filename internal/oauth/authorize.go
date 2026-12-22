@@ -136,7 +136,7 @@ const pageTop = `<!doctype html>
 <meta name="color-scheme" content="dark light"><title>Connect to Archive</title>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/consent.css">
 </head>
-<body><div class="bg dim" aria-hidden="true"><div class="lights"><div class="near"></div><div class="far"></div></div><div class="grain"></div></div>
+<body><div class="bg dim" aria-hidden="true"><div class="lights"><div class="near"></div><div class="far"></div></div></div>
 <main class="consent"><span class="brand"><span class="brand-mark" aria-hidden="true"></span>Archive</span><div class="card pad">
 `
 

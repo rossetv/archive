@@ -33,6 +33,30 @@ func alexPasskey(f *sweepFixture) string {
 	return strconv.FormatInt(id, 10)
 }
 
+// givenAPasskey calls after Sam has a way to sign in, so changing how takes proof.
+func givenAPasskey(call func(*sweepFixture) *http.Request) func(*sweepFixture) *http.Request {
+	return func(f *sweepFixture) *http.Request {
+		samPasskeys(f, `INSERT OR IGNORE INTO passkeys (user_id, credential_id, public_key, name, created_at) VALUES (?, 'sam-cred', 'k', 'Sam phone', 1)`)
+		return call(f)
+	}
+}
+
+// lateWithNoWayIn calls while Sam still has no way to sign in, over an hour after signing in.
+func lateWithNoWayIn(call func(*sweepFixture) *http.Request) func(*sweepFixture) *http.Request {
+	return func(f *sweepFixture) *http.Request {
+		samPasskeys(f, `DELETE FROM passkeys WHERE user_id = ?`)
+		samPasskeys(f, `UPDATE sessions SET created_at = created_at - 3601 WHERE user_id = ?`)
+		return call(f)
+	}
+}
+
+func samPasskeys(f *sweepFixture, query string) {
+	_ = f.DB.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(query, f.Sam)
+		return err
+	})
+}
+
 const badReq = http.StatusBadRequest
 
 // sweepAuth has one row per auth route; see sweepCase.
@@ -59,9 +83,12 @@ var sweepAuth = []sweepCase{
 	{Route: "DELETE /api/passkeys/{id}", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "DELETE", "/api/passkeys/"+alexPasskey(f), nil)
 	}},
-	{Route: "POST /api/totp/begin", Allow: []int{200, http.StatusForbidden}, Call: authSweepCall("POST", "/api/totp/begin", "")},
 	{Route: "POST /api/totp/confirm", Allow: []int{badReq}, Call: authSweepCall("POST", "/api/totp/confirm", `{"code":"123456"}`)},
 	{Route: "POST /api/stepup/begin", Allow: []int{http.StatusConflict}, Call: authSweepCall("POST", "/api/stepup/begin", `{"action":"empty_trash"}`)},
 	{Route: "POST /api/stepup/finish", Allow: []int{badReq}, Call: authSweepCall("POST", "/api/stepup/finish", `{"ceremony":"nope","credential":{}}`)},
-	{Route: "PUT /api/password", Allow: []int{http.StatusForbidden}, Call: authSweepCall("PUT", "/api/password", `{"password":"a long enough password"}`)},
+	// The late rows come last: they leave Sam with no passkey, as the rows above expect.
+	{Route: "POST /api/totp/begin", Allow: []int{http.StatusForbidden}, Call: givenAPasskey(authSweepCall("POST", "/api/totp/begin", ""))},
+	{Route: "PUT /api/password", Allow: []int{http.StatusForbidden}, Call: givenAPasskey(authSweepCall("PUT", "/api/password", `{"password":"a long enough password"}`))},
+	{Route: "POST /api/totp/begin", Allow: []int{http.StatusForbidden}, Call: lateWithNoWayIn(authSweepCall("POST", "/api/totp/begin", ""))},
+	{Route: "PUT /api/password", Allow: []int{http.StatusForbidden}, Call: lateWithNoWayIn(authSweepCall("PUT", "/api/password", `{"password":"a long enough password"}`))},
 }

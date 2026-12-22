@@ -13,6 +13,10 @@ const (
 	// MaxPageTextBytes caps the text layer kept of one page: a page set solid in
 	// 4 point type holds 55 KB, and a small file can claim a megabyte a page.
 	MaxPageTextBytes = 256 << 10
+	// MaxDocumentTextBytes caps the text kept of a whole document. A book of 1,000
+	// pages holds about 3 MB, and every one of MaxPages may still hold 16 KB, five
+	// dense printed pages.
+	MaxDocumentTextBytes = 8 << 20
 	// MaxImagePixels caps decoded image size (width x height); a decoded image
 	// costs about 4 bytes a pixel, which must fit the container's memory.
 	MaxImagePixels = 25_000_000

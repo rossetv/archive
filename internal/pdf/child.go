@@ -42,7 +42,7 @@ type request struct {
 
 type answer struct {
 	Pages         int
-	Text          string
+	Text          Text
 	HasImage      bool
 	Images        [][]byte // JPEGs
 	Width, Height int      // of an image that comes alone

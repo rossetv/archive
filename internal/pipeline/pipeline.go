@@ -116,7 +116,7 @@ type Pipeline struct {
 	seen *inUse // nil until first looked at
 	// What is asked of a PDF's page; a test replaces them to fail.
 	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
-	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (string, error)
+	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
 	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
 }
 

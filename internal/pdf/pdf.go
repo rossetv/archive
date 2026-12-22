@@ -268,8 +268,15 @@ func (d *Doc) use(ctx context.Context, op op, n int) (answer, error) {
 	return d.e.ask(ctx, request{Op: op, Path: d.path, Page: n})
 }
 
+// Text is the text layer of a page, cut at limits.MaxPageTextBytes, and the
+// bytes the page holds.
+type Text struct {
+	Kept string
+	Size int
+}
+
 // PageText returns the text layer of page n (1-based); empty for a scan.
-func (d *Doc) PageText(ctx context.Context, n int) (string, error) {
+func (d *Doc) PageText(ctx context.Context, n int) (Text, error) {
 	a, err := d.use(ctx, opText, n)
 	return a.Text, err
 }

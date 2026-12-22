@@ -31,6 +31,7 @@ import (
 
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/textcheck"
 )
 
 const (
@@ -283,8 +284,7 @@ func (w *worker) do(q request) (a answer, err error) {
 		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {
 			err = fmt.Errorf("pdf: page text: %w", err)
 		} else {
-			// ToValidUTF8 drops a character the cut went through.
-			a.Text = strings.ToValidUTF8(r.Text[:min(len(r.Text), limits.MaxPageTextBytes)], "")
+			a.Text = Text{textcheck.Cut(r.Text, limits.MaxPageTextBytes), len(r.Text)}
 		}
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)

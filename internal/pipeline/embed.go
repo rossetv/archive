@@ -50,36 +50,37 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, id, stepFiling); err != nil {
 		return err
 	}
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, id)
-	if err != nil {
-		return err
-	}
-	var pt []search.PageText
-	for rows.Next() {
-		var t search.PageText
-		if err := rows.Scan(&t.Page, &t.Text); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		pt = append(pt, t)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	chunks := search.Chunks(pt)
-	texts := make([]string, len(chunks))
-	for i, ch := range chunks {
-		texts[i] = ch.Text
-	}
+	// A batch of chunks at a time, of which only the vectors are kept.
+	var chunks []search.Chunk
 	var vecs [][]float32
-	if len(texts) > 0 {
-		err = p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() (err error) {
-			vecs, _, err = c.Embed(ctx, model, texts)
+	var texts []string
+	send := func() error {
+		if len(texts) == 0 {
+			return nil
+		}
+		err := p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() error {
+			got, _, err := c.Embed(ctx, model, texts)
+			vecs = append(vecs, got...)
 			return err
 		})
+		texts = texts[:0]
+		return err
+	}
+	for ch, err := range search.Chunks(eachPage(ctx, p.DB.R, "pages", id)) {
 		if err != nil {
-			return p.aiFailure(ctx, id, KindEmbed, err)
+			return err
 		}
+		texts = append(texts, ch.Text)
+		ch.Text = ""
+		chunks = append(chunks, ch)
+		if len(texts) == ai.EmbedBatch {
+			if err := send(); err != nil {
+				return p.aiFailure(ctx, id, KindEmbed, err)
+			}
+		}
+	}
+	if err := send(); err != nil {
+		return p.aiFailure(ctx, id, KindEmbed, err)
 	}
 	if err := p.finish(ctx, id, chunks, vecs, model); err != nil {
 		return err

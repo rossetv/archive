@@ -173,7 +173,7 @@ func slowly(t *testing.T, slow func(request) bool, f func(t *testing.T, e *Engin
 		defer func() { _ = e.Close() }()
 		e.start = func(string) (*child, error) {
 			return fakeChild(func(q request) (answer, bool) {
-				return answer{Pages: 9, Text: "hello", Images: [][]byte{{1}}}, !slow(q)
+				return answer{Pages: 9, Text: Text{Kept: "hello"}, Images: [][]byte{{1}}}, !slow(q)
 			}), nil
 		}
 		d, err := e.Open(t.Context(), path)

@@ -113,8 +113,8 @@ func TestTextPDFGivesItsTextAndRendersToCap(t *testing.T) {
 	}
 	for i, want := range []string{"Hello Archive", "Second page"} {
 		got, err := d.PageText(ctx, i+1)
-		if err != nil || !strings.Contains(got, want) {
-			t.Fatalf("page %d text = %q, %v", i+1, got, err)
+		if err != nil || !strings.Contains(got.Kept, want) {
+			t.Fatalf("page %d text = %q, %v", i+1, got.Kept, err)
 		}
 	}
 	data, w, h, err := d.RenderPage(ctx, 1)
@@ -140,8 +140,8 @@ func TestTheTextOfAPageIsCutAtItsLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text, err := d.PageText(ctx, 1); err != nil || len(text) != limits.MaxPageTextBytes {
-		t.Errorf("%d bytes, %v, want %d", len(text), err, limits.MaxPageTextBytes)
+	if text, err := d.PageText(ctx, 1); err != nil || len(text.Kept) != limits.MaxPageTextBytes || text.Size <= limits.MaxPageTextBytes {
+		t.Errorf("%d of %d bytes, %v, want %d", len(text.Kept), text.Size, err, limits.MaxPageTextBytes)
 	}
 }
 
@@ -153,8 +153,8 @@ func TestHugePageIsRenderedWithinThePixelCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close(ctx)
-	if txt, err := d.PageText(ctx, 1); err != nil || strings.TrimSpace(txt) != "" {
-		t.Fatalf("image-only text = %q, %v", txt, err)
+	if txt, err := d.PageText(ctx, 1); err != nil || strings.TrimSpace(txt.Kept) != "" {
+		t.Fatalf("image-only text = %q, %v", txt.Kept, err)
 	}
 	_, w, h, err := d.RenderPage(ctx, 1)
 	if err != nil {
@@ -220,8 +220,8 @@ func TestEngineStartsLazilyClosesIdleAndRestarts(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "again") {
-		t.Fatalf("after idle close: %q, %v", text, err)
+	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text.Kept, "again") {
+		t.Fatalf("after idle close: %q, %v", text.Kept, err)
 	}
 	// Closing the engine under an open document is reported, not a crash.
 	_ = e.Close()
@@ -249,8 +249,8 @@ func TestCacheDirKeepsCompiledCodeForTheNextStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "cached") {
-			t.Fatalf("text %q, %v", text, err)
+		if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text.Kept, "cached") {
+			t.Fatalf("text %q, %v", text.Kept, err)
 		}
 		_ = d.Close(ctx)
 		_ = e.Close()
@@ -301,8 +301,8 @@ func TestDamagedCacheEntryIsRebuiltAtTheNextStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open with a damaged cache: %v", err)
 	}
-	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "rebuilt") {
-		t.Fatalf("text %q, %v", text, err)
+	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text.Kept, "rebuilt") {
+		t.Fatalf("text %q, %v", text.Kept, err)
 	}
 	_ = d.Close(ctx)
 	_ = e.Close()

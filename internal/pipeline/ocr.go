@@ -16,7 +16,6 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
-	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
@@ -80,8 +79,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
 		typed: func(ctx context.Context, n int) string {
 			// A page whose text cannot be got has none stored either.
-			if text, err := p.pageText(doc, ctx, n); err == nil && textcheck.Typed(text) {
-				return text
+			if text, err := p.pageText(doc, ctx, n); err == nil && textcheck.Typed(text.Kept) {
+				return text.Kept
 			}
 			return ""
 		},
@@ -163,10 +162,20 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	store := func(nums []int, texts []string) error {
 		return p.DB.Write(ctx, func(tx *sql.Tx) error {
+			table, put := "pages", storeOCR
 			if pl.Replace {
-				return p.stage(ctx, tx, d.id, nums, texts)
+				table, put = "reread_pages", p.stage
 			}
-			return storeOCR(ctx, tx, d.id, nums, texts)
+			for i, n := range nums {
+				text, err := fitted(ctx, tx, table, d.id, n, texts[i])
+				if err != nil {
+					return err
+				}
+				if err := put(ctx, tx, d.id, n, text); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	}
 	// A refused page is left out and the rest are still asked for, unless the
@@ -385,26 +394,22 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 	return n, err
 }
 
-// storeOCR writes the text the model read for the pages in nums, which are then
-// no longer missed. A blank reading leaves the text a page already has.
-func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
+// storeOCR writes the text the model read for page n, which is then no longer
+// missed. A blank reading leaves the text a page already has.
+func storeOCR(ctx context.Context, tx *sql.Tx, id int64, n int, text string) error {
 	missed, err := missedPages(ctx, tx, id)
 	if err != nil {
 		return err
 	}
-	missed = slices.DeleteFunc(missed, func(n int) bool { return slices.Contains(nums, n) })
+	missed = slices.DeleteFunc(missed, func(m int) bool { return m == n })
 	if err := setMissedPages(ctx, tx, id, missed); err != nil {
 		return err
 	}
-	for i, n := range nums {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
-			ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
-				WHEN trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
-				ELSE excluded.text END`, id, n, texts[i]); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
+		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
+			WHEN trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
+			ELSE excluded.text END`, id, n, text)
+	return err
 }
 
 // storePartial writes what was read of a page that stays missed, ahead of the
@@ -423,6 +428,9 @@ func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text, typed 
 	}
 	if typed != "" {
 		text += "\n" + typed
+	}
+	if text, err = fitted(ctx, tx, "pages", id, n, text); err != nil {
+		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
 		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = excluded.text`, id, n, text)
@@ -465,19 +473,15 @@ func (p *Pipeline) readPages(ctx context.Context, id int64, staged bool) (map[in
 	return have, rows.Err()
 }
 
-// stage holds the text of re-read pages back, and records that a re-read is
+// stage holds the text of a re-read page back, and records that a re-read is
 // pending, so a retry or a restart carries on after the last page staged.
-func (p *Pipeline) stage(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
+func (p *Pipeline) stage(ctx context.Context, tx *sql.Tx, id int64, n int, text string) error {
 	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, p.Now().Unix()); err != nil {
 		return err
 	}
-	for i, n := range nums {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO reread_pages (document_id, page, text) VALUES (?, ?, ?)
-			ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text`, id, n, texts[i]); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `INSERT INTO reread_pages (document_id, page, text) VALUES (?, ?, ?)
+		ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text`, id, n, text)
+	return err
 }
 
 // clearReread ends a re-read: the pending mark and the staged pages go.
@@ -495,21 +499,14 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then classifyPayload, was *filed) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
-			pt, err := stagedPages(ctx, tx, id)
+			read, err := hasText(ctx, tx, "reread_pages", id)
 			if err != nil {
 				return err
 			}
-			if err := clearReread(ctx, tx, id); err != nil {
-				return err
-			}
-			nums := make([]int, len(pt))
-			texts := make([]string, len(pt))
-			blank := true
-			for i, t := range pt {
-				nums[i], texts[i] = t.Page, t.Text
-				blank = blank && strings.TrimSpace(t.Text) == ""
-			}
-			if blank {
+			if !read {
+				if err := clearReread(ctx, tx, id); err != nil {
+					return err
+				}
 				if was != nil {
 					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
 						return err
@@ -522,22 +519,22 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 				id, id); err != nil {
 				return err
 			}
-			if err := storeOCR(ctx, tx, id, nums, texts); err != nil {
+			for t, err := range eachPage(ctx, tx, "reread_pages", id) {
+				if err != nil {
+					return err
+				}
+				if err := storeOCR(ctx, tx, id, t.Page, t.Text); err != nil {
+					return err
+				}
+			}
+			if err := clearReread(ctx, tx, id); err != nil {
 				return err
 			}
 			if err := missUnstored(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		pt, err := storedPages(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		blank := true
-		for _, t := range pt {
-			blank = blank && strings.TrimSpace(t.Text) == ""
-		}
-		if err := search.IndexPages(ctx, tx, id, pt); err != nil {
+		if err := p.indexStored(ctx, tx, id); err != nil {
 			return err
 		}
 		if was != nil {
@@ -545,7 +542,9 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 				return err
 			}
 		}
-		if blank {
+		if read, err := hasText(ctx, tx, "pages", id); err != nil {
+			return err
+		} else if !read {
 			return p.noText(ctx, tx, id)
 		}
 		return p.next(ctx, tx, id, KindClassify, then)
@@ -567,12 +566,24 @@ func missUnstored(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err != nil {
 		return err
 	}
-	stored, err := storedPages(ctx, tx, id)
+	stored := make([]bool, pages+1)
+	rows, err := tx.QueryContext(ctx, `SELECT page FROM pages WHERE document_id = ? AND page BETWEEN 1 AND ?`, id, pages)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+		stored[n] = true
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
 	for n := 1; n <= pages; n++ {
-		if !slices.ContainsFunc(stored, func(t search.PageText) bool { return t.Page == n }) {
+		if !stored[n] {
 			missed = append(missed, n)
 		}
 	}

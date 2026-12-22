@@ -203,9 +203,26 @@ func TestReindexReplacesAndRemoveClears(t *testing.T) {
 	}
 }
 
+func chunks(t *testing.T, pages []search.PageText) (out []search.Chunk) {
+	t.Helper()
+	for c, err := range search.Chunks(func(yield func(search.PageText, error) bool) {
+		for _, p := range pages {
+			if !yield(p, nil) {
+				return
+			}
+		}
+	}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func TestChunksOverlapAndCarryPages(t *testing.T) {
 	long := strings.Repeat("x", limits.ChunkChars+500)
-	cs := search.Chunks([]search.PageText{{Page: 1, Text: long}, {Page: 2, Text: "tail"}})
+	cs := chunks(t, []search.PageText{{Page: 1, Text: long}, {Page: 2, Text: "tail"}})
 	if len(cs) != 2 {
 		t.Fatalf("chunks = %d", len(cs))
 	}
@@ -219,10 +236,10 @@ func TestChunksOverlapAndCarryPages(t *testing.T) {
 	if want := limits.ChunkChars + 500 - (limits.ChunkChars - limits.ChunkOverlap); len(cs[1].Text) != want+1+4 {
 		t.Fatalf("overlap wrong: len %d", len(cs[1].Text))
 	}
-	if got := search.Chunks([]search.PageText{{Page: 1, Text: "  \n"}}); len(got) != 0 {
+	if got := chunks(t, []search.PageText{{Page: 1, Text: "  \n"}}); len(got) != 0 {
 		t.Fatalf("blank text gave chunks: %v", got)
 	}
-	late := search.Chunks([]search.PageText{{Page: 3, Text: strings.Repeat("a", 1900)}, {Page: 4, Text: strings.Repeat("b", 1900)}})
+	late := chunks(t, []search.PageText{{Page: 3, Text: strings.Repeat("a", 1900)}, {Page: 4, Text: strings.Repeat("b", 1900)}})
 	if len(late) < 2 || late[len(late)-1].Page != 4 {
 		t.Fatalf("page refs: %+v", late)
 	}

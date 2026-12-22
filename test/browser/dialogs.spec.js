@@ -44,6 +44,16 @@ test('Back on a phone closes a menu or a dialog, and leaves no dead step behind'
   await expect(page).toHaveURL(/#\/activity$/);
 });
 
+test('Back closes a dialog on a phone turned on its side', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await open(page, 'form');
+  await back(page);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
 test('after a reload with a dialog open, one Back goes to the page before', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Back closes what is open on phones only');
   await visit(page, 'trash');

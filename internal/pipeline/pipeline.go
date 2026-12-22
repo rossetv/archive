@@ -587,6 +587,14 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 					return err
 				}
 			}
+			// Pages the model could not read, and that a person now has it try again,
+			// are not tried once more by every Retry all.
+			if kind == KindExtract {
+				if _, err := tx.ExecContext(ctx, `UPDATE documents SET unread_retried = 1
+					WHERE id = ? AND status = 'needs_look' AND ai_blocked <> ? AND missed_pages <> '[]'`, id, stoppedByAI); err != nil {
+					return err
+				}
+			}
 			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
 				return err
 			}

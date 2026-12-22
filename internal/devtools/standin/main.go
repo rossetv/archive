@@ -91,6 +91,27 @@ func main() {
 	run(o)
 }
 
+// listen takes the http port and, with useTLS, the one above it, now, before the
+// fakes can be given that one.
+func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
+	for tries := 0; ; tries++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		must(err)
+		if !useTLS {
+			return ln, nil
+		}
+		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port+1))
+		if err == nil {
+			return ln, tlsLn
+		}
+		// A free port does not say the next one is free too: draw another.
+		if port != 0 || tries == 20 {
+			must(err)
+		}
+		_ = ln.Close()
+	}
+}
+
 func run(o options) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -104,15 +125,10 @@ func run(o options) {
 	os.Stderr = logFile
 	log.SetOutput(logFile)
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port))
-	must(err)
+	ln, tlsLn := listen(o.port, o.tls)
 	o.port = ln.Addr().(*net.TCPAddr).Port
 	public := fmt.Sprintf("http://localhost:%d", o.port)
-	var tlsLn net.Listener
 	if o.tls {
-		// Taken now, before the fakes can be given this port.
-		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port+1))
-		must(err)
 		public = fmt.Sprintf("https://localhost:%d", o.port+1)
 	}
 

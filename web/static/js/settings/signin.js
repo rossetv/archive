@@ -1,65 +1,125 @@
 import { h } from '../dom.js';
-import { api, busy, passkey } from '../api.js';
+import { api, busy } from '../api.js';
 import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+
+const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
 
 export async function signin(c, ctx) {
   const s = await api.get('/api/settings/signin');
+  // A recovery session may fix sign-in and nothing else.
+  const proxies = ctx.me().recovery ? null : await api.get('/api/settings/proxies');
   const was = s.mode;
-  const bar = savebar(ctx, async () => {
-    if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
-    if (!s.public_url.trim()) throw new Error('Enter the public address.');
-    if (s.mode === 'sso' && !s.gateway.team_name.trim()) throw new Error('Enter the gateway’s team name.');
-    const body = { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: s.gateway.audiences.filter(Boolean) } };
-    if (s.mode !== was && !(await confirmed(ctx))) throw new Error('Not saved.');
-    await api.put('/api/settings/signin', body);
+  let signinDirty = false;
+  let proxyDirty = false;
+
+  const body = () => {
+    const [web, mcp] = [0, 1].map((i) => (s.gateway.audiences[i] || '').trim());
+    return { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: mcp ? [web, mcp] : [web] } };
+  };
+  // An empty message means the person changed their mind: nothing to report, and the changes stay.
+  const bar = savebar({ barHost: ctx.barHost, toast: (msg, opts) => { if (msg) ctx.toast(msg, opts); } }, async () => {
+    // First, because a change of sign-in mode can end this session.
+    if (proxyDirty) {
+      await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim() });
+      proxyDirty = false;
+    }
+    if (signinDirty) {
+      if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
+      if (!s.public_url.trim()) throw new Error('Enter the public address.');
+      if (s.mode === 'sso' && !s.gateway.team_name.trim()) throw new Error('Enter the gateway’s team domain.');
+      if (s.mode !== was) {
+        const check = await api.post('/api/settings/signin/test', body());
+        if (!check.ok) throw new Error(check.message);
+        if (!(await confirmed(ctx))) throw new Error('');
+      }
+      await api.put('/api/settings/signin', body());
+    }
     reload(ctx);
   }, () => reload(ctx));
+  const mark = () => { signinDirty = true; bar.mark(); };
+
+  const text = (value, label, onInput, attrs) => {
+    const el = input({ value, 'aria-label': label, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', ...attrs });
+    el.addEventListener('input', () => onInput(el.value));
+    return el;
+  };
+
+  const gatewayGroup = () => {
+    const result = h('span', { role: 'status' });
+    const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint, 'wide');
+    return sgroup('Gateway', 'Cloudflare Access. Archive also needs a Bypass application for /drop/*.', [
+      srow('Team domain', text(s.gateway.team_name, 'Team domain', (v) => { s.gateway.team_name = v; mark(); }, { placeholder: 'yourteam.cloudflareaccess.com' }),
+        'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.', 'wide'),
+      audience(0, 'Web app AUD tag', 'Zero Trust, under Access, Applications: open your application and copy its AUD tag.'),
+      audience(1, 'Claude (/mcp) AUD tag (optional)', 'From the application for /mcp. It can’t be checked from your browser.'),
+      srow('Check', [h('button', {
+        type: 'button', class: 'btn small',
+        onclick: (e) => busy(e.currentTarget, async () => {
+          result.replaceChildren();
+          try {
+            const r = await api.post('/api/settings/signin/test', body());
+            result.append(status(r.ok ? 'ok' : 'bad', r.message));
+          } catch (err) { result.append(status('bad', err.message)); }
+        }),
+      }, 'Check the gateway'), h('a', { class: 'btn small ghost', href: GUIDE, target: '_blank', rel: 'noreferrer' }, 'Setup guide'), result],
+      'Checks what you typed. Nothing is saved.'),
+    ]);
+  };
+
+  const proxyGroup = () => {
+    const dirty = () => { proxyDirty = true; bar.mark(); };
+    const forwarded = Object.entries(proxies.forwarded || {});
+    const addresses = h('textarea', { class: 'field mono', rows: '2', 'aria-label': 'Proxy addresses', spellcheck: 'false', placeholder: '172.17.0.1' }, proxies.cidrs.join('\n'));
+    addresses.addEventListener('input', () => { proxies.cidrs = addresses.value.split('\n'); dirty(); });
+    const header = text(proxies.header, 'Address header', (v) => { proxies.header = v; dirty(); }, { placeholder: 'X-Forwarded-For' });
+    const use = () => {
+      proxies.cidrs = [proxies.peer];
+      // Cloudflare's header names one visitor; the others can name every hop.
+      proxies.header = ['CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP'].find((n) => proxies.forwarded[n]);
+      addresses.value = proxies.peer;
+      header.value = proxies.header;
+      dirty();
+    };
+    return sgroup('Trusted proxies', 'Only if Archive sits behind a reverse proxy or a tunnel. Otherwise leave this empty.', [
+      srow('This request', [h('div', { class: 'seen' },
+        h('p', null, 'Archive takes your address to be ', h('code', null, proxies.client_ip), '. It was connected to by ', h('code', null, proxies.peer), '.'),
+        forwarded.map(([name, value]) => h('p', null, h('code', null, name), ': ', h('code', null, value)))),
+      forwarded.length > 0 && h('button', { type: 'button', class: 'btn small', onclick: use }, 'Fill in from this request')],
+      forwarded.length > 0 ? 'A proxy seems to be in front. Fill in only if it is yours.' : 'No proxy header on this request.', 'wide'),
+      srow('Proxy addresses', addresses, 'One per line: the single address the proxy connects from. A range trusts every machine in it to name any address.', 'wide'),
+      srow('Address header', header, 'The header the proxy puts the visitor’s address in. Cloudflare Tunnel uses CF-Connecting-IP.', 'wide'),
+    ]);
+  };
+
   const draw = () => {
-    c.replaceChildren(head('Sign-in', 'How people prove who they are. Changing this signs everyone else out.'));
-    const pick = (mode) => { s.mode = mode; bar.mark(); draw(); };
+    c.replaceChildren(head('Sign-in', 'How people prove who they are. Changing the mode signs everyone else out.'));
+    const pick = (mode) => { s.mode = mode; mark(); draw(); };
     const choice = (v, title, sub) => {
       const b = h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(s.mode === v) },
         h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, sub)));
       b.addEventListener('click', () => pick(v));
       return b;
     };
-    const address = input({ value: s.public_url, type: 'url', placeholder: 'https://archive.example.com', 'aria-label': 'Public address', spellcheck: 'false' });
-    address.addEventListener('input', () => { s.public_url = address.value; bar.mark(); });
-    c.append(sgroup('Public address', '', srow('Address', address, 'Where people reach Archive. Passkeys and the Claude connector need it.', 'wide')));
+    const address = text(s.public_url, 'Public address', (v) => { s.public_url = v; mark(); }, { type: 'url', placeholder: 'https://archive.example.com' });
+    c.append(sgroup('Public address', '', srow('Address', address,
+      'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.', 'wide')));
     c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
       choice('sso', 'Single sign-on through a gateway', 'Your organisation’s gateway in front of Archive signs people in; Archive trusts it.'))));
-    c.append(sgroup('Claude connector', '', srow('Claude Code on this computer', toggle(Boolean(s.allow_loopback_redirects), 'Allow Claude clients on the same computer', (v) => { s.allow_loopback_redirects = v; bar.mark(); }),
-      'Lets Claude Code, which listens on a local port, connect. Leave off unless you use it.', 'inline')));
     if (s.mode === 'sso') {
-      const team = input({ value: s.gateway.team_name, 'aria-label': 'Team name' });
-      team.addEventListener('input', () => { s.gateway.team_name = team.value; bar.mark(); });
-      const aud = h('textarea', { class: 'field mono', rows: '3', 'aria-label': 'Audience codes', spellcheck: 'false' }, s.gateway.audiences.join('\n'));
-      aud.addEventListener('input', () => { s.gateway.audiences = aud.value.split('\n').map((x) => x.trim()); bar.mark(); });
-      const result = h('span', { role: 'status' });
-      c.append(sgroup('Gateway', '', [
-        srow('Team name', team, 'As shown in the gateway’s dashboard.'),
-        srow('Audience codes', aud, 'One per line if Archive sits behind more than one application.', 'wide'),
-        srow('Test', [h('button', {
-          type: 'button', class: 'btn small',
-          onclick: (e) => busy(e.currentTarget, async () => {
-            result.replaceChildren();
-            try {
-              const r = await api.post('/api/settings/signin/test');
-              result.append(status(r.ok ? 'ok' : 'bad', r.message));
-            } catch (err) { result.append(status('bad', err.message)); }
-          }),
-        }, 'Check the gateway'), result], 'Checks the saved settings, so save first.'),
-      ]));
+      c.append(gatewayGroup());
     } else {
       c.append(sgroup('Allowed methods', '', [
-        srow('Passkeys', toggle(s.passkeys, 'Passkeys', (v) => { s.passkeys = v; bar.mark(); }), 'Recommended. Needed to empty the Trash.', 'inline'),
-        srow('Password + 6-digit code', toggle(s.password_code, 'Password and code', (v) => { s.password_code = v; bar.mark(); }), 'Codes come from an authenticator app.', 'inline'),
+        srow('Passkeys', toggle(s.passkeys, 'Passkeys', (v) => { s.passkeys = v; mark(); }), 'Recommended. Needed to empty the Trash.', 'inline'),
+        srow('Password + 6-digit code', toggle(s.password_code, 'Password and code', (v) => { s.password_code = v; mark(); }), 'Codes come from an authenticator app.', 'inline'),
         srow('Sessions last', select([[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days'], ...([1, 7, 30, 90].includes(s.session_days) ? [] : [[s.session_days, plural(s.session_days, 'day', 'days')]])], s.session_days, {
-          'aria-label': 'Sessions last', onchange: (e) => { s.session_days = Number(e.target.value); bar.mark(); },
+          'aria-label': 'Sessions last', onchange: (e) => { s.session_days = Number(e.target.value); mark(); },
         })),
       ]));
     }
+    c.append(sgroup('Claude connector', '', srow('Claude Code on this computer', toggle(Boolean(s.allow_loopback_redirects), 'Allow Claude clients on the same computer', (v) => { s.allow_loopback_redirects = v; mark(); }),
+      'Lets Claude Code, which listens on a local port, connect. Leave off unless you use it.', 'inline')));
+    if (proxies) c.append(proxyGroup());
   };
   draw();
 }

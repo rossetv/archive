@@ -1,3 +1,4 @@
 textarea.field.mono { min-height: 72px; }
 .choices.pad { display: grid; gap: var(--space-10); padding: var(--space-16); }
 .choice .s { display: block; }
+.seen { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }

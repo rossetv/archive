@@ -134,6 +134,18 @@ func TestSignsInWithTheSessionItHandsOutAndStopsOnSIGTERM(t *testing.T) {
 	s.stop()
 }
 
+func TestSignsTheSamePersonInAgainAtOnce(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir())
+	for range 2 {
+		var code struct{ Code string }
+		s.send("POST", s.info.Control+"/totp", `{"user":"alex"}`, &code)
+		var ticket struct{ Ticket string }
+		s.send("POST", s.info.URL+"/api/login/password", fmt.Sprintf(`{"email":%q,"password":%q}`, s.info.Alex.Email, s.info.Alex.Password), &ticket)
+		s.send("POST", s.info.URL+"/api/login/code", fmt.Sprintf(`{"ticket":%q,"code":%q}`, ticket.Ticket, code.Code), nil)
+	}
+}
+
 func TestDownloadsArriveWholeOverHTTPAndTLS(t *testing.T) {
 	t.Parallel()
 	s := start(t, t.TempDir(), "-tls")

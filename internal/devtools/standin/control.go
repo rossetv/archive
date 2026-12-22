@@ -237,6 +237,10 @@ func (c *control) serve(port int) string {
 		if !found {
 			return nil, errors.New("user must be alex, sam or robin")
 		}
+		// A code is good once per 30 s; forget the last one so a test can sign in again at once.
+		if _, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE users SET totp_last_step = 0 WHERE email = ?`, q.User+"@example.com"); err != nil {
+			return nil, err
+		}
 		code, err := totp.GenerateCode(secret, time.Now())
 		return map[string]string{"code": code}, err
 	})

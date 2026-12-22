@@ -30,8 +30,32 @@ test('a link to a document asks for its modules before it is known who is signed
   expect(twice(asked)).toEqual([]);
 });
 
+const ofLibrary = (name) => name === 'library' || (name.startsWith('library/') && name !== 'library/context');
+
+test('the Library’s modules are asked for before it is known who is signed in, once someone has been', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  const asked = scripts(page);
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
+  await page.reload();
+  await expect.poll(() => asked).toEqual(expect.arrayContaining(['library', 'library/list']));
+  answer();
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+});
+
 test.describe('signed out', () => {
   test.use({ user: null });
+
+  test('opening the app fetches no Library module', async ({ page, expectError }) => {
+    expectError(401, '/api/me');
+    const asked = scripts(page);
+    await page.goto('/');
+    await expect(signInHeading(page)).toBeVisible();
+    await page.waitForLoadState('load');
+    expect(asked.filter(ofLibrary)).toEqual([]);
+  });
 
   test('the sign-in page fetches no Library module', async ({ page, expectError }) => {
     expectError(401, '/api/me');
@@ -40,7 +64,7 @@ test.describe('signed out', () => {
     await expect(signInHeading(page)).toBeVisible();
     await page.waitForLoadState('load');
     expect(asked).toContain('signin');
-    expect(asked.filter((n) => n === 'library' || (n.startsWith('library/') && n !== 'library/context'))).toEqual([]);
+    expect(asked.filter(ofLibrary)).toEqual([]);
     expect(twice(asked)).toEqual([]);
   });
 });

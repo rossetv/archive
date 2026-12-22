@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -28,22 +29,22 @@ func TestCorrectingWhatTheAIDoubtedSettlesTheDocument(t *testing.T) {
 // page is not answered by correcting something else.
 func TestCorrectingSomethingElseLeavesAMissingDateOrUnreadPageWaiting(t *testing.T) {
 	for name, c := range map[string]struct {
-		setUp func(*env)
-		pages []string
+		setUp func(*testing.T, *env)
+		file  []byte
 	}{
-		"no date": {func(e *env) { e.fake.set("date", "") }, []string{"Electricity bill from Acme Energy, total 40"}},
-		"unread page": {func(e *env) {
-			e.fake.duringClassify = func() {
-				_, _ = e.db.W.Exec("DELETE FROM pages WHERE page = 2")
-				_, _ = e.db.W.Exec(`UPDATE documents SET missed_pages = '[2]'`)
-			}
-		}, []string{"Electricity bill from Acme Energy, 1 March 2024", "Page two of the bill, total 40"}},
+		"no date": {func(_ *testing.T, e *env) { e.fake.set("date", "") }, pdfOf("Electricity bill from Acme Energy, total 40")},
+		"unread page": {func(t *testing.T, e *env) {
+			e.onReading(t, func(w http.ResponseWriter, _, _ int) bool {
+				w.WriteHeader(http.StatusBadRequest)
+				return true
+			})
+		}, mixedPDF("Electricity bill from Acme Energy, 1 March 2024", scanPage)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, 3)
 			e.fake.set("confidence", "low")
-			c.setUp(e)
-			id := e.upload(t, "bill.pdf", pdfOf(c.pages...))
+			c.setUp(t, e)
+			id := e.upload(t, "bill.pdf", c.file)
 			e.status(t, id, "needs_look")
 			e.jobsIdle(t)
 			title := "Winter electricity bill"

@@ -12,8 +12,6 @@ import (
 	"testing/fstest"
 )
 
-const forGood = "public, max-age=31536000, immutable"
-
 func staticTree() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":             {Data: []byte(`<link rel="stylesheet" href="/css/app.css"><link rel="modulepreload" href='/js/deep/page.js'>`)},
@@ -71,25 +69,30 @@ func TestStaticAbsoluteReferencesPointAtTheHashedTree(t *testing.T) {
 
 func TestStaticOnlyTheCurrentHashIsKeptForGood(t *testing.T) {
 	t.Parallel()
+	const (
+		kept    = "public, max-age=31536000, immutable, no-transform"
+		checked = "no-cache, no-transform"
+	)
 	h := staticServer(t, staticTree())
 	p := prefixOf(t, h)
 	for path, want := range map[string]string{
-		p + "css/deep/more.css":    forGood,
-		"/s/0ld/css/deep/more.css": "no-cache",
-		"/css/deep/more.css":       "no-cache",
-		"/":                        "no-cache",
-		"/index.html":              "no-cache",
-		p + "index.html":           "no-cache",
-		"/documents/4":             "no-cache",
+		p + "css/deep/more.css":    kept,
+		"/s/0ld/css/deep/more.css": checked,
+		"/css/deep/more.css":       checked,
+		"/":                        checked,
+		"/index.html":              checked,
+		p + "index.html":           checked,
+		"/documents/4":             checked,
 	} {
 		rec := get(h, path)
 		if rec.Code != 200 || rec.Header().Get("Cache-Control") != want {
 			t.Errorf("%s: %d %q, want 200 %q", path, rec.Code, rec.Header().Get("Cache-Control"), want)
 		}
 	}
-	for _, path := range []string{p + "js/gone.js", p + "documents/4", p, "/s/0ld"} {
-		if got := get(h, path).Code; got != 404 {
-			t.Errorf("%s: %d, want 404", path, got)
+	for _, path := range []string{"/js/gone.js", p + "js/gone.js", "/s/0ld/js/gone.js", p + "documents/4", p, "/s/0ld"} {
+		rec := get(h, path)
+		if rec.Code != 404 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %q, want 404 \"no-store\"", path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
 	}
 }

@@ -57,12 +57,13 @@ func (c *fakeClaude) RevokeClient(_ context.Context, id int64) error {
 }
 
 type settingsEnv struct {
-	f      *sweepFixture
-	deps   SettingsDeps
-	h      http.Handler
-	mail   *fakeMail
-	claude *fakeClaude
-	health *health.Registry
+	f        *sweepFixture
+	deps     SettingsDeps
+	h        http.Handler
+	mail     *fakeMail
+	claude   *fakeClaude
+	health   *health.Registry
+	restarts int // calls to the restart of the stopped documents
 }
 
 const badKey = "sk-bad-key-0000"
@@ -90,7 +91,8 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 	e.deps = SettingsDeps{
 		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB},
 		Mail: e.mail, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
-		NewAI: func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
+		NewAI:   func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
+		Restart: func(context.Context) { e.restarts++ },
 	}
 	e.h = newSweepServer(f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	return e

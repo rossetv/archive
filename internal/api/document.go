@@ -135,6 +135,9 @@ type Box struct {
 }
 
 // Other document endpoints without a JSON body:
+//   - GET /api/documents/{id}/thumb: the top of the first page as image/jpeg,
+//     480 px wide, or 240 with ?w=240 (any other w is a 400); 204 when the file
+//     gives no picture (perm view).
 //   - GET /api/documents/{id}/pages/{n}: the page as image/jpeg (perm view).
 //   - GET /api/documents/{id}/download: the original as an attachment (perm download).
 //   - POST /api/documents/{id}/trash: 204 (perm trash).

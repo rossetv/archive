@@ -273,6 +273,23 @@ func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte
 // ThumbHeight is the height of a sheet of paper w wide.
 func ThumbHeight(w int) int { return max(1, w*1414/1000) }
 
+// Shrink makes a thumbnail width wide from one of our own, holding a slot of
+// heavy while it does.
+func Shrink(ctx context.Context, heavy Heavy, data []byte, width int) ([]byte, error) {
+	if err := heavy.Acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer heavy.Release()
+	src, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("imaging: decode: %w", err)
+	}
+	b := src.Bounds()
+	w := min(width, b.Dx())
+	h := max(1, b.Dy()*w/b.Dx())
+	return EncodeThumb(scaleRows(src, w, h, 0, h))
+}
+
 // EncodeThumb encodes a thumbnail.
 func EncodeThumb(img image.Image) ([]byte, error) {
 	var buf bytes.Buffer

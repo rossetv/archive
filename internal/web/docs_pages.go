@@ -93,26 +93,39 @@ func docsJPEG(w http.ResponseWriter, r *http.Request, etag string, data []byte) 
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// thumbImage answers with the small picture of the first page, made now for a
-// document filed without one, and with 204 when its file cannot give one.
+// thumbImage answers with the 480 px picture of the first page, or with w=240
+// the 240 px one, made now for a document filed without it, and with 204 when
+// its file cannot give one.
 func (d *Docs) thumbImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := docsID(r, "id")
 	if !ok {
 		docsNotFound(w)
 		return
 	}
+	variant := pdf.ThumbVariant
+	if q := r.URL.Query(); q.Has("w") {
+		if q.Get("w") != strconv.Itoa(pdf.SmallThumbWidth) {
+			Error(w, http.StatusBadRequest, "w must be 240, or left out")
+			return
+		}
+		variant = pdf.SmallThumbVariant
+	}
 	sha, mime, err := d.Store.Blob(r.Context(), docsPrincipal(r), id)
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
-	etag := `"` + sha + `-thumb"`
+	etag := `"` + sha + `-` + variant + `"`
 	if docsNotModified(w, r, etag) {
 		return
 	}
 	pdf.SaveThumbnail(r.Context(), d.PDF, d.Heavy, d.Files, sha, mime)
+	// A document from before there were two has only the larger.
+	if variant == pdf.SmallThumbVariant {
+		pdf.SaveSmallThumbnail(r.Context(), d.Heavy, d.Files, sha)
+	}
 	var data []byte
-	f, err := d.Files.OpenDerived(sha, pdf.ThumbVariant)
+	f, err := d.Files.OpenDerived(sha, variant)
 	if err == nil {
 		data, err = io.ReadAll(f)
 		_ = f.Close()

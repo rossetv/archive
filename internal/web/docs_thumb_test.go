@@ -103,3 +103,32 @@ func TestTallPageIsShownByWidthAndLargePagesAreSharper(t *testing.T) {
 		t.Errorf("plain %dx%d, large %dx%d", w, h, lw, lh)
 	}
 }
+
+func TestThumbComesSmallForAListRowAndInNoOtherSize(t *testing.T) {
+	e := newDocsEnv(t)
+	id := e.addFile(t, "application/pdf", onePagePDF(200, 1000))
+	big := e.call(e.Alex, "GET", docPath(id, "/thumb"), nil)
+	small := e.call(e.Alex, "GET", docPath(id, "/thumb?w=240"), nil)
+	etag := small.Header().Get("ETag")
+	if etag == big.Header().Get("ETag") {
+		t.Errorf("both sizes carry one ETag %q", etag)
+	}
+	if w, h := imageSize(t, small); w != 240 || h != 339 {
+		t.Errorf("size %dx%d, want 240x339", w, h)
+	}
+	if again := e.call(e.Alex, "GET", docPath(id, "/thumb?w=240"), nil, "If-None-Match", etag); again.Code != http.StatusNotModified {
+		t.Errorf("revalidation: %d", again.Code)
+	}
+	if other := e.call(e.Sam, "GET", docPath(id, "/thumb?w=240"), nil); other.Code != http.StatusNotFound {
+		t.Errorf("another person's document: %d", other.Code)
+	}
+	for _, w := range []string{"", "0", "241", "480", "4800", "x"} {
+		if rec := e.call(e.Alex, "GET", docPath(id, "/thumb?w="+w), nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("w=%q: %d", w, rec.Code)
+		}
+	}
+	broken := e.addFile(t, "application/pdf", []byte("%PDF-1.4\nnot a pdf"))
+	if rec := e.call(e.Alex, "GET", docPath(broken, "/thumb?w=240"), nil); rec.Code != http.StatusNoContent {
+		t.Errorf("no picture: %d", rec.Code)
+	}
+}

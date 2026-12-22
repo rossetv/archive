@@ -3,23 +3,30 @@ package pdf
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/limits"
 )
 
-// ThumbVariant names the thumbnail among a blob's derived files.
-const ThumbVariant = "thumb"
+// ThumbVariant and SmallThumbVariant name the two thumbnails among a blob's
+// derived files: a tile's and a list row's.
+const (
+	ThumbVariant      = "thumb"
+	SmallThumbVariant = "thumb240"
+	SmallThumbWidth   = limits.ThumbWidth / 2
+)
 
 // Opener is what SaveThumbnail needs of the engine.
 type Opener interface {
 	Open(ctx context.Context, path string) (*Doc, error)
 }
 
-// SaveThumbnail keeps a picture of the top of the first page of the blob sha, a
-// PDF or a photo. A file that can never give one, one whose first page will not
+// SaveThumbnail keeps both pictures of the top of the first page of the blob
+// sha, a PDF or a photo. A file that can never give one, one whose first page will not
 // draw on a new engine either among them, gets an empty picture, so it is not
 // tried again. It is best effort: a failure is only logged.
 func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, store *files.Store, sha, mime string) {
@@ -56,8 +63,37 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 	if err == nil {
 		err = store.PutDerived(sha, ThumbVariant, data)
 	}
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("pdf: thumbnail", "sha", sha, "err", err)
+		}
+		return
+	}
+	SaveSmallThumbnail(ctx, heavy, store, sha)
+}
+
+// SaveSmallThumbnail keeps the small picture of the blob sha, made from the
+// larger one, or an empty one beside an empty one. Without the larger it does
+// nothing. It is best effort, like SaveThumbnail.
+func SaveSmallThumbnail(ctx context.Context, heavy imaging.Heavy, store *files.Store, sha string) {
+	if f, err := store.OpenDerived(sha, SmallThumbVariant); err == nil {
+		_ = f.Close()
+		return
+	}
+	f, err := store.OpenDerived(sha, ThumbVariant)
+	if err != nil {
+		return
+	}
+	data, err := io.ReadAll(f)
+	_ = f.Close()
+	if err == nil && len(data) > 0 {
+		data, err = imaging.Shrink(ctx, heavy, data, SmallThumbWidth)
+	}
+	if err == nil {
+		err = store.PutDerived(sha, SmallThumbVariant, data)
+	}
 	if err != nil && ctx.Err() == nil {
-		slog.Warn("pdf: thumbnail", "sha", sha, "err", err)
+		slog.Warn("pdf: small thumbnail", "sha", sha, "err", err)
 	}
 }
 

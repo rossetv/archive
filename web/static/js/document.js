@@ -36,6 +36,8 @@ export async function canLeave() {
   const field = typing();
   field?.commit?.();
   field?.blur();
+  // A box the keyboard has left hands its value over a moment later, which would be too late.
+  for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
   // Only what was typed is worth waiting for.
   if (Object.values(mine.drafts).some((d) => !d.failed)) await mine.queue;
   if (st !== mine || !Object.values(mine.drafts).some((d) => d.failed)) return true;

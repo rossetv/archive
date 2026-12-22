@@ -17,6 +17,7 @@ export const value = (key, saved) => st.drafts[key]?.value ?? saved;
 
 export function discard(key) {
   delete st.drafts[key];
+  if (key === 'date') delete st.needsDate;
   draw();
 }
 

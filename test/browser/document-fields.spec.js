@@ -253,6 +253,38 @@ test('a second tag starts empty while the first is still being saved', async ({ 
   release();
 });
 
+test('a date and a tag left half way by a link are saved, not dropped', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id, title } = await open(page, standin);
+  const library = page.locator('.bar.doc a[href="#/library"]');
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  const input = page.getByLabel('Date', { exact: true });
+  await input.dispatchEvent('keydown', { key: '2' });
+  await input.fill('2021-04-01');
+  await library.click();
+  await expect(page).toHaveURL(/#\/library/);
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2021-04-01');
+
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).fill('left-behind');
+  await library.click();
+  await expect(page).toHaveURL(/#\/library/);
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
+});
+
+test('a date typed where one is asked for is saved on leaving without "Set date"', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByLabel('Date of the document').fill('2021-04-01');
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  expect((await sent).postDataJSON()).toEqual({ date: '2021-04-01' });
+});
+
 test('every tag that could not be saved or removed stays with its own Retry', async ({ page, standin, expectError }) => {
   const { id } = await open(page, standin);
   let release;

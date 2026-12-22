@@ -118,6 +118,8 @@ export function setDate(v) {
   const saved = st.doc.date || '';
   if (st.drafts.date?.failed && v === saved) delete st.drafts.date;
   if (v === value('date', saved)) return Promise.resolve(false);
+  // The draft or the save holds it now: the box that asks for one must not bring it back after an undo.
+  delete st.needsDate;
   if (v && Number(v.split('-')[0]) < 1000) {
     st.drafts.date = { value: v, failed: 'type the full year' };
     return Promise.resolve(false);

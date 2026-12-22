@@ -46,13 +46,19 @@ export function callout() {
     if (d.fix === 'date' && can('edit')) {
       // Kept in st, so that a redraw does not empty the field.
       const input = h('input', { class: 'field compact auto', type: 'date', value: value('date', st.needsDate || ''), 'aria-label': 'Date of the document' });
+      const take = (box) => {
+        if (!box.value || Number(box.value.split('-')[0]) < 1000) return false;
+        const mine = st;
+        box.dataset.done = 'true';
+        setDate(box.value).then((ok) => ok && mine.ctx.refreshMe());
+        return true;
+      };
+      // Also asked on leaving the page, where the button has not been pressed.
+      input.commit = () => take(input);
       // Looked up by where the event came from: a redraw may swap the field and keep the button beside it.
       const set = (e) => {
-        const input = e.target.closest('.c-actions').querySelector('input');
-        if (!input.value || Number(input.value.split('-')[0]) < 1000) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-        const mine = st;
-        input.dataset.done = 'true';
-        setDate(input.value).then((ok) => ok && mine.ctx.refreshMe());
+        const box = e.target.closest('.c-actions').querySelector('input');
+        if (!take(box)) { box.setAttribute('aria-invalid', 'true'); box.focus(); }
       };
       input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(e); } });

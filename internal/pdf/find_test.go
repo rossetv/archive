@@ -53,6 +53,25 @@ func TestFindMarksTheFirstLineOfAValueCopiedWithItsLineBreak(t *testing.T) {
 	}
 }
 
+func TestFindCoversAllOfAValueSetInTwoSizes(t *testing.T) {
+	t.Parallel()
+	for name, data := range map[string][]byte{
+		"upright": pagePDF("", "BT /F1 12 Tf 50 700 Td (Total ) Tj /F1 30 Tf (1234) Tj /F1 12 Tf ( EUR) Tj ET"),
+		// Drawn sideways on a turned page, so it reads left to right.
+		"turned page": pagePDF("/Rotate 90", "BT /F1 12 Tf 0 1 -1 0 300 50 Tm (Total ) Tj /F1 30 Tf (1234) Tj /F1 12 Tf ( EUR) Tj ET"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			find := finder(t, data)
+			got := find("Total 1234 EUR")
+			for _, part := range []string{"Total", "1234", "EUR"} {
+				if p := find(part); !got.covers(p) {
+					t.Errorf("box = %+v, leaves out %q at %+v", got, part, p)
+				}
+			}
+		})
+	}
+}
+
 func TestFindPlacesTextWhereAPageTurnedSidewaysShowsIt(t *testing.T) {
 	t.Parallel()
 	// 50 points from the left and 700 up, which a quarter turn shows near the

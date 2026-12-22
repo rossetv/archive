@@ -3,6 +3,7 @@ package pdf
 import (
 	"context"
 	"fmt"
+	"image"
 	"strings"
 
 	"github.com/klippa-app/go-pdfium"
@@ -14,8 +15,9 @@ import (
 const deviceSide = 10000
 
 // Find returns where the first occurrence of text stands on page n (1-based),
-// in fractions of the page from its top left, ignoring case. ok is false when
-// the text layer does not hold it, as on a scan.
+// in fractions of the page from its top left, ignoring case. A text that runs
+// over two lines is placed on the first. ok is false when the text layer does
+// not hold it, as on a scan.
 func (d *Doc) Find(ctx context.Context, n int, text string) (x, y, w, h float64, ok bool, err error) {
 	err = d.use(ctx, n, func(p pdfium.Pdfium, pg requests.Page) error {
 		tp, err := p.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: pg})
@@ -45,26 +47,36 @@ func (d *Doc) Find(ctx context.Context, n int, text string) (x, y, w, h float64,
 		if err != nil || rects.Count < 1 {
 			return err
 		}
-		// The first line of it: a value broken over two is marked where it starts.
-		r, err := p.FPDFText_GetRect(&requests.FPDFText_GetRect{TextPage: tp.TextPage, Index: 0})
-		if err != nil {
-			return err
-		}
-		var at0, at1 [2]int
-		for _, c := range []struct {
-			x, y float64
-			to   *[2]int
-		}{{r.Left, r.Top, &at0}, {r.Right, r.Bottom, &at1}} {
-			to, err := p.FPDF_PageToDevice(&requests.FPDF_PageToDevice{Page: pg, SizeX: deviceSide, SizeY: deviceSide, PageX: c.x, PageY: c.y})
+		// Each change of font starts a new rectangle, so those on the first line
+		// are joined. They are compared as shown: a turned page turns its lines.
+		var line image.Rectangle
+		for i := range rects.Count {
+			r, err := p.FPDFText_GetRect(&requests.FPDFText_GetRect{TextPage: tp.TextPage, Index: i})
 			if err != nil {
 				return err
 			}
-			*c.to = [2]int{to.DeviceX, to.DeviceY}
+			var at [2]image.Point
+			for k, c := range [2]struct{ x, y float64 }{{r.Left, r.Top}, {r.Right, r.Bottom}} {
+				to, err := p.FPDF_PageToDevice(&requests.FPDF_PageToDevice{Page: pg, SizeX: deviceSide, SizeY: deviceSide, PageX: c.x, PageY: c.y})
+				if err != nil {
+					return err
+				}
+				at[k] = image.Pt(to.DeviceX, to.DeviceY)
+			}
+			part := image.Rectangle{Min: at[0], Max: at[1]}.Canon()
+			if i == 0 {
+				line = part
+				continue
+			}
+			if 2*(min(line.Max.Y, part.Max.Y)-max(line.Min.Y, part.Min.Y)) <= min(line.Dy(), part.Dy()) {
+				break
+			}
+			line = line.Union(part)
 		}
-		x = float64(min(at0[0], at1[0])) / deviceSide
-		y = float64(min(at0[1], at1[1])) / deviceSide
-		w = float64(max(at0[0], at1[0]))/deviceSide - x
-		h = float64(max(at0[1], at1[1]))/deviceSide - y
+		x = float64(line.Min.X) / deviceSide
+		y = float64(line.Min.Y) / deviceSide
+		w = float64(line.Dx()) / deviceSide
+		h = float64(line.Dy()) / deviceSide
 		ok = true
 		return nil
 	})

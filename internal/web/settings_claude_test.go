@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/settings"
@@ -192,5 +193,38 @@ func TestADisabledPersonIsNotListedAsConnected(t *testing.T) {
 	got, err := (&settingsAPI{e.deps}).claudePeople(t.Context())
 	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
 		t.Errorf("listed %+v (%v)", got, err)
+	}
+}
+
+func TestClaudesMoveToTheTrashIsListedOnlyForWhoMaySeeTheTrash(t *testing.T) {
+	e := newSettingsEnv(t)
+	for _, doc := range []int64{e.f.AlexDoc, e.f.SamDoc} {
+		if _, err := e.f.DB.W.Exec(`UPDATE documents SET trashed_at = 2 WHERE id = ?`, doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, 2, ?, 1, 'trash')`, doc, e.f.Alex); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() (what []string) {
+		t.Helper()
+		var got api.ConnectorResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range got.Activity {
+			what = append(what, a.What)
+		}
+		return what
+	}
+	// Alex may trash and restore, in Alex's own collection only.
+	if got := listed(); len(got) != 1 || got[0] != "Moved "+alexTitle+" to the Trash" {
+		t.Errorf("with the right to see the Trash: %q", got)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = perms & ~?`, authz.Trash|authz.Restore|authz.EmptyTrash); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(); len(got) != 0 {
+		t.Errorf("without it: %q", got)
 	}
 }

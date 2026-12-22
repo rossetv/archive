@@ -478,6 +478,11 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := IdentityFrom(ctx)
 	vis, args := authz.Visible(id.Principal, "d", authz.Live)
+	// A move to the Trash leaves its document out of the live ones.
+	if me := id.Principal; me.Has(authz.Trash) || me.Has(authz.Restore) || me.Has(authz.EmptyTrash) {
+		trash, trashArgs := authz.Visible(me, "d", authz.InTrash)
+		vis, args = "("+vis+" OR h.field = 'trash' AND "+trash+")", append(args, trashArgs...)
+	}
 	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, '') FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
 	rows, err := s.DB.R.QueryContext(ctx, query, args...)
 	if err != nil {

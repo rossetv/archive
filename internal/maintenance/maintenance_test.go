@@ -300,20 +300,15 @@ func TestPruneKeepsUsedAndRecentlyExpiredUploadLinks(t *testing.T) {
 	}
 }
 
-func TestPruneSeenMailKeepsNotAddressedRows(t *testing.T) {
+func TestMaintenanceLeavesHandledMailRecordsAlone(t *testing.T) {
 	e := newEnv(t)
-	old := noon.Add(-limits.MailSeenRetention - time.Hour).Unix()
-	for i, outcome := range []string{"imported", "skipped: not addressed to us"} {
-		exec(t, e.DB, `INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES (1, ?, 'done', ?, ?)`, i+1, outcome, old)
-	}
+	// Only a poll can see whether the message is still in the folder and would be read again.
+	exec(t, e.DB, `INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES (1, 1, 'done', 'imported 1', ?)`, noon.Add(-limits.MailSeenRetention-time.Hour).Unix())
 	if _, err := e.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, e.DB, `SELECT count(*) FROM mail_seen WHERE outcome LIKE 'skipped: not addressed%'`); n != 1 {
-		t.Fatalf("not-addressed row removed: %d left", n)
-	}
-	if n := count(t, e.DB, `SELECT count(*) FROM mail_seen WHERE outcome = 'imported'`); n != 0 {
-		t.Fatalf("old imported row kept: %d left", n)
+	if n := count(t, e.DB, `SELECT count(*) FROM mail_seen`); n != 1 {
+		t.Fatal("the record of a handled message was removed")
 	}
 }
 

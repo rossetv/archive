@@ -91,7 +91,7 @@ type Result struct {
 	Usage        ai.Usage
 }
 
-const instructions = `You file scanned and digital documents in a household archive. Read the document text and call the tool with its details. Follow the rules below. Leave a value empty when the document does not show it; never invent one.`
+const instructions = `You file scanned and digital documents in a household archive. Read the document text and answer with its details. Follow the rules below. Leave a value empty when the document does not show it; never invent one.`
 
 var schema = json.RawMessage(`{
  "type":"object","additionalProperties":false,

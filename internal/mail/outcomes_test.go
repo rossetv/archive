@@ -141,6 +141,23 @@ func TestAllowHeldFilesAndAllowsTheSender(t *testing.T) {
 	}
 }
 
+func TestAllowingAForgedWildcardSenderDoesNotAllowItsDomain(t *testing.T) {
+	e := newEnv(t)
+	e.deliver(msg("*@example.net", acceptAddr, "f1@example.net", goodAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("f1")}))
+	e.poll()
+	ctx := context.Background()
+	held, _ := e.svc.ListHeld(ctx)
+	if len(held) != 1 {
+		t.Fatalf("held = %+v", held)
+	}
+	if n, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
+		t.Fatalf("allow = %d, %v", n, err)
+	}
+	if e.n(`SELECT count(*) FROM mail_senders WHERE address LIKE '*%'`) != 0 {
+		t.Fatal("a whole domain was allowed from one message")
+	}
+}
+
 func TestAllowHeldRefusesAUserWhoCannotUpload(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(msg("stranger@example.net", acceptAddr, "n1@example.net", goodAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("n1")}))

@@ -189,7 +189,8 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if err != nil {
 		return 0, err
 	}
-	if allow && from != "" {
+	// A forged "*@domain" sender must not allow the whole domain.
+	if allow && from != "" && !strings.Contains(from, "*") {
 		if _, err := s.DB.W.ExecContext(ctx, `INSERT OR REPLACE INTO mail_senders (address, user_id) VALUES (?, ?)`, strings.ToLower(from), userID); err != nil {
 			return 0, err
 		}

@@ -933,7 +933,7 @@ async function email(c, ctx) {
       passwordRow,
       text('accept_for', 'Accept mail for'),
       text('read_folder', 'Read folder'),
-      text('processed_folder', 'Move processed mail to'),
+      text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in the read folder. Archive remembers what it has read either way.'),
     ]),
     sgroup('Trust', '', [
       srow('Require authenticated sender', toggle(f.require_authenticated_sender, 'Require authenticated sender', (v) => { f.require_authenticated_sender = v; bar.mark(); }),
@@ -942,7 +942,7 @@ async function email(c, ctx) {
     ]),
     sgroup('Recently skipped', 'Mail from the last 7 days that was held, dropped or skipped.', skipped.length ? skipped.map((x) => h('div', { class: 'rule' },
       h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),
-    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions.', wrap,
+    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.', wrap,
       h('button', { type: 'button', class: 'btn small', disabled: !people.length && !senders.length, onclick: () => {
         senders.push({ address: '', user_id: (people[0] || { id: 0 }).id, name: '' });
         bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();

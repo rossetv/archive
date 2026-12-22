@@ -44,8 +44,9 @@ func serve(t *testing.T, status int, resp string, hdr map[string]string) (*httpt
 	return s, cap
 }
 
-func anthropicTool(input string) string {
-	return `{"stop_reason":"tool_use","content":[{"type":"tool_use","input":` + input + `}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":7}}`
+func anthropicText(input string) string {
+	b, _ := json.Marshal(input)
+	return `{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":` + string(b) + `}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":7}}`
 }
 
 func openAIText(text string) string {
@@ -54,7 +55,7 @@ func openAIText(text string) string {
 }
 
 func TestAnthropicOCRRequestAndPages(t *testing.T) {
-	s, cap := serve(t, 200, anthropicTool(`{"pages":[{"page":2,"text":"two"},{"page":1,"text":"one"}]}`), nil)
+	s, cap := serve(t, 200, anthropicText(`{"pages":[{"page":2,"text":"two"},{"page":1,"text":"one"}]}`), nil)
 	c := New(Anthropic, fakeKey, WithBaseURL(s.URL))
 	out, u, err := c.OCR(context.Background(), "claude-x", [][]byte{[]byte("a"), []byte("b")})
 	if err != nil {
@@ -69,9 +70,13 @@ func TestAnthropicOCRRequestAndPages(t *testing.T) {
 	if cap.r.URL.Path != "/v1/messages" || cap.r.Header.Get("x-api-key") != fakeKey || cap.r.Header.Get("anthropic-version") != "2023-06-01" {
 		t.Fatalf("bad request %s %v", cap.r.URL.Path, cap.r.Header)
 	}
-	tc := cap.body["tool_choice"].(map[string]any)
-	if tc["type"] != "tool" {
-		t.Fatalf("tool_choice = %v", tc)
+	// Current models answer a forced tool call with a 400.
+	if cap.body["tool_choice"] != nil || cap.body["tools"] != nil {
+		t.Fatalf("request forces a tool: %v", cap.body["tool_choice"])
+	}
+	f := cap.body["output_config"].(map[string]any)["format"].(map[string]any)
+	if f["type"] != "json_schema" || f["schema"].(map[string]any)["type"] != "object" {
+		t.Fatalf("format = %v", f)
 	}
 	msgs := cap.body["messages"].([]any)[0].(map[string]any)["content"].([]any)
 	img := msgs[1].(map[string]any)
@@ -108,7 +113,7 @@ func TestOCRMalformedAnswerIsPermanent(t *testing.T) {
 		"duplicate page": `{"pages":[{"page":1,"text":"x"},{"page":1,"text":"y"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := serve(t, 200, anthropicTool(input), nil)
+			s, _ := serve(t, 200, anthropicText(input), nil)
 			c := New(Anthropic, fakeKey, WithBaseURL(s.URL))
 			_, _, err := c.OCR(context.Background(), "m", [][]byte{[]byte("a"), []byte("b")})
 			if err == nil || KindOf(err) != Permanent || !strings.Contains(err.Error(), "format") {
@@ -124,7 +129,7 @@ func TestOCRMalformedAnswerIsPermanent(t *testing.T) {
 }
 
 func TestClassifyAnthropicCachesRules(t *testing.T) {
-	s, cap := serve(t, 200, anthropicTool(`{"k":1}`), nil)
+	s, cap := serve(t, 200, anthropicText(`{"k":1}`), nil)
 	c := New(Anthropic, fakeKey, WithBaseURL(s.URL))
 	got, _, err := c.Classify(context.Background(), "m", "sys", "rules", "doc", json.RawMessage(`{"type":"object"}`))
 	if err != nil || string(got) != `{"k":1}` {
@@ -343,5 +348,43 @@ func TestRedirectIsNotFollowedAndKeyDoesNotLeak(t *testing.T) {
 				t.Fatal("redirect target received the key")
 			}
 		})
+	}
+}
+
+func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
+	const broken = `{"stop_reason":"schema_enforcement_failed","content":[{"type":"text","text":"{"}],"usage":{"input_tokens":10,"output_tokens":5}}`
+	for name, tc := range map[string]struct {
+		answers []string
+		ok      bool
+	}{
+		"second answer fits":  {[]string{broken, anthropicText(`{"k":1}`)}, true},
+		"both answers broken": {[]string{broken, broken}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tc.answers[min(calls, 1)])
+				calls++
+			}))
+			defer s.Close()
+			got, u, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
+			if calls != 2 || u.InputTokens != 20 {
+				t.Fatalf("%d calls, usage %+v", calls, u)
+			}
+			if tc.ok != (err == nil && string(got) == `{"k":1}`) || !tc.ok && KindOf(err) != Permanent {
+				t.Fatalf("got %s, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
+	s, _ := serve(t, 400, `{"type":"error","error":{"type":"invalid_request_error","message":"tool_choice is not\nsupported, key `+fakeKey+` `+strings.Repeat("x", 500)+`"}}`, nil)
+	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
+	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic rejected the request (HTTP 400): tool_choice is not supported, key [key] x") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(err.Error()) > 300 {
+		t.Fatalf("message is %d bytes long", len(err.Error()))
 	}
 }

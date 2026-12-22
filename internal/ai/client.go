@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -165,7 +166,7 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	return nil, c.statusError(resp, body)
 }
 
-func (c *Client) statusError(resp *http.Response, _ []byte) *Error {
+func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	code := resp.StatusCode
 	switch {
 	case code == 401 || code == 403:
@@ -182,8 +183,36 @@ func (c *Client) statusError(resp *http.Response, _ []byte) *Error {
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
 	default:
-		return &Error{Kind: Permanent, Message: fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code)}
+		msg := fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code)
+		if why := c.reason(body); why != "" {
+			msg += ": " + why
+		}
+		return &Error{Kind: Permanent, Message: msg}
 	}
+}
+
+// maxReason caps, in runes, how much of a provider's explanation is shown.
+const maxReason = 200
+
+// reason is the provider's own explanation of a refused request, on one line
+// and without the key.
+func (c *Client) reason(body []byte) string {
+	var r struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &r) != nil {
+		return ""
+	}
+	why := strings.Join(strings.Fields(r.Error.Message), " ")
+	if c.key != "" {
+		why = strings.ReplaceAll(why, c.key, "[key]")
+	}
+	if rs := []rune(why); len(rs) > maxReason {
+		why = string(rs[:maxReason]) + "…"
+	}
+	return why
 }
 
 func refused() *Error {

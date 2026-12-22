@@ -1,0 +1,75 @@
+//go:build dev
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/md5" // #nosec -- the PDF standard security handler
+	"crypto/rand"
+	"crypto/rc4" // #nosec
+	"encoding/binary"
+	"fmt"
+	"image/png"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+func writeSamples(ctx context.Context, r renderer, dir string, duplicate []byte) {
+	must(os.MkdirAll(dir, 0o700))
+	put := func(name string, b []byte) { must(os.WriteFile(filepath.Join(dir, name), b, 0o600)) }
+	put("born-digital-1page.pdf", pagesPDF(makePaper(9030, 1).Pages, nil, ""))
+	put("born-digital-12pages.pdf", pagesPDF(makePaper(9024, 12).Pages, nil, ""))
+	put("scan-image-only.pdf", r.scanPDF(ctx, makePaper(9003, 2)))
+	put("password-protected.pdf", lockedPDF(makePaper(9004, 1)))
+	put("photo.jpg", toJPEG(r.scanImage(ctx, makePaper(9005, 1), 1, true)))
+	var b bytes.Buffer
+	must(png.Encode(&b, r.scanImage(ctx, makePaper(9006, 1), 1, false)))
+	put("screenshot.png", b.Bytes())
+	heicSrc := filepath.Join(dir, ".heic-src.jpg")
+	must(os.WriteFile(heicSrc, toJPEG(r.scanImage(ctx, makePaper(9007, 1), 1, true)), 0o600))
+	if out, err := exec.CommandContext(ctx, "sips", "-s", "format", "heic", heicSrc, "--out", filepath.Join(dir, "phone-photo.heic")).CombinedOutput(); err != nil {
+		log.Printf("no HEIC sample: %v %s", err, out)
+	}
+	_ = os.Remove(heicSrc)
+	put("notes-refused.txt", []byte(makePaper(9008, 1).text(1)+"\n"))
+	put("duplicate-of-seeded.pdf", duplicate)
+	bigPDF(filepath.Join(dir, "over-limit-101MB.pdf"))
+}
+
+// lockedPDF needs a password nobody is told (standard handler, revision 2).
+func lockedPDF(p paper) []byte {
+	pad := []byte("\x28\xbf\x4e\x5e\x4e\x75\x8a\x41\x64\x00\x4e\x56\xff\xfa\x01\x08\x2e\x2e\x00\xb6\xd0\x68\x3e\x80\x2f\x0c\xa9\xfe\x64\x53\x69\x7a")
+	pw := func(s string) []byte { return append([]byte(s), pad...)[:32] }
+	rc := func(key, in []byte) []byte {
+		c, err := rc4.NewCipher(key)
+		must(err)
+		out := make([]byte, len(in))
+		c.XORKeyStream(out, in)
+		return out
+	}
+	h := func(parts ...[]byte) []byte { s := md5.Sum(bytes.Join(parts, nil)); return s[:] }
+	perm := binary.LittleEndian.AppendUint32(nil, 0xfffffffc)
+	id := h([]byte("standin"))
+	user := rand.Text()
+	o := rc(h(pw(rand.Text()))[:5], pw(user))
+	key := h(pw(user), o, perm, id)[:5]
+	enc := func(obj int, b []byte) []byte {
+		return rc(h(key, []byte{byte(obj), byte(obj >> 8), byte(obj >> 16), 0, 0})[:10], b)
+	}
+	encObj := 4 + 2*len(p.Pages)
+	return pagesPDF(p.Pages, enc, fmt.Sprintf("/Encrypt %d 0 R /ID [<%x><%x>]", encObj, id, id),
+		fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /P -4 /O <%x> /U <%x> >>", o, rc(key, pad)))
+}
+
+// bigPDF is a sparse file just over the upload limit.
+func bigPDF(path string) {
+	f, err := os.Create(path)
+	must(err)
+	_, err = f.WriteString("%PDF-1.4\n")
+	must(err)
+	must(f.Truncate(101 << 20))
+	must(f.Close())
+}

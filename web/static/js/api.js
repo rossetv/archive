@@ -34,10 +34,15 @@ export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 // The id of whom this tab's pages belong to, kept past a reload with an ended session.
 export const PERSON = 'archive-person';
 
+// Set by signing out on purpose, until somebody is in again: a page gone Back to meanwhile is kept for nobody.
+const LEFT = 'archive-left';
+addEventListener('archive:signout', () => { session.drop('archive-return'); session.set(LEFT, '1'); });
+export const signedIn = () => session.drop(LEFT);
+
 // Goes to sign-in, remembering the page (and whose it was) to come back to.
 export function toSignIn(user = Number(session.get(PERSON)) || undefined) {
   if (ENTRY.test(location.hash)) return;
-  session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
+  if (!session.get(LEFT)) session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
   location.hash = '#/login';
 }
 

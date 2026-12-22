@@ -1,6 +1,6 @@
 // Coming back to the Library: the list it showed is there at once, and is then checked with the server.
 const { test, expect } = require('./support/fixtures');
-const { answerFirstPages, endsSession } = require('./support/session');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
 
 const rows = (page) => page.locator('#results .entry');
 const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
@@ -180,4 +180,25 @@ test('a recovery session is shown no kept list', async ({ page }) => {
   });
   await expect(page).toHaveURL(/#\/settings\/account/);
   expect(await page.evaluate(() => window.drawn)).toBe(0);
+});
+
+test('a search gone Back to after signing out is not kept for whoever signs in next', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
+  await endsSession(page);
+  // Signed out, the page asks who is there.
+  expectError(401, '/api/me');
+  await page.goto('/#/library?q=invoice');
+  await expect(rows(page).first()).toBeVisible();
+  // A second entry behind the one signing out takes the place of.
+  await leave(page);
+  await signOutFromMenu(page);
+  await expect(page).toHaveURL(/#\/login$/);
+  // The page turns this one away at once, which page.goBack reports as a failure.
+  await page.evaluate(() => history.back());
+  await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/login$/);
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'sam');
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
 });

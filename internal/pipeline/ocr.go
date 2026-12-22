@@ -83,8 +83,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 // reading model, a few page images per call. Pages are stored as each call
 // returns, so a retry carries on from the pages already read; a re-read stages
 // them as it goes and swaps them in together, so the old text stays until then.
-// A page that cannot be rendered or read is left without a row, unless the
-// model has not read a single page of those sent to it.
+// A page that cannot be rendered or read is left without a row, unless no page
+// of the document has text.
 func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
@@ -143,14 +143,21 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return storeOCR(ctx, tx, d.id, nums, texts)
 		})
 	}
-	// giveUp ends the job with the failure when the model has read nothing, as
-	// with a wrong model, which refuses every page; otherwise the failed page is
-	// only missing. Pages with their own text say nothing about the model.
-	giveUp := func(failure error) error {
-		if readOne {
-			return nil
+	// giveUp ends the job with the failure when it leaves the document with no
+	// text at all; otherwise the failed pages are only missing. A model that has
+	// refused a whole batch of pages and read none is not asked for more.
+	refused, enough := 0, false
+	giveUp := func(failure error, pages int) error {
+		n, err := p.countPages(ctx, d.id, pl.Replace)
+		if err != nil {
+			return err
 		}
-		return p.aiFailure(ctx, d.id, KindOCR, failure)
+		if n == 0 {
+			return p.aiFailure(ctx, d.id, KindOCR, failure)
+		}
+		refused += pages
+		enough = !readOne && refused >= limits.OCRPagesPerCall
+		return nil
 	}
 	// readSliced reads one tall page, a few slices a call.
 	readSliced := func(n int, imgs [][]byte) error {
@@ -163,7 +170,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			}
 			texts, err := read(imgs[:k])
 			if refusedPage(err) {
-				return giveUp(err)
+				return giveUp(err, 1)
 			}
 			if err != nil {
 				return p.aiFailure(ctx, d.id, KindOCR, err)
@@ -189,12 +196,16 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return p.aiFailure(ctx, d.id, KindOCR, err)
 		}
 		// One page may be what was refused: ask for each on its own.
-		failure := err
+		failure, missed := err, 0
+		if len(imgs) == 1 {
+			missed = 1
+		}
 		for i := 0; len(imgs) > 1 && i < len(imgs); i++ {
 			texts, err := read(imgs[i : i+1])
 			switch {
 			case refusedPage(err):
 				failure = err
+				missed++
 				continue
 			case err != nil:
 				return p.aiFailure(ctx, d.id, KindOCR, err)
@@ -203,10 +214,16 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		return giveUp(failure)
+		if missed == 0 {
+			return nil
+		}
+		return giveUp(failure, missed)
 	}
 	var renderErr error
 	for _, n := range todo {
+		if enough {
+			break
+		}
 		if n > src.pages || have[n] {
 			continue
 		}
@@ -231,6 +248,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
+		if enough {
+			break
+		}
 		if len(imgs) == 1 {
 			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
 			continue
@@ -242,8 +262,10 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 	}
-	if err := flush(); err != nil {
-		return err
+	if !enough {
+		if err := flush(); err != nil {
+			return err
+		}
 	}
 	if stop, err := p.stopped(ctx, d.id); err != nil || stop {
 		return err
@@ -271,7 +293,7 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 	if staged {
 		table = "reread_pages"
 	}
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE document_id = ?`, id).Scan(&n) //nolint:gosec // fixed table names
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE document_id = ? AND trim(text, char(9, 10, 13, 32)) <> ''`, id).Scan(&n) //nolint:gosec // fixed table names
 	return n, err
 }
 

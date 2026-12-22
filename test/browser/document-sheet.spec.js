@@ -22,6 +22,20 @@ async function hold(page, url, reply) {
   return release;
 }
 
+test('a page of text that cannot be loaded can be tried again', async ({ page, expectError }) => {
+  const { id } = await longDocument(page);
+  const path = `/api/documents/${id}/text`;
+  await page.route(`**${path}?page=1*`, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }), { times: 1 });
+  expectError(500, path);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const first = page.locator('.text-page').first();
+  await expect(first).toContainText('The disk is full');
+  await first.getByRole('button', { name: 'Retry' }).click();
+  await expect(first).not.toContainText('The disk is full');
+  await expect(first.locator('.text-body')).not.toBeEmpty();
+});
+
 test('a match on the first page is brought into view, and without one nothing moves', async ({ page }) => {
   await page.setViewportSize(shortScreen);
   const { id } = await longDocument(page);

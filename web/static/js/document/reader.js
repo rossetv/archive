@@ -136,7 +136,11 @@ function textReader() {
       b.body.className = 'text-body';
       clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, 'No text on this page')]));
     } catch (e) {
-      if (st === mine) { b.body.className = 'text-body t2'; b.body.textContent = e.message; }
+      if (st === mine) {
+        const again = () => { b.body.textContent = 'Loading…'; load(b); };
+        b.body.className = 'text-body t2';
+        clear(b.body).append(e.message + ' ', h('button', { type: 'button', class: 'btn small', onclick: again }, 'Retry'));
+      }
     }
     b.el.classList.remove('loading');
   };

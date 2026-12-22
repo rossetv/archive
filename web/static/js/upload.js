@@ -161,6 +161,13 @@ async function watch(ids, user, said) {
   }
   if (who() !== user) return;
   if (!waiting.size && !done.length) return;
+  if (done.length) {
+    // The Library shows them first, so that the message and the new rows come together.
+    const shown = [];
+    dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
+    await Promise.all(shown);
+    if (who() !== user) return;
+  }
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
   const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;

@@ -283,6 +283,12 @@ async function refresh() {
   schedule();
 }
 
+// An upload has been seen filed. A fetch already under way brings it without another.
+export function filed() {
+  T.since = Date.now();
+  if (!T.busy) return load({ quiet: true });
+}
+
 export function onVisibility() {
   clearTimeout(M.timers.poll);
   if (document.hidden) return;

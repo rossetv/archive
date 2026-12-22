@@ -44,6 +44,23 @@ function fmtExpiry(iso) {
   return `${day} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+const MIN_PASSWORD = 12;
+
+// Tells a password manager whose password or code this is.
+const username = (email) => h('input', { class: 'vh', type: 'email', autocomplete: 'username', name: 'email', value: email, readonly: true, tabindex: '-1', 'aria-hidden': 'true' });
+
+const newPassword = () => h('input', { class: 'field', type: 'password', autocomplete: 'new-password', name: 'password', minlength: String(MIN_PASSWORD), 'aria-label': 'Password', 'aria-describedby': 'password-rule' });
+
+const passwordRow = (field, attrs) => h('div', { class: 'field-row', ...attrs },
+  h('label', null, h('span', { class: 'label' }, 'Password'), field),
+  h('p', { class: 'hint', id: 'password-rule' }, `At least ${MIN_PASSWORD} characters.`));
+
+// Which step of first-run setup was reached, so that reloading or coming back carries on from it.
+const reached = {
+  get() { try { return localStorage.getItem('archive-setup') || ''; } catch { return ''; } },
+  set(step) { try { localStorage.setItem('archive-setup', step); } catch { /* starts over after a reload */ } },
+};
+
 function notice(root, title, text, action) {
   root.append(h('h1', { class: 'entry-title' }, title), h('p', { class: 'lede' }, text),
     h('div', { class: 'entry-form' }, h('div', { class: 'actions' }, action || h('a', { class: 'btn primary', href: '#/login' }, 'Go to sign-in'))));
@@ -52,23 +69,27 @@ function notice(root, title, text, action) {
 /* ---------- choosing and finishing a sign-in method ---------- */
 
 // Picks between a passkey and a password with a code. onSubmit(method, password) must return the enrolment reply.
-function methodForm({ submitLabel, back, onSubmit, withFields, onMethod }) {
+// What was chosen and typed is left in `kept`, for a form drawn again.
+function methodForm({ submitLabel, back, onSubmit, withFields, kept = {}, on = { passkeys: true, passwordCode: true } }) {
   const note = h('div', { class: 'form-note' });
-  let method = window.PublicKeyCredential ? 'passkey' : 'password';
-  const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', name: 'password', 'aria-label': 'Password' });
-  const secretRow = h('label', { hidden: method !== 'password' }, h('span', { class: 'label' }, 'Password'), secret);
-  const submit = h('button', { class: 'btn primary end', type: 'submit' }, method === 'passkey' ? submitLabel : 'Continue');
-  const options = choices([
+  const passkeys = on.passkeys && !!window.PublicKeyCredential;
+  let method = passkeys && kept.method !== 'password' || !on.passwordCode ? 'passkey' : 'password';
+  const secret = newPassword();
+  secret.value = kept.password || '';
+  secret.addEventListener('input', () => { kept.password = secret.value; });
+  const secretRow = passwordRow(secret);
+  const submit = h('button', { class: 'btn primary end', type: 'submit' });
+  const show = () => {
+    kept.method = method;
+    secretRow.hidden = secret.disabled = method !== 'password';
+    secret.required = !secret.disabled;
+    submit.textContent = method === 'passkey' ? submitLabel : 'Continue';
+  };
+  show();
+  const options = on.passkeys && on.passwordCode && choices([
     { title: 'A passkey', badge: 'Recommended', sub: 'Fingerprint, face or security key. Needed to empty the Trash.' },
     { title: 'Password + 6-digit code', sub: 'You’ll add an authenticator app next.' },
-  ], method === 'passkey' ? 0 : 1, (i) => {
-    method = i === 0 ? 'passkey' : 'password';
-    secretRow.hidden = method !== 'password';
-    secret.required = method === 'password';
-    submit.textContent = method === 'passkey' ? submitLabel : 'Continue';
-    if (onMethod) onMethod(method);
-  });
-  secret.required = method === 'password';
+  ], method === 'passkey' ? 0 : 1, (i) => { method = i === 0 ? 'passkey' : 'password'; show(); });
   const form = h('form', { class: 'entry-form' },
     withFields,
     h('div', { class: 'entry-group' }, h('h3', null, 'Secure it with'), options, secretRow),
@@ -79,7 +100,7 @@ function methodForm({ submitLabel, back, onSubmit, withFields, onMethod }) {
     busy(submit, async () => {
       note.replaceChildren();
       try {
-        await onSubmit(method, secret.value);
+        await onSubmit(method, secret.value, note);
       } catch (err) {
         note.append(alertBox(err.message));
       }
@@ -89,9 +110,10 @@ function methodForm({ submitLabel, back, onSubmit, withFields, onMethod }) {
 }
 
 // The enrolment reply holds either passkey options or an authenticator secret; this runs the matching step.
-function enrol(root, reply, { n, done }) {
+function enrol(root, reply, { n, done, other, email }) {
   clear(root);
   const note = h('div', { class: 'form-note' });
+  const another = other && h('button', { type: 'button', class: 'btn ghost', onclick: other }, 'Choose another way');
   if (reply.passkey) {
     const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
     const go = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Create passkey');
@@ -107,11 +129,16 @@ function enrol(root, reply, { n, done }) {
     }));
     root.append(n ? stepper(n) : [], h('p', { class: 'eyebrow' }, 'Your passkey'), h('h1', { class: 'entry-title' }, 'Create your passkey'),
       h('p', { class: 'lede' }, 'Your device will ask for your fingerprint, face or screen lock. Archive never sees it.'),
-      h('div', { class: 'entry-form' }, h('div', { class: 'entry-group' }, h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name)), note, go));
+      h('div', { class: 'entry-form' }, h('div', { class: 'entry-group' }, h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name)), note, go, another && h('div', { class: 'actions' }, another)));
     return;
   }
   const { secret, uri } = reply.totp;
-  const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code' });
+  const code = h('input', { class: 'field code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code' });
+  // Codes are often copied with a space in the middle; a maxlength would cut the last digit off.
+  code.addEventListener('input', () => {
+    const digits = code.value.replace(/\D/g, '').slice(0, 6);
+    if (digits !== code.value) code.value = digits;
+  });
   const submit = h('button', { class: 'btn primary end', type: 'submit' }, 'Confirm');
   const form = h('form', { class: 'entry-form' },
     h('div', { class: 'entry-group' },
@@ -120,15 +147,15 @@ function enrol(root, reply, { n, done }) {
       qrBox(uri),
       h('code', { class: 'setup-key mono' }, secret.match(/.{1,4}/g).join(' ')),
       h('a', { class: 'btn small', href: uri }, 'Open in authenticator app')),
-    h('div', { class: 'entry-group' }, h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code)),
+    h('div', { class: 'entry-group' }, email && username(email), h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code)),
     note,
-    h('div', { class: 'actions' }, submit));
+    h('div', { class: 'actions' }, another, submit));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     busy(submit, async () => {
       note.replaceChildren();
       try {
-        await api.post('/api/totp/confirm', { code: code.value.trim() });
+        await api.post('/api/totp/confirm', { code: code.value });
         await done();
       } catch (err) {
         code.setAttribute('aria-invalid', 'true');
@@ -140,18 +167,65 @@ function enrol(root, reply, { n, done }) {
   code.focus();
 }
 
+// For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
+async function secureIt(root, ctx, { n, done }) {
+  let on;
+  try {
+    const next = await api.get('/api/login/next');
+    on = { passkeys: next.passkeys, passwordCode: next.password_code };
+  } catch { /* offer both and let the server refuse */ }
+  const { email } = ctx.me().user;
+  const kept = {};
+  const draw = () => {
+    clear(root);
+    const form = methodForm({
+      submitLabel: 'Create passkey',
+      withFields: username(email),
+      kept,
+      on,
+      async onSubmit(method, password) {
+        let reply;
+        try {
+          if (method === 'passkey') reply = { passkey: await api.post('/api/passkeys/begin') };
+          else {
+            await api.put('/api/password', { password });
+            reply = { totp: await api.post('/api/totp/begin') };
+          }
+        } catch (e) {
+          if (e.status !== 403) throw e;
+          throw new Error('It’s been too long since you opened your link. Ask an admin for a recovery link; the first admin runs the recover command on the server.');
+        }
+        enrol(root, reply, { n, done, other: draw, email });
+      },
+    });
+    root.append(n ? stepper(n) : [], h('p', { class: 'eyebrow' }, 'One more thing'), h('h1', { class: 'entry-title' }, 'Set up how you sign in'),
+      h('p', { class: 'lede' }, `Your account (${email}) is ready, but you can’t sign in to it again yet.`), form);
+  };
+  draw();
+}
+
+// An address that will not last: passkeys made for it stop working when it changes.
+function temporary(address) {
+  try {
+    const { hostname } = new URL(address);
+    return hostname === 'localhost' || hostname.startsWith('[') || /^[\d.]+$/.test(hostname);
+  } catch { return false; }
+}
+
 /* ---------- first-run setup ---------- */
 
 async function setup(root, token, ctx) {
   let info;
   try {
-    info = await api.get('/api/setup/' + encodeURIComponent(token));
+    // No token: someone signed in who has no way to sign in again, perhaps in the middle of setup.
+    info = token ? await api.get('/api/setup/' + encodeURIComponent(token)) : { valid: false };
   } catch (e) {
     return notice(root, 'This link isn’t working', e.message);
   }
-  if (!info.valid) return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.');
-
   const view = (render) => { clear(root); render(); };
+
+  // What was typed on the way, for going back and forth.
+  const kept = { name: '', email: '', address: window.location.origin };
 
   const intro = () => view(() => root.append(stepper(1), h('p', { class: 'eyebrow' }, 'First-run setup'), h('h1', { class: 'entry-title' }, 'Set up Archive'),
     h('p', { class: 'lede' }, 'This one-time link creates the first admin. It works once' + (info.expires_at ? `, and expires ${fmtExpiry(info.expires_at)}.` : '.')),
@@ -159,32 +233,40 @@ async function setup(root, token, ctx) {
       h('div', { class: 'entry-group' }, h('h3', null, 'You’ll choose'), h('p', { class: 't2 cl' }, 'Who you are and how you sign in · how everyone signs in · which AI reads and files documents')),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary end', onclick: admin }, 'Start')))));
 
+  const afterSignIn = async () => { await ctx.refreshMe(); mode(); };
+
   const admin = () => view(() => {
-    const name = h('input', { class: 'field', name: 'name', autocomplete: 'name', required: true, 'aria-label': 'Name' });
-    const email = h('input', { class: 'field', name: 'email', type: 'email', autocomplete: 'email', required: true, 'aria-label': 'Email' });
-    // Browsers drop the sign-in cookies on plain http away from localhost, so setup cannot finish there.
-    const { protocol, hostname, origin } = window.location;
-    const insecure = protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname);
-    const passkeys = !!window.PublicKeyCredential;
-    const address = h('input', { class: 'field', name: 'public_url', type: 'url', autocomplete: 'url', required: passkeys, value: insecure ? '' : origin, 'aria-label': 'Public address', spellcheck: 'false' });
-    const httpNote = h('p', { class: 'hint', hidden: !insecure }, 'Setup needs HTTPS or localhost. Open this page at http://localhost:8080 through an ssh tunnel (ssh -L 8080:localhost:8080 <host>) or a published port, or put Archive behind HTTPS.');
+    const field = (key, attrs) => {
+      const el = h('input', { class: 'field', value: kept[key], ...attrs });
+      el.addEventListener('input', () => { kept[key] = el.value; });
+      return el;
+    };
+    const name = field('name', { name: 'name', autocomplete: 'name', required: true, 'aria-label': 'Name' });
+    const email = field('email', { name: 'email', type: 'email', autocomplete: 'username', required: true, 'aria-label': 'Email' });
+    const address = field('address', { name: 'public_url', type: 'url', autocomplete: 'url', required: true, 'aria-label': 'Public address', spellcheck: 'false' });
+    // The address that was asked about and accepted.
+    let accepted = '';
     const form = methodForm({
-      onMethod(method) {
-        address.required = method === 'passkey';
-        if (!address.value && !insecure) address.value = origin;
-      },
       submitLabel: 'Create passkey',
+      kept,
       back: h('button', { type: 'button', class: 'btn ghost', onclick: intro }, 'Back'),
       withFields: h('div', { class: 'entry-group' },
         h('label', null, h('span', { class: 'label' }, 'Name'), name),
         h('label', null, h('span', { class: 'label' }, 'Email'), email),
         h('label', null, h('span', { class: 'label' }, 'Public address'), address),
-        h('p', { class: 'hint' }, 'The address people use to reach Archive. Passkeys and the Claude connector need it.'),
-        httpNote),
-      async onSubmit(method, password) {
-        const body = { token, name: name.value.trim(), email: email.value.trim(), method, public_url: address.value.trim() };
+        h('p', { class: 'hint' }, 'The address everyone will type to reach Archive, also used by Claude. Passkeys are tied to it: change it later and they stop working.')),
+      async onSubmit(method, password, note) {
+        const url = address.value.trim();
+        if (temporary(url) && accepted !== url) {
+          const go = h('button', { type: 'button', class: 'btn', onclick: () => { accepted = url; form.requestSubmit(); } }, 'Use it anyway');
+          note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
+            h('p', null, `${url} looks temporary. If Archive will live at another address, enter that one: a passkey made now would not work there.`),
+            h('div', { class: 'row-flex' }, go, h('button', { type: 'button', class: 'btn ghost', onclick: () => { note.replaceChildren(); address.focus(); } }, 'Change it'))));
+          go.focus();
+          return;
+        }
+        const body = { token, name: name.value.trim(), email: email.value.trim(), method, public_url: url };
         if (method === 'password') body.password = password;
-        if (!body.public_url) delete body.public_url;
         let reply;
         try {
           reply = await api.post('/api/setup', body);
@@ -196,7 +278,11 @@ async function setup(root, token, ctx) {
           ctx.navigate(ctx.me() ? '#/settings/signin' : '#/login');
           return;
         }
-        enrol(root, reply, { n: 2, done: async () => { await ctx.refreshMe(); mode(); } });
+        // Reloading from here on comes back to this step.
+        reached.set('mode');
+        // The link is spent, so a failed read must not keep the person from the next step.
+        await ctx.refreshMe().catch(() => {});
+        enrol(root, reply, { n: 2, done: afterSignIn, email: body.email, other: () => secureIt(root, ctx, { n: 2, done: afterSignIn }) });
       },
     });
     root.append(stepper(2), h('p', { class: 'eyebrow' }, 'Step 2 of 5'), h('h1', { class: 'entry-title' }, 'Create the admin'), form);
@@ -204,6 +290,7 @@ async function setup(root, token, ctx) {
   });
 
   const mode = async () => {
+    reached.set('mode');
     let current;
     try {
       current = await api.get('/api/settings/signin');
@@ -212,21 +299,28 @@ async function setup(root, token, ctx) {
     }
     view(() => {
       let pick = current.mode === 'sso' ? 1 : 0;
-      const team = h('input', { class: 'field compact', value: current.gateway.team_name, 'aria-label': 'Team name' });
-      const aud = h('textarea', { class: 'field mono', rows: '2', 'aria-label': 'Audience codes' }, (current.gateway.audiences || []).join('\n'));
+      const input = (value, label, attrs) => h('input', { class: 'field', value, 'aria-label': label, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', ...attrs });
+      const row = (label, field, hint) => h('div', { class: 'field-row' }, h('label', null, h('span', { class: 'label' }, label), field), h('p', { class: 'hint' }, hint));
+      const saved = current.gateway.audiences || [];
+      const team = input(current.gateway.team_name, 'Team domain', { placeholder: 'yourteam.cloudflareaccess.com' });
+      const web = input(saved[0] || '', 'Web app AUD tag', { class: 'field mono' });
+      const mcp = input(saved[1] || '', 'Claude (/mcp) AUD tag (optional)', { class: 'field mono' });
       const gateway = h('div', { class: 'entry-group', hidden: pick !== 1 },
-        h('label', null, h('span', { class: 'label' }, 'Team name'), team),
-        h('label', null, h('span', { class: 'label' }, 'Audience codes, one per line'), aud));
+        row('Team domain', team, 'In Cloudflare Zero Trust, under Settings. Enter it in full, ending in .cloudflareaccess.com.'),
+        row('Web app AUD tag', web, 'In Zero Trust, under Access, Applications: open Archive’s application and copy its AUD tag.'),
+        row('Claude (/mcp) AUD tag (optional)', mcp, 'The same, from the application for /mcp, if you made one for Claude.'),
+        h('a', { class: 'btn small ghost self-start', href: 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md', target: '_blank', rel: 'noreferrer' }, 'Setup guide'));
       const note = h('div', { class: 'form-note' });
       const next = h('button', { type: 'button', class: 'btn primary end' }, 'Continue');
       const options = choices([
         { title: 'Archive’s own sign-in', sub: 'Each person uses a passkey, or a password with a code. Best for a home server.' },
-        { title: 'Single sign-on through a gateway', sub: 'If a gateway already sits in front of Archive. You’ll need its team name and audience code.' },
+        { title: 'Single sign-on through a gateway', sub: 'If a gateway already sits in front of Archive. You’ll need its team domain and audience tag.' },
       ], pick, (i) => { pick = i; gateway.hidden = i !== 1; });
       next.addEventListener('click', () => busy(next, async () => {
         note.replaceChildren();
         const want = pick === 1 ? 'sso' : 'own';
-        const audiences = aud.value.split('\n').map((s) => s.trim()).filter(Boolean);
+        const [first, second] = [web.value.trim(), mcp.value.trim()];
+        const audiences = second ? [first, second] : [first].filter(Boolean);
         try {
           if (want !== current.mode || (want === 'sso' && (team.value.trim() !== current.gateway.team_name || audiences.join() !== (current.gateway.audiences || []).join()))) {
             await api.put('/api/settings/signin', { ...current, mode: want, gateway: { team_name: team.value.trim(), audiences } });
@@ -252,15 +346,24 @@ async function setup(root, token, ctx) {
       const embed = provider === 'openai' ? pick('embed') : null;
       if (!read || !classify) return;
       const step = (m) => ({ provider, model: m.id });
-      await api.put('/api/settings/ai', { read: step(read), classify: step(classify), embed: embed ? step(embed) : { provider: '', model: '' } });
+      const none = { provider: '', model: '' };
+      const { read: now, classify: then, embed: meaning } = await api.get('/api/settings/ai');
+      // A second key adds search by meaning and leaves who reads and files as it was.
+      if (now.model && then.model) {
+        if (embed && !meaning.model) await api.put('/api/settings/ai', { read: now, classify: then, embed: step(embed) });
+        return;
+      }
+      await api.put('/api/settings/ai', { read: step(read), classify: step(classify), embed: embed ? step(embed) : none });
     } catch { /* choose them in Settings */ }
   };
 
   const ai = async () => {
-    let current;
+    reached.set('ai');
     try {
-      current = await api.get('/api/settings/ai');
+      await api.get('/api/settings/ai', { ask: false });
     } catch (e) {
+      // Sign-in has just moved to a gateway that this page did not come through.
+      if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run the recover command on the server.', []));
       return view(() => notice(root, 'Couldn’t load the AI settings', e.message));
     }
     view(() => {
@@ -268,6 +371,11 @@ async function setup(root, token, ctx) {
       const key = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', 'aria-label': 'API key', spellcheck: 'false' });
       const status = h('p', { class: 'note hint', role: 'status' });
       const hint = h('p', { class: 'hint' }, 'Anthropic reads scans and files documents. Without an OpenAI key, search matches keywords only; add one in Settings to search by meaning.');
+      const save = h('button', { type: 'button', class: 'btn primary end' }, 'Save and test');
+      let tested = false;
+      // What was tested is no longer what is typed or picked.
+      const retest = () => { tested = false; save.textContent = 'Save and test'; status.replaceChildren(); };
+      key.addEventListener('input', retest);
       const seg = h('div', { class: 'seg start', role: 'group', 'aria-label': 'Provider' },
         [['anthropic', 'Anthropic'], ['openai', 'OpenAI']].map(([v, label]) => h('button', {
           type: 'button', 'aria-pressed': String(v === provider),
@@ -275,24 +383,31 @@ async function setup(root, token, ctx) {
             provider = v;
             seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
             key.placeholder = v === 'anthropic' ? 'sk-ant-…' : 'sk-…';
+            retest();
             hint.textContent = v === 'anthropic' ? 'Anthropic reads scans and files documents. Without an OpenAI key, search matches keywords only; add one in Settings to search by meaning.' : 'OpenAI can read, file and power search by meaning.';
           },
         }, label)));
-      const save = h('button', { type: 'button', class: 'btn primary end' }, 'Save and test');
-      let tested = false;
+      const say = (ok, message) => status.replaceChildren(h('span', { class: ['status', !ok && 'err'] }, h('span', { class: ['dot', ok ? 'ok' : 'bad'] }), h('span', null, message)));
       save.addEventListener('click', () => busy(save, async () => {
         if (tested) return done();
         status.replaceChildren();
-        if (!key.value.trim()) { status.append(h('span', { class: 'status err' }, h('span', { class: 'dot bad' }), h('span', null, 'Paste a key first, or skip for now.'))); return; }
+        if (!key.value.trim()) return say(false, 'Paste a key first, or skip for now.');
+        const picked = provider;
         try {
-          await api.put('/api/settings/ai', { [provider + '_key']: key.value.trim() });
+          await api.put('/api/settings/ai', { [picked + '_key']: key.value.trim() });
+          const r = await api.post('/api/settings/ai/test', { provider: picked });
+          if (!r.ok) {
+            // A key that does not work must not stay saved; it stays in the field to be put right.
+            await api.put('/api/settings/ai', { [picked + '_key']: null });
+            return say(false, r.message || 'The key didn’t work.');
+          }
+          await chooseSteps(picked);
           key.value = '';
-          const r = await api.post('/api/settings/ai/test', { provider });
-          if (r.ok && !current.read.model) await chooseSteps(provider);
-          status.append(h('span', { class: ['status', !r.ok && 'err'] }, h('span', { class: ['dot', r.ok ? 'ok' : 'bad'] }), h('span', null, r.message || (r.ok ? 'The key works.' : 'The key didn’t work.'))));
-          if (r.ok) { tested = true; save.textContent = 'Continue'; }
+          say(true, r.message || 'The key works.');
+          tested = true;
+          save.textContent = 'Continue';
         } catch (e) {
-          status.append(h('span', { class: 'status err' }, h('span', { class: 'dot bad' }), h('span', null, e.message)));
+          say(false, e.message);
         }
       }));
       root.append(stepper(4), h('p', { class: 'eyebrow' }, 'Step 4 of 5'), h('h1', { class: 'entry-title' }, 'Connect an AI provider'),
@@ -304,19 +419,52 @@ async function setup(root, token, ctx) {
     });
   };
 
-  const done = () => view(() => root.append(stepper(5), h('p', { class: 'eyebrow' }, 'Done'), h('h1', { class: 'entry-title' }, 'Archive is ready'),
-    h('p', { class: 'lede' }, 'Next, add documents. You can invite the rest of the household from Settings → Users and groups.'),
-    h('div', { class: 'entry-form' },
-      h('div', { class: 'entry-group' },
-        h('div', { class: 'row-flex' }, icon('upload', 's'), h('span', null, 'Upload or photograph documents')),
-        h('div', { class: 'row-flex' }, icon('mail', 's'), h('span', null, 'Forward email to the inbox address in Settings → Email inbox')),
-        h('div', { class: 'row-flex' }, icon('plug', 's'), h('span', null, 'Connect Claude from Settings → Claude connector'))),
-      h('div', { class: 'actions' }, h('a', { class: 'btn primary end', href: '#/library' }, 'Open the library')))));
+  // What is left to do, each with its link.
+  const done = async () => {
+    reached.set('done');
+    let ready = false;
+    try {
+      const a = await api.get('/api/settings/ai');
+      ready = !!a.read.model && !!a[a.read.provider + '_key']?.set;
+    } catch { /* listed as still to do */ }
+    const todo = [
+      !ready && ['sparkle', 'Add an AI key, so that documents get read and filed', '#/settings/ai'],
+      ['upload', 'Upload or photograph your first document', '#/library'],
+      ['mail', 'Set up the email inbox, to forward documents to', '#/settings/email'],
+      ['plug', 'Connect Claude', '#/settings/claude'],
+      ['users', 'Invite the rest of the household', '#/settings/users'],
+    ].filter(Boolean);
+    view(() => root.append(stepper(5), h('p', { class: 'eyebrow' }, 'Done'), h('h1', { class: 'entry-title' }, 'Archive is ready'),
+      h('p', { class: 'lede' }, 'Here is what’s left to do, now or later.'),
+      h('div', { class: 'entry-form' },
+        h('ul', { class: 'entry-group todo' }, todo.map(([name, text, href]) => h('li', null, h('a', { href }, icon(name, 's'), h('span', null, text))))),
+        h('div', { class: 'actions' }, h('a', { class: 'btn primary end', href: '#/library' }, 'Open the library')))));
+  };
 
-  intro();
+  if (info.valid) {
+    reached.set('');
+    return intro();
+  }
+  const me = ctx.me();
+  const isAdmin = me && ctx.can('manage_settings');
+  if (me?.needs_method) return secureIt(root, ctx, isAdmin && reached.get() ? { n: 2, done: afterSignIn } : { done: () => toLibrary(ctx) });
+  const step = isAdmin && { mode, ai, done }[reached.get()];
+  if (step) return step();
+  return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.', me && openLibrary());
 }
 
 /* ---------- invite ---------- */
+
+const openLibrary = () => h('a', { class: 'btn primary', href: '#/library' }, 'Open the library');
+
+const toLibrary = async (ctx) => { await ctx.refreshMe(); ctx.navigate('#/library'); };
+
+// A link that is someone else's: signing out stays on its address, which then draws it again.
+function signOutFirst(root, title, text) {
+  const leave = h('button', { type: 'button', class: 'btn primary' }, 'Sign out');
+  leave.addEventListener('click', () => busy(leave, () => signOut(location.hash)));
+  notice(root, title, text, leave);
+}
 
 async function invite(root, token, ctx) {
   let info;
@@ -325,16 +473,26 @@ async function invite(root, token, ctx) {
   } catch (e) {
     return notice(root, 'This invite isn’t working', e.message);
   }
-  if (!info.valid) return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.');
+  const me = ctx.me();
+  if (!info.valid) {
+    if (me?.needs_method) return secureIt(root, ctx, { done: () => toLibrary(ctx) });
+    return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.', me && openLibrary());
+  }
+  if (me && me.user.email.toLowerCase() !== (info.email || '').toLowerCase()) {
+    return signOutFirst(root, `This invite is for ${info.email}`, `You’re signed in as ${me.user.email}. Sign out first, then open the link again to set up ${info.email}’s sign-in.`);
+  }
   const first = (info.name || '').split(/\s+/)[0];
+  const done = () => toLibrary(ctx);
   const form = methodForm({
     submitLabel: 'Create passkey',
     back: h('a', { class: 'btn ghost', href: '#/login' }, 'Sign in instead'),
+    withFields: info.email && username(info.email),
     async onSubmit(method, password) {
       const body = { method };
       if (method === 'password') body.password = password;
       const reply = await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, body);
-      enrol(root, reply, { done: async () => { await ctx.refreshMe(); ctx.navigate('#/library'); } });
+      await ctx.refreshMe().catch(() => {});
+      enrol(root, reply, { done, email: info.email, other: () => secureIt(root, ctx, { done }) });
     },
   });
   root.append(h('p', { class: 'eyebrow' }, 'You’re invited'), h('h1', { class: 'entry-title' }, first ? `Welcome, ${first}` : 'Welcome'),
@@ -353,15 +511,12 @@ async function passkeyLink(root, link, ctx) {
     // Reloading mid-way: the link is spent but its session is still signed in, so offer the choices again.
     const live = e.status === 404 && ctx.me() && ctx.me().recovery;
     if (!live) {
-      if (e.status === 404) return notice(root, 'This link is invalid or has expired', 'Recovery links work once. Ask an admin for a new one.');
+      if (e.status === 404) return notice(root, 'This link is invalid or has expired', 'A recovery link works once. Ask an admin to make you a new one (Settings → Users and groups → your name → Recovery link).');
       return notice(root, 'This link isn’t working', e.message);
     }
   }
   if (info && info.signed_in_as_other) {
-    const leave = h('button', { type: 'button', class: 'btn primary' }, 'Sign out');
-    // Staying on the link's address draws this page again, signed out.
-    leave.addEventListener('click', () => busy(leave, () => signOut(location.hash)));
-    return notice(root, `This link is for ${info.name}`, `You’re signed in as someone else. Sign out first, then open the link again to set up ${info.name}’s sign-in.`, leave);
+    return signOutFirst(root, `This link is for ${info.name}`, `You’re signed in as someone else. Sign out first, then open the link again to set up ${info.name}’s sign-in.`);
   }
   let allowed;
   try {
@@ -396,26 +551,74 @@ async function passkeyLink(root, link, ctx) {
   const goCode = h('button', { type: 'button', class: [allowed.passkeys ? 'btn' : 'btn primary', 'large wide'] }, 'Set up a new authenticator code');
   goCode.addEventListener('click', () => busy(goCode, async () => {
     note.replaceChildren();
+    await newCode(note);
+  }));
+  const newCode = async (at) => {
     try {
       await start();
       const reply = await api.post('/api/totp/begin?link=' + encodeURIComponent(link));
-      enrol(root, { totp: reply }, { done: finished });
+      enrol(root, { totp: reply }, { done: finished, email: ctx.me()?.user.email });
     } catch (e) {
-      note.append(alertBox(e.message));
+      at.append(alertBox(e.message));
     }
-  }));
+  };
+
+  // The password is one half of signing in with it; the other is the code, which may have been lost too.
+  const saved = (connections) => {
+    clear(root);
+    const after = h('div', { class: 'form-note' });
+    const keep = h('button', { type: 'button', class: 'btn primary large wide', onclick: (e) => busy(e.currentTarget, finished) }, 'I still have my code');
+    const code = h('button', { type: 'button', class: 'btn large wide', onclick: (e) => busy(e.currentTarget, async () => { after.replaceChildren(); await newCode(after); }) }, 'Set up a new authenticator code');
+    root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Password saved'),
+      h('p', { class: 'lede' }, 'You’ll sign in with it and the 6-digit code from your authenticator app. Other browsers were signed out.'),
+      h('div', { class: 'entry-form' },
+        connections > 0 && h('p', { class: 'hint' }, 'Claude stays connected: a new password doesn’t disconnect it. An admin can, in Settings → Claude connector.'),
+        after, keep, code));
+    keep.focus();
+  };
+
+  const password = () => {
+    clear(root);
+    const secret = newPassword();
+    secret.required = true;
+    const after = h('div', { class: 'form-note' });
+    const submit = h('button', { type: 'submit', class: 'btn primary end' }, 'Save password');
+    const form = h('form', { class: 'entry-form' },
+      h('div', { class: 'entry-group' }, username(ctx.me()?.user.email || ''), passwordRow(secret)),
+      after,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { clear(root); passkeyLink(root, link, ctx); } }, 'Back'), submit));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(submit, async () => {
+        after.replaceChildren();
+        try {
+          await start();
+          const r = await api.put('/api/password?link=' + encodeURIComponent(link), { password: secret.value });
+          await ctx.refreshMe();
+          if (ctx.me()?.needs_method) await newCode(after);
+          else saved(r?.claude_connections || 0);
+        } catch (err) {
+          after.append(alertBox(err.message));
+        }
+      });
+    });
+    root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Set a new password'), form);
+    secret.focus();
+  };
+  const goPassword = allowed.passwordCode && h('button', { type: 'button', class: 'btn large wide', onclick: password }, 'Set a new password');
+
   root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Get back in'),
     h('p', { class: 'lede' }, 'Choose how you’ll sign in from now on. This link works once.'),
     h('div', { class: 'entry-form' },
       allowed.passkeys && h('div', { class: 'entry-group' },
         h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name),
         h('p', { class: 't2 cl' }, 'Your device will ask for your fingerprint, face or screen lock. Archive never sees it.')),
-      note, allowed.passkeys && goPasskey, allowed.passkeys && allowed.passwordCode && h('div', { class: 'or' }, 'or'), allowed.passwordCode && goCode));
+      note, allowed.passkeys && goPasskey, allowed.passkeys && allowed.passwordCode && h('div', { class: 'or' }, 'or'), goPassword, allowed.passwordCode && goCode));
 }
 
 /* ---------- recovery link ---------- */
 
-// A recovery session may only fix sign-in, so the person lands on the sign-in settings.
+// A recovery session may only fix sign-in, so the person lands where that is done.
 async function recover(root, token, ctx) {
   try {
     await api.post('/api/recovery/' + encodeURIComponent(token));
@@ -426,14 +629,33 @@ async function recover(root, token, ctx) {
   }
   await ctx.refreshMe();
   ctx.toast('Signed in with a recovery link. Fix your sign-in below.', { kind: 'ok' });
-  ctx.navigate('#/settings/signin');
+  // Behind a gateway it is the gateway that needs fixing; otherwise the person's own passkey or code.
+  ctx.navigate(ctx.me()?.mode === 'sso' ? '#/settings/signin' : '#/settings/account');
+}
+
+// Over plain http away from localhost the browser drops the sign-in cookies, so a link opened there
+// would be used up for nothing.
+function needsHttps(root, mine) {
+  const { hostname, port, hash } = window.location;
+  notice(root, 'Open Archive over HTTPS', 'Browsers won’t keep you signed in over plain http, and passkeys need https. Your link has not been used.',
+    h('div', { class: 'entry-group' }, mine
+      ? [h('p', { class: 't2 cl' }, 'Put Archive behind HTTPS and open that address. To set up before that, run this on your own computer:'),
+        h('code', { class: 'setup-key mono' }, `ssh -L 8080:localhost:${port || 80} you@${hostname}`),
+        h('p', { class: 't2 cl' }, 'then open'),
+        h('code', { class: 'setup-key mono' }, `http://localhost:8080/${hash}`)]
+      : h('p', { class: 't2 cl' }, 'Ask whoever sent you this link for the address that starts with https://.')));
 }
 
 export async function render(root, params, ctx) {
   await loadStyles('setup');
+  if (!window.isSecureContext && (params.recovery || params.link || params.token || params.step)) {
+    // Setup and recovery links come from the server itself, so whoever holds one can reach the machine.
+    return needsHttps(root, !!(params.recovery || params.step));
+  }
   if (params.recovery) return recover(root, params.recovery, ctx);
   if (params.link) return passkeyLink(root, params.link, ctx);
   const token = params.token || params.step;
+  if (!token && ctx.me()?.needs_method) return setup(root, '', ctx);
   if (!token) return notice(root, 'Open your setup link', 'Archive writes a one-time setup link to its log the first time it starts. Open that link here.');
   if (params.token) return invite(root, token, ctx);
   return setup(root, token, ctx);

@@ -5,3 +5,10 @@
 .seg.start { align-self: flex-start; }
 .setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
 textarea.field.mono { min-height: 64px; }
+.field-row { display: flex; flex-direction: column; gap: var(--space-6); }
+.field-row[hidden] { display: none; }
+.self-start { align-self: flex-start; }
+.address-ask { display: grid; gap: var(--space-12); }
+.todo { list-style: none; gap: var(--space-4); }
+.todo a { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-touch); }
+.todo svg { flex: none; }

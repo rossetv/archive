@@ -28,6 +28,9 @@ function nextParam() {
 
 // Goes where sign-in was asked from: the ?next= page, else the page that was open, else the library.
 async function onward(ctx) {
+  const me = ctx.me();
+  // Signed in but with no way back in: finishing that comes before anywhere else.
+  if (me?.needs_method && !me.recovery) return ctx.navigate('#/setup');
   const wanted = session.get('archive-next');
   session.drop('archive-next');
   if (wanted) {

@@ -1,8 +1,9 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 const { totp } = require('./support/totp');
+const { startStandin } = require('./support/standin');
 
-test.use({ standinFlags: ['-empty'], user: null });
+test.use({ standinFlags: ['-empty'], ownStandin: true, user: null });
 
 test('the setup link creates the first admin through the code step', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
@@ -14,6 +15,8 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await noSidewaysScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
+  // The stand-in's own address is localhost, which will not last.
+  await page.getByRole('button', { name: 'Use it anyway' }).click();
 
   const key = await page.locator('.setup-key').innerText();
   await page.getByLabel('Code', { exact: true }).fill(totp(key));
@@ -24,4 +27,147 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
   await page.getByRole('link', { name: 'Open the library' }).click();
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+});
+
+// Start to the code step with a password, as far as the first admin's account.
+async function createAdmin(page, standin) {
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Use it anyway' }).click();
+  await expect(page.locator('.setup-key')).toBeVisible();
+}
+
+async function confirmCode(page, spaced) {
+  const code = totp(await page.locator('.setup-key').innerText());
+  await page.getByLabel('Code', { exact: true }).fill(spaced ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+}
+
+test('reloading in the middle of setup comes back to the same step', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Set up how you sign in' })).toBeVisible();
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  // A code pasted with a space in it.
+  await confirmCode(page, true);
+  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Step 4 of 5')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Step 4 of 5')).toBeVisible();
+});
+
+test('going back keeps what was typed, and a temporary address is asked about first', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Alex');
+  await expect(page.getByLabel('Email')).toHaveValue('alex@example.com');
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Change it' }).click();
+  await expect(page.getByLabel('Public address')).toBeFocused();
+  await expect(page.locator('.setup-key')).toHaveCount(0);
+});
+
+test('a refused AI key is not kept, and the last step lists what is left', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  const stored = () => page.evaluate(() => fetch('/api/settings/ai').then((r) => r.json()).then((a) => [a.anthropic_key.set, a.openai_key.set]));
+  const key = page.getByLabel('API key');
+  await key.fill('bad-key');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByRole('status')).not.toBeEmpty();
+  await expect.poll(stored).toEqual([false, false]);
+  await key.fill('made-up-key');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+  // Another provider has not been tested.
+  await page.getByRole('button', { name: 'OpenAI' }).click();
+  await expect(page.getByRole('button', { name: 'Save and test' })).toBeVisible();
+  await expect(page.getByRole('status')).toBeEmpty();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+
+  await expect(page.getByRole('link', { name: 'Add an AI key' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /email inbox/ })).toHaveAttribute('href', '#/settings/email');
+  await expect(page.getByRole('link', { name: 'Connect Claude' })).toHaveAttribute('href', '#/settings/claude');
+  await expect(page.getByRole('link', { name: /Invite/ })).toHaveAttribute('href', '#/settings/users');
+});
+
+test('on plain http from another machine the link is left unused and the way there is shown', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { get: () => false }));
+  await page.goto(standin.info.setup_link);
+  await expect(page.getByRole('heading', { name: 'Open Archive over HTTPS' })).toBeVisible();
+  await expect(page.getByText(/^ssh -L 8080:localhost:/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start' })).toHaveCount(0);
+});
+
+// An Archive that has people in it already, where the rest of the file starts from an empty one.
+const seeded = test.extend({
+  standin: async ({}, use) => {
+    const standin = await startStandin(['-docs', '0']);
+    await use(standin);
+    await standin.stop();
+  },
+});
+
+seeded.describe('links for someone who has an account already', () => {
+  seeded('an invite opened by someone else says so first', async ({ page, standin, context, expectError }) => {
+    expectError(401, '/api/me');
+    await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    const { url } = await standin.control('/link', { kind: 'invite', email: 'robin.new@example.com' });
+    await page.goto(url);
+    await expect(page.getByRole('heading', { name: 'This invite is for robin.new@example.com' })).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: /^Welcome/ })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  seeded('a recovery link lets the person set a new password', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    const { url } = await standin.control('/link', { kind: 'passkey', user: 'sam' });
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Set a new password' }).click();
+    await page.getByLabel('Password', { exact: true }).fill('a new made-up passphrase');
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect(page.getByRole('heading', { name: 'Password saved' })).toBeVisible();
+    await page.getByRole('button', { name: 'I still have my code' }).click();
+    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  });
+
+  seeded('the recover command’s link lands on the account, where passkeys are', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    const { url } = await standin.control('/link', { kind: 'recovery' });
+    await page.goto(url);
+    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  });
+});
+
+test('sign-in leads someone with no way to sign in again back to the unfinished step', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await page.goto(`${standin.url}/#/login`);
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await confirmCode(page);
+  await expect(page.getByText('Step 3 of 5')).toBeVisible();
 });

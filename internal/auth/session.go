@@ -135,6 +135,13 @@ func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 	return x, err
 }
 
+type unprompted struct{}
+
+// Unprompted marks a request no person asked for, which leaves a session's expiry as it is.
+func Unprompted(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unprompted{}, true)
+}
+
 // LookupSession finds a live session by its plain token and slides a normal
 // session's expiry forward, writing at most once a minute.
 func (s *Service) LookupSession(ctx context.Context, plain string) (Session, error) {
@@ -156,7 +163,7 @@ func (s *Service) LookupSession(ctx context.Context, plain string) (Session, err
 			return Session{}, ErrNoSession
 		}
 	}
-	if x.Kind == KindNormal && now.Unix()-x.LastSeen >= int64(touchEvery/time.Second) {
+	if x.Kind == KindNormal && ctx.Value(unprompted{}) == nil && now.Unix()-x.LastSeen >= int64(touchEvery/time.Second) {
 		// Slide by the session's own length, capped at the current setting so a shortened one bites.
 		cur, err := s.SessionLifetime(ctx, x.Kind)
 		if err != nil {

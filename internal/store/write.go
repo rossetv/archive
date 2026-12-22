@@ -492,10 +492,14 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		}
 	}
 	// Naming the collection a waiting document is already in is a choice too.
-	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting && e.canSeeCollection(d.collection)) {
-		if !e.canSeeCollection(*r.Collection) {
-			return false, invalid("unknown collection")
-		}
+	// One the caller may not see reads as 0, so 0 sent back leaves it where it is.
+	if r.Collection != nil && *r.Collection == 0 && !e.canSeeCollection(d.collection) {
+		r.Collection = nil
+	}
+	if r.Collection != nil && !e.canSeeCollection(*r.Collection) {
+		return false, invalid("unknown collection")
+	}
+	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting) {
 		nv, err := e.resolve("collections", api.SetRef{ID: *r.Collection})
 		if err != nil {
 			return false, err

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 // waiting makes document 1 need a look, with text on its only page.
@@ -66,5 +69,18 @@ func TestAFileWithNoTextCanBeAcceptedOnceNoJobIsLeft(t *testing.T) {
 	doc, err := s.Confirm(context.Background(), boss, 1)
 	if err != nil || doc.Status != "ready" {
 		t.Fatalf("with no job left: %q, %v", doc.Status, err)
+	}
+}
+
+func TestSendingBackAnUnnamedCollectionLeavesTheDocumentWhereItIs(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, "UPDATE documents SET owner_id = 1, collection_id = 2 WHERE id = 1")
+	p := authz.Principal{UserID: 1, Collections: []int64{1}, Perms: authz.View | authz.Edit}
+	unnamed := int64(0)
+	if _, err := s.Edit(context.Background(), p, 1, api.PatchRequest{Title: str("Winter bill"), Collection: &unnamed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := one[string](t, s, "SELECT title || '/' || collection_id FROM documents WHERE id = 1"); got != "Winter bill/2" {
+		t.Errorf("got %s", got)
 	}
 }

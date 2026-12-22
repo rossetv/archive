@@ -113,3 +113,16 @@ func TestABulkChangeOrAClearedValueLeavesTheDoubt(t *testing.T) {
 		})
 	}
 }
+
+func TestAScanTheAIRefusedToReadCannotBeAccepted(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "DELETE FROM pages WHERE document_id = 1")
+	exec(t, s, "UPDATE documents SET ai_blocked = 1 WHERE id = 1")
+	_, err := s.Confirm(context.Background(), boss, 1)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "read it again") {
+		t.Fatalf("confirm: %v", err)
+	}
+	if n := one[int](t, s, "SELECT ai_blocked FROM documents WHERE id = 1"); n != 1 {
+		t.Error("saving the AI settings would no longer read it")
+	}
+}

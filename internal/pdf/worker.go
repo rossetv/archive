@@ -240,7 +240,18 @@ func broke(err error) bool {
 // do loads the file for one request only: a document keeps what it has drawn
 // in pdfium's memory until it is unloaded.
 func (w *worker) do(q request) (a answer, err error) {
-	doc, err := w.load(q.Path)
+	f, err := os.Open(q.Path)
+	if err != nil {
+		return a, err
+	}
+	defer func() { _ = f.Close() }()
+	src := &source{File: f}
+	defer func() {
+		if src.err != nil && !errors.Is(err, ErrFailed) {
+			err = fmt.Errorf("pdf: read the file: %w", src.err)
+		}
+	}()
+	doc, err := w.load(src)
 	if err != nil {
 		return a, err
 	}
@@ -267,7 +278,10 @@ func (w *worker) do(q request) (a answer, err error) {
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)
 	default:
-		a, err = w.draw(q.Op, pg)
+		// pdfium is sound, so a page it will not draw never will be.
+		if a, err = w.draw(q.Op, pg); err != nil && !broke(err) {
+			err = fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
 	}
 	if err = check(err); w.mem.short && !errors.Is(err, ErrFailed) {
 		err = fmt.Errorf("%w: the page needs more memory than there is", ErrFailed)
@@ -275,8 +289,30 @@ func (w *worker) do(q request) (a answer, err error) {
 	return a, err
 }
 
-func (w *worker) load(path string) (references.FPDF_DOCUMENT, error) {
-	d, err := w.inst.OpenDocument(&requests.OpenDocument{FilePath: &path})
+// source is a PDF's file. pdfium takes a part it cannot read for a broken file,
+// or leaves it out, so source remembers a read that failed.
+type source struct {
+	*os.File
+	err error
+}
+
+func (s *source) Read(p []byte) (int, error) {
+	n, err := s.File.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		s.err = err
+	}
+	return n, err
+}
+
+func (w *worker) load(src *source) (references.FPDF_DOCUMENT, error) {
+	info, err := src.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Size() == 0 {
+		return "", ErrInvalid
+	}
+	d, err := w.inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: info.Size()})
 	if err != nil {
 		if errors.Is(err, pdferrors.ErrPassword) || errors.Is(err, pdferrors.ErrSecurity) {
 			return "", ErrEncrypted
@@ -403,7 +439,7 @@ func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
 		return a, fmt.Errorf("pdf: page size: %w", err)
 	}
 	if points.Width <= 0 || points.Height <= 0 {
-		return a, fmt.Errorf("%w: the page has no size", ErrInvalid)
+		return a, errors.New("the page has no size")
 	}
 	width, height, tall := drawSize(op, points.Width, points.Height)
 	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height,

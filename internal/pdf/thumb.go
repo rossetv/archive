@@ -3,7 +3,6 @@ package pdf
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 
@@ -69,9 +68,5 @@ func pageThumbnail(ctx context.Context, engine Opener, path string) ([]byte, err
 	}
 	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
 	a, err := doc.use(ctx, opThumb, 1)
-	// The engine is sound, so a page it will not draw never will be.
-	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrFailed) {
-		err = fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
 	return a.image(), err
 }

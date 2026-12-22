@@ -78,7 +78,7 @@ export function onSwipe(el, go) {
 
 export function turn(n) {
   if (!st?.doc) return;
-  const page = Math.min(Math.max(n, 1), st.doc.pages);
+  const page = Math.min(Math.max(n, 1), Math.max(1, st.doc.pages));
   if (page === st.page) return;
   st.page = page;
   keepPage();

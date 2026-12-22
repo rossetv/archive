@@ -18,66 +18,134 @@ import (
 // fieldTrash is the history field of a bulk move to the Trash.
 const fieldTrash = "trash"
 
-// undoRow reverses one history entry and returns its document. It refuses an
-// entry already undone, one a later live change to the same field replaced,
-// and one whose value can no longer be restored.
+// logged is one entry of a document's history.
+type logged struct {
+	id, at      int64
+	field, who  string
+	old, new    sql.NullString
+	undone, uid sql.NullInt64
+	via         bool
+	gone        bool // the collection it would return to no longer exists
+}
+
+// docLog is a document's history, newest first, with what Undo asks of the
+// document.
+type docLog struct {
+	trashed sql.NullInt64
+	entries []logged
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
+	var d docLog
+	if err := q.QueryRowContext(ctx, "SELECT trashed_at FROM documents WHERE id = ?", doc).Scan(&d.trashed); err != nil {
+		return d, err
+	}
+	rs, err := q.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
+		h.user_id, COALESCE(NULLIF(u.name, ''), u.email, ''),
+		h.field = 'collection' AND h.old IS NOT NULL AND NOT EXISTS (SELECT 1 FROM collections c
+			WHERE c.id = CASE WHEN json_valid(h.old) THEN json_extract(h.old, '$.id') END)
+		FROM history h LEFT JOIN users u ON u.id = h.user_id
+		WHERE h.document_id = ? AND h.field <> ? ORDER BY h.at DESC, h.id DESC`, doc, fieldSettled)
+	if err != nil {
+		return d, err
+	}
+	defer func() { _ = rs.Close() }()
+	for rs.Next() {
+		var h logged
+		if err := rs.Scan(&h.id, &h.at, &h.field, &h.old, &h.new, &h.via, &h.undone, &h.uid, &h.who, &h.gone); err != nil {
+			return d, err
+		}
+		d.entries = append(d.entries, h)
+	}
+	return d, rs.Err()
+}
+
+// refuse is why p may not undo h now, or nil. Undo and the history's can_undo
+// both go by it, so that what is offered is what is accepted.
+func (d docLog) refuse(p authz.Principal, h logged) error {
+	trash := h.field == fieldTrash
+	// The Trash entry wants the document in the Trash, every other one out of it.
+	if d.trashed.Valid != trash {
+		return ErrNotFound
+	}
+	perm := authz.Edit
+	if trash {
+		perm = authz.Restore
+	}
+	_, known := specs[h.field]
+	// A confirmation kept without what the document was waiting for stays.
+	if !trash && !known && h.field != "tags" && (h.field != "confirmed" || !h.old.Valid) {
+		return invalid("this entry cannot be undone")
+	}
+	if !p.Has(perm) {
+		return ErrForbidden
+	}
+	if h.undone.Valid {
+		return invalid("already undone")
+	}
+	// A trashing before the latest one has nothing left to take back.
+	if trash && h.at < d.trashed.Int64 || slices.ContainsFunc(d.entries, func(o logged) bool {
+		return o.field == h.field && o.id > h.id && !o.undone.Valid
+	}) {
+		return invalid("a later change replaced this one")
+	}
+	if h.field == "collection" && h.old.Valid {
+		var to nameRef
+		if err := json.Unmarshal([]byte(h.old.String), &to); err != nil {
+			return invalid("bad history entry")
+		}
+		if to.ID == 0 || !p.AllCollections && !slices.Contains(p.Collections, to.ID) {
+			return invalid("unknown collection")
+		}
+		if h.gone {
+			return invalid("unknown value")
+		}
+	}
+	return nil
+}
+
+// undoRow reverses one history entry and returns its document.
 func (e *editor) undoRow(hid int64) (int64, error) {
 	var (
-		doc, at     int64
-		field       string
-		oldV, newV  sql.NullString
-		undone      sql.NullInt64
-		which, perm = authz.Live, authz.Edit
+		doc   int64
+		field string
 	)
-	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, at, field, old, new, undone_at FROM history WHERE id = ?", hid).
-		Scan(&doc, &at, &field, &oldV, &newV, &undone)
+	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field FROM history WHERE id = ?", hid).Scan(&doc, &field)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, err
 	}
+	which := authz.Live
 	if field == fieldTrash {
-		which, perm = authz.InTrash, authz.Restore
+		which = authz.InTrash
 	}
 	// Scope comes first: an entry of a document out of scope answers like a missing one.
 	d, err := e.load(doc, which)
 	if err != nil {
 		return 0, err
 	}
-	_, known := specs[field]
-	// A confirmation kept without what the document was waiting for stays.
-	if field != fieldTrash && !known && field != "tags" && (field != "confirmed" || !oldV.Valid) {
-		return 0, invalid("this entry cannot be undone")
-	}
-	if !e.p.Has(perm) {
-		return 0, ErrForbidden
-	}
-	if undone.Valid {
-		return 0, invalid("already undone")
-	}
-	// A trashing before the latest one has nothing left to take back.
-	if field == fieldTrash {
-		var trashed int64
-		if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at FROM documents WHERE id = ?", doc).Scan(&trashed); err != nil {
-			return 0, err
-		}
-		if at < trashed {
-			return 0, invalid("a later change replaced this one")
-		}
-	}
-	var later int
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = ? AND id > ? AND undone_at IS NULL`,
-		doc, field, hid).Scan(&later); err != nil {
+	log, err := readLog(e.ctx, e.tx, doc)
+	if err != nil {
 		return 0, err
 	}
-	if later > 0 {
-		return 0, invalid("a later change replaced this one")
+	i := slices.IndexFunc(log.entries, func(h logged) bool { return h.id == hid })
+	if i < 0 {
+		return 0, invalid("this entry cannot be undone")
 	}
-	if field == "confirmed" {
-		err = e.unconfirm(d, hid, oldV.String)
+	if err := log.refuse(e.p, log.entries[i]); err != nil {
+		return 0, err
+	}
+	if old := log.entries[i].old; field == "confirmed" {
+		err = e.unconfirm(d, hid, old.String)
 	} else {
-		err = e.revert(d, hid, field, oldV)
+		err = e.revert(d, hid, field, old)
 	}
 	if err != nil {
 		return 0, err
@@ -270,9 +338,6 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				return invalid("bad history entry")
 			}
 			if field == "collection" {
-				if t.ID == 0 || !e.canSeeCollection(t.ID) {
-					return invalid("unknown collection")
-				}
 				r, err := e.resolve("collections", api.SetRef{ID: t.ID})
 				if err != nil {
 					return err

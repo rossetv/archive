@@ -272,3 +272,54 @@ func TestUndoingAnAcceptanceWithNoJobLeftPromisesNoRetry(t *testing.T) {
 		})
 	}
 }
+
+// canUndo is what the history offers p on document id's newest entry of field.
+func canUndo(t *testing.T, s *Store, p authz.Principal, id int64, field string) (int64, bool) {
+	t.Helper()
+	doc, err := s.Get(context.Background(), p, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range doc.History {
+		if h.Field == field {
+			return h.ID, h.CanUndo
+		}
+	}
+	t.Fatalf("no %s entry", field)
+	return 0, false
+}
+
+func TestUndoIsOfferedOnlyForACollectionThatCanBeReturnedTo(t *testing.T) {
+	everything := authz.Principal{UserID: 1, Perms: authz.View | authz.Edit, AllCollections: true}
+	for name, old := range map[string]string{
+		"renamed since": `{"id":0,"name":"Old name"}`,
+		"deleted since": `{"id":77,"name":"Gone"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			exec(t, s, `INSERT INTO history (document_id, at, user_id, field, old, new)
+				VALUES (1, 50, 1, 'collection', '`+old+`', '{"id":1,"name":"Household"}')`)
+			id, can := canUndo(t, s, everything, 1, "collection")
+			if _, err := s.Undo(context.Background(), everything, id); can || !errors.Is(err, ErrInvalid) {
+				t.Errorf("can_undo %v, Undo = %v", can, err)
+			}
+		})
+	}
+}
+
+func TestUndoIsOfferedOnlyToThoseItWouldBeAcceptedFrom(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, `INSERT INTO history (document_id, at, user_id, field, new) VALUES (8, 1000, 1, 'trash', '"trashed"')`)
+	editor := authz.Principal{UserID: 1, Collections: []int64{1}, Perms: authz.View | authz.Edit | authz.Trash}
+	if _, can := canUndo(t, s, editor, 8, "trash"); can {
+		t.Error("offered to someone who may not restore")
+	}
+	editor.Perms |= authz.Restore
+	if _, can := canUndo(t, s, editor, 8, "trash"); !can {
+		t.Error("not offered to someone who may")
+	}
+	exec(t, s, "UPDATE documents SET trashed_at = 1000 WHERE id = 1")
+	if _, can := canUndo(t, s, editor, 1, "sender"); can {
+		t.Error("offered on a document in the Trash")
+	}
+}

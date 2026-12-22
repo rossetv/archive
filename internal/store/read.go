@@ -489,47 +489,25 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {
-	rs, err := s.db.R.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
-		h.user_id, COALESCE(NULLIF(u.name, ''), u.email, '')
-		FROM history h LEFT JOIN users u ON u.id = h.user_id
-		WHERE h.document_id = ? AND h.field <> 'settled' ORDER BY h.at DESC, h.id DESC`, id)
+	log, err := readLog(ctx, s.db.R, id)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rs.Close() }()
 	out := []api.HistoryEntry{}
-	replaced := map[string]bool{}
-	for rs.Next() {
-		var (
-			e      api.HistoryEntry
-			at     int64
-			field  string
-			oldV   sql.NullString
-			newV   sql.NullString
-			undone sql.NullInt64
-			uid    sql.NullInt64
-			via    bool
-		)
-		if err := rs.Scan(&e.ID, &at, &field, &oldV, &newV, &via, &undone, &uid, &e.Who); err != nil {
-			return nil, err
-		}
-		e.Kind = "edit"
-		if field == "created" || field == "reread" || field == "reclassify" {
-			e.Kind = field
+	for _, h := range log.entries {
+		e := api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
+			CanUndo: log.refuse(p, h) == nil}
+		if h.field == "created" || h.field == "reread" || h.field == "reclassify" {
+			e.Kind = h.field
 		} else {
-			e.Field = field
+			e.Field = h.field
 		}
-		if !uid.Valid && !via {
+		if !h.uid.Valid && !h.via {
 			e.Who = "Archive"
 		}
-		e.What, e.ByClaude, e.At, e.Undone = describe(e.Kind, field, oldV, newV), via, stamp(at), undone.Valid
-		// Entries run newest first: a live later change to the field blocks undoing this one.
-		if e.Kind == "edit" && !e.Undone {
-			e.CanUndo = p.Has(authz.Edit) && !replaced[field] && field != "confirmed"
-			replaced[field] = true
-		}
-		hideCollections(p, field, oldV, newV, &e)
+		e.What = describe(e.Kind, h.field, h.old, h.new)
+		hideCollections(p, h.field, h.old, h.new, &e)
 		out = append(out, e)
 	}
-	return out, rs.Err()
+	return out, nil
 }

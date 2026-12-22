@@ -337,7 +337,8 @@ func (e *editor) again(table string, t nameRef) (nameRef, error) {
 	return e.upsert(table, t.Name)
 }
 
-// Undo reverses one edit from a document's history and returns the document.
+// Undo reverses one edit from a document's history and returns the document, or
+// the zero response when the caller can no longer see it.
 func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (api.DocumentResponse, error) {
 	if !p.Has(authz.View) {
 		return api.DocumentResponse{}, ErrNotFound
@@ -351,5 +352,10 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 		return api.DocumentResponse{}, err
 	}
 	s.wake()
-	return s.Get(ctx, p, doc)
+	out, err := s.Get(ctx, p, doc)
+	// The undo may have hidden the document from its caller; it has still applied.
+	if errors.Is(err, ErrNotFound) {
+		return api.DocumentResponse{}, nil
+	}
+	return out, err
 }

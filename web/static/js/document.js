@@ -272,7 +272,11 @@ async function noDate() {
 async function undo(entry) {
   setPill('saving');
   try {
-    st.doc = await st.ctx.api.post(`/api/history/${entry.id}/undo`);
+    const doc = await st.ctx.api.post(`/api/history/${entry.id}/undo`);
+    st.ctx.refreshMe();
+    // No document back: the undo applied and it is no longer ours to see.
+    if (!doc) { st.ctx.toast('Undone'); st.ctx.navigate('#/library'); return; }
+    st.doc = doc;
     draw();
     setPill('saved');
   } catch (e) { fail(e); }

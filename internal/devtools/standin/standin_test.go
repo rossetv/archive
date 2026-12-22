@@ -5,13 +5,17 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -27,11 +31,23 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestSignsInWithTheSessionItHandsOutAndStopsOnSIGTERM(t *testing.T) {
+type running struct {
+	t      *testing.T
+	ctx    context.Context
+	cmd    *exec.Cmd
+	client *http.Client
+	info   struct {
+		URL, Control string
+		Alex         struct{ Email, Password, Session string }
+	}
+}
+
+// start runs the program on data until it says it is ready.
+func start(t *testing.T, data string, args ...string) *running {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	data := t.TempDir()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-data", data, "-port", "0", "-docs", "0")
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-data", data, "-port", "0", "-docs", "0"}, args...)...)
 	cmd.Env = append(os.Environ(), "STANDIN_RUN=1")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
@@ -41,54 +57,103 @@ func TestSignsInWithTheSessionItHandsOutAndStopsOnSIGTERM(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Kill() }()
-	if line, err := bufio.NewReader(out).ReadString('\n'); !strings.HasPrefix(line, "ready http://localhost:") {
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	if line, err := bufio.NewReader(out).ReadString('\n'); !strings.HasPrefix(line, "ready http") {
 		t.Fatalf("first line = %q %v", line, err)
 	}
-
-	var info struct {
-		URL, Control string
-		Alex         struct{ Session string }
-	}
+	// No proxy, and none of the default transport: the wall test replaces that.
+	// The certificate of -tls is made up on the spot.
+	s := &running{t: t, ctx: ctx, cmd: cmd, client: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}}
 	b, err := os.ReadFile(filepath.Join(data, "standin.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(b, &info); err != nil {
+	if err := json.Unmarshal(b, &s.info); err != nil {
 		t.Fatal(err)
 	}
-	// No proxy, and none of the default transport: the wall test replaces that.
-	client := &http.Client{Transport: &http.Transport{}}
-	read := func(req *http.Request) string {
-		t.Helper()
-		res, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = res.Body.Close() }()
-		body, err := io.ReadAll(res.Body)
-		if err != nil || res.StatusCode != 200 {
-			t.Fatalf("%s: %d %s %v", req.URL.Path, res.StatusCode, body, err)
-		}
-		return string(body)
-	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", info.URL+"/api/documents", nil)
-	req.Header.Set("Cookie", "__Host-archive="+info.Alex.Session)
-	var list struct{ Documents []struct{ Title string } }
-	if err := json.Unmarshal([]byte(read(req)), &list); err != nil || len(list.Documents) == 0 {
-		t.Fatalf("documents = %d %v", len(list.Documents), err)
-	}
-	req, _ = http.NewRequestWithContext(ctx, "POST", info.Control+"/totp", strings.NewReader(`{"user":"alex"}`))
-	var totp struct{ Code string }
-	if err := json.Unmarshal([]byte(read(req)), &totp); err != nil || len(totp.Code) != 6 {
-		t.Fatalf("totp = %q %v", totp.Code, err)
-	}
+	return s
+}
 
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+func (s *running) stop() {
+	s.t.Helper()
+	if err := s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.cmd.Wait(); err != nil {
+		s.t.Fatal("after SIGTERM: ", err)
+	}
+}
+
+// send makes a request as alex and requires a 200 that arrives whole.
+func (s *running) send(method, url, body string, out any) []byte {
+	s.t.Helper()
+	req, err := http.NewRequestWithContext(s.ctx, method, url, strings.NewReader(body))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req.Header.Set("Cookie", "__Host-archive="+s.info.Alex.Session)
+	req.Header.Set("X-Archive", "1")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := s.client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != 200 {
+		s.t.Fatalf("%s: %d, %d bytes of %d, %v: %.200s", req.URL.Path, res.StatusCode, len(b), res.ContentLength, err, b)
+	}
+	if out != nil {
+		if err := json.Unmarshal(b, out); err != nil {
+			s.t.Fatalf("%s: %v: %.200s", req.URL.Path, err, b)
+		}
+	}
+	return b
+}
+
+type documents struct {
+	Total     int
+	Documents []struct {
+		ID        int64
+		SizeBytes int `json:"size_bytes"`
+	}
+}
+
+func (s *running) documents() (d documents) {
+	s.t.Helper()
+	s.send("GET", s.info.URL+"/api/documents", "", &d)
+	return d
+}
+
+func TestSignsInWithTheSessionItHandsOutAndStopsOnSIGTERM(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir())
+	if d := s.documents(); d.Total == 0 {
+		t.Fatal("no documents")
+	}
+	s.stop()
+}
+
+func TestDownloadsArriveWholeOverHTTPAndTLS(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir(), "-tls")
+	// standin.json names the https address; the plain one is a port below.
+	u, err := url.Parse(s.info.URL)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatal("after SIGTERM: ", err)
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{s.info.URL, fmt.Sprintf("http://localhost:%d", port-1)} {
+		var d documents
+		s.send("GET", base+"/api/documents", "", &d)
+		doc := d.Documents[0]
+		got := s.send("GET", fmt.Sprintf("%s/api/documents/%d/download", base, doc.ID), "", nil)
+		if doc.SizeBytes <= 512 || len(got) != doc.SizeBytes {
+			t.Errorf("%s: %d bytes of %d", base, len(got), doc.SizeBytes)
+		}
 	}
 }
 

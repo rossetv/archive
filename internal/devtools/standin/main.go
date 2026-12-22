@@ -42,6 +42,18 @@ const (
 	mailLogin = "bot"
 )
 
+// plain hides the TCP connection behind net.Conn, so files are copied out: the
+// macOS sandbox breaks sendfile, which cuts the answer after 512 bytes.
+type plain struct{ net.Listener }
+
+func (p plain) Accept() (net.Conn, error) {
+	c, err := p.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return struct{ net.Conn }{c}, nil
+}
+
 // stderr stays the terminal once the log goes to a file.
 var stderr = os.Stderr
 
@@ -180,11 +192,11 @@ func run(o options) {
 	}
 
 	srv := &http.Server{Handler: a.Handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
+	go func() { _ = srv.Serve(plain{ln}) }()
 	if o.tls {
 		tl := httptest.NewUnstartedServer(a.Handler)
 		_ = tl.Listener.Close()
-		tl.Listener = tlsLn
+		tl.Listener = plain{tlsLn}
 		tl.StartTLS()
 		defer tl.Close()
 	}

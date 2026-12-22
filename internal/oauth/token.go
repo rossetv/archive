@@ -57,6 +57,7 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 	f := r.PostForm
 	var clientID, challenge, redirect, resource string
 	var userID, expires int64
+	var origin auth.Origin
 	family, _ := auth.NewToken()
 	now := s.now().Unix()
 	var resp map[string]any
@@ -70,9 +71,9 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_codes WHERE expires_at <= ?`, now); err != nil {
 			return err
 		}
-		err := tx.QueryRowContext(ctx, `SELECT client_id, user_id, challenge, redirect_uri, resource, expires_at
+		err := tx.QueryRowContext(ctx, `SELECT client_id, user_id, challenge, redirect_uri, resource, expires_at, origin
 			FROM oauth_codes WHERE code_hash = ?`, hash(f.Get("code"))).
-			Scan(&clientID, &userID, &challenge, &redirect, &resource, &expires)
+			Scan(&clientID, &userID, &challenge, &redirect, &resource, &expires, &origin)
 		if errors.Is(err, sql.ErrNoRows) {
 			grantErr = errGrant
 			return nil
@@ -98,7 +99,7 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 			grantErr = errGrant // the code stays burnt
 			return nil
 		}
-		resp, err = s.issueIn(ctx, tx, family, clientID, userID, resource, 0)
+		resp, err = s.issueIn(ctx, tx, family, clientID, userID, resource, origin, 0)
 		return err
 	})
 	if err != nil {
@@ -125,9 +126,10 @@ func (s *Server) refreshOnce(r *http.Request) (map[string]any, error) {
 	var id, userID, expires int64
 	var clientID, family, resource string
 	var revoked sql.NullInt64
-	err := s.DB.R.QueryRowContext(ctx, `SELECT id, client_id, user_id, family_id, resource, expires_at, revoked_at
+	var origin auth.Origin
+	err := s.DB.R.QueryRowContext(ctx, `SELECT id, client_id, user_id, family_id, resource, expires_at, revoked_at, origin
 		FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'`, hash(f.Get("refresh_token"))).
-		Scan(&id, &clientID, &userID, &family, &resource, &expires, &revoked)
+		Scan(&id, &clientID, &userID, &family, &resource, &expires, &revoked, &origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errGrant
 	}
@@ -167,9 +169,9 @@ func (s *Server) refreshOnce(r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	if graceful {
-		return s.issue(r, family, clientID, userID, resource, 0)
+		return s.issue(r, family, clientID, userID, resource, origin, 0)
 	}
-	return s.issue(r, family, clientID, userID, resource, id)
+	return s.issue(r, family, clientID, userID, resource, origin, id)
 }
 
 const liveFamily = `SELECT EXISTS (SELECT 1 FROM oauth_tokens WHERE family_id = ? AND kind = 'refresh'
@@ -178,7 +180,7 @@ const liveFamily = `SELECT EXISTS (SELECT 1 FROM oauth_tokens WHERE family_id = 
 // issue makes an access and a refresh token in family. When old is not zero it
 // is retired in the same transaction, and fails the exchange if another call
 // retired it first; when it is zero the family must still be live there.
-func (s *Server) issue(r *http.Request, family, clientID string, userID int64, resource string, old int64) (map[string]any, error) {
+func (s *Server) issue(r *http.Request, family, clientID string, userID int64, resource string, origin auth.Origin, old int64) (map[string]any, error) {
 	ctx := r.Context()
 	var resp map[string]any
 	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
@@ -191,13 +193,13 @@ func (s *Server) issue(r *http.Request, family, clientID string, userID int64, r
 				return errGrant
 			}
 		}
-		resp, err = s.issueIn(ctx, tx, family, clientID, userID, resource, old)
+		resp, err = s.issueIn(ctx, tx, family, clientID, userID, resource, origin, old)
 		return err
 	})
 	return resp, err
 }
 
-func (s *Server) issueIn(ctx context.Context, tx *sql.Tx, family, clientID string, userID int64, resource string, old int64) (map[string]any, error) {
+func (s *Server) issueIn(ctx context.Context, tx *sql.Tx, family, clientID string, userID int64, resource string, origin auth.Origin, old int64) (map[string]any, error) {
 	now := s.now()
 	access, ah := auth.NewToken()
 	refresh, rh := auth.NewToken()
@@ -222,8 +224,8 @@ func (s *Server) issueIn(ctx context.Context, tx *sql.Tx, family, clientID strin
 		{"access", ah, now.Add(limits.OAuthAccessTTL)},
 		{"refresh", rh, now.Add(limits.OAuthRefreshIdle)},
 	} {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (kind, token_hash, family_id, client_id, user_id, resource, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, t.kind, t.h, family, clientID, userID, resource, t.exp.Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (kind, token_hash, family_id, client_id, user_id, resource, expires_at, origin)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, t.kind, t.h, family, clientID, userID, resource, t.exp.Unix(), origin); err != nil {
 			return nil, err
 		}
 	}

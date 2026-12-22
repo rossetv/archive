@@ -94,7 +94,7 @@ func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID})
+	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID, "kept": n == 0})
 	JSON(w, http.StatusOK, api.AcceptHeldResponse{DocumentsFiled: n})
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/collections"
 )
 
-// fieldTrash is the history field of a bulk move to the Trash.
+// fieldTrash is the history field of a move to the Trash.
 const fieldTrash = "trash"
 
 // logged is one entry of a document's history.
@@ -152,6 +152,9 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	which := authz.Live
 	if field == fieldTrash {
 		which = authz.InTrash
+		if !canSeeTrash(e.p) {
+			return 0, ErrNotFound
+		}
 	}
 	// Scope comes first: an entry of a document out of scope answers like a missing one.
 	d, err := e.load(doc, which)

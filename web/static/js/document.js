@@ -60,12 +60,12 @@ async function mayLeave(mine) {
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.
-const typed = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].some((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
+const unsent = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].filter((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
   // Not once signed out, when nothing can be saved, nor once the page has been emptied for someone else.
-  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;
+  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || unsent().length)) return;
   e.preventDefault();
   e.returnValue = '';
 }
@@ -106,9 +106,13 @@ function poll() {
 }
 
 function missing(problem) {
+  // What was typed and not saved goes with the page, so the person's own words are said back.
+  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
+    .filter(Boolean);
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),
+    lost.length > 0 && h('p', { role: 'alert' }, `What you typed was not saved: ${lost.map((text) => `“${text}”`).join(', ')}`),
     h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#/library' }, 'Back to Library')))));
   clear(st.ctx.barHost);
 }

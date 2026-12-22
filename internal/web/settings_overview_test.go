@@ -12,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -77,7 +78,7 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 
 func TestOverviewCardsHaveRealContent(t *testing.T) {
 	e := newSettingsEnv(t)
-	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000}}
+	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: time.Now().Unix()}}
 	var h api.HealthResponse
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
 		t.Fatal(err)
@@ -103,25 +104,6 @@ func TestConnectorAddressWaitsForAPublicAddress(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &k); err != nil || k.URL != "https://archive.example.com/mcp" {
 		t.Fatalf("connector = %+v (%v)", k, err)
-	}
-}
-
-func TestClaudeRecentListsWhoClaudeActedForLately(t *testing.T) {
-	e := newSettingsEnv(t)
-	s := &settingsAPI{e.deps}
-	add := func(user, at int64, viaClaude int) {
-		t.Helper()
-		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field, new) VALUES (?, ?, ?, ?, 'type', '"Bill"')`, e.f.AlexDoc, at, user, viaClaude); err != nil {
-			t.Fatal(err)
-		}
-	}
-	now := time.Now().Unix()
-	add(e.f.Alex, now-60, 1)
-	add(e.f.Sam, now-60, 0)
-	add(e.f.Sam, now-90*24*3600, 1)
-	got, err := s.claudeRecent(t.Context())
-	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
-		t.Fatalf("recent = %+v (%v)", got, err)
 	}
 }
 
@@ -264,5 +246,53 @@ func TestOverviewSaysNoZeros(t *testing.T) {
 		if p.Key != "users" && zero.MatchString(p.Summary) {
 			t.Errorf("%s card says %q", p.Key, p.Summary)
 		}
+	}
+}
+
+func TestTheOverviewTellsOfFilesNoDocumentKnows(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.deps.Maintenance = fakeMaintenance{ran: true, res: maintenance.Result{Unknown: 12}}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	told := func() string {
+		t.Helper()
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range h.Todo {
+			if x.Key == "unknown_files" {
+				return x.Text
+			}
+		}
+		return ""
+	}
+	if got := told(); got != "" {
+		t.Errorf("someone who cannot see every collection is told: %q", got)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 1`, everyPerm); err != nil {
+		t.Fatal(err)
+	}
+	if got := told(); !strings.HasPrefix(got, "12 stored files ") {
+		t.Errorf("told %q", got)
+	}
+}
+
+func TestTheCountOfUnknownFilesIsOnlyForFullAccessAndAFailedCleanUpIsSaid(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.deps.Maintenance = fakeMaintenance{ran: true, res: maintenance.Result{Unknown: 12, Steps: []maintenance.Step{
+		{Name: "orphans", Detail: "moved 0 files to orphans, left 12 that no document knows", Error: "permission denied"},
+	}}}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	if page := e.ok(t, 200, "GET", "/api/settings/maintenance", ""); strings.Contains(page, "no document knows") || !strings.Contains(page, "moved 0 files") {
+		t.Errorf("without full access: %s", page)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 1`, everyPerm); err != nil {
+		t.Fatal(err)
+	}
+	if page := e.ok(t, 200, "GET", "/api/settings/maintenance", ""); !strings.Contains(page, "12 that no document knows") {
+		t.Errorf("with full access: %s", page)
+	}
+	if page := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(page, `"key":"clean_up"`) {
+		t.Errorf("the overview does not say the clean-up failed: %s", page)
 	}
 }

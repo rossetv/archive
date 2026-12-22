@@ -2,46 +2,89 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
-import { picture, onSwipe } from './reader.js';
-import { url } from './state.js';
+import { picture, onSwipe, pageAddress, keepShape } from './reader.js';
+import { sharpen, widthOf } from '../common.js';
+import { st } from './state.js';
 
 const STEP = 1.5;
+const LINE = 40;
+// A window too low to read a whole page in, such as a phone's on its side.
+// Asked anew each time: WebKit brings a kept query up to date only after telling of the resize.
+const low = () => matchMedia('(orientation: landscape) and (height < 500px)').matches;
 const span = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
 
-// onClose is told the page that was being read.
-export function openViewer({ page, pages, onClose }) {
-  const base = url('/pages/');
+// onClose is told the page that was being read. shown is the picture on the document page, if it has one.
+export function openViewer({ page, pages, shown, onClose }) {
   let n = page;
+  // Height over width of the last page seen, which one not yet seen most likely shares.
+  let shape = shown?.naturalHeight / shown?.naturalWidth || 0;
   let zoom = 1;
   let img = null;
   const box = h('div', { class: 'viewer-page' });
   const stage = h('div', { class: 'viewer-stage', tabindex: '0' }, box);
   const count = h('span', { class: 'count', role: 'status' });
   const tool = (label, content, fn) => h('button', { type: 'button', class: 'tool', 'aria-label': label, onclick: fn }, content);
+  // A button switched off drops the focus, and the keys with it.
+  const enable = (button, on) => {
+    if (!on && document.activeElement === button) stage.focus({ preventScroll: true });
+    button.disabled = !on;
+  };
   const prev = tool('Previous page', icon('chevron-left'), () => go(n - 1));
   const next = tool('Next page', icon('chevron-right'), () => go(n + 1));
-  const out = tool('Zoom out', '−', () => zoomTo(zoom / STEP));
-  const inn = tool('Zoom in', icon('plus'), () => zoomTo(zoom * STEP));
+  const out = tool('Zoom out', '−', () => step(1 / STEP));
+  const inn = tool('Zoom in', icon('plus'), () => step(STEP));
   const content = h('div', { class: 'viewer' }, stage, h('div', { class: 'viewer-bar glass solid' },
     pages > 1 && [prev, count, next], out, inn, tool('Close', icon('close'), () => view.close())));
-  const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', fit); onClose(n); } });
+  const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', resized); onClose(n); } });
   view.panel.classList.add('viewer-panel');
 
-  // The width at which the whole page is on screen. A receipt would be a thin strip there, so it is
-  // shown by a comfortable reading width and scrolled.
-  const whole = () => (2 * img.naturalHeight > 5 * img.naturalWidth
-    ? Math.min(stage.clientWidth, img.naturalWidth, 640)
-    : Math.min(stage.clientWidth, stage.clientHeight * img.naturalWidth / img.naturalHeight));
+  // The width at which the whole page is on screen. A receipt would be a thin strip there, and so would
+  // any page in a low window: those are shown by a comfortable reading width and scrolled.
+  const widest = (ratio, own) => {
+    if (2 * ratio > 5) return Math.min(stage.clientWidth, own, 640);
+    return Math.min(stage.clientWidth, low() ? 700 : ratio ? stage.clientHeight / ratio : Infinity);
+  };
+  const whole = () => widest(img.naturalHeight / img.naturalWidth, img.naturalWidth);
   const most = () => Math.max(4, 2 * stage.clientWidth / whole());
+
+  // How far out it goes: in a low window, where it opens wider than that, to the whole page.
+  const least = () => (low() ? Math.min(1, stage.clientHeight * img.naturalWidth / img.naturalHeight / whole()) : 1);
+  // The zoom on screen. The one chosen is kept, so that a screen turned and turned back shows the same.
+  const zoomed = () => (img ? Math.max(zoom, least()) : zoom);
 
   function fit() {
     if (!img?.isConnected) return;
-    img.style.width = whole() * zoom + 'px';
-    out.disabled = zoom <= 1;
-    inn.disabled = zoom >= most();
-    stage.classList.toggle('zoomed', zoom > 1);
-    sharpen();
+    img.style.width = whole() * zoomed() + 'px';
+    enable(out, zoomed() > least());
+    enable(inn, zoomed() < most());
+    stage.classList.toggle('scrolls', stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth);
+    // Zoomed, the sharpest there is, so that a pinch does not fetch each step on its way.
+    sharpen(img, img.clientWidth, fit, zoomed() > 1 ? 2400 : undefined);
+  }
+
+  function step(by) {
+    if (!img?.isConnected) return;
+    const from = zoomed();
+    const to = from * by;
+    // The size the page opens at is a stop on the way.
+    zoomTo((from - 1) * (to - 1) < 0 || Math.abs(to - 1) < 0.01 ? 1 : to);
+  }
+
+  // How far into the picture the stage's top left corner is, as fractions, which a turned screen keeps.
+  let place = [0, 0];
+  stage.addEventListener('scroll', () => {
+    // A screen with the whole page on it has no place of its own to remember.
+    if (img && (stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth)) {
+      place = [stage.scrollLeft / img.offsetWidth, stage.scrollTop / img.offsetHeight];
+    }
+  });
+  function resized() {
+    const [x, y] = place;
+    fit();
+    if (!img?.isConnected) return;
+    stage.scrollLeft = x * img.offsetWidth;
+    stage.scrollTop = y * img.offsetHeight;
   }
 
   // Zooms about a point of the screen, so that what is under it stays there.
@@ -52,21 +95,11 @@ export function openViewer({ page, pages, onClose }) {
     const was = img.getBoundingClientRect();
     const rx = (at[0] - was.left) / was.width;
     const ry = (at[1] - was.top) / was.height;
-    zoom = Math.min(Math.max(to, 1), most());
+    zoom = Math.min(Math.max(to, least()), most());
     fit();
     const now = img.getBoundingClientRect();
     stage.scrollLeft += now.left + rx * now.width - at[0];
     stage.scrollTop += now.top + ry * now.height - at[1];
-  }
-
-  // The sharper render is asked for only once the plain one is too coarse for the screen.
-  function sharpen() {
-    if (img.dataset.sharp || zoom <= 1 || img.clientWidth * devicePixelRatio <= img.naturalWidth) return;
-    img.dataset.sharp = 'asked';
-    const shown = img;
-    const sharp = new Image();
-    sharp.src = shown.src + '?size=large';
-    sharp.decode().then(() => { shown.src = sharp.src; }, () => {});
   }
 
   function go(to) {
@@ -75,14 +108,19 @@ export function openViewer({ page, pages, onClose }) {
     zoom = 1;
     img = null;
     count.textContent = `${n} of ${pages}`;
-    prev.disabled = n <= 1;
-    next.disabled = n >= pages;
-    out.disabled = inn.disabled = true;
-    stage.classList.remove('zoomed');
-    picture(box, box, base + n, `Page ${n} of ${pages}`, null, (loaded) => {
+    enable(prev, n > 1);
+    enable(next, n < pages);
+    enable(out, false);
+    enable(inn, false);
+    stage.classList.remove('scrolls');
+    // No narrower than the document page asks, which would want this page next.
+    picture(box, box, pageAddress(n, widest(st.shapes?.get(n) ?? shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, null, (loaded) => {
       img = loaded;
+      shape = img.naturalHeight / img.naturalWidth;
+      keepShape(st, n, img);
       fit();
       stage.scrollTo(0, 0);
+      place = [0, 0];
     });
   }
 
@@ -93,7 +131,7 @@ export function openViewer({ page, pages, onClose }) {
   stage.addEventListener('pointerdown', (e) => {
     dragged = false;
     // Past the client size is a scrollbar.
-    if (zoom <= 1 || e.pointerType !== 'mouse' || e.button !== 0
+    if (!stage.classList.contains('scrolls') || e.pointerType !== 'mouse' || e.button !== 0
       || (e.target === stage && (e.offsetX >= stage.clientWidth || e.offsetY >= stage.clientHeight))) return;
     // Or the browser drags the picture away, or selects it.
     e.preventDefault();
@@ -110,36 +148,51 @@ export function openViewer({ page, pages, onClose }) {
   });
   stage.addEventListener('lostpointercapture', drop);
   stage.addEventListener('dblclick', (e) => {
-    if (img && !dragged) zoomTo(zoom > 1 ? 1 : Math.max(2.5, stage.clientWidth / whole()), e.clientX, e.clientY);
+    if (img && !dragged) zoomTo(zoomed() === 1 ? Math.max(2.5, stage.clientWidth / whole()) : 1, e.clientX, e.clientY);
   });
   stage.addEventListener('wheel', (e) => {
     // A trackpad's pinch arrives as a wheel with Ctrl held.
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    zoomTo(zoom * Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
+    zoomTo(zoomed() * Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
   }, { passive: false });
 
   let pinch = null;
-  stage.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { span: span(e.touches), zoom }; }, { passive: true });
+  stage.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = { span: span(e.touches), zoom: zoomed() }; }, { passive: true });
   stage.addEventListener('touchmove', (e) => {
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     zoomTo(pinch.zoom * span(e.touches) / pinch.span, ...middle(e.touches));
   }, { passive: false });
   stage.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinch = null; }, { passive: true });
-  onSwipe(stage, (by) => { if (zoom === 1) go(n + by); });
+  onSwipe(stage, (by) => { if (zoomed() <= 1) go(n + by); });
+
+  // How far a key moves the page. Space on a button presses it instead.
+  function moved(e) {
+    const screen = stage.clientHeight * 0.9;
+    if (e.key === ' ') return !e.target.closest('button') && [0, e.shiftKey ? -screen : screen];
+    return {
+      ArrowUp: [0, -LINE], ArrowDown: [0, LINE], ArrowLeft: [-LINE, 0], ArrowRight: [LINE, 0],
+      PageUp: [0, -screen], PageDown: [0, screen], Home: [0, -stage.scrollHeight], End: [0, stage.scrollHeight],
+    }[e.key];
+  }
 
   view.panel.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '+' || e.key === '=') zoomTo(zoom * STEP);
-    else if (e.key === '-') zoomTo(zoom / STEP);
+    if (e.key === '+' || e.key === '=') step(STEP);
+    else if (e.key === '-') step(1 / STEP);
     else if (e.key === '0') zoomTo(1);
     // Zoomed in, the arrows pan.
-    else if (zoom === 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) go(n + (e.key === 'ArrowLeft' ? -1 : 1));
-    else return;
+    else if (zoomed() <= 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) go(n + (e.key === 'ArrowLeft' ? -1 : 1));
+    else {
+      // With the focus on it the stage scrolls itself.
+      const by = e.target !== stage && moved(e);
+      if (!by) return;
+      stage.scrollBy(...by);
+    }
     e.preventDefault();
   });
-  addEventListener('resize', fit);
+  addEventListener('resize', resized);
   stage.focus();
   go(n);
 }

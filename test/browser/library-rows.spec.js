@@ -67,7 +67,7 @@ test('the tick box shows when its row has the keyboard focus', async ({ page }) 
   await expect(row(page, first.id).getByRole('checkbox')).toHaveCSS('opacity', '1');
 });
 
-const thumbs = '**/api/documents/*/thumb';
+const thumbs = '**/api/documents/*/thumb*';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 
 // Routes the thumbnail address before the Library first asks, and returns the requests made to it.
@@ -106,7 +106,7 @@ async function dropFirstThumb(page, expectError) {
   let dropped = false;
   await page.goto('about:blank');
   await page.route(thumbs, (route) => {
-    if (dropped || !route.request().url().endsWith(path)) return route.fulfill({ contentType: 'image/png', body: PNG });
+    if (dropped || !route.request().url().includes(path)) return route.fulfill({ contentType: 'image/png', body: PNG });
     dropped = true;
     return route.abort('connectionreset');
   });
@@ -131,13 +131,13 @@ test('a thumbnail lost to a dropped connection comes back when the connection do
 test('a document with no picture is asked for once, however often its row is drawn', async ({ page }) => {
   const asked = await serveThumbs(page, { status: 204 });
   const path = `/api/documents/${docs[0].id}/thumb`;
-  await expect.poll(() => asked.filter((u) => u.endsWith(path)).length).toBe(1);
+  await expect.poll(() => asked.filter((u) => u.includes(path)).length).toBe(1);
   await expect(row(page, docs[0].id).locator('.thumb img')).toHaveCount(0);
   await page.evaluate(() => dispatchEvent(new Event('online')));
   await patch(page, { ...docs[0], title: 'Renamed letter' });
   await expect(row(page, docs[0].id)).toContainText('Renamed letter');
   await expect(row(page, docs[0].id).locator('.thumb img')).toHaveCount(0);
-  expect(asked.filter((u) => u.endsWith(path))).toHaveLength(1);
+  expect(asked.filter((u) => u.includes(path))).toHaveLength(1);
 });
 
 test('a search in the grid shows where the words were found', async ({ page }) => {

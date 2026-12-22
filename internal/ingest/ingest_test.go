@@ -316,3 +316,17 @@ func TestIngestWithoutIndexMetaStillIndexesTheRow(t *testing.T) {
 		t.Fatalf("fts rows = %d", n)
 	}
 }
+
+// The clean-up removes only files it knows were its own, so a failure must not leave one it cannot place.
+func TestAFileWhoseDocumentCouldNotBeMadeIsKnownToTheCleanUp(t *testing.T) {
+	s, d := setup(t)
+	if _, err := d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), up("bill.pdf", pdf("a"))); err == nil {
+		t.Fatal("the document was made")
+	}
+	if n := count(t, d, `SELECT count(*) FROM cleanable_files`); n != 1 {
+		t.Errorf("%d files recorded, want 1", n)
+	}
+}

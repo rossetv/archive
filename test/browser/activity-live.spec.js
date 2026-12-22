@@ -22,7 +22,7 @@ async function meWarns(page, warnings) {
 async function activity(page, more) {
   const server = { now: { processing: [], needs_look: [], recent: [], held: [], warnings: [], ...more }, asked: 0, status: 200 };
   // Made-up documents have no file to picture.
-  await page.route('**/api/documents/*/thumb', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/activity', (route) => {
     server.asked++;
     const { processing, needs_look: needs } = server.now;

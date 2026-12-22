@@ -130,8 +130,6 @@ test('every match can be selected, not only the rows loaded', async ({ page, has
   await expect(bar(page).getByText('not shown')).toBeHidden();
   await rerun(page);
   await expect.poll(() => sent[0]?.ids).toEqual(far);
-  // A request still in the route when the page closes would fail the test.
-  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('a server that cannot list every match offers only what is shown', async ({ page, hasTouch, expectError }) => {
@@ -144,8 +142,6 @@ test('a server that cannot list every match offers only what is shown', async ({
   await bar(page).getByRole('button', { name: '1 selected' }).click();
   await expect(page.getByRole('menuitem', { name: /^Select all \d+ shown/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /matching/ })).toHaveCount(0);
-  // A request still in the route when the page closes would fail the test.
-  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('the keyboard ticks the focused row, ends the selection and follows the grid', async ({ page }) => {

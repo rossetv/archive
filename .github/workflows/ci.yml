@@ -41,21 +41,40 @@ jobs:
 
       - run: go test -tags nodynamic,wasm2go -p 4 ./...
 
+      # The tags above leave out the browser tests' stand-in, so its own tests run apart.
+      - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+
   browser:
-    name: browser (${{ matrix.project }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
+    name: browser (${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    # Browsers and their system packages come with the image, so no leg waits on an Ubuntu mirror.
+    # Its version must be the one test/browser/package-lock.json has for @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      # The runner's own user, which owns the checkout and HOME; Chromium needs the host's IPC for memory.
+      options: --user 1001 --ipc=host
 
     strategy:
       fail-fast: false
       matrix:
         # One line each: the test step reads them to see that together they run everything.
         include:
-          - { project: chromium-laptop, browser: chromium }
-          - { project: chromium-phone, browser: chromium }
-          - { project: webkit-laptop, browser: webkit, shard: 1/2 }
-          - { project: webkit-laptop, browser: webkit, shard: 2/2 }
-          - { project: webkit-phone, browser: webkit }
+          - { project: chromium-laptop, shard: 1/3 }
+          - { project: chromium-laptop, shard: 2/3 }
+          - { project: chromium-laptop, shard: 3/3 }
+          - { project: chromium-phone, shard: 1/3 }
+          - { project: chromium-phone, shard: 2/3 }
+          - { project: chromium-phone, shard: 3/3 }
+          - { project: webkit-laptop, shard: 1/5 }
+          - { project: webkit-laptop, shard: 2/5 }
+          - { project: webkit-laptop, shard: 3/5 }
+          - { project: webkit-laptop, shard: 4/5 }
+          - { project: webkit-laptop, shard: 5/5 }
+          - { project: webkit-phone, shard: 1/4 }
+          - { project: webkit-phone, shard: 2/4 }
+          - { project: webkit-phone, shard: 3/4 }
+          - { project: webkit-phone, shard: 4/4 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -66,10 +85,6 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-
-      # The test job's tags leave out the stand-in, so its own tests run here.
-      - if: matrix.project == 'chromium-laptop'
-        run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
@@ -82,19 +97,6 @@ jobs:
         timeout-minutes: 4
         run: timeout -k 10s 90s npm ci || timeout -k 10s 90s npm ci
 
-      # apt runs under a root timeout, which can stop it; a user's cannot.
-      - name: Install the browser
-        working-directory: test/browser
-        timeout-minutes: 13
-        env:
-          BROWSER: ${{ matrix.browser }}
-        run: |
-          install() {
-            sudo env "PATH=$PATH" timeout -k 10s 4m npx playwright install-deps "$BROWSER" &&
-              timeout -k 10s 2m npx playwright install "$BROWSER"
-          }
-          install || { sudo dpkg --configure -a && install; }
-
       - name: Browser tests
         working-directory: test/browser
         env:
@@ -105,16 +107,16 @@ jobs:
           # Fails when a project of the config, or a shard of one, has no leg.
           node -e '
             const workflow = require("fs").readFileSync("../../.github/workflows/ci.yml", "utf8");
-            const legs = [...workflow.matchAll(/^ *- \{ project: ([\w-]+), browser: \w+(?:, shard: (\d+)\/(\d+))? \}$/gm)];
+            const legs = [...workflow.matchAll(/^ *- \{ project: ([\w-]+), shard: (\d+)\/(\d+) \}$/gm)];
             if (legs.length !== Number(process.env.LEGS)) throw new Error("not every leg was read");
             for (const { name } of require("./playwright.config.js").projects) {
               const own = legs.filter((leg) => leg[1] === name);
-              const shards = own.map(([, , at = 1, of = 1]) => `${at}/${of}`).sort();
+              const shards = own.map(([, , at, of]) => `${at}/${of}`).sort();
               const all = own.map((_, i) => `${i + 1}/${own.length}`);
               if (!own.length || String(shards) !== String(all)) throw new Error(`the legs of ${name} do not run all of it`);
             }
           '
-          npx playwright test --project="$PROJECT" ${SHARD:+--shard="$SHARD"}
+          npx playwright test --project="$PROJECT" --shard="$SHARD"
 
       - name: Upload the report
         if: failure()

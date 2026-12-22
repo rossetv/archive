@@ -1,6 +1,6 @@
 // The pane that previews one document on very wide screens.
 import { h, clear } from '../dom.js';
-import { showFirstPage } from '../common.js';
+import { pageWidth, widthOf } from '../common.js';
 import { icon } from '../icons.js';
 import { fmtDate, pageOf, put, title, T, M } from './state.js';
 import { docQuery } from './list.js';
@@ -16,33 +16,65 @@ function sheet(box, src, alt, d) {
   if (old?.dataset.src === src) {
     const img = old.querySelector('img:not([alt=""])');
     if (img) img.alt = alt;
+    old.dataset.alt = alt;
     return old;
   }
-  const el = h('div', { class: 'paper shot', 'data-src': src });
+  const el = h('div', { class: 'paper shot', 'data-src': src, 'data-alt': alt });
   const before = old?.querySelector('img.ready');
   if (before) {
     before.alt = '';
     el.append(before);
   }
-  loadPage(el, src, alt);
-  // The small picture of the first page stands in until the sharp one has come.
-  if (d) showFirstPage(el, d);
+  // The row's picture of the first page, where it has one already, stands in until the page has come.
+  const had = d && T.main.querySelector(`.entry[data-id="${d.id}"] .thumb.has-image img`);
+  if (had) {
+    el.classList.add('has-image');
+    el.append(h('img', { alt: '', src: had.getAttribute('src') }));
+  }
   return el;
 }
 
-function loadPage(el, src, alt) {
-  const wait = h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
-  // Lazy, so a window too narrow to show the preview never asks for the page.
-  const img = h('img', { alt, loading: 'lazy', src });
+// Asks for the page at the width it is shown at; a window too narrow to show the preview asks for nothing.
+export function loadShot() {
+  const el = T.preview?.querySelector('.paper.shot');
+  if (!el?.clientWidth) return;
+  const width = pageWidth(el.clientWidth);
+  if (width <= Number(el.dataset.width || 0)) return;
+  el.dataset.width = width;
+  loadPage(el, `${el.dataset.src}?w=${width}`);
+}
+
+function loadPage(el, src) {
+  const same = `[src^="${el.dataset.src}?"]`;
+  const shownPage = () => el.querySelector(`img.ready${same}`);
+  // A page already on screen stays as it is while a sharper one comes, and if that fails.
+  const had = shownPage();
+  const img = h('img', { alt: had ? '' : el.dataset.alt, src });
+  const wait = !had && h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
   img.onload = () => {
+    // Pages arrive in any order: a coarser one never replaces a sharper one.
+    const shown = shownPage();
+    if (shown && widthOf(shown) > widthOf(img)) return img.remove();
+    img.alt = el.dataset.alt;
     img.classList.add('ready', 'fresh');
     img.onanimationend = () => img.classList.remove('fresh');
     el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
     el.replaceChildren(img);
   };
-  img.onerror = () => put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
-    h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src, alt); } }, 'Try again')));
-  el.append(img, wait);
+  img.onerror = () => {
+    img.remove();
+    // Shown, or still on its way: nothing to report, and a later resize may ask again.
+    const other = el.querySelector(`img${same}`);
+    if (other) {
+      el.dataset.width = widthOf(other);
+      return;
+    }
+    put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src); } }, 'Try again')));
+  };
+  el.querySelector('.shot-wait')?.remove();
+  el.append(img);
+  if (wait) el.append(wait);
 }
 
 export function drawPreview() {
@@ -62,4 +94,5 @@ export function drawPreview() {
       M.ctx.can('download') && h('a', { class: 'btn', href: `/api/documents/${d.id}/download`, download: '' }, icon('download', 's'), 'Download'),
       h('span', { class: 'spacer' }), h('span', { class: 'fn t3' }, pageOf(d.pages, 'page', 'pages'))),
     h('p', { class: 'fn t3' }, h('kbd', null, '↑'), ' ', h('kbd', null, '↓'), ' to move · ', h('kbd', null, 'Enter'), ' to open · ', h('kbd', null, 'x'), ' to select')));
+  loadShot();
 }

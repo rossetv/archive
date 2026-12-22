@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -214,5 +215,81 @@ func TestAPeopleManagerIsToldWhichMailAddressesAndInvitesHangOnAPerson(t *testin
 	}
 	if got := sendersOfSam(e.f.Sam); got != nil {
 		t.Errorf("told without settings: %v", got)
+	}
+}
+
+func TestSomebodyWhoseSignInWasEndedWaitsForALinkAndIsNotInvited(t *testing.T) {
+	e := newSettingsEnv(t)
+	jo, err := e.f.Auth.CreateUser(context.Background(), "jo@example.com", "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() api.ManagedUser {
+		t.Helper()
+		var out api.UsersResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/users", "")), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Users[slices.IndexFunc(out.Users, func(u api.ManagedUser) bool { return u.ID == jo })]
+	}
+	if u := read(); !u.Invited || u.Signin != "none" {
+		t.Errorf("before they ever joined: %+v", u)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE users SET sign_in_ended = 1 WHERE id = ?`, jo); err != nil {
+		t.Fatal(err)
+	}
+	if u := read(); u.Invited || u.Signin != "needs_link" {
+		t.Errorf("once it was ended: %+v", u)
+	}
+	givePassword(t, e, jo)
+	if u := read(); u.Signin != "password" {
+		t.Errorf("once set up anew: %+v", u)
+	}
+}
+
+func TestAChangeThatNeedsANewLinkIsRefusedToWhoeverCouldNotMakeIt(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	jo, err := e.Auth.CreateUser(ctx, "jo@example.com", "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := func(name string, perms authz.Perm, all bool, to ...int64) int64 {
+		t.Helper()
+		g, err := e.Auth.CreateGroup(ctx, auth.Group{Name: name, Perms: perms, AllCollections: all})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range to {
+			if err := e.Auth.SetUserGroups(ctx, u, []int64{g}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return g
+	}
+	group("Owners", everyPerm, true, e.Alex)
+	// Sam sees no collection, so not the document that is Jo's.
+	viewers := group("Viewers", authz.View, false)
+	group("Managers", authz.View|authz.ManageUsers, false, e.Sam)
+	givePassword(t, &settingsEnv{f: e.sweepFixture}, jo)
+	if _, err := e.DB.W.Exec(`UPDATE users SET password_origin = json_array(9999) WHERE id = ?1; UPDATE documents SET owner_id = ?1 WHERE id = ?2`, jo, e.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	give := func(by int64, more string) *httptest.ResponseRecorder {
+		return e.do("PATCH", "/api/users/"+itoa(jo), `{"name":"Jo","group_ids":[`+itoa(viewers)+`]`+more+`}`, e.session(t, by, auth.KindNormal, true))
+	}
+	for _, more := range []string{"", `,"end_sign_in":true`} {
+		if rec := give(e.Sam, more); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "full access") {
+			t.Errorf("by Sam%s: %d %s", more, rec.Code, rec.Body)
+		}
+	}
+	if u, err := e.Auth.GetUser(ctx, jo); err != nil || !u.HasPassword || len(u.GroupIDs) != 0 {
+		t.Errorf("a refusal changed something: %+v, %v", u, err)
+	}
+	if rec := give(e.Alex, ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"new_sign_in":true`) {
+		t.Errorf("by Alex, unasked: %d %s", rec.Code, rec.Body)
+	}
+	if rec := give(e.Alex, `,"end_sign_in":true`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "needs_link") {
+		t.Errorf("by Alex: %d %s", rec.Code, rec.Body)
 	}
 }

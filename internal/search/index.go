@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/rossetv/archive/internal/db"
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
@@ -59,8 +62,12 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		}
 	}
 	tags := strings.Join(m.Tags, " ")
+	name, subject, err := arrived(ctx, tx, docID)
+	if err != nil {
+		return err
+	}
 	// One field a line: words are only ever joined within a line.
-	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person}, "\n")), m.Type, m.Person}
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person, name, subject}, "\n")), m.Type, m.Person, name, subject}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		// The last four are the date typed in numbers, joined.
 		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))
@@ -70,6 +77,19 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		return fmt.Errorf("search: write meta: %w", err)
 	}
 	return writeExtra(ctx, tx, rid, strings.Join(extra, " "))
+}
+
+// arrived is what a document was called as it came in: its file name, without
+// the extension, and the subject of the mail that brought it.
+func arrived(ctx context.Context, tx *sql.Tx, docID int64) (name, subject string, err error) {
+	var detail string
+	err = tx.QueryRowContext(ctx, `SELECT filename, CASE source WHEN 'email' THEN source_detail ELSE '' END FROM documents WHERE id = ?`, docID).Scan(&name, &detail)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", "", fmt.Errorf("search: read file name: %w", err)
+	}
+	// The line before the subject is who sent it.
+	_, subject, _ = strings.Cut(detail, "\n")
+	return strings.TrimSuffix(name, path.Ext(name)), subject, nil
 }
 
 func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error {
@@ -210,16 +230,42 @@ func chains(ws []word, joined func(a, b word) bool) [][]word {
 }
 
 // punctuated reports whether b is stuck to the word before it, as in
-// Sainsbury's, e-mail, J.P. and AB/1234.
+// Sainsbury's, e-mail, J.P., AB/1234, 42,50 and a word broken over two lines.
 func punctuated(a, b word) bool {
 	r, n := utf8.DecodeRuneInString(b.sep)
-	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || thousands(a, b)
+	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || lineBroken(b.sep) || thousands(a, b) || decimal(a, b)
+}
+
+// lineBroken reports whether sep is where a word was split at the end of a
+// line: a hyphen and the break, a soft hyphen, or what PDFium puts for one.
+func lineBroken(sep string) bool {
+	switch mark := strings.Trim(sep, "\r\n"); mark {
+	case "\x02", "\u00ad":
+		return true
+	case "-", "‐":
+		return mark != sep
+	}
+	return false
+}
+
+func digits(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 // thousands reports whether b follows a comma inside a number, as in 2,314.
 func thousands(a, b word) bool {
-	other := func(r rune) bool { return !unicode.IsDigit(r) }
-	return b.sep == "," && len(b.text) == 3 && !strings.ContainsFunc(a.text, other) && !strings.ContainsFunc(b.text, other)
+	return b.sep == "," && len(b.text) == 3 && digits(a.text) && digits(b.text)
+}
+
+// decimal reports whether b is the pence of an amount written with a comma.
+func decimal(a, b word) bool {
+	return b.sep == "," && len(b.text) == 2 && digits(a.text) && digits(b.text)
+}
+
+// spaced reports whether sep is one space of any width.
+func spaced(sep string) bool {
+	r, n := utf8.DecodeRuneInString(sep)
+	return n == len(sep) && unicode.Is(unicode.Zs, r)
 }
 
 func hasDigit(w word) bool { return strings.ContainsFunc(w.text, unicode.IsDigit) }
@@ -231,7 +277,7 @@ func numbered(letters func(string) bool) func(a, b word) bool {
 		return hasDigit(w) || utf8.RuneCountInString(w.text) <= 4 && letters(w.text)
 	}
 	return func(a, b word) bool {
-		return (b.sep == " " || punctuated(a, b)) && group(a) && group(b)
+		return (spaced(b.sep) || punctuated(a, b)) && group(a) && group(b)
 	}
 }
 
@@ -315,42 +361,65 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 		if len(run) > 1 {
 			s := join(run)
 			yield(s, run)
+			if stroked(s) {
+				yield(db.Fold(s), run)
+			}
 			if reference(run) {
 				endings(s, run)
 			}
 		}
 	}
 	for i, w := range ws {
+		if stroked(w.text) {
+			yield(db.Fold(w.text), ws[i:i+1])
+		}
 		endings(w.text, ws[i:i+1])
 		if day := dayOf(w.text); day != "" {
 			yield(day, ws[i:i+1])
 		}
 	}
-	for _, c := range chains(ws, punctuated) {
-		joined(c)
+	// An amount may be typed without its pence, so numbers are also joined short
+	// of them.
+	pence := []bool{false, true}
+	upTo := func(without bool, f func(a, b word) bool) func(a, b word) bool {
+		return func(a, b word) bool { return f(a, b) && (!without || !decimal(a, b)) }
+	}
+	for _, without := range pence {
+		for _, c := range chains(ws, upTo(without, punctuated)) {
+			joined(c)
+		}
 	}
 	// An amount may be typed without its pence.
 	for _, c := range chains(ws, thousands) {
 		joined(c)
 	}
 	upper := func(s string) bool { return strings.ToUpper(s) == s }
-	for _, run := range chains(ws, numbered(upper)) {
-		first := slices.IndexFunc(run, hasDigit)
-		if first < 0 {
-			continue
-		}
-		// A label such as IBAN may stand before the number, so it also starts
-		// at its first digit and where an IBAN does.
-		for i, w := range run {
-			if i == 0 || i == first || ibanStart(w.text) {
-				joined(run[i:min(len(run), i+maxGroups)])
+	for _, without := range pence {
+		for _, run := range chains(ws, upTo(without, numbered(upper))) {
+			first := slices.IndexFunc(run, hasDigit)
+			if first < 0 {
+				continue
+			}
+			// A label such as IBAN may stand before the number, so it also starts
+			// at its first digit and where an IBAN does.
+			for i, w := range run {
+				if i == 0 || i == first || ibanStart(w.text) {
+					joined(run[i:min(len(run), i+maxGroups)])
+				}
 			}
 		}
 	}
 }
 
-// fold drops case and accents, as the index does.
-func fold(s string) string {
+// stroked reports whether s holds a letter, such as ł or ß, that the index
+// cannot reduce to plain letters by itself.
+func stroked(s string) bool {
+	ascii := func(r rune) bool { return r < utf8.RuneSelf }
+	return strings.IndexFunc(s, func(r rune) bool { return !ascii(r) }) >= 0 && db.Fold(s) != unaccented(s)
+}
+
+// unaccented drops case and accents, as the index does.
+func unaccented(s string) string {
 	return strings.ToLower(strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
@@ -389,10 +458,10 @@ func printed(text string, fs, whole []form) [][2]int {
 func matcher(fs []form) func(string) bool {
 	want := make([]form, len(fs))
 	for i, f := range fs {
-		want[i] = form{fold(f.text), f.prefix}
+		want[i] = form{db.Fold(f.text), f.prefix}
 	}
 	return func(s string) bool {
-		s = fold(s)
+		s = db.Fold(s)
 		return slices.ContainsFunc(want, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) })
 	}
 }

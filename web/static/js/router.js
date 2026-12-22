@@ -2,6 +2,7 @@
 // (a boolean or a promise of one, asked before another page replaces it).
 import { h } from './dom.js';
 import { lost, session } from './api.js';
+import { loadFresh, updated, updatedCard } from './update.js';
 import * as steps from './steps.js';
 
 const routes = [];
@@ -96,6 +97,7 @@ function leaveScreen() {
 }
 
 function show(next) {
+  const left = active?.mod;
   leaveScreen();
   started.onChange(next);
   const root = started.root(next);
@@ -108,10 +110,20 @@ function show(next) {
     root.classList.add('screen-in');
   }
   drawnHash = next.hash;
-  fill(next, root);
+  fill(next, root, left);
 }
 
-async function fill(next, root) {
+// Whether an update is behind what failed, which has then been seen to.
+async function outdated(mine, root) {
+  if (!await updated()) return false;
+  if (mine === drawn && !loadFresh()) {
+    leaveScreen();
+    root.replaceChildren(updatedCard());
+  }
+  return true;
+}
+
+async function fill(next, root, left) {
   const mine = ++drawn;
   const { ctx, unavailable } = started;
   const failed = (problem, retry) => {
@@ -130,7 +142,7 @@ async function fill(next, root) {
         mod = typeof src === 'function' ? await src() : src;
       } catch (e) {
         console.error(e);
-        if (mine !== drawn) return;
+        if (await outdated(mine, root) || mine !== drawn) return;
         // A browser keeps a failed import failed until the page is reloaded: once, so it cannot go round.
         const reload = () => { session.set('archive-reloaded', location.hash); location.reload(); };
         return failed(session.get('archive-reloaded') === location.hash ? 'broken' : 'unreachable', reload);
@@ -138,6 +150,8 @@ async function fill(next, root) {
       modules.set(next.route, mod);
       if (mine !== drawn) return;
     }
+    // A screen may hold what a reload would lose, such as a sign-in half done, so a move within it loads nothing anew.
+    if (mod !== left && loadFresh()) return;
     const before = lost();
     let problem = '';
     try {
@@ -150,6 +164,7 @@ async function fill(next, root) {
     if (mine !== drawn) return;
     // Screens show their own message for a failed read; the unreachable one, which retries, replaces it.
     if (lost() !== before) problem = 'unreachable';
+    if (problem === 'broken' && (await outdated(mine, root) || mine !== drawn)) return;
     if (problem) failed(problem, go);
     else session.drop('archive-reloaded');
   } finally {

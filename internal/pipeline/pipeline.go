@@ -227,7 +227,7 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	case errors.Is(err, errFile):
 		reason = "This file could not be read"
 	case errors.Is(err, imaging.ErrTooSlow):
-		reason, fix = "This picture took too long to read. Save it as a JPEG and add it again.", ""
+		reason = "Reading this picture took too long. Try again, or add a smaller copy of it."
 	}
 	if werr := p.needsLook(ctx, j.DocumentID, reason, fix); werr != nil {
 		slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)
@@ -644,16 +644,18 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 		return 0, 0, fmt.Errorf("%w: between 1 and %d ids", store.ErrInvalid, limit)
 	}
 	vis, args := authz.Visible(pr, "d", authz.Live)
+	var retried []string // the files of the documents queued
 	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
-		queued, busy = 0, 0
+		queued, busy, retried = 0, 0, nil
 		now := p.Now().Unix()
 		for _, id := range ids {
 			// A document still 'processing' has a chain queued or running: a second
 			// rerun must not delete it. A queued embed alone leaves it 'ready'.
 			var running bool
-			err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')
+			var sha string
+			err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running'), d.sha256
 				FROM documents d WHERE d.id = ? AND `+vis,
-				append([]any{id}, args...)...).Scan(&running)
+				append([]any{id}, args...)...).Scan(&running, &sha)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
@@ -693,6 +695,13 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 				return err
 			}
 			queued++
+			retried = append(retried, sha)
+		}
+		// Before the commit lets the new jobs be taken.
+		for _, sha := range retried {
+			if err := pdf.ForgetSlow(p.Files, p.Heavy, sha); err != nil {
+				slog.Warn("could not forget a slow photo", "sha", sha, "err", err)
+			}
 		}
 		return nil
 	})

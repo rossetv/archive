@@ -1,5 +1,5 @@
 /* Rule rows and what explains them, on the rules and collections pages. */
-.more-rule summary { width: fit-content; cursor: pointer; color: var(--colour-accent); }
+.more-rule summary { width: fit-content; min-height: var(--size-icon-large); cursor: pointer; color: var(--colour-accent); }
 .gone { margin: 0; padding-left: var(--space-20); overflow-wrap: anywhere; }
 .rule .body { overflow-wrap: anywhere; }
 textarea.own-rule { min-height: var(--size-control); overflow: hidden; resize: none; }

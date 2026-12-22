@@ -10,7 +10,7 @@ export async function overview(c, ctx) {
   const { parts, todo = [] } = await api.get('/api/health');
   const shown = parts.filter((p) => p.key !== 'users' || ctx.can('manage_users'));
   c.append(head('Settings', 'Archive’s health at a glance. Claude can never change anything here.'),
-    todo.length ? sgroup('Left to do', '', todo.map((t) => h('a', { class: 'rule todo', href: t.link }, h('span', { class: 'body' }, t.text), icon('chevron-right', 's')))) : '',
+    todo.length ? sgroup('Left to do', '', todo.map((t) => h('a', { class: 'rule todo', href: t.link, ...(t.link.startsWith('https:') && { target: '_blank', rel: 'noreferrer' }) }, h('span', { class: 'body' }, t.text), icon('chevron-right', 's')))) : '',
     h('div', { class: 'overview' }, shown.map((p) => h('a', { class: 'card', href: p.link },
       h('span', { class: 'top-line' }, icon(PART_ICONS[p.key] || 'info', 's'), h('span', { class: 'fn' }, p.title)),
       h('span', { class: ['headline', STATES[p.state] && 'status'] },

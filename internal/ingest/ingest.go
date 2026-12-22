@@ -111,6 +111,10 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 	if err != nil {
 		return Result{}, err
 	}
+	// Recorded before the row, so that a failure or a stop in between leaves a file the clean-up knows.
+	if err := MarkCleanable(ctx, s.DB, sha); err != nil {
+		return Result{}, err
+	}
 
 	var res Result
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -125,6 +129,14 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		s.Queue.Wake()
 	}
 	return res, nil
+}
+
+// MarkCleanable records that a stored file was written here, so that the
+// clean-up may remove it once nothing refers to it.
+func MarkCleanable(ctx context.Context, d *db.DB, sha string) error {
+	_, err := d.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO cleanable_files (sha256, at) VALUES (?, unixepoch())
+		ON CONFLICT (sha256) DO UPDATE SET at = excluded.at`, sha)
+	return err
 }
 
 // collectionExists answers ErrForbidden for an unknown collection, the same as

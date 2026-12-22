@@ -31,7 +31,9 @@ type Session struct {
 	// Link marks a session an admin's passkey link started.
 	Link bool
 	// LinkBy is who made that link, zero when nobody did.
-	LinkBy    int64
+	LinkBy int64
+	// Origin is that of the way in used.
+	Origin    Origin
 	IP        string
 	UserAgent string
 	// lifetime is how long the session runs from when its expiry last moved, in seconds.
@@ -77,6 +79,40 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, kind, ip, ua 
 	return plain, err
 }
 
+// EnrolSession starts the first session of somebody who has just set up Archive or joined.
+func (s *Service) EnrolSession(ctx context.Context, userID int64, origin Origin, ip, ua string) (string, error) {
+	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(*sql.Tx) (Origin, error) { return origin, nil })
+}
+
+// PasskeySession starts a session for somebody who has just signed in with a passkey,
+// unless that passkey has been removed meanwhile.
+func (s *Service) PasskeySession(ctx context.Context, userID, passkeyID int64, ip, ua string) (string, error) {
+	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(tx *sql.Tx) (o Origin, err error) {
+		err = tx.QueryRowContext(ctx, `SELECT origin FROM passkeys WHERE id = ? AND user_id = ?`, passkeyID, userID).Scan(&o)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrInvalidCredentials
+		}
+		return o, err
+	})
+}
+
+// startSession makes a fresh normal session of the origin given.
+func (s *Service) startSession(ctx context.Context, x Session, origin func(*sql.Tx) (Origin, error)) (plain string, err error) {
+	x.Kind = KindNormal
+	ttl, err := s.SessionLifetime(ctx, x.Kind)
+	if err != nil {
+		return "", err
+	}
+	err = s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		if x.Origin, err = origin(tx); err != nil {
+			return err
+		}
+		plain, err = s.insertSession(ctx, tx, x, ttl, true)
+		return err
+	})
+	return plain, err
+}
+
 // UsePasskeyLink spends a passkey link and starts, in the same transaction, the
 // short recovery session it gives.
 func (s *Service) UsePasskeyLink(ctx context.Context, link, ip, ua string) (session string, userID int64, err error) {
@@ -101,7 +137,7 @@ func (s *Service) UsePasskeyLink(ctx context.Context, link, ip, ua string) (sess
 			return ErrInvalidLink
 		}
 		userID = l.UserID
-		session, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: KindRecovery, Link: true, LinkBy: p.By, IP: ip, UserAgent: ua}, ttl, false)
+		session, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: KindRecovery, Link: true, LinkBy: p.By, Origin: p.Via.with(p.By), IP: ip, UserAgent: ua}, ttl, false)
 		return err
 	})
 	if err != nil {
@@ -117,8 +153,8 @@ func (s *Service) insertSession(ctx context.Context, tx *sql.Tx, x Session, ttl 
 		freshUntil = now.Add(limits.FreshSignIn).Unix()
 	}
 	plain, hash := NewToken()
-	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link, link_by, lifetime)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, x.UserID, x.Kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, x.IP, truncate(x.UserAgent, 300), x.Link, x.LinkBy, int64(ttl/time.Second))
+	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link, link_by, origin, lifetime)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, x.UserID, x.Kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, x.IP, truncate(x.UserAgent, 300), x.Link, x.LinkBy, x.Origin, int64(ttl/time.Second))
 	return plain, err
 }
 
@@ -129,11 +165,11 @@ func truncate(s string, n int) string {
 	return s
 }
 
-const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link, link_by, lifetime`
+const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link, link_by, origin, lifetime`
 
 func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 	var x Session
-	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link, &x.LinkBy, &x.lifetime)
+	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link, &x.LinkBy, &x.Origin, &x.lifetime)
 	return x, err
 }
 
@@ -264,7 +300,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if err := setHashTx(ctx, tx, userID, h); err != nil {
+		origin, err := s.changeOrigin(ctx, tx, userID, keep, linkToken)
+		if err != nil {
+			return err
+		}
+		if err := setHashTx(ctx, tx, userID, h, origin); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
@@ -296,8 +336,12 @@ func (s *Service) spendOwnLink(ctx context.Context, tx *sql.Tx, userID, keep int
 	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE id = ?`, now.Unix(), l.ID); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ? WHERE id = ? AND user_id = ?`,
-		now.Add(limits.FreshSignIn).Unix(), keep, userID)
+	origin, err := linkOrigin(l.Payload)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ?, origin = ? WHERE id = ? AND user_id = ?`,
+		now.Add(limits.FreshSignIn).Unix(), origin, keep, userID)
 	return err
 }
 

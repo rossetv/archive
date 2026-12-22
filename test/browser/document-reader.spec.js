@@ -22,7 +22,7 @@ test('a search match deep in a long document is scrolled to, clear of the bars',
 test('a page that cannot be loaded says so and can be tried again', async ({ page, expectError }) => {
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;
-  await page.route(`**${path}`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await page.route(`**${path}?*`, (route) => route.fulfill({ status: 500 }), { times: 1 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('alert')).toContainText('couldn’t be shown');
@@ -34,7 +34,7 @@ test('the next page replaces the one shown only once it has arrived, and starts 
   const { id } = await longDocument(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(`**/api/documents/${id}/pages/2`, async (route) => { await held; await route.continue(); });
+  await page.route(`**/api/documents/${id}/pages/2?*`, async (route) => { await held; await route.continue(); });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
@@ -166,7 +166,7 @@ test('a page opens full screen, pages there by button and swipe, and closing ret
 test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
   const { id } = await longDocument(page);
   const asked = [];
-  page.on('request', (r) => { if (r.url().includes('size=large')) asked.push(r.url()); });
+  page.on('request', (r) => { if (r.url().includes('w=2400')) asked.push(r.url()); });
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'Full screen' }).click();
   const shown = viewer(page).getByRole('img');
@@ -238,4 +238,226 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   // A second question would follow the way back at once.
   await page.waitForTimeout(500);
   expect(asked).toBe(1);
+});
+
+// The widths of the page pictures asked for, by page.
+function widthsAsked(page) {
+  const asked = [];
+  page.on('request', (r) => {
+    const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
+    if (at) asked.push(`${at[1]}:${at[2]}`);
+  });
+  return asked;
+}
+
+// The page column is 358 px wide on the phone and 700 on the laptop.
+for (const [name, viewport, deviceScaleFactor, width] of [
+  ['a phone at density 3', { width: 390, height: 844 }, 3, 1200],
+  ['a laptop at density 1', { width: 1440, height: 900 }, 1, 800],
+  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 1600],
+]) {
+  test.describe(name, () => {
+    test.use({ viewport, deviceScaleFactor });
+
+    test('asks for one picture of a page, at the width it is shown, full screen too', async ({ page }) => {
+      const { id } = await longDocument(page);
+      const asked = widthsAsked(page);
+      await page.goto(`/#/doc/${id}`);
+      await expect(pageImage(page, 1)).toBeVisible();
+      expect(asked).toEqual([`1:${width}`]);
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+      await viewer(page).getByRole('button', { name: 'Next page' }).click();
+      await expect(viewer(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.reader').getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      // Asked again, if at all, at the same address.
+      expect([...new Set(asked)]).toEqual([`1:${width}`, `2:${width}`]);
+    });
+  });
+}
+
+test('a window made larger gets a sharper picture of the page shown, and a smaller one nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await longDocument(page);
+  const asked = widthsAsked(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
+  expect(await own()).toBe(480);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(own).toBe(800);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect([...new Set(asked)]).toEqual(['1:480', '1:800']);
+});
+
+test('a sharper picture that did not arrive is asked for again when the window next grows', async ({ page, expectError }) => {
+  const phone = { width: 390, height: 844 };
+  const laptop = { width: 1440, height: 900 };
+  await page.setViewportSize(phone);
+  const { id } = await longDocument(page);
+  const path = `/api/documents/${id}/pages/1`;
+  await page.route(`**${path}?w=800`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  expectError(500, path);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  const failed = page.waitForResponse((r) => r.status() === 500);
+  await page.setViewportSize(laptop);
+  await failed;
+  await page.setViewportSize(phone);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.setViewportSize(laptop);
+  await expect.poll(() => pageImage(page, 1).evaluate((img) => img.naturalWidth)).toBe(800);
+});
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+  test('the full screen page is shown by its width, and each new one from its top', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const shown = viewer(page).getByRole('img');
+    const stage = page.locator('.viewer-stage');
+    const width = () => shown.evaluate((img) => img.offsetWidth);
+    const down = () => stage.evaluate((el) => el.scrollTop);
+    await expect.poll(width).toBeGreaterThan(600);
+    expect(await down()).toBe(0);
+    // How far down the page the top of the screen is.
+    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
+    // The reader hears of a scroll at the next frame, which a turn made in the same one would beat.
+    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 200; }));
+    const was = await place();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(width).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(place).toBeCloseTo(was, 1);
+    await viewer(page).getByRole('button', { name: 'Next page' }).click();
+    await expect(shown).toHaveAccessibleName('Page 2 of 12');
+    await expect.poll(down).toBe(0);
+  });
+});
+
+// As when the window is dragged to a screen of another density, which only a resize tells of.
+const denser = (page) => page.evaluate(() => {
+  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+  window.dispatchEvent(new Event('resize'));
+});
+
+test.describe('on a laptop', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+  test('a denser screen gets a sharper picture of the page shown', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
+    await expect.poll(own).toBe(800);
+    await denser(page);
+    await expect.poll(own).toBe(1600);
+  });
+});
+
+test.describe('on a dense laptop', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+  test('full screen asks for a page it has had at that page’s own shape, not the one before', async ({ page }) => {
+    const { id } = await longDocument(page);
+    // The second page lies on its side.
+    await page.route(`**/api/documents/${id}/pages/*`, (route) => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const w = Number(searchParams.get('w'));
+      const h = Math.round(pathname.endsWith('/2') ? w / 1.414 : w * 1.414);
+      return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
+    });
+    const asked = widthsAsked(page);
+    await page.goto(`/#/doc/${id}`);
+    await expect(pageImage(page, 1)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(pageImage(page, 2)).toBeVisible();
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const shown = viewer(page).getByRole('img');
+    await expect.poll(() => shown.evaluate((img) => img.naturalWidth)).toBe(2400);
+    await viewer(page).getByRole('button', { name: 'Previous page' }).click();
+    await expect(shown).toHaveAccessibleName('Page 1 of 12');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect([...new Set(asked)]).toEqual(['1:1600', '2:1600', '2:2400']);
+  });
+});
+
+test.describe('a low window with a mouse', () => {
+  test.use({ viewport: { width: 1280, height: 460 }, hasTouch: false, isMobile: false });
+
+  const open = async (page) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const stage = page.locator('.viewer-stage');
+    const shown = viewer(page).getByRole('img');
+    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    return {
+      stage,
+      shown,
+      button: (name) => viewer(page).getByRole('button', { name }),
+      down: () => stage.evaluate((el) => el.scrollTop),
+      whole: () => stage.evaluate((el) => el.querySelector('img').offsetHeight <= el.clientHeight),
+    };
+  };
+
+  test('the page zooms out until all of it is seen, and stays so when the screen turns', async ({ page }) => {
+    const { stage, shown, button, whole } = await open(page);
+    const width = () => shown.evaluate((img) => img.offsetWidth);
+    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
+    const turned = async () => {
+      await page.setViewportSize({ width: 460, height: 1280 });
+      await expect.poll(width).toBeLessThanOrEqual(460);
+      await page.setViewportSize({ width: 1280, height: 460 });
+    };
+    await button('Zoom out').click();
+    await expect.poll(width).toBeLessThan(700);
+    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 100; }));
+    const was = await place();
+    await turned();
+    await expect.poll(place).toBeCloseTo(was, 1);
+    await button('Zoom out').focus();
+    while (await button('Zoom out').isEnabled()) await page.keyboard.press('Enter');
+    expect(await whole()).toBe(true);
+    await turned();
+    await expect.poll(whole).toBe(true);
+    await expect(button('Zoom out')).toBeDisabled();
+    // The button that had the focus is off now, and the keys still reach the viewer.
+    await page.keyboard.press('+');
+    await expect.poll(whole).toBe(false);
+    // The width the page opens at is a stop on the way in.
+    await page.keyboard.press('+');
+    await page.keyboard.press('+');
+    await expect.poll(width).toBe(700);
+  });
+
+  test('a mouse drags the page at the width it opens at', async ({ page }) => {
+    const { stage, down } = await open(page);
+    const { x, y, width, height } = await stage.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2, y + height / 2 - 80, { steps: 4 });
+    await page.mouse.up();
+    expect(await down()).toBe(80);
+  });
+
+  test('the keys that move the page work from the button just pressed', async ({ page }) => {
+    const { button, shown, down } = await open(page);
+    await button('Next page').focus();
+    await page.keyboard.press('Enter');
+    await expect(shown).toHaveAccessibleName('Page 2 of 12');
+    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(down).toBeGreaterThan(0);
+    const after = await down();
+    await page.keyboard.press('PageDown');
+    await expect.poll(down).toBeGreaterThan(after);
+    await page.keyboard.press('Home');
+    await expect.poll(down).toBe(0);
+    await page.keyboard.press(' ');
+    await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  });
 });

@@ -54,6 +54,10 @@ html:has(.overlay) .toasts { left: 0; right: 0; top: calc(var(--safe-top) + var(
 }
 
 /* ---------- Upload report ---------- */
+/* Where a message pushes the sheet down, the results keep room for one from the start, so they do not jump. */
+@media (width >= 700px) and (height < 600px) {
+  html:has(.upload-report) { --toasts-room: calc(var(--safe-top) + max(var(--toasts-height, 0px), var(--size-bar-phone)) + var(--space-16)); }
+}
 .upload-report { list-style: none; display: grid; gap: var(--space-12); }
 .upload-report li { display: flex; gap: var(--space-8); align-items: flex-start; }
 .upload-report li > div { flex: 1; min-width: 0; }

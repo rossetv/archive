@@ -346,7 +346,19 @@ export async function dropFiles(transfer) {
   return uploadFiles(files, skipped);
 }
 
-const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+// A picture dragged within the page carries a file too, and is not one being added.
+let dragging = false;
+const dragOver = () => { dragging = false; };
+function watchOwnDrags() {
+  addEventListener('dragstart', (e) => {
+    dragging = true;
+    e.target.addEventListener('dragend', dragOver, { once: true });
+    // A row redrawn during the drag may take its dragend with it: no pointer moves are reported until a drag is over.
+    addEventListener('pointermove', dragOver, { once: true });
+  });
+}
+
+const hasFiles = (e) => !dragging && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
 const TEXT_FIELD = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="button"])';
 
@@ -376,6 +388,7 @@ function dropSign() {
 export function listenForUploads() {
   addEventListener('archive:signout', forgetPerson);
   addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
+  watchOwnDrags();
   dropSign();
   // Taken even from someone who may not upload, or the browser would open the file in place of the app.
   addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });

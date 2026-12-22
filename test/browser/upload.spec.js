@@ -80,6 +80,27 @@ test('a file pasted outside a text field is added, and words or a paste into a f
   expect(sent).toEqual(['pasted.pdf']);
 });
 
+test('a picture dragged from the page is not added again, and a drag from outside still is', async ({ page }) => {
+  const sent = await posted(page);
+  await page.goto('/#/library');
+  const picture = page.locator('#results .entry .thumb').first();
+  await expect(picture).toBeVisible();
+  for (const ending of ['dragend', 'pointermove']) {
+    await picture.dispatchEvent('dragstart');
+    await drag(page, 'dragenter');
+    await expect(veil(page)).toHaveCount(0);
+    await drag(page, 'drop');
+    // A row redrawn during the drag takes its dragend with it: moving the pointer afterwards says it is over.
+    if (ending === 'dragend') await picture.dispatchEvent('dragend');
+    else await page.mouse.move(5, 300);
+  }
+  await drag(page, 'dragenter');
+  await expect(veil(page)).toHaveCount(1);
+  await drag(page, 'drop');
+  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
+  expect(sent).toEqual(['dragged.pdf']);
+});
+
 test('a file already in the archive is said to be', async ({ page, standin }) => {
   const file = newPDF(standin);
   await page.goto('/#/library');

@@ -211,3 +211,37 @@ test('a failed or unfinished search counts nothing for the old rows, and says so
   await expect(page.locator('#results .page-head .sub')).toBeHidden();
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
 });
+
+test('a document on the arrivals card that finishes being read does not take the page with it', async ({ page }) => {
+  const all = await longList(page);
+  all[100] = { ...all[100], status: 'processing', step: 1 };
+  const now = { processing: [all[100]] };
+  await arrivals(page, now);
+  await page.goto('/#/library');
+  await showAll(page);
+  await page.evaluate(() => scrollTo(0, 120));
+  all[100] = { ...all[100], status: 'ready' };
+  now.processing = [];
+  await hidden(page, false);
+  await expect(page.locator('#results .arrivals')).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBeLessThanOrEqual(120);
+});
+
+test('a document that moves down the list does not take the page with it', async ({ page }) => {
+  const all = await longList(page);
+  const now = { processing: [{ ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 }] };
+  await arrivals(page, now);
+  await page.goto('/#/library');
+  await showAll(page, 131);
+  const moving = all[30];
+  await page.locator(`#results .entry[data-id="${moving.id}"]`).evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY + 1));
+  const y = await page.evaluate(() => scrollY);
+  // Refiled to the far end, seen with the next change of what is arriving.
+  all.splice(30, 1);
+  all.splice(110, 0, moving);
+  now.processing = [...now.processing, { ...now.processing[0], id: 5001, title: 'Also on its way' }];
+  await hidden(page, false);
+  await expect(row(page, 'Also on its way')).toHaveCount(1);
+  // By no more than the rows that came and went.
+  expect(Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThan(200);
+});

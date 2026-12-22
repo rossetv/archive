@@ -182,7 +182,7 @@ func (e *authEnv) passwordUser(t *testing.T, email, password string) (int64, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	return uid, secret

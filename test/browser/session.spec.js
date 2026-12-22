@@ -1,6 +1,7 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
 const { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { totp } = require('./support/totp');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
@@ -159,6 +160,29 @@ test('signing out on someone else’s passkey link stays on the link, which then
   await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
   await expect(page.getByRole('heading', { name: 'Add it to an authenticator app' })).toBeVisible();
   await expect(page).toHaveURL(url);
+});
+
+test('a code set up from a link long after signing in is followed by the password', async ({ page, standin, expectError }) => {
+  await page.context().clearCookies();
+  expectError(401, '/api/me');
+  // Joined, then left before the passkey was made: no way to sign in again, and the session is now old.
+  const invite = await standin.control('/link', { kind: 'invite', email: 'casey@example.com' });
+  await page.goto(invite.url);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(page.getByRole('heading', { name: 'Create your passkey' })).toBeVisible();
+  await standin.control('/age', { user: 'casey' });
+  const { url } = await standin.control('/link', { kind: 'passkey', user: 'casey' });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
+  await page.getByLabel('Code', { exact: true }).fill(totp(await page.locator('.setup-key').innerText()));
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('heading', { name: 'Set up how you sign in' })).toBeVisible();
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  expect(await (await page.request.get('/api/me')).json()).not.toHaveProperty('needs_method');
 });
 
 test('a failed sign-out stays signed in with one message, and can be tried again', async ({ page, expectError }) => {

@@ -322,7 +322,7 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 	if u, uerr := d.Auth.GetUser(r.Context(), p.UserID); uerr == nil {
 		had = u.HasTOTP
 	}
-	err = d.Auth.ConfirmTOTP(r.Context(), p.UserID, p.Secret, req.Code)
+	err = d.Auth.ConfirmTOTP(r.Context(), p.UserID, p.Secret, req.Code, id.SessionID, p.Link)
 	if errors.Is(err, auth.ErrTOTPCode) {
 		Error(w, http.StatusBadRequest, "that code is not right")
 		return
@@ -332,12 +332,6 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAuthCookie(w, totpCookie, "", -1)
-	if p.Link != "" {
-		// A link used meanwhile for a passkey is already spent; the code is set either way.
-		if _, err := d.Auth.ConsumeLink(r.Context(), auth.LinkPasskey, p.Link); err != nil && !errors.Is(err, auth.ErrInvalidLink) {
-			slog.Error("web: spend passkey link", "err", err)
-		}
-	}
 	d.log(r.Context(), seclog.AuthenticatorSet, p.UserID, map[string]any{"replaced": had})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -362,7 +356,6 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	// The store checks the token itself, and taken from here it stays apart from anything about passwords.
 	linkToken := r.URL.Query().Get("link")
 	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, linkToken); err != nil {
-
 		Fail(w, err)
 		return
 	}

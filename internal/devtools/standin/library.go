@@ -98,7 +98,7 @@ func (l *library) seed(ctx context.Context, cfg app.Config) {
 		must(l.a.Auth.SetPassword(ctx, id, l.creds.Password))
 		code, err := totp.GenerateCode(l.creds.TOTP[who], time.Now())
 		must(err)
-		must(l.a.Auth.ConfirmTOTP(ctx, id, l.creds.TOTP[who], code))
+		must(l.a.Auth.ConfirmTOTP(ctx, id, l.creds.TOTP[who], code, 0, ""))
 		// Otherwise the first sign-in within 30 seconds is refused as a replay.
 		_, err = l.a.DB.W.ExecContext(ctx, `UPDATE users SET totp_last_step = 0 WHERE id = ?`, id)
 		must(err)

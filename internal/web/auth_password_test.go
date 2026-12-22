@@ -154,6 +154,50 @@ func TestMeAsksForAFirstWayOnlyWhileOneWouldBeAccepted(t *testing.T) {
 	}
 }
 
+func TestACodeSetUpThroughOnesOwnLinkLetsThePasswordBeSetNext(t *testing.T) {
+	// Sam has no way to sign in and signed in too long ago to add one without the link.
+	for name, c := range map[string]struct {
+		meanwhile string
+		fresh     bool
+	}{
+		"live link":              {"", true},
+		"link spent meanwhile":   {`UPDATE links SET used_at = 1`, false},
+		"link expired meanwhile": {`UPDATE links SET expires_at = 1`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newFixEnv(t, nil, nil)
+			link, err := e.Auth.IssueLink(context.Background(), auth.LinkPasskey, &e.Sam, nil, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := e.session(t, e.Sam, auth.KindNormal, false)
+			if _, err := e.DB.W.Exec(`UPDATE sessions SET created_at = created_at - 7200`); err != nil {
+				t.Fatal(err)
+			}
+			rec := e.do("POST", "/api/totp/begin?link="+link, "", old)
+			authWantStatus(t, rec, http.StatusOK)
+			var begin api.TOTPBeginResponse
+			authDecodeInto(t, rec, &begin)
+			if c.meanwhile != "" {
+				if _, err := e.DB.W.Exec(c.meanwhile); err != nil {
+					t.Fatal(err)
+				}
+			}
+			authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, old, authCookie(rec, totpCookie)), http.StatusNoContent)
+
+			if asked := strings.Contains(e.do("GET", "/api/me", "", old).Body.String(), `"needs_method":true`); asked != c.fresh {
+				t.Errorf("asked for the password = %v, want %v", asked, c.fresh)
+			}
+			want := http.StatusForbidden
+			if c.fresh {
+				want = http.StatusNoContent
+				authWantStatus(t, e.do("GET", "/api/passkey-link/"+link, ""), http.StatusNotFound)
+			}
+			authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, old), want)
+		})
+	}
+}
+
 func TestNoPasswordIsSetWhilePasswordSignInIsOffExceptInRecovery(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	ctx := context.Background()

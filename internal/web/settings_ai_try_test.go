@@ -1,0 +1,142 @@
+package web
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/limits"
+)
+
+// tryEnv is a settings area whose provider answers real calls, or refuses them all with refuse.
+type tryEnv struct {
+	*settingsEnv
+	calls  []string
+	refuse int
+	why    string
+}
+
+func newTryEnv(t *testing.T) *tryEnv {
+	t.Helper()
+	e := &tryEnv{settingsEnv: newSettingsEnv(t)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
+			return
+		}
+		e.calls = append(e.calls, r.URL.Path)
+		if e.refuse != 0 {
+			w.WriteHeader(e.refuse)
+			_, _ = w.Write([]byte(`{"error":{"message":"` + e.why + `"}}`))
+			return
+		}
+		answer := `{"ok":true}`
+		if strings.Contains(string(body), "image") {
+			answer = `{"pages":[{"page":1,"text":""}]}`
+		}
+		text, _ := json.Marshal(answer)
+		switch r.URL.Path {
+		case "/v1/messages":
+			_, _ = w.Write([]byte(`{"stop_reason":"end_turn","content":[{"type":"text","text":` + string(text) + `}]}`))
+		case "/v1/responses":
+			_, _ = w.Write([]byte(`{"output":[{"content":[{"type":"output_text","text":` + string(text) + `}]}]}`))
+		case "/v1/embeddings":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"embedding": make([]float32, limits.EmbedDims)}}})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(srv.URL)) }
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-one","openai_key":"sk-two"}`)
+	return e
+}
+
+func (e *tryEnv) post(t *testing.T, path, body string) api.TestResult {
+	t.Helper()
+	var res api.TestResult
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "POST", path, body)), &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func (e *tryEnv) fault(part string) (health.Status, bool) {
+	for _, st := range e.health.Snapshot() {
+		if st.Part == part {
+			return st, true
+		}
+	}
+	return health.Status{}, false
+}
+
+func TestTryingAModelMakesOneRealCallForItsStep(t *testing.T) {
+	e := newTryEnv(t)
+	for _, c := range []struct{ step, provider, path string }{
+		{"read", "anthropic", "/v1/messages"},
+		{"read", "openai", "/v1/responses"},
+		{"classify", "openai", "/v1/responses"},
+		{"embed", "openai", "/v1/embeddings"},
+	} {
+		e.calls = nil
+		res := e.post(t, "/api/settings/ai/try", `{"step":"`+c.step+`","provider":"`+c.provider+`","model":"m"}`)
+		if !res.OK || len(e.calls) != 1 || e.calls[0] != c.path {
+			t.Errorf("%s with %s: %+v, calls %v", c.step, c.provider, res, e.calls)
+		}
+	}
+	e.ok(t, 400, "POST", "/api/settings/ai/try", `{"step":"file","provider":"openai","model":"m"}`)
+	e.ok(t, 400, "POST", "/api/settings/ai/try", `{"step":"read","provider":"openai","model":" "}`)
+}
+
+func TestARefusedTryShowsTheReasonAndOnlyAKeyProblemMarksTheProvider(t *testing.T) {
+	e := newTryEnv(t)
+	const body = `{"step":"classify","provider":"openai","model":"m"}`
+	e.refuse, e.why = http.StatusBadRequest, "no such model"
+	if res := e.post(t, "/api/settings/ai/try", body); res.OK || !strings.Contains(res.Message, "no such model") {
+		t.Errorf("bad model: %+v", res)
+	}
+	if st, ok := e.fault(health.AIOpenAI); ok && !st.OK {
+		t.Errorf("a wrong model marked the provider broken: %+v", st)
+	}
+	e.refuse = http.StatusUnauthorized
+	e.post(t, "/api/settings/ai/try", body)
+	if st, _ := e.fault(health.AIOpenAI); st.OK || st.Part == "" {
+		t.Errorf("a refused key left the provider %+v", st)
+	}
+}
+
+func TestOnlyARealCallClearsOutOfCredit(t *testing.T) {
+	e := newTryEnv(t)
+	const body = `{"step":"classify","provider":"anthropic","model":"m"}`
+	billing := func(when string, want bool) {
+		t.Helper()
+		if st, _ := e.fault(health.AIAnthropic); (st.Fault == health.FaultBilling) != want {
+			t.Errorf("%s: health %+v", when, st)
+		}
+	}
+	e.refuse, e.why = http.StatusBadRequest, "Your credit balance is too low"
+	e.post(t, "/api/settings/ai/try", body)
+	billing("after a call refused for credit", true)
+	if res := e.post(t, "/api/settings/ai/test", `{"provider":"anthropic"}`); !res.OK || !strings.Contains(res.Message, "credit") {
+		t.Errorf("key test while out of credit: %+v", res)
+	}
+	billing("after a key test", true)
+	e.refuse = 0
+	e.post(t, "/api/settings/ai/try", body)
+	billing("after a call that worked", false)
+}
+
+func TestANewKeyForgetsTheOldKeysFailure(t *testing.T) {
+	e := newTryEnv(t)
+	e.health.Set(health.AIOpenAI, false, "OpenAI key was refused")
+	out := e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-three"}`)
+	if strings.Contains(out, "refused") {
+		t.Errorf("the replaced key's failure is still shown: %s", out)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,6 +146,10 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
+		// What failed was the old key.
+		if k.u.Present && s.Health != nil {
+			s.Health.Forget(k.p.part)
+		}
 	}
 	if !keysOnly {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
@@ -182,6 +187,8 @@ func (s *settingsAPI) client(ctx context.Context, name string) (*ai.Client, prov
 func aiMessage(err error) string {
 	var ae *ai.Error
 	switch {
+	case errors.As(err, &ae) && ae.Kind == ai.Temporary:
+		return "The provider didn’t answer or is busy. Try again in a minute."
 	case errors.As(err, &ae):
 		return ae.Message
 	case errors.Is(err, secrets.ErrNeedsReentry):
@@ -208,10 +215,78 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		res.Message = aiMessage(err)
 	}
-	if s.Health != nil && p.part != "" {
+	// Listing models costs nothing, so it cannot show that an empty account has credit again.
+	broke := s.outOfCredit(p.part)
+	switch {
+	case broke && res.OK:
+		res.Message = "The key works, but the account was out of credit at the last request. Add credit, then press Try it on a step."
+	case broke && ai.KindOf(err) != ai.Auth:
+	case err != nil && ai.KindOf(err) == ai.Billing:
+		s.billingFailed(p.part, res.Message)
+	case s.Health != nil:
 		s.Health.Set(p.part, res.OK, res.Message)
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+func (s *settingsAPI) outOfCredit(part string) bool {
+	if s.Health == nil {
+		return false
+	}
+	return slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
+		return st.Part == part && st.Fault == health.FaultBilling
+	})
+}
+
+func (s *settingsAPI) billingFailed(part, why string) {
+	if s.Health != nil {
+		s.Health.SetFailed(part, health.FaultBilling, health.OutOfCredit(part), why)
+	}
+}
+
+// tryTimeout bounds a try: a person is waiting for the answer.
+const tryTimeout = time.Minute
+
+func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
+	var req api.AITryRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	if req.Step != "read" && req.Step != "classify" && req.Step != "embed" {
+		settingsFail(w, settingsBad("unknown step"))
+		return
+	}
+	choice, err := checkStep(api.AIStep{Provider: req.Provider, Model: req.Model})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), tryTimeout)
+	defer cancel()
+	c, p, err := s.client(ctx, choice.Provider)
+	if err == nil {
+		err = c.Try(ctx, req.Step, choice.Model)
+	}
+	var ae *apiErr
+	if errors.As(err, &ae) {
+		settingsFail(w, err)
+		return
+	}
+	if err != nil {
+		// A wrong model or a busy provider says nothing about the key.
+		var failure *ai.Error
+		if errors.As(err, &failure) && failure.Kind == ai.Billing {
+			s.billingFailed(p.part, failure.Message)
+		} else if s.Health != nil && errors.As(err, &failure) && failure.Kind == ai.Auth {
+			s.Health.Set(p.part, false, failure.Message)
+		}
+		JSON(w, http.StatusOK, api.TestResult{Message: "It didn’t work: " + aiMessage(err)})
+		return
+	}
+	if s.Health != nil {
+		s.Health.Set(p.part, true, "")
+	}
+	JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "It works."})
 }
 
 func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
@@ -236,14 +311,13 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 	out := api.ModelsResponse{Provider: r.URL.Query().Get("provider"), Models: []api.Model{}}
 	for _, m := range ms {
 		purposes := []string{"read", "classify"}
-		if m.Embedding {
+		switch {
+		case m.Embedding:
 			purposes = []string{"embed"}
+		case m.NoImages:
+			purposes = []string{"classify"}
 		}
-		out.Models = append(out.Models, api.Model{ID: m.ID, Name: m.DisplayName, Purposes: purposes})
+		out.Models = append(out.Models, api.Model{ID: m.ID, Name: m.DisplayName, Purposes: purposes, Recommended: m.Recommended})
 	}
 	JSON(w, http.StatusOK, out)
-}
-
-func (s *settingsAPI) tryAI(w http.ResponseWriter, _ *http.Request) {
-	Error(w, http.StatusNotImplemented, "trying a model is not available yet")
 }

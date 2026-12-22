@@ -281,7 +281,7 @@ func TestListModels(t *testing.T) {
 	}
 	s2, _ := serve(t, 200, `{"data":[{"id":"gpt-5"},{"id":"o3"},{"id":"text-embedding-3-small"},{"id":"whisper-1"},{"id":"gpt-4o-realtime-preview"},{"id":"dall-e-3"},{"id":"omni-moderation-latest"}]}`, nil)
 	ms, err = New(OpenAI, fakeKey, WithBaseURL(s2.URL)).ListModels(context.Background())
-	if err != nil || len(ms) != 3 || !ms[2].Embedding || ms[0].Embedding {
+	if err != nil || len(ms) != 3 || ms[0].ID != "text-embedding-3-small" || !ms[0].Embedding || ms[1].Embedding {
 		t.Fatalf("ms=%v err=%v", ms, err)
 	}
 }

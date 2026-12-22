@@ -83,6 +83,9 @@ type Model struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	Embedding   bool   `json:"embedding"`
+	Recommended bool   `json:"recommended"`
+	// NoImages marks a model that cannot read a scanned page.
+	NoImages bool `json:"no_images"`
 }
 
 // Client calls one provider with one key.

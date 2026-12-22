@@ -99,6 +99,13 @@ func (r *Registry) Set(part string, ok bool, detail string) {
 	r.state[part] = st
 }
 
+// Forget drops what was reported about a part, which is then unknown again.
+func (r *Registry) Forget(part string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.state, part)
+}
+
 // SetFailed records a failing part with its own sentence instead of the part's
 // fixed one, for a fault whose fix differs from the usual; fault names it.
 func (r *Registry) SetFailed(part, fault, message, detail string) {

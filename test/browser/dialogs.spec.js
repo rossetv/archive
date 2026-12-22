@@ -221,3 +221,13 @@ test('a dialog closed while it is still arriving leaves from where it is', async
   });
   expect(jump).toBeLessThan(1);
 });
+
+test('a click beside a menu on a scrolled page reaches only the menu’s backdrop', async ({ page }) => {
+  await visit(page, 'library');
+  await page.evaluate(() => {
+    document.getElementById('page').append(Object.assign(document.createElement('div'), { style: 'height: 3000px' }));
+    scrollTo(0, 1000);
+  });
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  expect(await page.evaluate(() => document.elementFromPoint(20, innerHeight / 3).classList.contains('menu-layer'))).toBe(true);
+});

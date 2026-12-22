@@ -163,7 +163,7 @@ func anyTerm(q string) string {
 // says FTS5 found something to mark itself, which only a whole number betters.
 // at is the span a snippet is cut around; there are no spans if FTS5's will do.
 func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (text string, spans [][2]int, at [2]int, err error) {
-	var numbers, others, all []form
+	var numbers, singles, others, all []form
 	for _, a := range parse(q) {
 		all = append(append(all, a.forms...), a.whole...)
 		if slices.ContainsFunc(a.whole, func(f form) bool { return strings.ContainsFunc(f.text, unicode.IsDigit) }) {
@@ -173,10 +173,10 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 		others = append(others, a.forms...)
 		// A number typed joined may be printed in groups.
 		if f := a.forms[0]; a.whole == nil && len(f.text) >= minEnding && strings.ContainsFunc(f.text, unicode.IsDigit) {
-			numbers = append(numbers, f)
+			singles = append(singles, f)
 		}
 	}
-	if visible && len(numbers) == 0 {
+	if visible && len(numbers)+len(singles) == 0 {
 		return "", nil, at, nil
 	}
 	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
@@ -185,14 +185,20 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 		}
 		return "", nil, at, fmt.Errorf("search: page text: %w", err)
 	}
-	if spans = printed(text, numbers); len(spans) > 0 {
+	// The index marks a number printed as it was typed.
+	words := splitWords(text)
+	singles = slices.DeleteFunc(singles, func(f form) bool {
+		found := matcher([]form{f})
+		return slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
+	})
+	if spans = printed(text, numbers, singles); len(spans) > 0 {
 		at = spans[0]
 		return text, withWords(text, spans, others), at, nil
 	}
 	if visible {
 		return "", nil, at, nil
 	}
-	if spans = printed(text, all); len(spans) > 0 {
+	if spans = printed(text, all, nil); len(spans) > 0 {
 		at = spans[0]
 	}
 	return text, spans, at, nil

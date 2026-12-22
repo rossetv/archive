@@ -353,16 +353,17 @@ func fold(s string) string {
 	}, norm.NFD.String(s)))
 }
 
-// printed finds where text holds, written another way, any of fs. The ranges are
-// bytes, in order; of those that overlap, the narrowest is kept.
-func printed(text string, fs []form) [][2]int {
-	if len(fs) == 0 {
+// printed finds where text holds, written another way, any of fs, or any of
+// whole other than as the end of a longer number. The ranges are bytes, in
+// order; of those that overlap, the narrowest is kept.
+func printed(text string, fs, whole []form) [][2]int {
+	if len(fs)+len(whole) == 0 {
 		return nil
 	}
-	found := matcher(fs)
+	found, fromStart := matcher(fs), matcher(whole)
 	var all [][2]int
 	eachSpelling(splitWords(text), func(s string, run []word) {
-		if found(s) {
+		if found(s) || fromStart(s) && strings.HasPrefix(join(run), s) {
 			last := run[len(run)-1]
 			all = append(all, [2]int{run[0].at, last.at + len(last.text)})
 		}

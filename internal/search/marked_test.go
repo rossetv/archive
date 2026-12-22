@@ -58,3 +58,32 @@ func TestANumberTypedJoinedBesideAWordIsShownAsPrinted(t *testing.T) {
 		}
 	}
 }
+
+func TestANumberPrintedPlainlyKeepsTheSnippetAtTheWords(t *testing.T) {
+	d := open(t)
+	far := strings.Repeat("padding before it all. ", 40)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "Ref 998877662024 at the top. "+far+"Your boiler service in 2024 is booked.")
+		addDoc(t, tx, 2, 1, 1, false, "Other", "Printed 2024-01-05. "+far+"Invoice for the year 2024 attached.")
+		addDoc(t, tx, 3, 1, 1, false, "Third", "Ref 998877662024 at the top. "+far+"Your meter reading.")
+		if err := search.IndexDetails(ctx, tx, 3, search.Meta{Title: "Third", Date: "2024-01-05"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for q, want := range map[string]struct {
+		doc    int64
+		marked []string
+	}{
+		"boiler 2024":  {1, []string{"boiler", "2024"}},
+		"invoice 2024": {2, []string{"Invoice", "2024"}},
+		"meter 2024":   {3, []string{"meter"}},
+	} {
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		if err != nil || len(hits) != 1 || hits[0].DocID != want.doc {
+			t.Fatalf("%q: hits=%+v err=%v", q, hits, err)
+		}
+		if got := marked(hits[0].Text, hits[0].Ranges); !slices.Equal(got, want.marked) {
+			t.Errorf("%q marks %q in %q", q, got, hits[0].Text)
+		}
+	}
+}

@@ -115,6 +115,12 @@ export function focusBack(el) {
 
 // Closed in every way that matters at once; only the picture stays while it animates out.
 export function leave(el, marker) {
+  // Closed while still arriving, the picture leaves from where it has got to.
+  for (const n of [el, ...el.children]) {
+    if (!n.getAnimations().length) continue;
+    const { transform, opacity } = getComputedStyle(n);
+    Object.assign(n.style, { transform, opacity });
+  }
   if (marker) el.classList.remove(marker);
   el.classList.add('leaving');
   el.inert = true;

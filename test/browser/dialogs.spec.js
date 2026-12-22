@@ -209,3 +209,15 @@ test('a dialog waiting behind a menu is there after the menu has led elsewhere',
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Report' })).toBeVisible();
 });
+
+test('a dialog closed while it is still arriving leaves from where it is', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'form');
+  const jump = await page.locator('.panel').evaluate(async (panel) => {
+    for (const a of panel.getAnimations()) { a.pause(); a.currentTime = 20; }
+    const before = panel.getBoundingClientRect().top;
+    (await window.appModule('sheet.js')).closeSheet();
+    return before - panel.getBoundingClientRect().top;
+  });
+  expect(jump).toBeLessThan(1);
+});

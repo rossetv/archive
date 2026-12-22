@@ -59,3 +59,14 @@ test('the Activity badge follows the count that comes with the arrivals', async 
   await expect(entry(docs[0].title)).toBeVisible();
   await expect(page.getByLabel(/\d+ waiting/)).toHaveCount(0);
 });
+
+test('the search box counts no documents before the count is known', async ({ page }) => {
+  await expect(entry(docs[0].title)).toBeVisible();
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route(/\/api\/facets\b/, async (route) => { await held; await route.continue(); });
+  await page.reload();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search');
+  answer();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search 12 documents');
+});

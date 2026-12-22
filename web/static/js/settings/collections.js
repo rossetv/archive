@@ -142,7 +142,7 @@ function dialogFor(ctx, rule, targets, people, onsave) {
       ? select([['', 'Choose a person'], ...people.map((p) => [p.id, p.name])], named && !rule.removed ? rule.user.id : '', { class: 'field auto', 'aria-label': 'Person' })
       : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
     const valueLabel = h('span', { class: 'label' });
-    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender.');
+    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even with Re-run.');
     const valueRow = h('label', null, valueLabel, value, senderHint);
     const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who, !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
     const target = select(targets, rule ? rule.collection : targets[0][0], { 'aria-label': 'Collection' });

@@ -50,7 +50,8 @@ export function loadStyles(name) {
 /* ---------- the frame ---------- */
 
 function signOut() {
-  api.post('/api/logout').catch(() => {}).finally(() => {
+  // A session already over is signed out: no reason to ask to sign in again.
+  api.post('/api/logout', {}, { ask: false }).catch(() => {}).finally(() => {
     state.me = null;
     renderChrome();
     navigate('#/login');

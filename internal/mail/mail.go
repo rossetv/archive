@@ -378,8 +378,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}()
 
 	box := mailboxKey(cfg)
-	// Rows kept before mailboxes were told apart belong to the one being read.
-	if _, err := s.DB.W.ExecContext(ctx, `UPDATE mail_seen SET mailbox = ? WHERE mailbox = ''`, box); err != nil {
+	if err := s.Claim(ctx); err != nil {
 		return err
 	}
 	if err := s.PruneHeld(ctx); err != nil {
@@ -603,6 +602,23 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 		return err
 	}
 	return s.handle(ctx, c, cfg, uv, uid)
+}
+
+// Claim gives the records kept without a mailbox to the one the saved settings
+// name.
+func (s *Service) Claim(ctx context.Context) error {
+	cfg, err := s.Settings.Mail(ctx)
+	if err != nil || cfg.Host == "" {
+		return err
+	}
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		// An older version run again leaves such rows beside claimed ones; the claimed one stands.
+		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ''`, mailboxKey(cfg)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ''`)
+		return err
+	})
 }
 
 // pruneGone forgets messages of this mailbox the search no longer returns: pending ones and

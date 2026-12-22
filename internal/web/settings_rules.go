@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -153,10 +154,11 @@ func versionOf(v any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// filingVersion stands for the collections, their rules and who sees them.
+// filingVersion stands for what p is shown of the collections: the default, the
+// names, and for someone who sees every one, their rules and who sees them.
 func filingVersion(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}) (string, error) {
+}, p authz.Principal) (string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT 'c', id, name, is_default FROM collections
 		UNION ALL SELECT 'g', collection_id, '', group_id FROM group_collections
 		UNION ALL SELECT 'r', collection_id, kind || ' ' || value, position FROM collection_rules
@@ -172,17 +174,23 @@ func filingVersion(ctx context.Context, q interface {
 		if err := rows.Scan(&of, &id, &text, &extra); err != nil {
 			return "", err
 		}
+		if !p.AllCollections && (of != "c" || !slices.Contains(p.Collections, id)) {
+			if of == "c" && extra == 1 {
+				state = append(state, "default", id)
+			}
+			continue
+		}
 		state = append(state, of, id, text, extra)
 	}
 	return versionOf(state), rows.Err()
 }
 
 // collectionsResponse lists the collections p may see; admins also get who sees
-// each and how many documents it holds.
+// each and how many of its documents they can see.
 func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal) (api.CollectionsResponse, error) {
 	out := api.CollectionsResponse{Collections: []api.Collection{}}
 	// Read first: a change made while the rest is read then refuses the next save.
-	version, err := filingVersion(ctx, s.DB.R)
+	version, err := filingVersion(ctx, s.DB.R, p)
 	if err != nil {
 		return out, err
 	}
@@ -247,7 +255,7 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		if def {
 			out.DefaultID = c.ID
 		}
-		if !p.AllCollections && !p.Admin() && !mine[c.ID] {
+		if !p.AllCollections && !mine[c.ID] {
 			continue
 		}
 		c.SeenBy, c.Documents = seenBy[c.ID], docs[c.ID]
@@ -296,11 +304,12 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	p, _ := PrincipalFrom(ctx)
+	maySee := func(id int64) bool { return p.AllCollections || slices.Contains(p.Collections, id) }
 	vis, vargs := visibleDocs(p, "d")
 	var added, removed, renamed, newDefault []logCollection
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if req.Version != "" {
-			now, err := filingVersion(ctx, tx)
+			now, err := filingVersion(ctx, tx, p)
 			if err != nil {
 				return err
 			}
@@ -332,19 +341,33 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Close(); err != nil {
 			return err
 		}
+		// Somebody who does not see them all gets one answer for every id that is not
+		// theirs, and nothing about a collection they cannot see changes.
 		for _, c := range req.Collections {
-			if _, ok := existing[c.ID]; c.ID != 0 && !ok {
-				return settingsBad("unknown collection")
+			if c.ID == 0 {
+				continue
 			}
-		}
-		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] {
-			return settingsBad("the default must be one of the collections")
+			if _, ok := existing[c.ID]; ok && maySee(c.ID) {
+				continue
+			}
+			if !p.AllCollections {
+				return errNeedsAllCollections
+			}
+			return settingsBad("unknown collection")
 		}
 		if !seesEverything(p) && req.DefaultID != oldDefault {
 			return errNeedsAllCollections
 		}
+		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] && maySee(req.DefaultID) {
+			return settingsBad("the default must be one of the collections")
+		}
+		for id, n := range exName {
+			if !maySee(id) && names[strings.ToLower(n)] {
+				return settingsBad("that name can't be used")
+			}
+		}
 		for id, docs := range existing {
-			if kept[id] {
+			if kept[id] || !maySee(id) {
 				continue
 			}
 			if !seesEverything(p) {
@@ -367,7 +390,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		// Park names first so a swap of two names does not collide.
 		for _, c := range req.Collections {
 			if c.ID != 0 {
-				if _, err := tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = 0 WHERE id = ?`, "\x00"+strconv.FormatInt(c.ID, 10), c.ID); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE collections SET name = ? WHERE id = ?`, "\x00"+strconv.FormatInt(c.ID, 10), c.ID); err != nil {
 					return err
 				}
 			}
@@ -377,7 +400,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, c := range req.Collections {
 			if c.ID != 0 {
-				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = ? WHERE id = ?`, c.Name, c.ID == req.DefaultID, c.ID)
+				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ? WHERE id = ?`, c.Name, c.ID)
 				if c.Name != exName[c.ID] {
 					renamed = append(renamed, logCollection{ID: c.ID, Name: c.Name, From: exName[c.ID]})
 				}
@@ -398,6 +421,9 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE collections SET is_default = 1 WHERE id = ?`, req.DefaultID); err != nil {
+			return err
+		}
 		// Removing a collection removes its rules.
 		return collections.ReleaseWaiting(ctx, tx, s.now())
 	})
@@ -413,7 +439,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI, "sender": collections.Sender}
 
 func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
-	version, err := filingVersion(r.Context(), s.DB.R)
+	p, _ := PrincipalFrom(r.Context())
+	version, err := filingVersion(r.Context(), s.DB.R, p)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -436,6 +463,9 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 			settingsFail(w, err)
 			return
 		}
+		if !p.AllCollections && !slices.Contains(p.Collections, cid) {
+			continue
+		}
 		cr := api.CollectionRule{Collection: api.Ref{ID: cid, Name: cname}}
 		switch kind {
 		case collections.ReceivedAt:
@@ -457,7 +487,8 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
-	if p, _ := PrincipalFrom(r.Context()); !seesEverything(p) {
+	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
 		settingsFail(w, errNeedsAllCollections)
 		return
 	}
@@ -512,7 +543,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 	}
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if req.Version != "" {
-			now, err := filingVersion(ctx, tx)
+			now, err := filingVersion(ctx, tx, p)
 			if err != nil {
 				return err
 			}

@@ -58,15 +58,6 @@ func TestGroupsNameOnlyTheCollectionsTheCallerMaySee(t *testing.T) {
 	if got := ids(limited.Collections); !slices.Equal(got, []int64{e.f.SamCol}) {
 		t.Errorf("offered to Sam: %v", got)
 	}
-
-	// Someone who manages settings sees every name, but may still give only their own.
-	admin, body := groupsAs(t, e, e.f.Alex)
-	if !strings.Contains(body, "Sam household") {
-		t.Errorf("an admin should see the name: %s", body)
-	}
-	if got := ids(admin.Collections); !slices.Equal(got, []int64{e.f.AlexCol}) {
-		t.Errorf("offered to Alex: %v", got)
-	}
 }
 
 func TestAGroupWithPeopleInItIsNotDeleted(t *testing.T) {

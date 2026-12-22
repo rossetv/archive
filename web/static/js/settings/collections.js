@@ -103,7 +103,7 @@ export async function collections(c, ctx) {
 // Somebody who does not see everything could not tell what a change would reach.
 function readOnly(c, ctx, cols, rules) {
   const counts = ctx.can('view');
-  const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name;
+  const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name || 'another collection';
   c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.'),
     h('p', { class: 'hint' }, PARTIAL),
     sgroup('Collections', '', h('table', { class: 'tbl' },

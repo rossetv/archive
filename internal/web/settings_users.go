@@ -511,7 +511,7 @@ func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64
 	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID]}
 	others := false
 	for _, c := range g.Collections {
-		if p.Admin() || p.AllCollections || slices.Contains(p.Collections, c) {
+		if p.AllCollections || slices.Contains(p.Collections, c) {
 			out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
 		} else {
 			others = true

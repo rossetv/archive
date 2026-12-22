@@ -85,7 +85,7 @@ func indexed(r rune) bool {
 func term(w string, typing bool) string {
 	n := utf8.RuneCountInString(w)
 	// A plural finds the singular too.
-	if n > 3 && (strings.HasSuffix(w, "s") || strings.HasSuffix(w, "S")) {
+	if n > 3 && !strings.ContainsFunc(w, unicode.IsDigit) && (strings.HasSuffix(w, "s") || strings.HasSuffix(w, "S")) {
 		w = w[:len(w)-1]
 	}
 	// Numbers take no ending, and each distinct one a prefix covers costs time.

@@ -125,5 +125,6 @@ func Visible(p Principal, alias string, which Which) (string, []any) {
 	}
 	args = append(args, p.UserID)
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(p.Collections)), ",")
-	return "((" + alias + ".collection_id IN (" + marks + ") OR " + alias + ".owner_id = ?) AND " + trashed + ")", args
+	// A document still waiting for the rules is not yet shared through its collection.
+	return "(((" + alias + ".collection_id IN (" + marks + ") AND " + alias + ".awaiting_rules = 0) OR " + alias + ".owner_id = ?) AND " + trashed + ")", args
 }

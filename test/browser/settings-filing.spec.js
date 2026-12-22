@@ -159,6 +159,47 @@ test('finding a value does not need its accents', async ({ page }) => {
   }
 });
 
+test('Enter in the merge picker takes the only name left and sends nothing', async ({ page }) => {
+  const values = ['Acme', 'Borough Council', 'Borough Water'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
+  await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'Acme', documents: 1, samples: [] } }));
+  let sent = false;
+  await page.route('**/api/taxonomy/*/*/merge', (route) => { sent = true; return route.fulfill({ json: values[1] }); });
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('button', { name: 'Actions for Acme' }).click();
+  await page.getByRole('menuitem', { name: 'Merge into…' }).click();
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('searchbox', { name: 'Find the one to keep' });
+  await search.fill('borough');
+  await search.press('Enter');
+  await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
+  await search.fill('water');
+  await search.press('Enter');
+  await expect(dialog.getByRole('radio', { name: /Borough Water/ })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Merge into “Borough Water”' })).toBeEnabled();
+  await search.fill('nobody');
+  await expect(dialog.getByRole('status').filter({ hasText: 'Nothing matches.' })).toBeVisible();
+  await search.fill('council');
+  await dialog.getByRole('radio', { name: /Borough Council/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('radio', { name: /Borough Council/ })).toBeChecked();
+  await expect(dialog).toBeVisible();
+  expect(sent).toBe(false);
+});
+
+test('a long rule of your own shows all its words on a narrow screen', async ({ page }) => {
+  const long = 'Anything from the council about the flat on the corner goes with the household papers, unless it names a person. '.repeat(2).trim();
+  await page.route('**/api/rules', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), own: [long] } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'rules', 'Classification rules');
+  const rule = page.getByRole('textbox', { name: 'Rule 1' });
+  await expect(rule).toHaveValue(long);
+  await expect.poll(() => rule.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+});
+
 test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

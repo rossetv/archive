@@ -178,10 +178,10 @@ export function submitter(label, fn, { danger } = {}) {
   return { note, btn };
 }
 
-export function confirmDialog(ctx, { title, desc, label, danger = true, extra }, fn) {
+export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel' }, fn) {
   dialog(ctx, { title, desc }, (close) => {
     const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
-    return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+    return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, keep), btn] };
   });
 }
 

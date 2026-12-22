@@ -77,7 +77,7 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
       } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
     }));
     const cancel = h('button', { type: 'button', class: 'btn small ghost danger', 'aria-label': `Cancel the invite for ${who}`, onclick: () => {
-      confirmDialog(ctx, { title: `Cancel the invite for ${who}?`, desc: 'The link stops working.', label: 'Cancel invite' },
+      confirmDialog(ctx, { title: `Cancel the invite for ${who}?`, desc: 'The link stops working.', label: 'Cancel invite', keep: 'Keep it' },
         async () => { await api.del('/api/invites/' + i.id); await draw(); });
     } }, 'Cancel invite');
     return h('div', { class: 'invite-row' },
@@ -182,13 +182,15 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
         desc: [linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they add stop applying.',
           ...goesWith(ctx, p, groups, invites)].join(' '),
         label: linked ? 'Cancel invite' : 'Remove access',
+        keep: linked ? 'Keep it' : 'Cancel',
       }, async () => { sayEnded(ctx, await api.del('/api/users/' + p.id)); await draw(); });
     } }, linked ? 'Cancel invite' : 'Remove access');
     return {
       body: [field('Name', name), field('Email', email),
         h('p', { class: 'hint' }, 'An email address can’t be changed. A new address needs a new invite.'), boxList('Groups', boxes), link,
         h('p', { class: 'hint' }, 'For a lost passkey or authenticator, or a forgotten password.'), note],
-      foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+      // "Cancel" beside "Cancel invite" would not say which of the two it does.
+      foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, linked ? 'Close' : 'Cancel'), btn],
     };
   }).panel.classList.add('people-dialog');
 }

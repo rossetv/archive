@@ -112,12 +112,27 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
       ready();
       showImpact((i) => `${affected(i)} will move.`, () => { seen = true; ready(); });
       const others = values.filter((x) => x.id !== v.id);
+      // Enter chooses; only the button merges.
+      const enter = (pick) => (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const x = pick();
+        if (!x) return;
+        choices[others.indexOf(x)].querySelector('input').checked = true;
+        into = x;
+        ready();
+      };
       const choices = others.map((x) => h('label', { class: 'pick' },
-        h('input', { type: 'radio', name: 'into', onchange: () => { into = x; ready(); } }),
+        h('input', { type: 'radio', name: 'into', onchange: () => { into = x; ready(); }, onkeydown: enter(() => x) }),
         h('span', null, x.name), h('span', { class: 't3' }, x.count.toLocaleString('en-GB'))));
-      const none = h('p', { class: 't2 none', hidden: others.length > 0 }, others.length ? 'Nothing matches.' : 'There is nothing to merge into.');
+      // Always there, so that a screen reader hears it fill.
+      const none = h('p', { class: 't2 none', role: 'status' }, others.length ? '' : 'There is nothing to merge into.');
       const search = h('input', {
         class: 'field', type: 'search', placeholder: 'Type to find the one to keep', 'aria-label': 'Find the one to keep',
+        onkeydown: enter(() => {
+          const left = others.filter((x, i) => !choices[i].hidden);
+          return left.length === 1 ? left[0] : null;
+        }),
         oninput: () => {
           const q = fold(search.value.trim());
           others.forEach((x, i) => {
@@ -125,7 +140,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
             // What cannot be seen is not chosen.
             if (choices[i].hidden && into === x) { choices[i].querySelector('input').checked = false; into = null; ready(); }
           });
-          none.hidden = choices.some((el) => !el.hidden);
+          if (others.length) none.textContent = choices.some((el) => !el.hidden) ? '' : 'Nothing matches.';
         },
       });
       return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close), btn] };

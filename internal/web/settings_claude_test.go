@@ -6,9 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -143,5 +149,147 @@ func TestAPersonIsToldWhereToConnectClaudeOnlyOnceItIsSetUp(t *testing.T) {
 	put(settings.KeySignIn, gateway)
 	if g := got(); !g.SetUp || g.URL != "https://archive.example.com/mcp" || g.Mode != "sso" {
 		t.Errorf("behind a gateway: %+v", g)
+	}
+}
+
+func TestChangingTheSignInModeForgetsWhoUsedClaude(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	e.deps.Verifier = gatewayTokens{}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	used := func() (n int) {
+		t.Helper()
+		if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM claude_use`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2)`, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true}`)
+	if used() != 1 {
+		t.Fatal("saving the same mode forgot who used Claude")
+	}
+	r := e.f.as(e.f.Alex, "PUT", "/api/settings/signin", strings.NewReader(
+		`{"mode":"sso","gateway":{"team_name":"house.cloudflareaccess.com","audiences":["aud-web"]}}`))
+	r.Header.Set(cfaccess.Header, "alex@example.com")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch = %d %s", rec.Code, rec.Body)
+	}
+	if used() != 0 {
+		t.Error("the change of mode kept who used Claude")
+	}
+}
+
+func TestADisabledPersonIsNotListedAsConnected(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2), (?, 1, 3)`, e.f.Alex, e.f.Sam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
+		t.Fatal(err)
+	}
+	got, err := (&settingsAPI{e.deps}).claudePeople(t.Context())
+	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
+		t.Errorf("listed %+v (%v)", got, err)
+	}
+}
+
+func TestClaudesMoveToTheTrashIsListedOnlyForWhoMaySeeTheTrash(t *testing.T) {
+	e := newSettingsEnv(t)
+	for _, doc := range []int64{e.f.AlexDoc, e.f.SamDoc} {
+		if _, err := e.f.DB.W.Exec(`UPDATE documents SET trashed_at = 2 WHERE id = ?`, doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, 2, ?, 1, 'trash')`, doc, e.f.Alex); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() (what []string) {
+		t.Helper()
+		var got api.ConnectorResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range got.Activity {
+			what = append(what, a.What)
+		}
+		return what
+	}
+	// Alex may trash and restore, in Alex's own collection only.
+	if got := listed(); len(got) != 1 || got[0] != "Moved "+alexTitle+" to the Trash" {
+		t.Errorf("with the right to see the Trash: %q", got)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = perms & ~?`, authz.Trash|authz.Restore|authz.EmptyTrash); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(); len(got) != 0 {
+		t.Errorf("without it: %q", got)
+	}
+}
+
+func TestTheOverviewSaysWhenClaudeWasLastUsedAndIsGreenOnlyWhileThatIsRecent(t *testing.T) {
+	e := claudeEnv(t)
+	if err := e.f.Settings.Put(t.Context(), settings.KeySignIn, settings.SignIn{Mode: settings.ModeDirect}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	card := func(lastUsed int64) (api.HealthPart, bool) {
+		t.Helper()
+		if _, err := e.f.DB.W.Exec(`UPDATE oauth_tokens SET last_used = ?`, lastUsed); err != nil {
+			t.Fatal(err)
+		}
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+			t.Fatal(err)
+		}
+		asked := slices.ContainsFunc(h.Todo, func(x api.Todo) bool { return x.Key == "claude" })
+		for _, p := range h.Parts {
+			if p.Key == "claude" {
+				return p, asked
+			}
+		}
+		t.Fatal("no claude card")
+		return api.HealthPart{}, false
+	}
+	if c, _ := card(now - 3600); c.State != "ok" || c.At != settingsTime(now-3600) {
+		t.Errorf("used an hour ago: %+v", c)
+	}
+	if c, asked := card(now - 31*24*3600); c.State != "info" || c.At != settingsTime(now-31*24*3600) || asked {
+		t.Errorf("used a month ago: %+v, asked to connect: %v", c, asked)
+	}
+}
+
+func TestClaudeAnswersBehindAGatewayFollowTheContractShapes(t *testing.T) {
+	e := claudeEnv(t)
+	verifier, token := fakeAccess(t)
+	e.h = New(Deps{Auth: e.f.Auth, Settings: e.f.Settings, Verifier: verifier, Static: testShell()}, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	for key, v := range map[string]any{
+		settings.KeyPublicURL: "https://archive.example.com",
+		settings.KeySignIn:    settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web", MCPAudience: "mcp"},
+	} {
+		if err := e.f.Settings.Put(t.Context(), key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A change of mode ends the connections Archive held.
+	if _, err := e.f.DB.W.Exec(`DELETE FROM oauth_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2)`, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, 2, ?, 1, 'type')`, e.f.AlexDoc, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	for golden, path := range map[string]string{"connector_gateway.json": "/api/connector", "my_claude_gateway.json": "/api/me/claude"} {
+		code, body := e.call(e.f.AlexCookie, token("alex@example.com", "web"), "GET", path, "")
+		if code != http.StatusOK {
+			t.Fatalf("%s = %d %s", path, code, body)
+		}
+		sameShape(t, golden, body)
 	}
 }

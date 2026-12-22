@@ -78,7 +78,7 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 
 func TestOverviewCardsHaveRealContent(t *testing.T) {
 	e := newSettingsEnv(t)
-	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000}}
+	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: time.Now().Unix()}}
 	var h api.HealthResponse
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
 		t.Fatal(err)
@@ -104,25 +104,6 @@ func TestConnectorAddressWaitsForAPublicAddress(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &k); err != nil || k.URL != "https://archive.example.com/mcp" {
 		t.Fatalf("connector = %+v (%v)", k, err)
-	}
-}
-
-func TestClaudeRecentListsWhoClaudeActedForLately(t *testing.T) {
-	e := newSettingsEnv(t)
-	s := &settingsAPI{e.deps}
-	add := func(user, at int64, viaClaude int) {
-		t.Helper()
-		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field, new) VALUES (?, ?, ?, ?, 'type', '"Bill"')`, e.f.AlexDoc, at, user, viaClaude); err != nil {
-			t.Fatal(err)
-		}
-	}
-	now := time.Now().Unix()
-	add(e.f.Alex, now-60, 1)
-	add(e.f.Sam, now-60, 0)
-	add(e.f.Sam, now-90*24*3600, 1)
-	got, err := s.claudeRecent(t.Context())
-	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
-		t.Fatalf("recent = %+v (%v)", got, err)
 	}
 }
 

@@ -13,7 +13,7 @@ type HeldMail struct {
 	Reason string `json:"reason,omitempty"`
 	// CanAllow is false when the sender cannot go on the allow-list.
 	CanAllow bool `json:"can_allow"`
-	// Filed counts the documents it has already given, though it is still held.
+	// Filed counts the documents it gave that are still in the archive, though it is still held.
 	Filed int `json:"filed,omitempty"`
 }
 

@@ -48,7 +48,8 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 		decided = append([]int64{id}, decided...)
 	}
 	for _, held := range decided {
-		d.audit(r, seclog.HeldAccepted, map[string]any{"held": held, "for_user": req.UserID, "allowed_sender": true})
+		d.audit(r, seclog.HeldAccepted, map[string]any{"held": held, "for_user": req.UserID, "allowed_sender": true,
+			"kept": !slices.Contains(allowed.Released, held)})
 	}
 	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: allowed.Mails, DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified, HeldKept: allowed.Kept})
 }

@@ -82,10 +82,11 @@ func TestTheRefusalGivesTheGuidesRestoreCommands(t *testing.T) {
 	if err == nil || rerr != nil {
 		t.Fatal(err, rerr)
 	}
-	for _, command := range []string{"rm -f archive.db-wal archive.db-shm", "cp backup/archive-20260101.db archive.db"} {
-		if !strings.Contains(err.Error(), command) || !strings.Contains(string(guide), command) {
-			t.Errorf("%q is not in both the refusal and the guide: %v", command, err)
-		}
+	const command = "cp /data/backup/archive-20260101.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm && chown 65532:65532 /data/archive.db"
+	// The guide breaks the line and leaves the snapshot's date to fill in.
+	asGiven := strings.ReplaceAll(strings.Join(strings.Fields(string(guide)), " "), "YYYYMMDD", "20260101")
+	if !strings.Contains(err.Error(), command) || !strings.Contains(asGiven, command) {
+		t.Errorf("%q is not in both the refusal and the guide: %v", command, err)
 	}
 }
 

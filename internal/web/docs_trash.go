@@ -1,12 +1,14 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (d *Docs) trash(r *Registry) {
@@ -16,20 +18,36 @@ func (d *Docs) trash(r *Registry) {
 }
 
 func (d *Docs) trashList(w http.ResponseWriter, r *http.Request) {
-	out, err := d.Store.Trash(r.Context(), docsPrincipal(r))
+	p := docsPrincipal(r)
+	seen, err := d.Store.TrashMark(r.Context(), p)
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
+	out, err := d.Store.Trash(r.Context(), p)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	out.Seen = seen
 	JSON(w, http.StatusOK, out)
 }
 
 func (d *Docs) trashEmpty(w http.ResponseWriter, r *http.Request) {
 	p := docsPrincipal(r)
+	var req api.EmptyTrashRequest
+	if r.ContentLength != 0 && !docsDecode(w, r, &req) {
+		return
+	}
 	if !d.consumeStepUp(w, r, p, passkey.ActionEmptyTrash) {
 		return
 	}
-	n, err := d.Store.EmptyTrash(r.Context(), p, true)
+	n, err := d.Store.EmptyTrash(r.Context(), p, req.Seen, true)
+	var changed *store.TrashChangedError
+	if errors.As(err, &changed) {
+		JSON(w, http.StatusConflict, map[string]any{"error": changed.Error(), "stale": true})
+		return
+	}
 	if err != nil {
 		docsFail(w, err)
 		return

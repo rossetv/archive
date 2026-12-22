@@ -65,7 +65,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.s = &Server{DB: d, Auth: a, Settings: st, Now: func() time.Time { return e.now },
-		Session: func(*http.Request) (int64, bool) { return e.user, e.signed }}
+		Session: func(*http.Request) (int64, int64, bool) { return e.user, 0, e.signed }}
 	return e
 }
 
@@ -899,5 +899,18 @@ func TestProtectedResourceMetadataAlsoAtThePathSuffixedAddress(t *testing.T) {
 	b := e.do("GET", "/.well-known/oauth-protected-resource/mcp", nil, nil)
 	if b.Code != 200 || b.Body.String() != a.Body.String() {
 		t.Fatalf("suffixed = %d %s", b.Code, b.Body)
+	}
+}
+
+func TestAConnectionSaysWhenItWasLastUsed(t *testing.T) {
+	e := newEnv(t)
+	_, tk := e.connect()
+	ctx := context.Background()
+	if _, err := e.s.Verify(ctx, tk.Access); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := e.s.Clients(ctx)
+	if err != nil || len(cs) != 1 || cs[0].LastUsed != e.now.Unix() {
+		t.Errorf("after a use: %+v, %v", cs, err)
 	}
 }

@@ -161,7 +161,7 @@ func (d *AuthDeps) passkeyBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts, ceremony, err := d.Passkeys.BeginRegistration(r.Context(), id.Principal.UserID,
-		passkey.Authorization{Fresh: id.Fresh || first, Recovery: id.Recovery, LinkToken: link, Grant: grant, Nonce: nonce})
+		passkey.Authorization{Fresh: id.Fresh || first, Recovery: id.Recovery, LinkToken: link, Grant: grant, Nonce: nonce, SessionID: id.SessionID})
 	if err != nil {
 		passkeyFail(w, err)
 		return

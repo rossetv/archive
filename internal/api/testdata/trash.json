@@ -1,4 +1,4 @@
-{"total": 3, "documents": [
+{"total": 3, "seen": "made-up-mark", "documents": [
   {"id": 1501, "title": "Broadband bill — March 2016 (duplicate)", "date": "2016-03-11", "sender": {"id": 16, "name": "Lumen Broadband"}, "type": {"id": 3, "name": "Bill"}, "photo": false, "moved_by": "Alex", "by_claude": false, "moved_at": "2026-12-14T12:00:00Z", "days_left": 23},
   {"id": 1502, "title": "Flyer — Pizza Napoli menu", "date": "2026-11-30", "sender": {"id": 17, "name": "Pizza Napoli"}, "type": {"id": 7, "name": "Letter"}, "photo": false, "moved_by": "Sam", "by_claude": true, "moved_at": "2026-11-30T19:00:00Z", "days_left": null},
   {"id": 1505, "title": "Blurry scan (unreadable)", "photo": true, "moved_by": "Alex", "by_claude": false, "moved_at": "2026-12-18T09:00:00Z", "days_left": 4}

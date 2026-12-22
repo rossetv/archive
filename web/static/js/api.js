@@ -112,13 +112,15 @@ function inFront(status) {
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
   let stale = false;
+  let newSignIn = false;
   try {
     const body = await res.json();
     if (body && typeof body.error === 'string') message = body.error;
     stale = body?.stale === true;
+    newSignIn = body?.new_sign_in === true;
   } catch { /* not JSON: keep the status text */ }
   // Set on a save refused because what it was made from has changed.
-  return Object.assign(new ApiError(res.status, message), { stale });
+  return Object.assign(new ApiError(res.status, message), { stale, newSignIn });
 }
 
 async function request(method, path, body, opts, again) {

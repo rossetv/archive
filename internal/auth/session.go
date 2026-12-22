@@ -148,11 +148,11 @@ func (s *Service) LookupSession(ctx context.Context, plain string) (Session, err
 	}
 	if x.Link {
 		// A link session must not outlive what made its link safe.
-		unseen, err := issuerMissesDocuments(ctx, s.DB.R, x.LinkBy, x.UserID)
+		short, err := issuerFallsShort(ctx, s.DB.R, x.LinkBy, x.UserID)
 		if err != nil {
 			return Session{}, err
 		}
-		if unseen {
+		if short {
 			return Session{}, ErrNoSession
 		}
 	}

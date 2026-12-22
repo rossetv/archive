@@ -83,8 +83,8 @@ func (s *Service) PeekLink(ctx context.Context, kind, plain string) (Link, error
 	return liveLinkFor(ctx, s.DB.R, kind, plain, s.now().Unix())
 }
 
-// liveLinkFor also refuses a passkey link whose person has since come to own a
-// document its issuer cannot see.
+// liveLinkFor also refuses a passkey link whose maker no longer matches what its
+// person holds and owns.
 func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (Link, error) {
 	l, err := scanLink(q, ctx, liveLink, hashToken(plain), kind, now)
 	if err != nil || kind != LinkPasskey {
@@ -94,8 +94,8 @@ func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (
 	if err := json.Unmarshal(l.Payload, &p); err != nil {
 		return Link{}, ErrInvalidLink
 	}
-	unseen, err := issuerMissesDocuments(ctx, q, p.By, l.UserID)
-	if err == nil && unseen {
+	short, err := issuerFallsShort(ctx, q, p.By, l.UserID)
+	if err == nil && short {
 		err = ErrInvalidLink
 	}
 	if err != nil {
@@ -104,15 +104,20 @@ func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (
 	return l, nil
 }
 
-// issuerMissesDocuments reports whether a person owns a document the maker of
-// their link cannot see; a link nobody made (by 0) misses none.
-func issuerMissesDocuments(ctx context.Context, q reader, by, userID int64) (bool, error) {
-	if by == 0 {
+// issuerFallsShort reports whether a person holds anything, or owns a document,
+// beyond the maker of their link. Nobody falls short of themselves, nor does a
+// link nobody made (by 0).
+func issuerFallsShort(ctx context.Context, q reader, by, userID int64) (bool, error) {
+	if by == 0 || by == userID {
 		return false, nil
 	}
 	issuer, err := holdings(ctx, q, by)
 	if err != nil {
 		return false, err
+	}
+	person, err := holdings(ctx, q, userID)
+	if err != nil || gains(issuer, person) {
+		return true, err
 	}
 	return ownsUnseen(ctx, q, issuer, userID)
 }

@@ -211,7 +211,7 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
-		WITH m AS MATERIALIZED (SELECT rid, SUM(score) AS score FROM (%s) GROUP BY rid),
+		WITH m AS MATERIALIZED (%s),
 		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
@@ -249,7 +249,7 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, SUM(score) FROM (%s) WHERE rid / %d IN (%s) GROUP BY rid`,
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, score FROM (%s) WHERE rid / %d IN (%s)`,
 		matches, pageStride, marks(len(ids))), args...)
 	if err != nil {
 		return nil, fmt.Errorf("search: best row: %w", err)

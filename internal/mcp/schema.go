@@ -37,6 +37,10 @@ func inputSchema[In any]() *jsonschema.Schema {
 		panic(err) // the input types are fixed, so every test run would hit it
 	}
 	complete(s)
+	if key == reflect.TypeFor[searchIn]() {
+		// A search can be ordered by match, and not by title.
+		s.Properties["sort"].Enum = []any{"", "best", "newest", "oldest", "added"}
+	}
 	kept, _ := schemas.LoadOrStore(key, s)
 	return kept.(*jsonschema.Schema)
 }

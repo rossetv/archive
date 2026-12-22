@@ -84,7 +84,7 @@ func (f *fakeRerun) Rerun(_ context.Context, _ authz.Principal, id int64, what s
 type fakeHeld struct {
 	dropped, accepted, allowed, restored []int64
 	attachments                          [][]byte
-	// givesNothing makes allowing a sender file nothing and keep the message.
+	// givesNothing makes filing held mail file nothing and keep the message.
 	givesNothing bool
 }
 
@@ -100,6 +100,9 @@ func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, error) 
 		return 0, mail.ErrNoUser
 	}
 	f.accepted = append(f.accepted, id)
+	if f.givesNothing {
+		return 0, nil
+	}
 	return 1, nil
 }
 

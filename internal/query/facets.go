@@ -15,26 +15,30 @@ import (
 // documents in scope appear. Year rows carry the year as id and name; status
 // rows carry id 0 and the status as name.
 func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string, []any, error) {
-	var from, id, name string
+	// The names of a facet's values are joined on after counting, so the count
+	// itself reads only an index.
+	var names, value string
+	from := "documents d"
 	switch facet {
 	case FacetSender:
-		from, id, name = "documents d JOIN senders x ON x.id = d.sender_id", "x.id", "x.name"
+		names, value = "senders", "d.sender_id"
 	case FacetType:
-		from, id, name = "documents d JOIN types x ON x.id = d.type_id", "x.id", "x.name"
+		names, value = "types", "d.type_id"
 	case FacetPerson:
-		from, id, name = "documents d JOIN people x ON x.id = d.person_id", "x.id", "x.name"
+		names, value = "people", "d.person_id"
 	case FacetCollection:
-		from, id, name = "documents d JOIN collections x ON x.id = d.collection_id", "x.id", "x.name"
+		names, value = "collections", "d.collection_id"
 		if !p.AllCollections {
-			seen := Clause{SQL: "x.id IN (" + marks(len(p.Collections)) + ")", Args: ids(p.Collections)}
+			seen := Clause{SQL: value + " IN (" + marks(len(p.Collections)) + ")", Args: ids(p.Collections)}
 			extra = append(slices.Clone(extra), seen)
 		}
 	case FacetTag:
-		from, id, name = "documents d JOIN document_tags dt ON dt.document_id = d.id JOIN tags x ON x.id = dt.tag_id", "x.id", "x.name"
+		names, value = "tags", "dt.tag_id"
+		from += " JOIN document_tags dt ON dt.document_id = d.id"
 	case FacetStatus:
-		from, id, name = "documents d", "0", "d.status"
+		value = "d.status"
 	case FacetYear:
-		from, id, name = "documents d", "CAST(strftime('%Y', d.doc_date) AS INTEGER)", "strftime('%Y', d.doc_date)"
+		value = "strftime('%Y', d.doc_date)"
 	default:
 		return "", nil, fmt.Errorf("query: no counts for facet %d", facet)
 	}
@@ -45,13 +49,20 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 		skip = FacetNone
 	}
 	w, args := Where(p, f, "d", skip, extra...)
-	sql := "SELECT " + id + " AS fid, " + name + " AS fname, COUNT(*) AS n FROM " + from +
-		" WHERE " + w + " GROUP BY fid, fname ORDER BY n DESC, fname COLLATE " + db.Natural
 	if facet == FacetYear {
 		w += " AND d.doc_date IS NOT NULL"
-		sql = "SELECT " + id + " AS fid, " + name + " AS fname, COUNT(*) AS n FROM " + from +
-			" WHERE " + w + " GROUP BY fid, fname ORDER BY fid DESC"
 	}
+	// The + keeps SQLite from walking a one-column index in group order, which
+	// opens every row.
+	count := " FROM " + from + " WHERE " + w + " GROUP BY +" + value
+	switch facet {
+	case FacetStatus:
+		return "SELECT 0 AS fid, d.status AS fname, COUNT(*) AS n" + count + " ORDER BY n DESC, fname COLLATE " + db.Natural, args, nil
+	case FacetYear:
+		return "SELECT CAST(" + value + " AS INTEGER) AS fid, " + value + " AS fname, COUNT(*) AS n" + count + " ORDER BY fid DESC", args, nil
+	}
+	sql := "SELECT x.id AS fid, x.name AS fname, g.n AS n FROM (SELECT " + value + " AS v, COUNT(*) AS n" + count +
+		") g JOIN " + names + " x ON x.id = g.v ORDER BY n DESC, fname COLLATE " + db.Natural + ", fid"
 	return sql, args, nil
 }
 

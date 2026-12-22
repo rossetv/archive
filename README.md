@@ -5,40 +5,54 @@ Archive is a self-hosted document archive in one container. It stores PDFs and p
 ## Run it
 
 ```sh
-docker run -d --name archive -p 8080:8080 \
-  -v archive-data:/data \
+docker run -d --name archive --restart unless-stopped \
+  -p 8080:8080 -v archive-data:/data \
   ghcr.io/rossetv/archive:latest
 docker logs archive        # find the one-time setup link
 ```
 
 The container runs as uid 65532 and needs a writable `/data`. A named volume works as is; a bind mount must be owned by `65532`.
 
-Put it behind HTTPS at a hostname of your own (for example `archive.example.com`), then:
+Put it behind HTTPS at a hostname of your own (for example `archive.example.com`; [proxy examples](docs/running.md#https-and-the-public-address)), then:
 
 - On its own: pick **Archive’s own sign-in** at setup. Archive signs people in with passkeys, or a password plus an authenticator code.
-- Behind Cloudflare Access: pick **Single sign-on through a gateway** at setup. See [docs/cloudflare.md](docs/cloudflare.md).
+- Behind Cloudflare Access: pick **A gateway in front of Archive** at setup. See [docs/cloudflare.md](docs/cloudflare.md).
 
-Everything else (AI keys, mailbox, users, collections) is set in the web app. Only three environment variables exist: `ARCHIVE_DATA` (default `/data`), `ARCHIVE_ADDR` (default `:8080`) and `ARCHIVE_KEY` (key file, default `/data/archive.key`). More in [docs/running.md](docs/running.md).
+Everything else (AI keys, mailbox, users, collections) is set in the web app. The mailbox signs in with a password over IMAP, so Outlook.com and Microsoft 365 mailboxes, which require OAuth, do not work; Gmail needs 2-step verification before it offers app passwords. Only three environment variables exist: `ARCHIVE_DATA` (default `/data`), `ARCHIVE_ADDR` (default `:8080`) and `ARCHIVE_KEY` (key file, default `/data/archive.key`). More in [docs/running.md](docs/running.md).
 
 ## First run
 
-Open the setup link from the log, create the first admin and choose the sign-in mode. If you lock yourself out (wrong gateway audience, lost passkey, forgotten password), run:
+The log prints a link like `http://localhost:8080/#/setup/…`. Open it with `http://localhost:8080` replaced by your HTTPS address, keeping the rest, then create the first admin and choose the sign-in mode. If you lose the link before any admin exists, restart Archive: it logs a new one.
+
+## Locked out
+
+Lost your passkey or password? Ask an admin for a recovery link. If you are the only admin, or a gateway value is wrong, run this on the Docker host:
 
 ```sh
-docker exec archive /archive recover
+docker exec archive /archive recover --base https://archive.example.com
 ```
 
-It prints a fresh one-time admin sign-in link. After a change of address (name or port), add `--base https://new.example.com` for the link, then update the public address in Settings, Sign-in: `--base` does not change it. If you lose the setup link before any admin exists, restart Archive: it logs a new one.
+It prints a one-time admin link, valid for one hour. Open it and fix your sign-in. If a screen quotes the command as `archive recover …`, this is what to type. [More](docs/running.md#first-run-and-recovery).
+
+## Update
+
+```sh
+docker pull ghcr.io/rossetv/archive:latest
+docker stop archive
+docker rm archive
+```
+
+Then run the `docker run` command above again. Your data stays in the `archive-data` volume. [Going back](docs/running.md#going-back-to-an-older-version) needs a snapshot from before the update.
 
 ## Connect Claude
 
-Add `https://archive.example.com/mcp` as a custom connector in Claude. To let Claude send files, open Settings, Capabilities in claude.ai, turn on Code execution and file creation and Allow network egress, and add `archive.example.com` under Additional allowed domains, since Claude uploads by posting the file to a one-time link on your host. Details in [docs/claude.md](docs/claude.md).
+Claude connects from Anthropic's cloud, so your address must be public HTTPS: a LAN or VPN address will not connect. Add `https://archive.example.com/mcp` as a custom connector in Claude. To let Claude send files, open Settings, Capabilities in claude.ai, turn on Code execution and file creation and Allow network egress, and add `archive.example.com` under Additional allowed domains, since Claude uploads by posting the file to a one-time link on your host. Details in [docs/claude.md](docs/claude.md).
 
 ## Backup and restore
 
 Every night Archive writes a consistent copy of its database to `/data/backup/archive-YYYYMMDD.db` and keeps the last three. Back up the data folder with any file-level tool.
 
-To restore: stop Archive, replace `archive.db` with a snapshot, delete `archive.db-wal` and `archive.db-shm`, start it. See [docs/backup.md](docs/backup.md).
+Archive opens only `archive.db`. Before you start it on a snapshot, copy the snapshot to that name: if the data folder holds documents or snapshots and no `archive.db`, it stops and says so. Commands to [restore](docs/backup.md#restore) or [move to another machine](docs/backup.md#move-to-another-machine).
 
 ## What the encryption key protects
 

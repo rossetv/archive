@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
@@ -175,4 +177,59 @@ func TestRevokingOnePersonsConnectionLeavesTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	connect(alex)
+}
+
+func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
+	t.Parallel()
+	const (
+		read   = "Find and read your documents"
+		upload = "Upload new documents"
+		edit   = "Edit and tag your documents"
+		trash  = "Move documents to the Trash"
+		back   = "Restore documents from the Trash"
+		lists  = "Add, rename, merge and delete senders, types, tags and people"
+	)
+	for name, tc := range map[string]struct {
+		perms     authz.Perm
+		can       []string
+		cannot    string
+		notCannot string
+	}{
+		"viewer": {authz.View, []string{read}, "Add, change or delete anything", "for good"},
+		"editor": {authz.View | authz.Edit | authz.Trash, []string{read, edit, trash}, "Delete documents for good", "anything"},
+		"admin": {authz.View | authz.Upload | authz.Edit | authz.Trash | authz.Restore | authz.EmptyTrash | authz.ManageSettings,
+			[]string{read, upload, edit, trash, back, lists}, "Delete documents for good", "anything"},
+		"no access": {0, []string{"Nothing until your account is given access"}, "Add, change or delete anything", "for good"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			if _, err := e.s.DB.W.Exec(`UPDATE groups SET perms = ?`, int64(tc.perms)); err != nil {
+				t.Fatal(err)
+			}
+			client, _ := e.register(callback)
+			body := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil).Body.String()
+			can, cannot, ok := strings.Cut(body, "<h2>It cannot</h2>")
+			if !ok {
+				t.Fatalf("no list of what it cannot do: %s", body)
+			}
+			for _, line := range []string{read, upload, edit, trash, back, lists} {
+				if want := slices.Contains(tc.can, line); strings.Contains(can, line) != want {
+					t.Errorf("%q listed = %v, want %v", line, !want, want)
+				}
+			}
+			for _, line := range append(tc.can, `class="bg dim"`, `class="brand"`, "Don’t allow") {
+				if !strings.Contains(can, line) && !strings.Contains(body, line) {
+					t.Errorf("page lacks %q", line)
+				}
+			}
+			// Its picture is a data: address, which the page's policy refuses.
+			if strings.Contains(body, `class="grain"`) {
+				t.Error("the page draws the grain")
+			}
+			if !strings.Contains(cannot, tc.cannot) || strings.Contains(cannot, tc.notCannot) {
+				t.Errorf("cannot = %s", cannot)
+			}
+		})
+	}
 }

@@ -92,9 +92,6 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
     renew.addEventListener('click', () => busy(renew, async () => {
       try {
         const link = await api.post(`/api/invites/${i.id}/renew`);
-        // While it was busy the button lost the focus, which the dialog is to give back.
-        renew.disabled = false;
-        renew.focus();
         showLink(ctx, `New invite link for ${who}`, `${sendIt(ctx)} The old one no longer works.`, link);
         await draw();
       } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }

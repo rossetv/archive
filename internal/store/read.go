@@ -97,9 +97,10 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 				return empty, err
 			}
 		}
-		rows, next, err = s.bestPage(ctx, p, where, args, ranked, cur, limit)
+		scope, scopeArgs := query.Where(p, f, "d", query.FacetNone)
+		rows, next, err = s.bestPage(ctx, p, scope, scopeArgs, ranked, cur, limit)
 	} else {
-		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit)
+		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit, resp.Total)
 	}
 	if err != nil {
 		return empty, err
@@ -149,6 +150,57 @@ func searchClause(f query.Filter) []query.Clause {
 	return []query.Clause{c}
 }
 
+// countClause is searchClause for the filter counts, whose many queries would
+// each repeat the match: it is run once and they are given its ids. It only
+// narrows, each query still applies scope. One rare word stays as it is, being
+// as quick to look up as a list.
+func (s *Store) countClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
+	match, ok := search.MatchClause(f.Q)
+	if f.Q == "" || !ok {
+		return searchClause(f), nil
+	}
+	scope, scopeArgs := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone)
+	where, args := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone, match)
+	hits, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where, args)
+	if err != nil {
+		return nil, err
+	}
+	// Where most documents match, leaving out the others is far quicker.
+	if len(hits) > fewMatches {
+		every, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+scope, scopeArgs)
+		if err != nil {
+			return nil, err
+		}
+		if 2*len(hits) > len(every) {
+			found := make(map[int64]bool, len(hits))
+			for _, id := range hits {
+				found[id] = true
+			}
+			newest := slices.Max(every)
+			c, err := idClause("NOT IN", slices.DeleteFunc(every, func(id int64) bool { return found[id] }))
+			// A document filed since is not among those left out.
+			return append(c, query.Clause{SQL: "+d.id <= ?", Args: []any{newest}}), err
+		}
+	}
+	// Each term has a placeholder for each of the two text indexes.
+	if len(match.Args) <= 2 {
+		return []query.Clause{match}, nil
+	}
+	return idClause("IN", hits)
+}
+
+// idClause restricts a query to the documents that are, or are not, among ids.
+// The + makes the list a filter on whichever index the query reads, where
+// SQLite would otherwise open every listed row.
+func idClause(in string, ids []int64) ([]query.Clause, error) {
+	// JSON null is not an empty list: nothing is NOT IN it.
+	if ids == nil {
+		ids = []int64{}
+	}
+	list, err := json.Marshal(ids)
+	return []query.Clause{{SQL: "+d.id " + in + " (SELECT value FROM json_each(?))", Args: []any{string(list)}}}, err
+}
+
 func orEmpty(r [][2]int) [][2]int {
 	if r == nil {
 		return [][2]int{}
@@ -156,18 +208,40 @@ func orEmpty(r [][2]int) [][2]int {
 	return r
 }
 
-func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
+// fewMatches is the most matches that are found first and then sorted: reading
+// a sort index for so few opens much of the library.
+const fewMatches = 5000
+
+// idsInOrder selects the ids of the documents matching where, after the cursor
+// condition, if any, in the list's order. total is how many match where.
+func idsInOrder(where, after string, srt query.Sort, total int) string {
+	order := query.OrderBy("d", srt)
+	// No index holds titles, so that order is sorted whatever the total.
+	if total <= fewMatches || srt == query.SortTitle {
+		// The matches are picked in a subquery, which an index can answer by
+		// itself, and the + keeps SQLite off the sort indexes.
+		where = "d.id IN (SELECT d.id FROM documents d WHERE " + where + ")"
+		order = "+" + order
+		if after != "" {
+			after = "+(" + after + ")"
+		}
+	}
+	if after != "" {
+		where += " AND " + after
+	}
+	return "SELECT d.id FROM documents d WHERE " + where + " ORDER BY " + order
+}
+
+func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit, total int) ([]docRow, string, error) {
 	cc, cargs, err := query.CursorClause("d", srt, cur)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if cc != "" {
-		where += " AND " + cc
-		args = append(slices.Clone(args), cargs...)
-	}
+	// The page's ids are picked from documents alone: joined, SQLite sorts every
+	// match instead of reading an index in order.
 	q := "SELECT " + rowSelect + ", CAST(" + query.KeyExpr("d", srt) + " AS TEXT)" + rowFrom +
-		" WHERE " + where + " ORDER BY " + query.OrderBy("d", srt) + " LIMIT ?"
-	rows, err := s.queryRows(ctx, p, q, append(slices.Clone(args), limit+1), true)
+		" WHERE d.id IN (" + idsInOrder(where, cc, srt, total) + " LIMIT ?) ORDER BY " + query.OrderBy("d", srt)
+	rows, err := s.queryRows(ctx, p, q, append(slices.Concat(args, cargs), limit+1), true)
 	if err != nil {
 		return nil, "", err
 	}
@@ -181,8 +255,17 @@ func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string,
 }
 
 // bestPage pages the search order by offset, keeping only ids that pass scope and filter.
+// The ranking holds only matches, so where leaves the match out.
 func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
-	order, err := s.rankedMatches(ctx, where, args, ranked)
+	if len(ranked) == 0 {
+		return nil, "", nil
+	}
+	list, err := json.Marshal(ranked)
+	if err != nil {
+		return nil, "", err
+	}
+	order, err := s.rankedMatches(ctx, where+" AND d.id IN (SELECT value FROM json_each(?))",
+		append(slices.Clone(args), string(list)), ranked)
 	if err != nil {
 		return nil, "", err
 	}
@@ -247,7 +330,10 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	}
 	f.Which = authz.Live
 	f.Statuses = dbStatuses(f.Statuses)
-	extra := searchClause(f)
+	extra, err := s.countClause(ctx, p, f)
+	if err != nil {
+		return out, err
+	}
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err

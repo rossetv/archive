@@ -12,7 +12,7 @@ export const restoring = (id) => busy.has(id);
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
-  st = { root, ctx, rows: [], total: 0, query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
+  st = { root, ctx, rows: [], total: 0, seen: '', query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
   if (!ctx.can('restore')) {
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
       h('h2', null, 'Trash isn’t available to you'), h('p', null, 'Ask an admin if a document needs removing.'))));
@@ -30,11 +30,17 @@ async function load() {
   try {
     const r = await mine.ctx.api.get('/api/trash');
     if (st !== mine) return;
+    const total = r.total || r.documents.length;
+    // Listing what is already on the screen redraws nothing, so that a row sliding up is left to finish.
+    const same = st.ui && total === st.total && JSON.stringify(r.documents) === JSON.stringify(st.rows);
+    st.seen = r.seen;
+    if (same) return true;
     st.rows = r.documents;
-    st.total = r.total || r.documents.length;
+    st.total = total;
     const ids = new Set(st.rows.map((d) => d.id));
     for (const id of st.picked) if (!ids.has(id)) st.picked.delete(id);
     draw();
+    return true;
   } catch (e) {
     if (st !== mine) return;
     if (mine.ui) return fail(e);
@@ -148,25 +154,41 @@ export function emptyWords(total, shown, waiting) {
   return `${moved.join(', and ')}. ${all}`;
 }
 
-async function emptyTrash() {
+const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';
+
+// since says why the question is being asked a second time.
+async function emptyTrash(since) {
   const mine = st;
   const ctx = mine.ctx;
   if (mine.asking || busy.size) return;
   mine.asking = true;
-  const n = mine.total;
+  const { total: n, seen } = mine;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
   let deleted = n;
+  let changed = false;
+  let closed = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
-    what: emptyWords(n, mine.rows.length, waiting),
+    what: [since, emptyWords(n, mine.rows.length, waiting)].filter(Boolean).join(' '),
     run: async (token) => {
       if (busy.size) throw new Error(RESTORING);
-      deleted = (await sendStepup('POST', '/api/trash/empty', token)).count;
+      try {
+        deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
+      } catch (e) {
+        if (!e.stale) throw e;
+        changed = true;
+        // Nobody is left to ask again once the dialog has been closed.
+        if (closed) ctx.toast(NOTHING_DELETED, { kind: 'bad' });
+      }
     },
   });
+  closed = true;
   mine.asking = false;
-  if (done && st === mine) {
+  if (done && changed) {
+    if (st === mine && await load() && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
+    else ctx.toast(NOTHING_DELETED, { kind: 'bad' });
+  } else if (done && st === mine) {
     ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
     ctx.refreshMe();
     await load();
@@ -211,6 +233,8 @@ async function leave(ids) {
     void el.offsetWidth;
     el.classList.add('sliding');
   }
+  // The mark is of what was listed, which has just changed.
+  await load();
 }
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -293,7 +317,7 @@ function draw() {
     label,
   };
   if (ctx.can('empty_trash')) {
-    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: emptyTrash }, icon('trash', 's'), h('span', null, 'Empty Trash…'));
+    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), h('span', null, 'Empty Trash…'));
   }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
   const filter = h('input', { class: 'field compact', type: 'search', value: st.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
@@ -303,7 +327,7 @@ function draw() {
       h('div', null, head, ui.sub),
       ui.empty),
     h('div', { class: 'callout neutral trash-note' }, icon('info'), h('div', null,
-      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash. Emptying asks for your passkey.')),
+      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash.', ctx.can('empty_trash') && ' Emptying asks for your passkey.')),
     filter,
     h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));

@@ -235,8 +235,7 @@ test('a code set up from a link long after signing in is followed by the passwor
   await page.goto('about:blank');
   await page.goto(url);
   await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
-  await page.getByLabel('Code', { exact: true }).fill(totp(await page.locator('.setup-key').innerText()));
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByLabel('Code', { exact: true }).fill(totp(await page.locator('.setup-key code').textContent()));
   await expect(page.getByRole('heading', { name: 'Set up how you sign in' })).toBeVisible();
   await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);

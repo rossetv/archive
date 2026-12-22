@@ -27,9 +27,11 @@ export function when(iso) {
 export const midSentence = (iso) => when(iso).replace('Today', 'today');
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// Says a change that only shows. The region is there from the start, or a screen reader may miss it.
-const spoken = document.body?.appendChild(h('div', { class: 'vh', role: 'status' }));
-export const say = (text) => spoken.replaceChildren(h('span', null, text));
+// Says a change that only shows. The region is put in place as a page is headed, before there is anything
+// to say, or a screen reader may miss the first words; not on import, which has to work without a page.
+let spoken;
+const region = () => (spoken ||= document.body.appendChild(h('div', { class: 'vh', role: 'status' })));
+export const say = (text) => region().replaceChildren(h('span', null, text));
 
 export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
   h('div', { class: 'head' }, h('span', null, label)),
@@ -40,7 +42,10 @@ export const sgroup = (title, sub, inner, extra) => h('section', { class: 'sgrou
   h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, title), sub && h('div', { class: 'subt' }, sub)), extra),
   h('div', { class: 'card' }, inner));
 
-export const head = (title, sub, action) => h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+export const head = (title, sub, action) => {
+  region();
+  return h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+};
 
 export const status = (kind, text) => h('span', { class: ['status', kind === 'bad' && 'err'] }, h('span', { class: ['dot', kind] }), h('span', null, text));
 

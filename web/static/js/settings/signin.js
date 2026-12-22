@@ -39,12 +39,14 @@ export async function signin(c, ctx) {
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';
     if (proxyDirty) {
-      await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim() });
+      const kept = await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim(), version: proxies.version });
+      // Should sign-in then be refused, a further change to the proxies starts from this one.
+      proxies.version = kept.version;
       proxyDirty = false;
       saved = 'The trusted proxies were saved, the sign-in settings were not: ';
     }
     if (signinDirty) {
-      try { await api.put('/api/settings/signin', body()); } catch (e) { throw new Error(saved + e.message); }
+      try { await api.put('/api/settings/signin', body()); } catch (e) { throw Object.assign(new Error(saved + e.message), { stale: e.stale }); }
       // Signing out goes by who signs people in now; a refused read leaves what was known.
       if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
     }

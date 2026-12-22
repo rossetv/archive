@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/settings"
@@ -593,5 +594,48 @@ func TestTheLastPasswordIsNotTakenAwayWhileTheAddressIsUnproven(t *testing.T) {
 				t.Errorf("from the address itself: %d %s", code, out)
 			}
 		})
+	}
+}
+
+// A page opened before someone tightened a setting must not loosen it again.
+func TestASigninOrProxySaveFromAnEarlierReadIsRefused(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	givePassword(t, e, e.f.Alex)
+	signin := func() api.SigninSettings { return readAs[api.SigninSettings](t, e, "/api/settings/signin") }
+	proxies := func() api.ProxySettings { return readAs[api.ProxySettings](t, e, "/api/settings/proxies") }
+	body := func(version string, days int) string {
+		return `{"mode":"own","passkeys":true,"password_code":true,"session_days":` + itoa(int64(days)) + `,"version":"` + version + `"}`
+	}
+	proxy := func(version, cidrs string) string {
+		return `{"cidrs":[` + cidrs + `],"header":"X-Forwarded-For","version":"` + version + `"}`
+	}
+	stale := func(method, path, body string) {
+		t.Helper()
+		if out := e.ok(t, 409, method, path, body); !strings.Contains(out, `"stale":true`) {
+			t.Errorf("%s %s: %s", method, path, out)
+		}
+	}
+
+	opened := signin().Version
+	e.ok(t, 200, "PUT", "/api/settings/signin", body(opened, 1))
+	// The same person saves again from what that save answered.
+	e.ok(t, 200, "PUT", "/api/settings/signin", body(signin().Version, 7))
+	stale("PUT", "/api/settings/signin", body(opened, 30))
+	stale("POST", "/api/settings/signin/test", body(opened, 30))
+	// It is said to be out of date before anything is said about who it would lock out.
+	stale("PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"version":"`+opened+`"}`)
+	if got := signin().SessionDays; got != 7 {
+		t.Errorf("sessions last %d days", got)
+	}
+	// A client that sends no version is served as before.
+	e.ok(t, 200, "PUT", "/api/settings/signin", body("", 30))
+
+	read := proxies().Version
+	e.ok(t, 200, "PUT", "/api/settings/proxies", proxy(read, `"192.0.2.10"`))
+	e.ok(t, 200, "PUT", "/api/settings/proxies", proxy(proxies().Version, `"192.0.2.11"`))
+	stale("PUT", "/api/settings/proxies", proxy(read, ``))
+	if got := proxies().CIDRs; len(got) != 1 {
+		t.Errorf("proxies: %v", got)
 	}
 }

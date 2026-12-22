@@ -26,6 +26,9 @@ type SigninSettings struct {
 	// AllowLoopbackRedirects lets Claude clients that listen on this machine
 	// (Claude Code) connect; off by default.
 	AllowLoopbackRedirects bool `json:"allow_loopback_redirects"`
+	// Version stands for the settings as read: a PUT or a check naming another is
+	// refused. Without it the values are saved as sent.
+	Version string `json:"version,omitempty"`
 }
 
 // Group is a set of permissions and collections. Perms are authz names.
@@ -501,6 +504,9 @@ type ProxySettings struct {
 	Peer      string            `json:"peer,omitempty"`
 	ClientIP  string            `json:"client_ip,omitempty"`
 	Forwarded map[string]string `json:"forwarded,omitempty"`
+	// Version stands for CIDRs and Header as read: a PUT naming another is
+	// refused. Without it the values are saved as sent.
+	Version string `json:"version,omitempty"`
 	// Warning says, in words for a person, that the setting does not fit this request.
 	Warning string `json:"warning,omitempty"`
 }

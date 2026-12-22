@@ -162,3 +162,50 @@ test.describe('a proxy address that is not the proxy', () => {
     await noSidewaysScroll(page);
   });
 });
+
+test.describe('a change someone else made since the page was opened', () => {
+  test.use({ ownStandin: true });
+
+  const cases = {
+    'sign-in setting': {
+      path: '/api/settings/signin',
+      theirs: (saved) => ({ ...saved, session_days: 1 }),
+      mine: async (page) => page.getByLabel('Sessions last').selectOption('7'),
+      kept: async (page) => expect(page.getByLabel('Sessions last')).toHaveValue('7'),
+    },
+    'trusted proxy': {
+      path: '/api/settings/proxies',
+      theirs: (saved) => ({ ...saved, cidrs: ['192.0.2.11'], header: 'X-Real-IP' }),
+      mine: async (page) => {
+        await page.getByLabel('Proxy addresses').fill('192.0.2.12');
+        await page.getByLabel('Address header').fill('X-Forwarded-For');
+      },
+      kept: async (page) => expect(page.getByLabel('Proxy addresses')).toHaveValue('192.0.2.12'),
+    },
+  };
+  for (const [name, { path, theirs, mine, kept }] of Object.entries(cases)) {
+    test(`to a ${name} is not undone`, async ({ page, standin, expectError }) => {
+      await page.goto('/#/settings/signin');
+      await mine(page);
+      const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+      const saved = await (await page.request.get(path)).json();
+      expect((await page.request.put(path, { headers, data: theirs(saved) })).status()).toBe(200);
+      expectError(409, path);
+      await bar(page).getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByText('this changed since you opened it').first()).toBeVisible();
+      await kept(page);
+    });
+  }
+});
+
+test.describe('saving after a warning', () => {
+  test.use({ ownStandin: true });
+
+  test('goes through once the warning is accepted', async ({ page }) => {
+    await page.goto('/#/settings/signin');
+    await page.getByRole('textbox', { name: 'Public address' }).fill('https://new.example.com');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Move' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  });
+});

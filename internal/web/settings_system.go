@@ -45,7 +45,13 @@ func (s *settingsAPI) signinResponse(ctx context.Context) (api.SigninSettings, e
 			out.Gateway.Audiences = append(out.Gateway.Audiences, a)
 		}
 	}
+	out.Version = signinVersion(cfg, pub)
 	return out, nil
+}
+
+// signinVersion stands for the sign-in settings as they are saved.
+func signinVersion(cfg settings.SignIn, publicURL string) string {
+	return versionOf([]any{cfg, publicURL})
 }
 
 func (s *settingsAPI) getSignin(w http.ResponseWriter, r *http.Request) {
@@ -113,6 +119,10 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 	curPub, err := s.Store.PublicURL(ctx)
 	if err != nil {
 		return c, err
+	}
+	// Before any question of who the change would lock out, which was not asked of what is here now.
+	if req.Version != "" && req.Version != signinVersion(cur, curPub) {
+		return c, errStale
 	}
 	c.cur = cur
 	moved := c.next.Mode != cur.Mode || c.pub != "" && c.pub != curPub ||
@@ -1001,7 +1011,7 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 // proxyResponse is the setting with how the caller of r appears under it.
 func proxyResponse(r *http.Request, tp settings.TrustedProxies) api.ProxySettings {
 	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header, ClientIP: resolveIP(r, tp),
-		Peer: resolveIP(r, settings.TrustedProxies{}), Forwarded: map[string]string{}}
+		Peer: resolveIP(r, settings.TrustedProxies{}), Forwarded: map[string]string{}, Version: versionOf(tp)}
 	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"} {
 		if v := r.Header.Values(h); len(v) > 0 {
 			out.Forwarded[h] = strings.Join(v, ", ")
@@ -1087,10 +1097,17 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 		}
 		next.Header = http.CanonicalHeaderKey(strings.TrimSpace(req.Header))
 	}
-	old, err := s.Store.TrustedProxies(r.Context())
-	if err == nil {
-		err = s.Store.Put(r.Context(), settings.KeyTrustedProxies, next)
-	}
+	var old settings.TrustedProxies
+	err := s.Store.Change(r.Context(), func() (map[string]any, error) {
+		var err error
+		if old, err = s.Store.TrustedProxies(r.Context()); err != nil {
+			return nil, err
+		}
+		if req.Version != "" && req.Version != versionOf(old) {
+			return nil, errStale
+		}
+		return map[string]any{settings.KeyTrustedProxies: next}, nil
+	})
 	if err != nil {
 		settingsFail(w, err)
 		return

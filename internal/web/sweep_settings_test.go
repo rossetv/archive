@@ -64,6 +64,15 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/settings/maintenance", "GET", "/api/settings/maintenance"),
 	settingsRow("GET /api/connector", "GET", "/api/connector"),
 	settingsRow("DELETE /api/connector/clients/{id}", "DELETE", "/api/connector/clients/1"),
+	settingsRow("DELETE /api/connector/clients/{id}/users/{user}", "DELETE", "/api/connector/clients/1/users/1"),
+	{Route: "GET /api/me/claude", Allow: []int{http.StatusOK}, Leaks: []string{`"name":"Alex"`}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/me/claude", nil)
+	}},
+	{Route: "DELETE /api/me/claude/{id}", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", "/api/me/claude/1", nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", fmt.Sprintf("/api/me/claude/%d", missingID), nil)
+	}},
 	settingsRow("GET /api/security-log", "GET", "/api/security-log"),
 	settingsRow("GET /api/health", "GET", "/api/health"),
 }

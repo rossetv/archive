@@ -35,6 +35,7 @@ type MailAdmin interface {
 type ClaudeClients interface {
 	Clients(ctx context.Context) ([]oauth.Client, error)
 	RevokeClient(ctx context.Context, id int64) error
+	RevokeUserClient(ctx context.Context, clientRowID, userID int64) error
 	RevokeAll(ctx context.Context) error
 }
 
@@ -64,7 +65,7 @@ type SettingsDeps struct {
 type settingsAPI struct{ SettingsDeps }
 
 // SettingsArea registers the settings routes. Settings need manage_settings,
-// users and groups need manage_users.
+// users and groups need manage_users, and one's own Claude needs neither.
 func SettingsArea(d SettingsDeps) Area {
 	s := &settingsAPI{d}
 	return func(r *Registry) {
@@ -117,6 +118,10 @@ func SettingsArea(d SettingsDeps) Area {
 
 		r.Handle("GET", "/api/connector", ms, s.connector)
 		r.Handle("DELETE", "/api/connector/clients/{id}", ms, s.revokeClient)
+		r.Handle("DELETE", "/api/connector/clients/{id}/users/{user}", ms, s.revokeUserClient)
+		// Everyone's own connections, so no permission is asked.
+		r.Handle("GET", "/api/me/claude", 0, s.myClaude)
+		r.Handle("DELETE", "/api/me/claude/{id}", 0, s.disconnectMyClaude)
 		r.Handle("GET", "/api/security-log", ms, s.securityLog)
 		r.Handle("GET", "/api/health", ms, s.health)
 	}

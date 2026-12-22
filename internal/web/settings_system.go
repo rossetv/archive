@@ -199,11 +199,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range cs {
-		cc := api.ConnectorClient{ID: c.ID, User: api.Ref{ID: c.UserID, Name: s.userName(ctx, c.UserID)}, Since: settingsTime(c.Since)}
-		if c.LastUsed > 0 {
-			cc.LastUsedAt = settingsTime(c.LastUsed)
-		}
-		out.Clients = append(out.Clients, cc)
+		out.Clients = append(out.Clients, s.connectorClient(ctx, c))
 	}
 	id, _ := IdentityFrom(ctx)
 	vis, args := authz.Visible(id.Principal, "d", authz.Live)

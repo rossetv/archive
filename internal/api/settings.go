@@ -357,7 +357,8 @@ type ConnectorActivity struct {
 }
 
 // ConnectorResponse answers GET /api/connector (perm manage_settings).
-// DELETE /api/connector/clients/{id} revokes one (204).
+// DELETE /api/connector/clients/{id} revokes one, and
+// DELETE /api/connector/clients/{id}/users/{user} one person's use of it (204).
 type ConnectorResponse struct {
 	// URL is empty until a public address is saved; the page then offers its own origin.
 	URL      string              `json:"url"`
@@ -366,6 +367,14 @@ type ConnectorResponse struct {
 	// Mode is "sso" when a gateway signs Claude in; Recent then lists who used it in the last 30 days.
 	Mode   string            `json:"mode,omitempty"`
 	Recent []ConnectorRecent `json:"recent,omitempty"`
+}
+
+// MyClaudeResponse answers GET /api/me/claude: the caller's own connections.
+// DELETE /api/me/claude/{id} ends one (204).
+type MyClaudeResponse struct {
+	// Mode is "sso" when a gateway signs Claude in; Archive then holds no connections.
+	Mode    string            `json:"mode,omitempty"`
+	Clients []ConnectorClient `json:"clients"`
 }
 
 // ConnectorRecent is a person Claude recently acted for.

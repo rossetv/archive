@@ -177,6 +177,8 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 			want = authz.ManageUsers
 		case rt.Key() == "GET /api/collections":
 			want = authz.View
+		case strings.HasPrefix(rt.Pattern, "/api/me/"):
+			want = 0 // everyone's own
 		}
 		if rt.Perm != want || rt.Public {
 			t.Errorf("%s: perm %v public %v, want %v", rt.Key(), rt.Perm, rt.Public, want)

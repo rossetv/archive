@@ -57,8 +57,10 @@ Until Archive knows the proxy, everyone shares its address: the log shows only t
 
 | Field | Fill in |
 |---|---|
-| Addresses | where the proxy connects from, such as `172.18.0.2` or `172.18.0.0/16`; nothing broader than /8 (IPv4) or /32 (IPv6) |
+| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
 | Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+
+Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
 
 Do not name a header the proxy passes through untouched: anyone could forge it.
 

@@ -69,3 +69,16 @@ func TestADocumentSaysWhenItHasMoreTextThanIsKept(t *testing.T) {
 		})
 	}
 }
+
+func TestAPageWithMoreTextThanIsKeptOfOneSaysSo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 0)
+	e.p.pageText = func(_ *pdf.Doc, _ context.Context, _ int) (pdf.Text, error) {
+		return pdf.Text{Kept: billText, Size: limits.MaxPageTextBytes + 1}, nil
+	}
+	id := e.upload(t, "long.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	if got := e.str(t, `SELECT text_cut FROM documents WHERE id = ?`, id); got != "1" {
+		t.Errorf("text_cut %s, want 1", got)
+	}
+}

@@ -84,6 +84,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
 	last, left := doc.Pages, limits.MaxDocumentTextBytes
+	pageCut := false
 	for n := 1; n <= last; n++ {
 		text, err := p.pageText(doc, ctx, n)
 		if err != nil {
@@ -94,6 +95,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			continue
 		}
 		if text.Size > len(text.Kept) {
+			pageCut = true
 			slog.Warn("a page's text was cut", "document", d.id, "page", n, "bytes", text.Size, "kept", len(text.Kept))
 		}
 		texts[n-1] = textcheck.Cut(text.Kept, left)
@@ -135,7 +137,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			layer[n] = texts[n-1]
 		}
 	}
-	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, left < 0, pl)
+	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pageCut || left < 0, pl)
 }
 
 // finishExtract stores the typed layer of pages (all of a good page's text, and

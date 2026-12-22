@@ -146,6 +146,10 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
+		// What was last heard of the provider was about the old key.
+		if k.u.Present && s.Health != nil {
+			s.Health.Forget(k.p.part)
+		}
 	}
 	if !keysOnly {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb

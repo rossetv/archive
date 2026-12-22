@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -56,5 +57,18 @@ func TestSessionCookieIsReissuedWhenTheServerSlidesTheSession(t *testing.T) {
 	want := int(limits.SessionTTL / time.Second)
 	if c.Value != e.f.AlexCookie.Value || c.MaxAge != want || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
 		t.Fatalf("cookie = %+v, want value kept, max-age %d and the sign-in flags", c, want)
+	}
+}
+
+func TestRemovingOrReplacingAKeyForgetsTheProvidersBadHealth(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-one","openai_key":"sk-two"}`)
+	for name, body := range map[string]string{"replaced": `{"anthropic_key":"sk-three"}`, "removed": `{"anthropic_key":null}`} {
+		e.health.Set(health.AIAnthropic, false, "refused")
+		e.health.Set(health.AIOpenAI, false, "refused")
+		e.ok(t, 200, "PUT", "/api/settings/ai", body)
+		if w := e.health.Warnings(); len(w) != 1 || w[0].Part != health.AIOpenAI {
+			t.Errorf("key %s: warnings %+v, want only the untouched provider's", name, w)
+		}
 	}
 }

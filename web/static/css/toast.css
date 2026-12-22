@@ -1,0 +1,18 @@
+/* ---------- Toast ---------- */
+.toast { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); left: 50%; z-index: var(--z-toast); display: flex; align-items: center; gap: var(--space-10); width: max-content; max-width: min(var(--width-toast-max), calc(100vw - var(--space-24))); min-height: var(--size-bar-phone); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-20); border-radius: var(--radius-toast); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); translate: -50% 0; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
+.toast .dot { background-color: var(--colour-accent); }
+.toast.ok .dot { background-color: var(--colour-ok); }
+.toast.bad .dot { background-color: var(--colour-bad); }
+.toast .msg { flex: 1; min-width: 0; }
+.toast:not(:has(button)) { padding-right: var(--space-20); }
+@media (width < 700px) {
+  .toast { bottom: calc(var(--safe-bottom) + 150px); }
+  .on-doc .toast { bottom: calc(var(--safe-bottom) + 84px); }
+}
+
+/* ---------- Upload report ---------- */
+.upload-report { list-style: none; display: grid; gap: var(--space-12); }
+.upload-report li { display: flex; gap: var(--space-8); align-items: flex-start; }
+.upload-report li.ok .i { color: var(--colour-ok); }
+.upload-report li.bad .i { color: var(--colour-bad); }
+.upload-report .t { overflow-wrap: anywhere; }

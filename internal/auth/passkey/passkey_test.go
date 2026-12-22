@@ -507,3 +507,26 @@ func TestOnlyOneProoflessCeremonyStoresAPasskey(t *testing.T) {
 		t.Fatalf("passkeys = %v", list)
 	}
 }
+
+func TestAPasskeyForAnotherAddressIsMarkedAndDoesNotBlockANewOne(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	enroll(t, s, uid, Authorization{Fresh: true})
+	// As after the public address changed.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = 'old.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := s.List(ctx, uid)
+	if err != nil || len(list) != 1 || !list[0].OtherAddress {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if _, _, err := s.BeginRegistration(ctx, uid, Authorization{}); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("stale sign-in: %v", err)
+	}
+	enroll(t, s, uid, Authorization{Fresh: true})
+	if list, err = s.List(ctx, uid); err != nil || len(list) != 2 || list[1].OtherAddress {
+		t.Fatalf("after adding: %+v, %v", list, err)
+	}
+}

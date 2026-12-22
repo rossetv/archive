@@ -132,6 +132,8 @@ type Passkey struct {
 	Name       string `json:"name"`
 	AddedAt    string `json:"added_at"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
+	// OtherAddress marks a passkey made for another address than the public one, which cannot be used.
+	OtherAddress bool `json:"other_address,omitempty"`
 }
 
 // PasskeysResponse answers GET /api/passkeys (any signed-in user).

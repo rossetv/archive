@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,6 +79,8 @@ type Passkey struct {
 	Name      string `json:"name"`
 	CreatedAt int64  `json:"created_at"`
 	LastUsed  int64  `json:"last_used"` // zero when never used
+	// OtherAddress marks a passkey made for another host name than the public one.
+	OtherAddress bool `json:"other_address,omitempty"`
 }
 
 // Authorization is the proof that lets a user start adding a passkey. With no
@@ -117,6 +120,13 @@ type waUser struct {
 	disabled bool
 	creds    []webauthn.Credential
 	rowIDs   map[string]int64 // credential id -> passkeys.id
+	hosts    []string         // of creds, '' when unknown
+}
+
+// worksAt says whether any of the user's passkeys can be used at host.
+func (u *waUser) worksAt(host string) bool {
+	host = strings.ToLower(host)
+	return slices.ContainsFunc(u.hosts, func(h string) bool { return h == "" || h == host })
 }
 
 func userHandle(id int64) []byte { return binary.BigEndian.AppendUint64(nil, uint64(id)) }
@@ -135,7 +145,7 @@ func (s *Service) loadUser(ctx context.Context, id int64) (*waUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, credential_id, public_key, sign_count, flags, aaguid, transports FROM passkeys WHERE user_id = ? ORDER BY id`, id)
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, credential_id, public_key, sign_count, flags, aaguid, transports, host FROM passkeys WHERE user_id = ? ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -144,9 +154,9 @@ func (s *Service) loadUser(ctx context.Context, id int64) (*waUser, error) {
 		var (
 			rowID, count, flags int64
 			c                   webauthn.Credential
-			transports          string
+			transports, host    string
 		)
-		if err := rows.Scan(&rowID, &c.ID, &c.PublicKey, &count, &flags, &c.Authenticator.AAGUID, &transports); err != nil {
+		if err := rows.Scan(&rowID, &c.ID, &c.PublicKey, &count, &flags, &c.Authenticator.AAGUID, &transports, &host); err != nil {
 			return nil, err
 		}
 		c.Authenticator.SignCount = uint32(count)
@@ -162,6 +172,7 @@ func (s *Service) loadUser(ctx context.Context, id int64) (*waUser, error) {
 			}
 		}
 		u.creds = append(u.creds, c)
+		u.hosts = append(u.hosts, host)
 		u.rowIDs[string(c.ID)] = rowID
 	}
 	return u, rows.Err()
@@ -277,7 +288,7 @@ func (s *Service) BeginRegistration(ctx context.Context, userID int64, a Authori
 	if err != nil {
 		return nil, "", err
 	}
-	proof, err := s.authorizeRegistration(ctx, u, a)
+	proof, err := s.authorizeRegistration(ctx, u, wa.Config.RPID, a)
 	if err != nil {
 		return nil, "", err
 	}
@@ -300,7 +311,7 @@ func (s *Service) BeginRegistration(ctx context.Context, userID int64, a Authori
 // authorizeRegistration checks, without using it, what lets the user add a
 // passkey. The returned proof names the link or grant to use up when the
 // registration succeeds; it is empty for a fresh sign-in.
-func (s *Service) authorizeRegistration(ctx context.Context, u *waUser, a Authorization) (string, error) {
+func (s *Service) authorizeRegistration(ctx context.Context, u *waUser, host string, a Authorization) (string, error) {
 	if a.LinkToken != "" {
 		l, err := s.Auth.PeekLink(ctx, auth.LinkPasskey, a.LinkToken)
 		if err != nil || l.UserID != u.id {
@@ -311,7 +322,8 @@ func (s *Service) authorizeRegistration(ctx context.Context, u *waUser, a Author
 	if a.Recovery {
 		return proofRecovery, nil
 	}
-	if len(u.creds) == 0 {
+	// A passkey for another address cannot prove anything here, so it asks no more than having none.
+	if !u.worksAt(host) {
 		if !a.Fresh {
 			return "", ErrNotAuthorized
 		}
@@ -333,15 +345,15 @@ func (s *Service) authorizeRegistration(ctx context.Context, u *waUser, a Author
 // useProof uses up the link or grant a registration was authorized by, in the
 // transaction that stores the passkey; it fails if it was used meanwhile. A
 // grant's expiry is checked at begin only: it is shorter than a ceremony.
-func (s *Service) useProof(ctx context.Context, tx *sql.Tx, proof string, userID int64) error {
+func (s *Service) useProof(ctx context.Context, tx *sql.Tx, proof string, userID int64, host string) error {
 	now := s.now().Unix()
 	var res sql.Result
 	var err error
 	switch {
 	case proof == "":
-		// Without a proof only a user's first passkey is allowed, so ceremonies begun together cannot all finish.
+		// Without a proof only a user's first passkey for this address is allowed, so ceremonies begun together cannot all finish.
 		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM passkeys WHERE user_id = ?`, userID).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM passkeys WHERE user_id = ? AND host IN ('', ?)`, userID, strings.ToLower(host)).Scan(&n); err != nil {
 			return err
 		}
 		if n != 0 {
@@ -419,7 +431,7 @@ func (s *Service) FinishRegistration(ctx context.Context, userID int64, ceremony
 		transports[i] = string(t)
 	}
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if err := s.useProof(ctx, tx, c.action, userID); err != nil {
+		if err := s.useProof(ctx, tx, c.action, userID, wa.Config.RPID); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host)
@@ -610,7 +622,14 @@ func (s *Service) ConsumeStepUp(ctx context.Context, token, nonce string, userID
 
 // List returns the user's passkeys, oldest first.
 func (s *Service) List(ctx context.Context, userID int64) ([]Passkey, error) {
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, created_at, COALESCE(last_used, 0) FROM passkeys WHERE user_id = ? ORDER BY id`, userID)
+	here := ""
+	switch wa, err := s.webauthn(ctx); {
+	case err == nil:
+		here = strings.ToLower(wa.Config.RPID)
+	case !errors.Is(err, ErrNoPublicURL):
+		return nil, err
+	}
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, created_at, COALESCE(last_used, 0), host FROM passkeys WHERE user_id = ? ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -618,9 +637,11 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Passkey, error) {
 	out := []Passkey{}
 	for rows.Next() {
 		var p Passkey
-		if err := rows.Scan(&p.ID, &p.Name, &p.CreatedAt, &p.LastUsed); err != nil {
+		var host string
+		if err := rows.Scan(&p.ID, &p.Name, &p.CreatedAt, &p.LastUsed, &host); err != nil {
 			return nil, err
 		}
+		p.OtherAddress = here != "" && host != "" && host != here
 		out = append(out, p)
 	}
 	return out, rows.Err()

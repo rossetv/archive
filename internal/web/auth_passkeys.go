@@ -29,7 +29,7 @@ func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.PasskeysResponse{Passkeys: []api.Passkey{}, HasPassword: u.HasPassword, HasCode: u.HasTOTP}
 	for _, p := range list {
-		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt)}
+		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt), OtherAddress: p.OtherAddress}
 		if p.LastUsed > 0 {
 			k.LastUsedAt = authISO(p.LastUsed)
 		}

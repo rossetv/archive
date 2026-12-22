@@ -1,0 +1,13 @@
+/* Rule rows and what explains them, on the rules and collections pages. */
+.more-rule summary { width: fit-content; cursor: pointer; color: var(--colour-accent); }
+.gone { margin: 0; padding-left: var(--space-20); overflow-wrap: anywhere; }
+.rule .body { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .more-rule summary { min-height: var(--size-touch); line-height: var(--size-touch); padding-right: var(--space-16); }
+  .spage .rule .acts .icon-btn.small, .spage .tbl .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
+}
+/* Four finger-sized buttons beside the text would leave it no room on a phone. */
+@media (width < 700px) and (pointer: coarse) {
+  .spage .rule { flex-wrap: wrap; }
+  .spage .rule .acts { width: 100%; justify-content: flex-end; }
+}

@@ -1,10 +1,11 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
+import { loadStyles } from '../shell.js';
 import { srow, sgroup, head, input, toggle, savebar, reload } from './ui.js';
 
 export async function rules(c, ctx) {
-  const r = await api.get('/api/rules');
+  const [r] = await Promise.all([api.get('/api/rules'), loadStyles('settings/rules')]);
   const builtin = r.builtin.map((b) => ({ ...b }));
   const own = [...r.own];
   const bar = savebar(ctx, async () => {
@@ -13,7 +14,11 @@ export async function rules(c, ctx) {
   }, () => reload(ctx));
   const draw = () => {
     c.replaceChildren(head('Classification rules', 'How the AI files documents. Rules apply to new documents and to “Classify again”.'),
-      sgroup('Built-in', '', builtin.map((b) => srow(b.text, toggle(b.enabled, b.text, (v) => { b.enabled = v; bar.mark(); }), '', 'inline'))),
+      sgroup('Built-in', 'What the AI is told. Switch a rule off to leave it out.', builtin.map((b) => {
+        const row = srow(b.text, toggle(b.enabled, b.text, (v) => { b.enabled = v; bar.mark(); }), '', 'inline');
+        if (b.detail) row.append(explain(b));
+        return row;
+      })),
       sgroup('Your rules', `${own.length} of ${r.max} · written in plain language`,
         own.length ? own.map((text, i) => h('div', { class: 'rule' },
           h('span', { class: 'num' }, i + 1),
@@ -25,4 +30,10 @@ export async function rules(c, ctx) {
       h('p', { class: 'hint after' }, 'To apply changed rules to older documents, select them in the Library and choose Re-run → Classify again.'));
   };
   draw();
+}
+
+// The first sentence, with the rest behind a disclosure.
+function explain(b) {
+  const [, first, rest] = /^(.*?[.!?])(?:\s+(.*))?$/s.exec(b.detail) || [null, b.detail];
+  return h('div', { class: 'hint' }, first, rest && h('details', { class: 'more-rule' }, h('summary', { 'aria-label': `More about ${b.text}` }, 'More'), h('span', null, rest)));
 }

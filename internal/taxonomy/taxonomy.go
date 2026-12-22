@@ -157,6 +157,10 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 // hiddenScope is a condition on documents p can see neither live nor in the
 // Trash, with its arguments.
 func hiddenScope(p authz.Principal, alias string) (string, []any) {
+	// Without View no document is seen.
+	if !p.Has(authz.View) {
+		return "1", nil
+	}
 	live, la := authz.Visible(p, alias, authz.Live)
 	trash, ta := authz.Visible(p, alias, authz.InTrash)
 	return "NOT (" + live + " OR " + trash + ")", append(la, ta...)

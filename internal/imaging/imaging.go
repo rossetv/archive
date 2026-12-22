@@ -17,6 +17,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rossetv/archive/internal/limits"
@@ -48,6 +49,10 @@ var ErrBroken = errors.New("imaging: broken image")
 // ErrTooSlow is returned for a photo that ran past limits.PhotoDecodeTime, or
 // that rests because it did so lately.
 var ErrTooSlow = errors.New("imaging: the photo takes too long")
+
+// ErrGivenUp is the ErrTooSlow of a photo that has now run past its time twice,
+// so is not worth another try unless a person asks.
+var ErrGivenUp = fmt.Errorf("%w, twice over", ErrTooSlow)
 
 // Detect recognises a photo format from the first bytes of a file (32 suffice,
 // and the callers read that many; brands past them are not seen).
@@ -114,7 +119,8 @@ type Heavy = *Slot
 type Slot struct {
 	taken       chan struct{}
 	beforePhoto func()
-	slow        map[string]Rest // of photos, by path; guarded by the slot
+	mu          sync.Mutex // guards slow, which is forgotten without the slot
+	slow        map[string]Rest
 }
 
 // NewHeavy returns a one-slot semaphore.
@@ -157,8 +163,22 @@ func (h *Slot) Release() {
 	}
 }
 
-// rest has the photo at path refused for a while. The caller holds the slot.
-func (h *Slot) rest(path string) {
+// A thumbnail's tries are counted apart, so that they do not use up those of
+// the reading.
+const thumbKey = "\x00thumb"
+
+// resting reports whether the work under key is refused now.
+func (h *Slot) resting(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.slow[key].Resting()
+}
+
+// rest has the work under key refused for a while and returns how many times it
+// has now run too long.
+func (h *Slot) rest(key string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for k, r := range h.slow {
 		if r.Stale() {
 			delete(h.slow, k)
@@ -167,7 +187,19 @@ func (h *Slot) rest(path string) {
 	if h.slow == nil {
 		h.slow = map[string]Rest{}
 	}
-	h.slow[path] = h.slow[path].After(1)
+	h.slow[key] = h.slow[key].After(1)
+	return h.slow[key].slow
+}
+
+// Forget lets the photo at path be tried afresh.
+func (h *Slot) Forget(path string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.slow, path)
+	delete(h.slow, path+thumbKey)
 }
 
 // Rest is how work that ran out of time is refused for a while.

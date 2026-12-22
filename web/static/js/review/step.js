@@ -1,5 +1,6 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
+import { reasonText } from '../common.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -12,9 +13,6 @@ const ids = (doc) => new Set(doc.history.map((e) => e.id));
 
 // Whether there is nothing left here for this person: settled, trashed, out of reach or no longer theirs to change.
 const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
-
-// Some stored reasons tell the reader to open the document they are already reading.
-export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');
 
 // The document and its doubts as they are now; null when there is nothing left to settle, false when it is
 // gone or out of this person's sight.

@@ -1,7 +1,7 @@
 // The notice above the details: trashed, needs a look or still processing.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { stepLabel, steps } from '../common.js';
+import { reasonText, stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
@@ -35,7 +35,7 @@ function textless() {
 function unread(d) {
   const busy = st.confirming ? 'true' : null;
   const file = can('edit') && settles(d);
-  const said = needsKey(d) ? keyNotice(d.cause === 'no_key') : d.reason;
+  const said = needsKey(d) ? keyNotice(d.cause === 'no_key') : reasonText(d.reason);
   return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
     h('strong', null, 'The AI couldn’t read this one.'),
     h('p', null, 'The file is safe. Try again, or add the details yourself.'),
@@ -106,7 +106,7 @@ export function callout() {
     }
     // For a missing or refused key, what the reader can do about it stands in place of the server's sentence.
     const key = needsKey(d) && keyNotice(d.cause === 'no_key');
-    let why = key ? '' : d.reason || '';
+    let why = key ? '' : reasonText(d.reason);
     if (accept) {
       if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';

@@ -125,3 +125,6 @@ export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
 export function addStylesheet(href) {
   loadStyles(href.slice('/css/'.length, -'.css'.length));
 }
+
+// Some stored reasons tell the reader to open the document they are already reading.
+export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');

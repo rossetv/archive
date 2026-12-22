@@ -305,3 +305,23 @@ seeded('a new code from a recovery link does not leave someone without a passwor
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
 });
+
+seeded('a person with only a passkey who sets a password goes on to set up the code', async ({ page, standin, context, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  await context.clearCookies();
+  await context.credentials.install();
+  const invite = await standin.control('/link', { kind: 'invite', email: 'casey@example.com' });
+  await page.goto(invite.url);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await context.clearCookies();
+  const { url } = await standin.control('/link', { kind: 'passkey', user: 'casey' });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Set a new password' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByRole('heading', { name: 'Set up your code' })).toBeVisible();
+});

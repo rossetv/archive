@@ -629,8 +629,9 @@ async function passkeyLink(root, link, ctx) {
           await start();
           const r = await api.put('/api/password?link=' + encodeURIComponent(link), { password: secret.value });
           await ctx.refreshMe();
-          if (ctx.me()?.needs_method) await newCode(after);
-          else saved(r?.claude_connections || 0);
+          // An account may sign in by passkey alone and never have had a code.
+          if ((await api.get('/api/passkeys')).has_code) saved(r?.claude_connections || 0);
+          else await newCode(after);
         } catch (err) {
           after.append(alertBox(err.message));
         }

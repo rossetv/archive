@@ -98,6 +98,8 @@ test('a warning that appears reaches the pill, and the badge takes the server’
 });
 
 test('a warning already shown does not have the account read again on each visit', async ({ page }) => {
+  // A crossfade over the whole Library can stall software-rendered WebKit for seconds.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const me = await meWarns(page, [meMailDown]);
   await activity(page, { warnings: [mailDown] });
   let waiting = 7;

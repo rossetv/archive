@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { failed } from './settings/ui.js';
+import { failed, reload } from './settings/ui.js';
 
 export { destroy } from './settings/ui.js';
 
@@ -49,7 +49,8 @@ export async function render(root, params, ctx) {
   // Everything the page needs arrives before anything is drawn, so it never shows unstyled.
   // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
   const waiting = root.appendChild(h('div'));
-  const [mod] = await Promise.all([PAGES[page](), loadStyles('settings'), STYLED.includes(page) && loadStyles(`settings/${page}`)]);
+  const load = PAGES[page]().catch((e) => { console.error(e); return null; });
+  const [mod] = await Promise.all([load, loadStyles('settings'), STYLED.includes(page) && loadStyles(`settings/${page}`)]);
   if (!waiting.isConnected) return;
   waiting.remove();
 
@@ -62,6 +63,10 @@ export async function render(root, params, ctx) {
   root.append(h('div', { class: 'sframe' }, nav, h('div', null,
     page !== 'overview' && ctx.isAdmin() && !recovering && h('a', { class: 's-back', href: '#/settings/overview' }, icon('chevron-left', 's'), 'Settings'),
     content)));
+  if (!mod) {
+    content.append(failed(new Error('Check your connection and try again.'), () => reload(ctx)));
+    return;
+  }
   try {
     await mod[page](content, ctx);
   } catch (e) {

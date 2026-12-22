@@ -76,8 +76,9 @@ export function checkbox(label, sub, on, onchange) {
 
 export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
 
-export function failed(e) {
-  return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'));
+export function failed(e, retry) {
+  return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'),
+    retry && h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'));
 }
 
 async function copy(ctx, text) {

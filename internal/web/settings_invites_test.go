@@ -187,3 +187,23 @@ func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
 		t.Errorf("removing the maker: %s", got)
 	}
 }
+
+// Nobody can change an email later, and one with no ending reaches nobody.
+func TestAnInviteOrNewPersonWithAMistypedEmailIsRefused(t *testing.T) {
+	e := newSettingsEnv(t)
+	for _, email := range []string{"robin@mailserver", "robin@example.", "robin@.com", "nope", "Robin <robin@example.com>", "<robin@example.com>"} {
+		for _, path := range []string{"/api/invites", "/api/users"} {
+			e.ok(t, 400, "POST", path, `{"name":"Robin","email":"`+email+`","group_ids":[]}`)
+		}
+	}
+	e.ok(t, 201, "POST", "/api/invites", `{"name":"Robin","email":"robin@example.com","group_ids":[]}`)
+}
+
+func TestAPersonWithAnOddEmailCanStillBeEdited(t *testing.T) {
+	e := newSettingsEnv(t)
+	id, err := e.f.Auth.AddUser(context.Background(), "robin@mailserver", "Robin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(id), `{"name":"Robin Hale","email":"robin@mailserver","group_ids":[]}`)
+}

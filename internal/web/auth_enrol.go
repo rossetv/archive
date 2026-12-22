@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -71,13 +70,12 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if _, err := mail.ParseAddress(req.Email); err != nil || req.Name == "" || len(req.Email) > maxCredential || len(req.Name) > maxCredential {
+	if req.Name == "" || len(req.Name) > maxCredential {
 		Error(w, http.StatusBadRequest, "a name and a valid email are required")
 		return
 	}
-	// Nobody can change an email later, so one missing its ending is caught here.
-	if _, domain, _ := strings.Cut(req.Email, "@"); !strings.Contains(strings.Trim(domain, "."), ".") {
-		Error(w, http.StatusBadRequest, "check the email: after the @ there is no ending such as .com")
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
 		return
 	}
 	if !validEnrol(w, req.Method, req.Password) {

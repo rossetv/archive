@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,19 @@ var errNoName = settingsBad("a person needs a name")
 
 func validEmail(e string) bool {
 	return len(e) <= 254 && strings.Contains(e, "@") && !strings.ContainsAny(e, " \t\r\n")
+}
+
+// emailProblem says what is wrong with the address given for a new person, "" when nothing is.
+func emailProblem(e string) string {
+	// ParseAddress also reads "Name <address>", which is not an address.
+	if a, err := mail.ParseAddress(e); err != nil || a.Address != e || !validEmail(e) {
+		return "email is not valid"
+	}
+	// Nobody can change an email later, so one missing its ending is caught here.
+	if _, domain, _ := strings.Cut(e, "@"); !strings.Contains(strings.Trim(domain, "."), ".") {
+		return "check the email: after the @ there is no ending such as .com"
+	}
+	return ""
 }
 
 func (s *settingsAPI) groupNames(r *http.Request) (map[int64]string, error) {
@@ -152,8 +166,8 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if !validEmail(req.Email) {
-		Error(w, http.StatusBadRequest, "email is not valid")
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
 		return
 	}
 	if req.Name == "" {
@@ -325,8 +339,8 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if !validEmail(req.Email) {
-		Error(w, http.StatusBadRequest, "email is not valid")
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
 		return
 	}
 	if req.Name == "" {

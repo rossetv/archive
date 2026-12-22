@@ -27,15 +27,12 @@ func TestRunningOutOfCreditIsItsOwnKindOfFailure(t *testing.T) {
 	}
 }
 
-func TestARefusedKeyShowsTheProvidersReasonWithoutAnyOfTheKey(t *testing.T) {
-	for status, why := range map[int]string{401: "Incorrect API key provided", 403: "does not have access to model m"} {
-		s, _ := serve(t, status, `{"error":{"message":"`+why+` `+fakeKey+` sk-proj-********abcd"}}`, nil)
+func TestARefusedKeyIsToldInOurOwnWords(t *testing.T) {
+	for status, want := range map[int]string{401: "OpenAI key was refused", 403: "OpenAI refused access"} {
+		s, _ := serve(t, status, `{"error":{"message":"words from the provider"}}`, nil)
 		err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
-		if KindOf(err) != Auth || !strings.Contains(err.Error(), why) {
+		if KindOf(err) != Auth || err.Error() != want {
 			t.Fatalf("%d: %v", status, err)
-		}
-		if strings.Contains(err.Error(), fakeKey) || strings.Contains(err.Error(), "abcd") {
-			t.Fatalf("%d: key shown: %v", status, err)
 		}
 	}
 }

@@ -177,6 +177,10 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	code := resp.StatusCode
 	why := c.reason(body)
+	// What a provider says about a key or an account is not passed on.
+	if code == 401 || code == 403 {
+		why = ""
+	}
 	said := func(kind Kind, msg string) *Error {
 		if why != "" {
 			msg += ": " + why

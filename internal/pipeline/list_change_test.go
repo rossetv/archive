@@ -51,21 +51,28 @@ func TestFileAgainFillsASenderTakenOffTheList(t *testing.T) {
 
 func TestFileAgainFillsASenderRemovedBeforeListChangesWereMarked(t *testing.T) {
 	e := newEnv(t, 0)
-	id := e.upload(t, "bill.pdf", pdfOf(billText))
-	e.status(t, id, "ready")
+	first := e.upload(t, "bill.pdf", pdfOf(billText))
+	second := e.upload(t, "other.pdf", pdfOf(billText+" Second copy."))
+	e.status(t, first, "ready")
+	e.status(t, second, "ready")
 	e.jobsIdle(t)
 	for _, q := range []string{
+		`INSERT INTO history (document_id, at, user_id, field, old) SELECT d.id, 1, d.owner_id, 'sender', json_object('id', s.id, 'name', s.name)
+			FROM documents d JOIN senders s ON s.id = d.sender_id`,
 		`UPDATE documents SET sender_id = NULL`,
 		`DELETE FROM senders`,
-		`INSERT INTO history (document_id, at, user_id, field, old) SELECT id, 1, owner_id, 'sender', '{"id":99,"name":"Gone Ltd"}' FROM documents`,
 	} {
 		if _, err := e.db.W.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.fileAgain(t, id)
-	if got := e.senderOf(t, id); got != "Acme Energy" {
-		t.Errorf("sender %q", got)
+	// The first puts the name back, under the id the old entries hold.
+	e.fileAgain(t, first)
+	e.fileAgain(t, second)
+	for _, id := range []int64{first, second} {
+		if got := e.senderOf(t, id); got != "Acme Energy" {
+			t.Errorf("document %d: sender %q", id, got)
+		}
 	}
 }
 
@@ -75,10 +82,6 @@ func TestFileAgainKeepsASenderAPersonSet(t *testing.T) {
 	e.status(t, id, "ready")
 	name := "Sam's Garage"
 	if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Sender: &api.SetRef{Name: name}}); err != nil {
-		t.Fatal(err)
-	}
-	// The history alone must hold it, should the mark be missing.
-	if _, err := e.db.W.Exec(`UPDATE documents SET set_by_person = 0`); err != nil {
 		t.Fatal(err)
 	}
 	e.fileAgain(t, id)

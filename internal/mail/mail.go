@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/url"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -75,6 +78,9 @@ type Service struct {
 
 	// limit bounds one poll in place of pollTimeout, when set.
 	limit func(context.Context) (context.Context, context.CancelFunc)
+	// proxy stands in for http.ProxyFromEnvironment and roots for the system's certificates, when set.
+	proxy func(*http.Request) (*url.URL, error)
+	roots *x509.CertPool
 
 	mu sync.Mutex // one poll at a time
 	// lost counts the checks in a row that lost the connection with nothing read.
@@ -164,11 +170,14 @@ func (s *Service) record(err error) {
 	}
 	s.stateMu.Unlock()
 	if s.Health != nil {
+		var pe *proxyError
 		switch {
 		case err == nil:
 			s.Health.Set(health.Mail, true, "checked")
 		case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
 			s.Health.SetFailed(health.Mail, health.FaultPassword, friendly(err), err.Error())
+		case errors.As(err, &pe):
+			s.Health.SetFailed(health.Mail, health.FaultProxy, pe.msg, err.Error())
 		default:
 			s.Health.Set(health.Mail, false, err.Error())
 		}
@@ -237,25 +246,39 @@ func (s *Service) failing(ctx context.Context, box string) (n int, err error) {
 
 // dial opens a client that the end of ctx closes, from before the server's first
 // word: a server that goes silent cannot hold the caller. stop releases that.
-func dial(ctx context.Context, security, addr string) (c *imapclient.Client, stop func() bool, err error) {
-	d := &net.Dialer{Timeout: dialTimeout}
-	var conn net.Conn
-	if security == "none" || security == "starttls" {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = (&tls.Dialer{NetDialer: d, Config: &tls.Config{NextProtos: []string{"imap"}}}).DialContext(ctx, "tcp", addr)
-	}
+func (s *Service) dial(ctx context.Context, security, addr string) (c *imapclient.Client, stop func() bool, err error) {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, nil, err
+	}
+	// dialTimeout covers the TCP connection, the proxy's answer and an implicit TLS handshake.
+	opening, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	conn, proxied, err := s.open(opening, addr, security == "none")
+	if err != nil {
+		return nil, nil, err
+	}
+	if security != "none" && security != "starttls" {
+		tc := tls.Client(conn, &tls.Config{ServerName: host, NextProtos: []string{"imap"}, RootCAs: s.roots})
+		if err := tc.HandshakeContext(opening); err != nil {
+			_ = conn.Close()
+			if proxied {
+				err = cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY opened a connection to %s and then closed it. It may only allow some servers or ports, so allow that address in the proxy.", addr))
+			}
+			return nil, nil, err
+		}
+		conn = tc
 	}
 	stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
 	if security != "starttls" {
 		return imapclient.New(conn, nil), stop, nil
 	}
-	host, _, _ := net.SplitHostPort(addr) // it was dialled, so it splits
-	c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}})
+	c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host, RootCAs: s.roots}})
 	if err != nil {
 		stop()
+		if proxied {
+			err = cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY closed the connection during STARTTLS. It may only allow port 993: use port 993 with TLS, or allow %s in the proxy.", addr))
+		}
 		return nil, nil, err
 	}
 	return c, stop, nil
@@ -278,8 +301,11 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 	if cfg.Security == "" {
 		cfg.Security = "tls"
 	}
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg)))
-	c, stopHook, err := dial(ctx, cfg.Security, addr)
+	addr, err := mailAddr(cfg)
+	if err != nil {
+		return nil, cfg, 0, nil, err
+	}
+	c, stopHook, err := s.dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return nil, cfg, 0, nil, &stepError{"connect", err}
 	}
@@ -297,6 +323,14 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 	return c, cfg, sel.UIDValidity, func() { stopHook() }, nil
 }
 
+// mailAddr is where cfg's server is dialled.
+func mailAddr(cfg settings.Mail) (string, error) {
+	if _, _, err := net.SplitHostPort(cfg.Host); err == nil {
+		return "", errPortInServer
+	}
+	return net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg))), nil
+}
+
 func mailPort(cfg settings.Mail) int {
 	switch {
 	case cfg.Port != 0:
@@ -307,7 +341,10 @@ func mailPort(cfg settings.Mail) int {
 	return 993
 }
 
-var errNotConfigured = errors.New("enter the server and the address to accept mail for")
+var (
+	errNotConfigured = errors.New("enter the server and the address to accept mail for")
+	errPortInServer  = errors.New("the server name holds a port")
+)
 
 // stepError names the step of connecting that failed.
 type stepError struct {
@@ -330,13 +367,20 @@ func (e *testError) Unwrap() error { return e.cause }
 // friendly turns a connection error into a sentence for the settings page.
 func friendly(err error) string {
 	var se *stepError
+	var pe *proxyError
 	switch {
+	case errors.As(err, &pe):
+		return pe.msg
 	case errors.Is(err, errNotConfigured):
 		return "Enter the server and the address to accept mail for, then save."
 	case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
 		return "Enter the mail password again."
+	case errors.Is(err, errPortInServer):
+		return "The server field holds a port. Enter the server name alone there, and the port in the port field."
 	case errors.As(err, &se) && se.step == "connect":
 		return "Could not reach the mail server. Check the server, port and security setting."
+	case errors.As(err, &se) && !errors.As(err, new(*imap.Error)):
+		return "The connection closed before the mail server answered. Try again."
 	case errors.As(err, &se) && se.step == "login":
 		return "The mailbox refused the login. Check the username and password."
 	case errors.As(err, &se):

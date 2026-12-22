@@ -59,7 +59,28 @@ export function writeAddress() {
 export function keepPlace() {
   if (!T.lib || !T.loaded || T.left) return;
   const count = T.docs.length;
-  setPlace({ query: addressQuery(), count, y: scrollY, current: T.current, marks: T.marks.filter(([n]) => n < count) });
+  // The first row in view, and how far down the window it stands.
+  const read = [...T.main.querySelectorAll('.entry')].find((r) => r.getBoundingClientRect().bottom > 0);
+  setPlace({
+    query: addressQuery(), count, y: scrollY, current: T.current,
+    row: read?.dataset.id, top: read?.getBoundingClientRect().top,
+    marks: T.marks.filter(([n]) => n < count),
+  });
+}
+
+// Puts the row that was being read back where it stood. Rows out of sight stand at an estimated height, so the
+// height scrolled to may not hold the same row, and the rows coming into view take their own on the next frames.
+export function goTo(place) {
+  scrollTo(0, place.y);
+  const lib = T.lib;
+  const settle = (frames) => {
+    const read = T.lib === lib && T.main.querySelector(`.entry[data-id="${place.row}"]`);
+    if (!read) return;
+    const off = read.getBoundingClientRect().top - place.top;
+    if (Math.abs(off) >= 1) scrollBy(0, off);
+    if (frames) requestAnimationFrame(() => settle(frames - 1));
+  };
+  settle(3);
 }
 
 // Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.

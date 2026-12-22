@@ -54,3 +54,22 @@ test('a long list comes back with its pages asked for side by side', async ({ pa
   await Promise.all(held.map(answer));
   await expect(rows(page)).toHaveCount(420);
 });
+
+test('a reload keeps the row being read where it was, whatever the rows above stand at', async ({ page }) => {
+  await pictures(page);
+  await madeUp(page, 120, (i) => (i % 3 ? {} : { match: { text: 'a long line of the words that were found '.repeat(6), ranges: [], page: 1 } }));
+  await page.goto('/#/library');
+  await showAll(page, 120);
+  const read = page.locator('#results .entry[data-id="1090"]');
+  // The rows that come into view take their own heights a frame or two after the scroll.
+  await read.evaluate((el) => new Promise((done) => {
+    scrollTo(0, el.getBoundingClientRect().top + scrollY - 200);
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)));
+  }));
+  const top = () => read.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await top();
+  await page.reload();
+  await expect(rows(page)).toHaveCount(120);
+  // To the pixel a scroll position rounds to.
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+});

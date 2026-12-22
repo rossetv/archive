@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { loadStyles } from './shell.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
-import { load, openView, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
+import { load, openView, goTo, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview } from './library/preview.js';
@@ -60,7 +60,7 @@ export async function render(root, params, c) {
   dropEvents();
   longPress(root);
   const lib = T.lib;
-  if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) scrollTo(0, place.y);
+  if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) goTo(place);
 }
 
 // A link to the Library, followed while on it: a search or filters come off, as one step in history; with

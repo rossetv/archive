@@ -245,3 +245,13 @@ test('a document that moves down the list does not take the page with it', async
   // By no more than the rows that came and went.
   expect(Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThan(200);
 });
+
+test('Next and Previous walk the arrivals card first, then the list, each document once', async ({ page }) => {
+  const all = await longList(page);
+  all[100] = { ...all[100], status: 'processing', step: 1 };
+  await arrivals(page, { processing: [all[100], { ...all[2], status: 'processing', step: 1 }] });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .arrivals .entry')).toHaveCount(2);
+  const ids = all.slice(0, 60).map((d) => d.id);
+  expect(await listIds(page)).toEqual([all[100].id, all[2].id, ...ids.filter((id) => id !== all[2].id)]);
+});

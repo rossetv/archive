@@ -4,6 +4,7 @@ import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
+import { cardRows } from './arrivals.js';
 import { setList, getPlace, setPlace } from './context.js';
 import { matchTicked } from './select.js';
 
@@ -147,7 +148,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
     }
     T.error = '';
     setStale(false);
-    setList({ ids: T.docs.map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
+    setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
     if (quiet) {

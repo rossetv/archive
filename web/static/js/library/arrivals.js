@@ -5,11 +5,12 @@ import { S, T } from './state.js';
 import { changed } from './filters.js';
 import { entry } from './list.js';
 
+export const cardRows = () => (T.arrivals ? T.arrivals.needs_look.concat(T.arrivals.processing).slice(0, 4) : []);
+
 export function arrivalsCard() {
   const a = T.arrivals;
   if (!a || (!a.processing_total && !a.needs_look_total)) return null;
-  const all = a.needs_look.concat(a.processing);
-  const rows = all.slice(0, 4);
+  const rows = cardRows();
   T.carded = new Set(rows.map((d) => d.id));
   const rest = a.processing_total + a.needs_look_total - rows.length;
   return h('section', { class: 'card arrivals', 'aria-label': 'Arriving and needing a look' },

@@ -99,13 +99,13 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
+	old := valueName(vs, id)
 	for _, v := range vs {
-		if v.ID != id && db.SameName(v.Name, name) {
+		if v.ID != id && db.Clash(v.Name, old, name) {
 			settingsFail(w, settingsConflict("that name exists; merge the two instead"))
 			return
 		}
 	}
-	old := valueName(vs, id)
 	newID, _, err := s.Taxonomy.Rename(r.Context(), p, r.PathValue("kind"), id, name)
 	var v api.Value
 	if err == nil {

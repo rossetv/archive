@@ -49,3 +49,24 @@ func TestTheImpactOfAChangeCountsTheDocumentsInTheTrashToo(t *testing.T) {
 		t.Errorf("documents %d, in the Trash %d, want 1 and 1", got.Documents, got.InTrash)
 	}
 }
+
+func TestRenamingOntoANameWithTheOtherApostropheAsksForAMerge(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.seeAll(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO senders (id, name) VALUES (90, 'O’Brien'), (91, 'Obrien')`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(e.f.Alex, "POST", "/api/taxonomy/sender/91/rename", `{"name":"O'Brien"}`)
+	if rec.Code != 409 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDocsFinderTakesEitherApostrophe(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE collections SET name = 'Alex’s papers' WHERE id = ?`, e.AlexCol)
+	rec := e.json(e.Alex, "GET", "/api/values/collection?q=alex%27s", nil)
+	if res := decodeInto[api.ValuesResponse](t, rec); len(res.Values) != 1 {
+		t.Errorf("finder: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -146,8 +146,8 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 		return nil, err
 	}
 	// Matched here because SQL's LIKE cannot ignore accents.
-	want := db.Fold(strings.TrimSpace(q))
-	out := slices.DeleteFunc(all, func(v Value) bool { return !strings.Contains(db.Fold(v.Name), want) })
+	want := db.Fold(db.Straight(strings.TrimSpace(q)))
+	out := slices.DeleteFunc(all, func(v Value) bool { return !strings.Contains(db.Fold(db.Straight(v.Name)), want) })
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

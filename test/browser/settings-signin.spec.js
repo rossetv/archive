@@ -44,3 +44,28 @@ test('saying no to a change of mode reports no error and keeps the change', asyn
   await expect(page.locator('.toasts .msg')).toHaveCount(0);
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
 });
+
+test('behind a gateway a settings manager can set up their own sign-in, and nobody else is offered it', async ({ page }) => {
+  let manages = true;
+  await page.route('**/api/me', async (route) => {
+    const me = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...me, mode: 'sso', perms: manages ? me.perms : ['view'] } });
+  });
+  let sent;
+  await page.route('**/api/password', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
+  await page.goto('/#/settings/account');
+  await expect(page.getByText('for when Archive’s own sign-in is on')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+  await expect(page.locator('.after')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Password saved' })).toBeVisible();
+  expect(sent).toEqual({ password: 'a long enough password' });
+  await noSidewaysScroll(page);
+  manages = false;
+  await page.reload();
+  await expect(page.getByText('Where you’re signed in')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Set password' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toHaveCount(0);
+});

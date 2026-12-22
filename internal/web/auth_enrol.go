@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -322,6 +323,8 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 
 // passwordChange needs the same proof as a code reset, so a stolen session
 // cannot set a password of its own. It ends the person's other sessions and links.
+// Behind a gateway, whoever manages settings may set theirs ahead of leaving it:
+// password sign-in stays off there.
 func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	var req api.PasswordChangeRequest
 	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
@@ -329,8 +332,14 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	id, _ := IdentityFrom(ctx)
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	preparing := cfg.Mode == settings.ModeCloudflare && id.Principal.Has(authz.ManageSettings)
 	// Before the proof, so a refusal costs no step-up grant.
-	if !id.Recovery && !d.methodOn(w, r, false) {
+	if !id.Recovery && !preparing && !d.methodOn(w, r, false) {
 		return
 	}
 	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {

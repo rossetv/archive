@@ -134,7 +134,8 @@ function textReader() {
       const t = await st.ctx.api.get(url(`/text?page=${b.n}${st.q ? '&q=' + encodeURIComponent(st.q) : ''}`));
       if (st !== mine) return;
       b.body.className = 'text-body';
-      clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, 'No text on this page')]));
+      // Past what is kept of a long document, a page with text looks like one without.
+      clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, d.text_cut ? 'No text kept for this page' : 'No text on this page')]));
     } catch (e) {
       if (st === mine) {
         const again = () => { b.body.textContent = 'Loading…'; load(b); };

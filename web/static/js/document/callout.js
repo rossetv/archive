@@ -89,5 +89,9 @@ export function callout() {
       h('strong', null, stepLabel(d) + '.'), ' Usually ready within a minute. You can leave this page.',
       h('div', { class: 'c-actions' }, steps(d.step))));
   }
+  if (d.text_cut) {
+    return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('paragraph'), h('div', null,
+      h('strong', null, 'This document has more text than Archive keeps.'), ' The rest is not searchable.'));
+  }
   return null;
 }

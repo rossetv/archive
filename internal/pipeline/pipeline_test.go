@@ -46,6 +46,7 @@ type fakeAI struct {
 	duringClassify func()   // runs while a classify request is being answered
 	duringOCR      func()   // runs while an OCR request is being answered
 	classifyInputs []string // the input of each classify request
+	ocrText        string   // when not empty, what every page is read as
 }
 
 func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
@@ -100,7 +101,11 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		pages := make([]map[string]any, images)
 		for i := range pages {
-			pages[i] = map[string]any{"page": i + 1, "text": fmt.Sprintf("Scanned words on page %d of this call", i+1)}
+			text := f.ocrText
+			if text == "" {
+				text = fmt.Sprintf("Scanned words on page %d of this call", i+1)
+			}
+			pages[i] = map[string]any{"page": i + 1, "text": text}
 		}
 		answer = map[string]any{"pages": pages}
 	} else {

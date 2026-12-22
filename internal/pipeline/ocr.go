@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/imaging"
@@ -531,6 +532,12 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 				if err := storeOCR(ctx, tx, id, t.Page, t.Text); err != nil {
 					return err
 				}
+			}
+			// All the text is new, so it alone says whether it fills what is kept: a
+			// cut leaves less room than one character can need.
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET text_cut = (SELECT COALESCE(SUM(octet_length(text)), 0)
+				FROM pages WHERE document_id = ?1) > ?2 WHERE id = ?1`, id, limits.MaxDocumentTextBytes-utf8.UTFMax); err != nil {
+				return err
 			}
 			if err := clearReread(ctx, tx, id); err != nil {
 				return err

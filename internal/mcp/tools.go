@@ -482,6 +482,7 @@ type docOut struct {
 	Offset     int                   `json:"offset"`
 	NextOffset *int                  `json:"next_offset,omitempty"`
 	More       bool                  `json:"more"`
+	TextLimit  string                `json:"text_limit,omitempty"`
 }
 
 type getOut struct {
@@ -530,6 +531,9 @@ func (t *tools) get(ctx context.Context, in getIn) (any, error) {
 		n := utf8.RuneCountInString(text)
 		budget -= n
 		o := docOut{ID: id, Document: &d, Text: fence(text), Offset: in.Offset, More: more}
+		if d.TextCut {
+			o.TextLimit = "This document has more text than Archive keeps. The rest is not here and cannot be searched."
+		}
 		if more {
 			next := in.Offset + n
 			o.NextOffset = &next

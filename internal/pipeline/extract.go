@@ -55,7 +55,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	}
 	pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime)
 	if strings.HasPrefix(d.mime, "image/") {
-		return p.finishExtract(ctx, d.id, 1, nil, nil, pl)
+		return p.finishExtract(ctx, d.id, 1, nil, nil, false, pl)
 	}
 
 	path, err := p.Files.Path(d.sha)
@@ -135,7 +135,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			layer[n] = texts[n-1]
 		}
 	}
-	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pl)
+	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, left < 0, pl)
 }
 
 // finishExtract stores the typed layer of pages (all of a good page's text, and
@@ -143,7 +143,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 // count and queues OCR for the pages in unread, or classification when none
 // are left. A photo is passed with no pages and read whole. On a forced
 // re-read nothing is stored here: the old pages stay until OCR has the new ones.
-func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, pl extractPayload) error {
+func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, cut bool, pl extractPayload) error {
 	force := pl.ForceOCR
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if !force {
@@ -169,7 +169,8 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET pages = ?, updated_at = ? WHERE id = ?`, pages, p.Now().Unix(), id); err != nil {
+		// A forced re-read keeps the old text for now, so what was said of it holds.
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET pages = ?, text_cut = max(text_cut, ?), updated_at = ? WHERE id = ?`, pages, cut && !force, p.Now().Unix(), id); err != nil {
 			return err
 		}
 		if len(unread) == 0 && len(layer) > 0 {
@@ -244,15 +245,25 @@ func hasText(ctx context.Context, tx *sql.Tx, table string, id int64) (has bool,
 }
 
 // fitted is text, for page n of the document in table, cut to the room that
-// limits.MaxDocumentTextBytes leaves beside the other pages.
+// limits.MaxDocumentTextBytes leaves beside the other pages. A cut of the text
+// the document holds is recorded on it.
 func fitted(ctx context.Context, tx *sql.Tx, table string, id int64, n int, text string) (string, error) {
 	var others int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(octet_length(text)), 0) FROM `+table+` WHERE document_id = ? AND page <> ?`, id, n).Scan(&others); err != nil { //nolint:gosec // table names are fixed by the callers
 		return "", err
 	}
 	kept := textcheck.Cut(text, limits.MaxDocumentTextBytes-others)
-	if len(kept) < len(text) && others < limits.MaxDocumentTextBytes {
+	if len(kept) == len(text) {
+		return kept, nil
+	}
+	if others < limits.MaxDocumentTextBytes {
 		slog.Warn("a document's text was cut", "document", id, "page", n, "page_bytes", len(text), "page_kept", len(kept), "limit", limits.MaxDocumentTextBytes)
+	}
+	// A re-read's staged pages are judged when they take the old ones' place.
+	if table == "pages" {
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET text_cut = 1 WHERE id = ?`, id); err != nil {
+			return "", err
+		}
 	}
 	return kept, nil
 }

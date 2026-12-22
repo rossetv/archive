@@ -215,6 +215,20 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 	})
 }
 
+// RevokeOtherSessions ends every session of the user but keep (zero keeps none)
+// and says how many it ended.
+func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keep int64) (ended int64, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep)
+		if err != nil {
+			return err
+		}
+		ended, err = res.RowsAffected()
+		return err
+	})
+	return ended, err
+}
+
 // ChangePassword stores a new password and ends everything else that could get
 // into the account: every session but keep, and the unused passkey links.
 func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64) error {

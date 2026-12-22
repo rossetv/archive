@@ -15,7 +15,7 @@ var sweepSession = []sweepCase{
 		list, _ := f.Auth.ListSessions(context.Background(), f.Alex)
 		return f.as(f.Sam, "DELETE", "/api/sessions/"+strconv.FormatInt(list[0].ID, 10), nil)
 	}},
-	{Route: "POST /api/sessions/revoke-others", Allow: []int{http.StatusNotImplemented}, Call: authSweepCall("POST", "/api/sessions/revoke-others", "")},
+	{Route: "POST /api/sessions/revoke-others", Allow: []int{http.StatusNoContent}, Call: authSweepCall("POST", "/api/sessions/revoke-others", "")},
 	// Logout ends the session it is called with, so it gets one of its own.
 	{Route: "POST /api/logout", Allow: []int{http.StatusNoContent}, Call: func(f *sweepFixture) *http.Request {
 		tok, _ := f.Auth.CreateSession(context.Background(), f.Sam, "normal", "192.0.2.9", "test", false)

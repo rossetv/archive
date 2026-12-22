@@ -219,8 +219,18 @@ func (d *SessionDeps) endSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (d *SessionDeps) revokeOtherSessions(w http.ResponseWriter, _ *http.Request) {
-	Error(w, http.StatusNotImplemented, "signing out elsewhere is not available yet")
+// revokeOtherSessions ends the caller's other browser sessions, and nothing else.
+func (d *SessionDeps) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	ended, err := d.Auth.RevokeOtherSessions(r.Context(), id.Principal.UserID, id.SessionID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	if ended > 0 {
+		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": false})
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {

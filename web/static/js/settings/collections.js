@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, reload } from './ui.js';
 
-const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Uploaded by'], ['ai', 'The AI checks a plain-language rule']];
+const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
 const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
@@ -138,7 +138,7 @@ function describeRule(r) {
     const domain = /^\*?@(.*)$/.exec(r.value)?.[1];
     return [domain ? 'Email from anyone at ' : 'Email from ', h('span', { class: 'mono' }, domain || r.value)];
   }
-  if (r.kind === 'uploader') return ['Uploaded by ', h('strong', null, r.user?.name || 'a removed person')];
+  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload or email'];
   return `“${r.value}”`;
 }
 
@@ -158,7 +158,9 @@ function dialogFor(ctx, rule, targets, people, accepted, onsave) {
       : 'One whole address. Nothing matches it until it is listed under Email inbox, “Accept mail for”.');
     const valueRow = h('label', null, valueLabel, value, senderHint, addressHint,
       h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a }))));
-    const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who, !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
+    const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who,
+      h('span', { class: 'hint' }, 'Everything they add: what they upload, email in or have Claude file.'),
+      !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
     const target = select(targets, rule ? rule.collection : targets[0][0], { 'aria-label': 'Collection' });
     const paint = () => {
       valueRow.hidden = kind === 'uploader';

@@ -46,7 +46,7 @@ test('someone who cannot manage people still sees who a rule names', async ({ pa
   await expect(dialog.getByRole('textbox', { name: 'Person' })).toHaveValue('Sam');
   await dialog.getByRole('button', { name: 'Save rule' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Uploaded by Sam')).toBeVisible();
+  await expect(page.getByText('Added by Sam')).toBeVisible();
 });
 
 test('a rule by the address received at names what can match and says why a saved one never does', async ({ page }) => {
@@ -202,7 +202,7 @@ test('someone who does not see every collection gets the collections and rules r
   await open(page, 'collections', 'Collections');
   await expect(page.getByText('There may be files you cannot see')).toBeVisible();
   await expect(page.getByRole('cell', { name: /you can see$/ }).first()).toBeVisible();
-  await expect(page.getByText('Uploaded by Sam')).toBeVisible();
+  await expect(page.getByText('Added by Sam')).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Remove |New collection|Add rule|Edit rule|Delete rule|Move )/ })).toHaveCount(0);
   await noSidewaysScroll(page);
 });
@@ -249,5 +249,5 @@ test('someone who cannot manage people is told why a rule by uploader is not off
   });
   await open(page, 'collections', 'Collections');
   await page.getByRole('button', { name: 'Add rule' }).click();
-  await expect(page.getByRole('option', { name: 'Uploaded by (needs someone who manages people)' })).toBeDisabled();
+  await expect(page.getByRole('option', { name: 'Added by (needs someone who manages people)' })).toBeDisabled();
 });

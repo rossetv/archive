@@ -305,9 +305,6 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 					h.Text, h.Ranges = text, rg
 				}
 			}
-			if len(h.Ranges) == 0 {
-				continue
-			}
 		}
 		hits[h.DocID] = h
 	}

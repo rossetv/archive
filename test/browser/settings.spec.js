@@ -36,15 +36,14 @@ test.describe('for someone who may only view', () => {
 test.describe('saving', () => {
   test.use({ ownStandin: true });
 
-  test('a name with nowhere to break stays inside the window on a phone', async ({ page, standin, isMobile }) => {
-    test.skip(!isMobile, 'only a narrow window is at risk');
+  test('a name with nowhere to break stays inside the window', async ({ page, standin, isMobile }) => {
     const name = 'x'.repeat(200);
     const { id } = await addDocument(page, standin);
     const patched = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { sender: { name }, add_tags: [{ name }] } });
     expect(patched.ok(), await patched.text()).toBe(true);
     for (const [path, heading] of Object.entries(PAGES)) {
       // The people list and the mail page do not fit a phone whatever the names are.
-      if (['users', 'email'].includes(path)) continue;
+      if (isMobile && ['users', 'email'].includes(path)) continue;
       await test.step(path, async () => {
         await page.goto(`/#/settings/${path}`);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();

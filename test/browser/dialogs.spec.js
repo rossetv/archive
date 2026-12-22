@@ -1,6 +1,6 @@
 // Dialogs and menus: Back on a phone, taps and keys that must not lose or destroy anything, and Cancel.
 const { test, expect } = require('./support/fixtures');
-const { ask, slowPasskey, touch, quiet } = require('./support/session');
+const { ask, slowPasskey, touch, quiet, answerFirstPages } = require('./support/session');
 
 const dialog = (page) => page.getByRole('dialog');
 
@@ -23,6 +23,7 @@ const open = (page, kind) => page.evaluate(async (kind) => {
 
 // Activity first, so that Back from the page under test has somewhere to go.
 async function visit(page, name) {
+  await answerFirstPages(page);
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await page.evaluate((n) => { location.hash = '#/' + n; }, name);

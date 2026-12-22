@@ -1,16 +1,16 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
 
+test.beforeEach(({ page }) => answerFirstPages(page));
+
 // Activity, with something half typed on it.
 async function halfTyped(page) {
-  // A first page still on its way as the session ends would be refused, and the browser logs that.
-  await page.route('**/api/documents/*/thumb', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));

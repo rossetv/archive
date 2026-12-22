@@ -339,11 +339,12 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	if !id.Recovery && !d.methodOn(w, r, false) {
 		return
 	}
-	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {
+	link, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword)
+	if !ok {
 		return
 	}
 	uid := id.Principal.UserID
-	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID); err != nil {
+	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, link); err != nil {
 		Fail(w, err)
 		return
 	}

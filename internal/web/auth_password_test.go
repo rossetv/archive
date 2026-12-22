@@ -97,6 +97,34 @@ func TestANewPasswordFromAccountNeedsAFreshSignInOrAPasskeyCheck(t *testing.T) {
 	authWantStatus(t, e.do("POST", "/api/stepup/begin", `{"action":"change_password"}`, stale), http.StatusConflict)
 }
 
+func TestANewPasswordFromOnesOwnLinkLetsTheCodeBeSetUpNext(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	// Sam can sign in already, so changing how takes proof.
+	if _, err := e.DB.W.ExecContext(ctx, `UPDATE users SET password_hash = 'x', totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
+	linkFor := func(uid int64) string {
+		link, err := e.Auth.IssueLink(ctx, auth.LinkPasskey, &uid, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	old := e.session(t, e.Sam, auth.KindNormal, false)
+	authWantStatus(t, e.do("PUT", "/api/password?link="+linkFor(e.Alex), newPasswordBody, old), http.StatusForbidden)
+	authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, old), http.StatusForbidden)
+	authWantStatus(t, e.do("POST", "/api/totp/begin", "", old), http.StatusForbidden)
+
+	link := linkFor(e.Sam)
+	authWantStatus(t, e.do("PUT", "/api/password?link="+link, newPasswordBody, old), http.StatusNoContent)
+	rec := e.do("POST", "/api/totp/begin?link="+link, "", old)
+	authWantStatus(t, rec, http.StatusOK)
+	var begin api.TOTPBeginResponse
+	authDecodeInto(t, rec, &begin)
+	authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, old, authCookie(rec, totpCookie)), http.StatusNoContent)
+}
+
 func TestNoPasswordIsSetWhilePasswordSignInIsOffExceptInRecovery(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	ctx := context.Background()

@@ -217,8 +217,10 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 
 // ChangePassword stores a new password and ends every session but keep and the
 // unused passkey links. Claude stays connected: most new passwords replace a
-// forgotten one, and cutting it off would surprise the person.
-func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64) error {
+// forgotten one, and cutting it off would surprise the person. link, when it is
+// a live passkey link of the person's own, makes keep a fresh sign-in, so that
+// the code that goes with the password can be set up next.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64, link string) error {
 	h, err := HashPassword(ctx, password)
 	if err != nil {
 		return err
@@ -229,6 +231,17 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
 			return err
+		}
+		if link != "" {
+			// Read before the links are spent below.
+			l, err := liveLinkFor(ctx, tx, LinkPasskey, link, s.now().Unix())
+			if err == nil && l.UserID == userID {
+				_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ? WHERE id = ? AND user_id = ?`,
+					s.now().Add(limits.FreshSignIn).Unix(), keep, userID)
+			}
+			if err != nil && !errors.Is(err, ErrInvalidLink) {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
 			s.now().Unix(), userID, LinkPasskey)

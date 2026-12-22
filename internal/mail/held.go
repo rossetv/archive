@@ -228,7 +228,7 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 	}
 	for i := range out {
 		h := &out[i]
-		if h.Reason == "" && !s.heldVerified(cfg, shas[i]) {
+		if h.Reason != reasonAuth && !s.heldVerified(cfg, shas[i]) {
 			h.Reason = reasonAuth
 		}
 		h.CanAllow = mayAllow(h.Reason, h.From)

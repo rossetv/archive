@@ -12,7 +12,7 @@ export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
   const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: page > 1 && q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
+  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
   const mine = st;
   addEventListener('resize', placeBar);
   document.addEventListener('visibilitychange', onVisibility);

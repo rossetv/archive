@@ -172,7 +172,12 @@ async function jump(target, above, load, whenSeen) {
   moved.abort();
   if (!mine.jump) return whenSeen(above.slice(n));
   mine.jump = 0;
-  (target.el.querySelector('mark') || target.el).scrollIntoView({ block: 'start', behavior: 'instant' });
+  // The first page is on screen as it is: only a match there is a reason to move.
+  const to = target.el.querySelector('mark') || (target.n > 1 && target.el);
+  if (!to) return;
+  const bars = parseFloat(getComputedStyle(to).scrollMarginTop) || 0;
+  const r = to.getBoundingClientRect();
+  if (r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 export function strip() {

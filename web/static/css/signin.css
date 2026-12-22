@@ -1,11 +1,15 @@
 /* Signing in, and waiting: what the shared entry styles in app.css do not cover. */
 .entry-form .form-note:empty { display: none; }
-.entry-form .hint.centred { text-align: center; }
+.hint.centred { text-align: center; }
+.entry-form + .hint { margin-top: var(--space-24); }
+.lede strong { overflow-wrap: anywhere; }
 .entry-form .actions .btn { min-width: 96px; }
 
 /* Asking again over the page. */
 .reauth.panel { position: fixed; margin: auto; border: 0; color: var(--colour-text-primary); }
 .reauth::backdrop { background-color: var(--colour-scrim); }
+/* On its way out it is no longer modal: the layer places it where it was. */
+.sheet-layer > .reauth.panel { position: relative; margin: 0; }
 .reauth .entry-form { margin-top: var(--space-20); gap: var(--space-16); }
 .reauth .entry-group { padding: 0; background: none; box-shadow: none; }
 .reauth > div > div + .btn { margin-top: var(--space-12); }

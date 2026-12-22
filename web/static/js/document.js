@@ -61,8 +61,8 @@ const typed = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)
 
 // A reload or closing the tab goes past canLeave.
 function beforeUnload(e) {
-  // Not once the page has been emptied for someone else, who must not be held on a blank screen.
-  if (!st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;
+  // Not once signed out, when nothing can be saved, nor once the page has been emptied for someone else.
+  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;
   e.preventDefault();
   e.returnValue = '';
 }

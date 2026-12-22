@@ -1,5 +1,6 @@
 // The Library: filter rail, arrivals, the list by month, a preview pane, search, selection and upload.
 import { h, clear } from './dom.js';
+import { loadStyles } from './shell.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
 import { load, openView, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
@@ -30,6 +31,8 @@ export function drawAll(keep) {
 }
 
 export async function render(root, params, c) {
+  // Linked in the page already: asked for again only if that failed.
+  ['library', 'lib-filters', 'lib-select', 'arrivals'].forEach((name) => loadStyles(name));
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,

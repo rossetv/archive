@@ -182,7 +182,7 @@ func (e *authEnv) passwordUser(t *testing.T, email, password string) (int64, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	return uid, secret
@@ -331,13 +331,18 @@ func TestSetupWithAPasskeyReturnsRegistrationOptionsForAFreshSession(t *testing.
 		t.Fatalf("no registration options: %s", rec.Body)
 	}
 	c := authCookie(rec, SessionCookie)
-	// The first passkey rides on the fresh sign-in; the same call from an older session is refused.
+	// The first passkey rides on the fresh sign-in; once there is one, another session needs proof.
 	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", c), 200)
 	old, err := e.auth.CreateSession(context.Background(), 1, auth.KindNormal, "192.0.2.1", "t", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", &http.Cookie{Name: SessionCookie, Value: old}), http.StatusForbidden)
+	stale := &http.Cookie{Name: SessionCookie, Value: old}
+	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", stale), 200)
+	if _, err := e.db.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (1, x'01', x'02', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", stale), http.StatusForbidden)
 }
 
 func TestSetupRejectsBadInput(t *testing.T) {

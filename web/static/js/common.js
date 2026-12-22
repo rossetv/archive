@@ -1,5 +1,6 @@
 // Dates, processing steps and paper thumbnails, used by the document, activity and trash screens.
 import { h } from './dom.js';
+import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -96,7 +97,5 @@ export function showFirstPage(el, d) {
 }
 
 export function addStylesheet(href) {
-  if (!document.head.querySelector(`link[href="${href}"]`)) {
-    document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
+  loadStyles(href.slice('/css/'.length, -'.css'.length));
 }

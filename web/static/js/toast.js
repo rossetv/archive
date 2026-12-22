@@ -2,16 +2,24 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 
+const MOVE_MS = 240; // --duration-standard
 const slots = new Map();
 const leaving = new Map();
-let stack, live, failures = 0;
+let stack, live, failures = 0, spoken = 0;
 
 // One region announces every message; the boxes themselves are silent, so a running count is not read out.
-function host() {
+// Made at mount: a screen reader may miss what a region says in the moment it appears.
+export function host() {
   if (stack) return;
   stack = h('div', { class: 'toasts' });
   live = h('div', { class: 'vh', role: 'status' });
   document.body.prepend(stack, live);
+  // An open sheet ends below the messages, so it has to know how tall they are.
+  // Its height also changes when a sheet opens or closes over waiting messages, whose timers follow.
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--toasts-height', `${stack.offsetHeight}px`);
+    queue();
+  }).observe(stack);
   addEventListener('keydown', undoKey);
 }
 
@@ -28,9 +36,26 @@ function undoKey(e) {
   item.button.click();
 }
 
+// Where there is room for one message only, the stylesheet hides those behind: the one in use, else the
+// newest, though a waiting Undo gives way only to a failure.
+function queue() {
+  const all = [...slots.values()];
+  const newest = all.reduce((a, b) => (b.said > a.said ? b : a), all[0]);
+  const undo = slots.get('undo');
+  const front = all.find((i) => i.focus) || (undo && !newest.el.classList.contains('bad') ? undo : newest);
+  for (const item of all) item.el.classList.toggle('behind', item !== front);
+  for (const item of all) {
+    const unseen = !item.el.getClientRects().length;
+    if (unseen === item.unseen) continue;
+    item.unseen = unseen;
+    arm(item);
+  }
+}
+
 function arm(item) {
   clearTimeout(item.timer);
-  if (item.sticky || item.hover || item.focus || item.busy) return;
+  // A message still waiting its turn has not been seen.
+  if (item.sticky || item.hover || item.focus || item.busy || !item.el.getClientRects().length) return;
   item.timer = setTimeout(() => close(item), item.button ? 7000 : 3500);
 }
 
@@ -41,11 +66,26 @@ function close(item) {
   const { el } = item;
   if (el.contains(document.activeElement)) document.getElementById('page')?.focus({ preventScroll: true });
   el.inert = true;
-  el.classList.add('leaving');
+  takeOut(el);
+  queue();
   const gone = () => { el.remove(); leaving.delete(item.slot); };
   leaving.set(item.slot, gone);
   el.addEventListener('animationend', gone);
   setTimeout(gone, 250);
+}
+
+// Fades el where it is and lets the messages that stay move into their places.
+function takeOut(el) {
+  const { top, left } = el.getBoundingClientRect();
+  const stayers = [...slots.values()].map((i) => [i.el, i.el.getBoundingClientRect().top]);
+  el.getAnimations().forEach((a) => a.cancel());
+  el.classList.add('leaving');
+  Object.assign(el.style, { top: `${top}px`, left: `${left}px` });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const [other, was] of stayers) {
+    const by = was - other.getBoundingClientRect().top;
+    if (by) other.animate([{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: MOVE_MS, easing: 'ease-out' });
+  }
 }
 
 // The button stays focusable while it works, so focus is not dropped; a failure leaves it to be tried again.
@@ -110,27 +150,42 @@ function create(slot) {
   return item;
 }
 
+export function clearToasts() {
+  for (const item of [...slots.values()]) close(item);
+  live?.replaceChildren();
+}
+
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
 // The handle changes or closes this message only, not a later one that took its place.
 export function toast(text, { kind = '', undo, action, sticky = false, progress, dismiss } = {}) {
   host();
   if (kind === 'bad') failures++;
   const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : 'note';
-  const item = slots.get(slot) || create(slot);
+  let item = slots.get(slot);
+  // A button still working ignores presses, so what takes its place gets a box of its own.
+  let focused = false;
+  if (item?.busy) {
+    focused = item.el.contains(document.activeElement);
+    close(item);
+    item = null;
+  }
+  item ||= create(slot);
   const version = ++item.version;
-  Object.assign(item, { sticky, dismiss });
+  Object.assign(item, { sticky, dismiss, said: ++spoken });
   const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));
   look(kind);
   item.text.textContent = text;
   setButtons(item, undo, action);
+  if (focused) item.button?.focus({ preventScroll: true });
   setProgress(item, progress);
   announce(text, Boolean(undo));
+  queue();
   arm(item);
   const current = () => slots.get(slot) === item && item.version === version;
   return {
     update(next) {
       if (!current()) return;
-      if (next.kind !== undefined) look(next.kind);
+      if (next.kind !== undefined) { look(next.kind); queue(); }
       if (next.action !== undefined) setButtons(item, null, next.action);
       if (next.progress !== undefined) setProgress(item, next.progress);
       if (next.text !== undefined && next.text !== item.text.textContent) {

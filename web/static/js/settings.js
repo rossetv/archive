@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey } from './api.js';
-import { loadStyles } from './shell.js';
+import { loadStyles, signOut } from './shell.js';
 import { qrSvg } from './qr.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -132,7 +132,7 @@ function submitter(label, fn, { danger } = {}) {
 
 function confirmDialog(ctx, { title, desc, label, danger = true, extra }, fn) {
   dialog(ctx, { title, desc }, (close) => {
-    const { note, btn } = submitter(label, async () => { await fn(); close(); }, { danger });
+    const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
     return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
   });
 }
@@ -260,7 +260,7 @@ function sessionRows(ctx, list, redraw) {
 
 // Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
 // stands in for it; someone with no passkey has to sign in again.
-async function recently(action, call) {
+async function recently(action, call, gone = () => false) {
   try {
     return await call();
   } catch (e) {
@@ -268,6 +268,8 @@ async function recently(action, call) {
     if (!(await api.get('/api/passkeys')).passkeys.length) throw new Error('For your safety this needs a recent sign-in. Sign out below, sign in again, then try again.');
     const check = await api.post('/api/stepup/begin', { action });
     const credential = await passkey(check.options);
+    // Cancelled while the passkey was being checked.
+    if (gone()) return;
     const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
     return call({ headers: { 'X-Archive-Stepup': grant.token } });
   }
@@ -355,7 +357,7 @@ async function account(c, ctx) {
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${midSentence(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts)); await drawKeys(); }),
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async (btn) => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), () => btn.closest('[inert]')); await drawKeys(); }),
       }, 'Remove')))) : [h('div', { class: 'rule t2' }, 'No passkeys yet.')]));
   };
   const drawSessions = async () => {
@@ -372,11 +374,11 @@ async function account(c, ctx) {
   }
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions));
   const t = ctx.theme();
-  c.append(sgroup('Appearance', '', srow('Theme', seg([['dark', 'Dark'], ['light', 'Light']], t, 'Theme', (v) => ctx.setTheme(v)))));
+  c.append(sgroup('Appearance', '', srow('Theme', seg([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], t, 'Theme', (v) => ctx.setTheme(v)))));
   if (own) {
     c.append(h('div', { class: 'after' }, h('button', {
       type: 'button', class: 'btn',
-      onclick: async () => { try { await api.post('/api/logout'); } catch { /* the session may already be gone */ } await ctx.refreshMe(); ctx.navigate('#/login'); },
+      onclick: (e) => busy(e.currentTarget, () => signOut()),
     }, icon('sign-out', 's'), 'Sign out')));
   }
   await Promise.all([own && drawKeys(), !me.link_session && drawSessions()]);
@@ -394,6 +396,8 @@ async function signin(c, ctx) {
     const body = { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: s.gateway.audiences.filter(Boolean) } };
     if (s.mode !== was && !(await confirmed(ctx))) throw new Error('Not saved.');
     await api.put('/api/settings/signin', body);
+    // Signing out goes by who signs people in now; a refused read leaves what was known.
+    if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
     reload(ctx);
   }, () => reload(ctx));
   const draw = () => {

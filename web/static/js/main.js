@@ -1,7 +1,8 @@
 import { h } from './dom.js';
-import { api, ENTRY, onSignedOut, toSignIn } from './api.js';
-import { register, start, navigate, waiting } from './router.js';
+import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
+import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
+import { forgetPerson } from './upload.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -22,6 +23,8 @@ let person = null;
 
 function setMe(me) {
   if (me && person && me.user.id !== person) {
+    // Stops an upload and empties the page: a leave-page question from either would keep the old page up.
+    forgetPerson();
     document.body.replaceChildren();
     if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
     location.reload();
@@ -51,7 +54,13 @@ onSignedOut(() => {
   if (!was) return null;
   return import('./signin.js').then(async (signin) => {
     if (was.mode === 'sso') return signin.offerReload();
-    if (!await signin.signInAgain(was)) {
+    // The gateway may have been switched on since this page asked who is signed in.
+    const on = await signin.methods();
+    if (on.mode === 'sso') {
+      setMode(on.mode);
+      return signin.offerReload();
+    }
+    if (!await signin.signInAgain(was, on)) {
       toSignIn(was.user.id);
       shell.setMe(null);
       return false;
@@ -86,26 +95,39 @@ function cantReach(back) {
   if (Date.now() - failedAt > 60000) pause = 2000;
   failedAt = Date.now();
   let timer;
+  let trying = false;
+  const show = (on) => {
+    trying = on;
+    again.setAttribute('aria-disabled', on);
+    again.setAttribute('aria-busy', on);
+    if (on) again.prepend(spinner);
+    else spinner.remove();
+  };
   const attempt = async () => {
+    if (trying || !el.isConnected) return;
     clearTimeout(timer);
-    if (!el.isConnected) return;
+    show(true);
     try {
       await api.get('/healthz');
     } catch {
       failedAt = Date.now();
+      show(false);
       wait();
       return;
     }
+    // Left trying: what comes back takes this screen's place.
     back();
   };
   const wait = () => {
     timer = setTimeout(attempt, pause);
     pause = Math.min(pause * 2, 30000);
   };
+  const spinner = h('span', { class: 'spinner', 'aria-hidden': 'true' });
+  const again = h('button', { type: 'button', class: 'btn', onclick: attempt }, 'Try again');
   const el = h('div', { class: 'column' }, h('div', { class: 'empty', role: 'alert' },
     h('h2', null, 'Can’t reach the archive'),
     h('p', null, 'It may be restarting. This page keeps trying and comes back by itself.'),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: attempt }, 'Try again'))));
+    h('div', { class: 'actions' }, again)));
   wait();
   return el;
 }
@@ -121,7 +143,19 @@ function unavailable(problem, retry) {
       h('a', { class: 'btn', href: '#/library' }, 'Go to the library'))));
 }
 
+// The address that was opened, when setting up a way to sign in was put in its place.
+const OPENED = 'archive-opened';
+
 const allow = (next) => {
+  // Setup ends at the library, finished or put off: go on to what was opened instead.
+  if (next.hash === '#/library' && current()?.name === 'setup') {
+    const opened = session.get(OPENED);
+    session.drop(OPENED);
+    if (opened && opened !== next.hash) {
+      location.replace(opened);
+      return false;
+    }
+  }
   if (shell.me() || ENTRY.test('#/' + next.name)) return true;
   toSignIn();
   return false;
@@ -136,16 +170,22 @@ async function boot() {
   try {
     await loadMe();
   } catch {
+    spinner.remove();
     shell.setMe(null);
     frame.entryRoot.replaceChildren(cantReach(boot));
     return;
   } finally {
     settled = true;
-    spinner.remove();
   }
   await styled;
   frame.entryRoot.replaceChildren();
-  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable });
+  // With no way to sign in again, setting one up comes before the page that was asked for.
+  const who = shell.me();
+  if (who?.needs_method && !who.recovery && !ENTRY.test(location.hash)) {
+    session.set(OPENED, location.hash);
+    history.replaceState(null, '', '#/setup');
+  }
+  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable, spinner });
 }
 
 await boot();

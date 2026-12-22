@@ -1,2 +1,4 @@
 /* The health pill must never reach the centred navigation. */
 .health-lbl { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A change of theme is made at once: colours easing one by one look half done. */
+:root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }

@@ -1,7 +1,8 @@
 // Sheets: a centred panel on large screens, a bottom sheet on phones. Menus share how they leave,
-// how they are dragged away and the history entry that lets a phone's Back close them.
+// how they are dragged away and what closes them on a phone's Back.
 import { h } from './dom.js';
 import { closeMenu, menuOpen } from './menu.js';
+import { attach, cover, uncover } from './steps.js';
 
 const phone = matchMedia('(width < 700px)');
 const EXIT_MS = 200; // a little over --duration-exit
@@ -18,8 +19,9 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   }, h('div', { class: 'grabber' }), content);
   // A stray tap or drag must not lose what was typed.
   let typed = false;
-  const scrim = h('div', { class: 'scrim', onclick: () => { if (!typed) close(); } });
-  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose };
+  // Nor must the second click of the double-click that opened it.
+  const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.detail < 2 && !typed) close(); } });
+  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose, queue };
   function close() {
     if (box === top) { closeSheet(); return; }
     const i = waiting.indexOf(box);
@@ -50,9 +52,10 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
 
 function show(box) {
   box.opener = document.activeElement;
+  box.shownAt = location.href;
   top = box;
   document.body.appendChild(box.el);
-  opened();
+  cover();
   const { panel } = box;
   initialFocus(panel).focus();
   // Callers may fill the foot after the sheet is up.
@@ -69,6 +72,12 @@ export function closeSheet() {
   closed();
 }
 
+// For a change of screen. A sheet that waited behind a menu may come up once the address has already
+// changed: it was not part of the screen being left.
+export function closeSheetOnMove() {
+  if (!(top?.queue && top.shownAt === location.href)) closeSheet();
+}
+
 // The first field; without one the main button, or the safe one where the main button destroys.
 function initialFocus(panel) {
   const field = panel.querySelector('input:not([type=hidden],[hidden],:disabled),select:not(:disabled),textarea:not(:disabled)');
@@ -80,7 +89,8 @@ function initialFocus(panel) {
 function onEnter(e, panel) {
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.defaultPrevented || e.target.form) return;
   if (!e.target.matches('input:not([type=checkbox],[type=radio],[type=file],[type=button],[type=submit])')) return;
-  const main = panel.querySelector('.panel-foot .btn:is(.primary,.danger)');
+  // A destructive button answers Enter only where there is no main one.
+  const main = panel.querySelector('.panel-foot .btn.primary') || panel.querySelector('.panel-foot .btn.danger');
   if (!main) return;
   e.preventDefault();
   main.click();
@@ -109,6 +119,12 @@ export function focusBack(el) {
 
 // Closed in every way that matters at once; only the picture stays while it animates out.
 export function leave(el, marker) {
+  // Closed while still arriving, the picture leaves from where it has got to.
+  for (const n of [el, ...el.children]) {
+    if (!n.getAnimations().length) continue;
+    const { transform, opacity } = getComputedStyle(n);
+    Object.assign(n.style, { transform, opacity });
+  }
   if (marker) el.classList.remove(marker);
   el.classList.add('leaving');
   el.inert = true;
@@ -145,79 +161,16 @@ export function draggable(el, handles, dismiss, keep = () => false) {
 
 /* ---------- Back on phones ---------- */
 
-// One extra history entry, of the same address, sits on top while something is open.
-let entry = null; // that address
-let seen = ''; // the latest address the router has been told about
-let goingBack = false;
-let target = null; // where the app went while the extra entry was on top, with its history state
-let unheard = 0; // hash changes of our own making, which the router must not see
-
-export function opened() {
-  if (entry || goingBack || !phone.matches) return;
-  history.scrollRestoration = 'manual';
-  // The copy keeps the router's place in history.
-  history.pushState({ ...history.state, overlay: true }, '');
-  entry = seen = location.href;
-}
-
-// Waits a turn: what closed may at once open something else or navigate.
+// Waits a turn: what closed may at once open something else.
 export function closed() {
-  setTimeout(settle);
+  setTimeout(() => {
+    if (top || menuOpen()) return;
+    if (waiting.length) show(waiting.shift());
+    else uncover();
+  });
 }
 
-function settle() {
-  if (top || menuOpen()) return;
-  if (waiting.length) { show(waiting.shift()); return; }
-  if (!entry || goingBack) return;
-  if (!history.state?.overlay) {
-    // The router hears of a new address a moment after it is set.
-    if (location.href !== seen) return;
-    if (location.href !== entry) target = { url: location.href, state: history.state };
-  }
-  goingBack = true;
-  history.back();
-}
-
-// A reload keeps the state of an entry whose dialog is gone.
-if (history.state?.overlay) history.replaceState({ ...history.state, overlay: false }, '');
-
-addEventListener('popstate', () => {
-  if (goingBack) {
-    goingBack = false;
-    entry = null;
-    if (target) {
-      // The app navigated from on top of the extra entry: put the new address in its place.
-      const { url, state } = target;
-      target = null;
-      unheard = 2;
-      // WebKit hands the entry's state on to the address that replaces it.
-      history.replaceState(null, '');
-      location.replace(url);
-      history.replaceState(state, '');
-    }
-    history.scrollRestoration = 'auto';
-    if (top || menuOpen()) opened();
-    return;
-  }
-  if (!entry) {
-    if (history.state?.overlay) history.back();
-    return;
-  }
-  // Another address means a link or navigate(), not Back.
-  if (location.href !== entry || history.state?.overlay) return;
-  entry = null;
-  history.scrollRestoration = 'auto';
-  if (!closeMenu()) closeSheet();
-  if (top || menuOpen()) opened();
-});
-
-// Registered before the router's listener, so it can keep our own changes from it.
-addEventListener('hashchange', (e) => {
-  if (unheard) {
-    unheard--;
-    e.stopImmediatePropagation();
-    return;
-  }
-  seen = location.href;
-  if (entry) closed();
+attach({
+  open: () => top !== null || menuOpen(),
+  back: () => { if (!closeMenu()) closeSheet(); },
 });

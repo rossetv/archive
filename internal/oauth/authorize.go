@@ -153,7 +153,7 @@ var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect
 <li>Empty Trash or delete anything for good</li>
 <li>Change settings, users or sign-in</li>
 </ul></div>
-<p class="hint">You can disconnect it at any time under your account.</p>
+<p class="hint">An admin can disconnect it at any time in Settings.</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="client_id" value="{{.R.ClientID}}">
 <input type="hidden" name="redirect_uri" value="{{.R.RedirectURI}}">

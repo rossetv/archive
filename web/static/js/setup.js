@@ -404,11 +404,13 @@ async function setup(root, token, ctx) {
         if (!key.value.trim()) return say(false, 'Paste a key first, or skip for now.');
         const picked = provider;
         try {
+          const had = (await api.get('/api/settings/ai'))[picked + '_key'].set;
+          // The server keeps a saved key when the provider refuses this one.
           await api.put('/api/settings/ai', { [picked + '_key']: key.value.trim() });
           const r = await api.post('/api/settings/ai/test', { provider: picked });
           if (!r.ok) {
             // A key that does not work must not stay saved; it stays in the field to be put right.
-            await api.put('/api/settings/ai', { [picked + '_key']: null });
+            if (!had) await api.put('/api/settings/ai', { [picked + '_key']: null });
             return say(false, r.message || 'The key didn’t work.');
           }
           await chooseSteps(picked);

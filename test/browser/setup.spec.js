@@ -87,6 +87,7 @@ test('going back keeps what was typed, and a temporary address is asked about fi
 
 test('a refused AI key is not kept, and the last step lists what is left', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
+  expectError(400, '/api/settings/ai');
   await createAdmin(page, standin);
   await confirmCode(page);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -95,7 +96,7 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   const key = page.getByLabel('API key');
   await key.fill('bad-key');
   await page.getByRole('button', { name: 'Save and test' }).click();
-  await expect(page.getByRole('status')).not.toBeEmpty();
+  await expect(page.locator('#app').getByRole('status')).not.toBeEmpty();
   await expect.poll(stored).toEqual([false, false]);
   await key.fill('made-up-key');
   await page.getByRole('button', { name: 'Save and test' }).click();
@@ -103,7 +104,13 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   // Another provider has not been tested.
   await page.getByRole('button', { name: 'OpenAI' }).click();
   await expect(page.getByRole('button', { name: 'Save and test' })).toBeVisible();
-  await expect(page.getByRole('status')).toBeEmpty();
+  await expect(page.locator('#app').getByRole('status')).toBeEmpty();
+  // A typo over a good key leaves the good one saved.
+  await page.getByRole('button', { name: 'Anthropic' }).click();
+  await key.fill('bad-key');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.locator('#app').getByRole('status')).toContainText('unchanged');
+  await expect.poll(stored).toEqual([true, false]);
   await page.getByRole('button', { name: 'Skip for now' }).click();
 
   await expect(page.getByRole('link', { name: 'Add an AI key' })).toHaveCount(0);

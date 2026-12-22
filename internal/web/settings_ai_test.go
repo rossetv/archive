@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,25 @@ func TestRemovingOrReplacingAKeyForgetsTheProvidersBadHealth(t *testing.T) {
 		if w := e.health.Warnings(); len(w) != 1 || w[0].Part != health.AIOpenAI {
 			t.Errorf("key %s: warnings %+v, want only the untouched provider's", name, w)
 		}
+	}
+}
+
+func TestARefusedKeyNeverReplacesASavedOne(t *testing.T) {
+	e := newSettingsEnv(t)
+	saved := func() string {
+		t.Helper()
+		k, err := e.deps.Secrets.Use(context.Background(), providers["openai"].secret, providers["openai"].host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
+	e.ok(t, 400, "PUT", "/api/settings/ai", `{"openai_key":"sk-bad","anthropic_key":"sk-other"}`)
+	if got := saved(); got != "sk-good" {
+		t.Errorf("saved key = %q, want the good one kept", got)
+	}
+	if body := e.ok(t, 200, "GET", "/api/settings/ai", ""); !strings.Contains(body, `"anthropic_key":{"set":false`) {
+		t.Errorf("a refused request saved its other key: %s", body)
 	}
 }

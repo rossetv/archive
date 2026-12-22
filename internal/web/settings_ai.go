@@ -88,6 +88,23 @@ func checkStep(st api.AIStep) (settings.AIChoice, error) {
 	return settings.AIChoice{Provider: st.Provider, Model: m}, nil
 }
 
+// refusedKey stops a key the provider refuses from replacing a saved one. A
+// provider that cannot be asked does not stop it.
+func (s *settingsAPI) refusedKey(ctx context.Context, u api.SecretUpdate, p provider) error {
+	if !u.Present || u.Value == nil {
+		return nil
+	}
+	st, err := s.Secrets.Status(ctx, p.secret)
+	if err != nil || !st.Set {
+		return err
+	}
+	var ae *ai.Error
+	if err := s.newClient(p, strings.TrimSpace(*u.Value)).CheckKey(ctx); errors.As(err, &ae) && ae.Kind == ai.Auth {
+		return settingsBad(ae.Message + ". The saved key is unchanged.")
+	}
+	return nil
+}
+
 // applyKey stores, removes or leaves a provider key as the request says.
 func (s *settingsAPI) applyKey(ctx context.Context, u api.SecretUpdate, p provider) error {
 	switch {
@@ -129,6 +146,10 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 	}{{req.AnthropicKey, providers["anthropic"]}, {req.OpenAIKey, providers["openai"]}} {
 		if k.u.Present && k.u.Value != nil && strings.TrimSpace(*k.u.Value) == "" {
 			settingsFail(w, settingsBad("the key is empty"))
+			return
+		}
+		if err := s.refusedKey(ctx, k.u, k.p); err != nil {
+			settingsFail(w, err)
 			return
 		}
 	}
@@ -177,10 +198,14 @@ func (s *settingsAPI) client(ctx context.Context, name string) (*ai.Client, prov
 	if err != nil {
 		return nil, p, err
 	}
+	return s.newClient(p, key), p, nil
+}
+
+func (s *settingsAPI) newClient(p provider, key string) *ai.Client {
 	if s.NewAI != nil {
-		return s.NewAI(p.id, key), p, nil
+		return s.NewAI(p.id, key)
 	}
-	return ai.New(p.id, key), p, nil
+	return ai.New(p.id, key)
 }
 
 // aiMessage is what a person may read about a failed provider call.

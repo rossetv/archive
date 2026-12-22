@@ -241,6 +241,12 @@ func TestABatchUndoNamesADocumentAlreadyRestored(t *testing.T) {
 	if err != nil || got.Count != 1 || !slices.Equal(left, []Skipped{{2, "already restored"}}) {
 		t.Errorf("restored %d, left %v, %v", got.Count, left, err)
 	}
+	if err := s.MoveToTrash(ctx, boss, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, left, err = s.UndoBatchSkips(ctx, boss, done.Batch); err != nil || !slices.Contains(left, Skipped{2, "moved to the Trash again later"}) {
+		t.Errorf("trashed again: left %v, %v", left, err)
+	}
 	stranger := authz.Principal{UserID: 3, Perms: authz.View | authz.Restore}
 	if _, left, err := s.UndoBatchSkips(ctx, stranger, done.Batch); err != nil || len(left) != 0 {
 		t.Errorf("a stranger: left %v, %v", left, err)

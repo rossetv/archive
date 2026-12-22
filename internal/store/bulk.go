@@ -231,12 +231,15 @@ func (e *editor) unreachable(doc int64, field string, own bool) (string, error) 
 	return "", nil
 }
 
-// restored is what a batch undo says of a document already out of the Trash, or
-// nothing when p may not hear of it.
+// restored is what a batch undo says of a document whose trashing was already
+// taken back, or nothing when p may not hear of it.
 func (e *editor) restored(doc int64, own bool) (string, error) {
 	for _, which := range []authz.Which{authz.Live, authz.InTrash} {
 		_, err := e.load(doc, which)
 		if err == nil {
+			if which == authz.InTrash {
+				return "moved to the Trash again later", nil
+			}
 			return "already restored", nil
 		}
 		if !errors.Is(err, ErrNotFound) {

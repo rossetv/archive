@@ -52,14 +52,13 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.inst = failing{Pdfium: e.inst, draw: errTrap}
+	_ = e.child.cmd.Process.Kill()
 
-	_, _, _, err = hit.RenderPage(ctx, 1)
-	if !errors.Is(err, ErrFailed) || strings.Contains(err.Error(), "\n") {
-		t.Fatalf("err = %v, want ErrFailed on one line", err)
+	if _, _, _, err = hit.RenderPage(ctx, 1); !errors.Is(err, ErrFailed) {
+		t.Fatalf("err = %v, want ErrFailed", err)
 	}
 	if e.Running() {
-		t.Fatal("the failed instance is still loaded")
+		t.Fatal("the failed process is still held")
 	}
 	for _, d := range []*Doc{beside, hit} {
 		if data, _, _, err := d.RenderPage(ctx, 1); err != nil || len(data) == 0 {
@@ -74,30 +73,41 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	}
 }
 
-func TestAnOrdinaryErrorKeepsTheInstanceAndAFailedOpenIsNotAnInvalidFile(t *testing.T) {
+func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newEngine(t, time.Minute)
-	path := write(t, textPDF("hello"))
-	d, err := e.Open(ctx, path)
-	if err != nil {
+	if _, err := e.Open(ctx, write(t, textPDF("hello"))); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = d.Close(ctx) }()
-	inst := e.inst
-	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.inst != inst {
-		t.Fatalf("broken header: %v, instance kept: %t", err, e.inst == inst)
-	}
-	e.inst = failing{Pdfium: e.inst, open: errTrap}
-	if _, err := e.Open(ctx, path); !errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid) {
-		t.Fatalf("err = %v, want ErrFailed only", err)
+	first := e.child
+	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.child != first {
+		t.Fatalf("broken header: %v, engine kept: %t", err, e.child == first)
 	}
 }
 
-// sabotaged hands out documents on an instance that then fails to draw.
+func TestATrapIsAFailureAndNotAnInvalidFile(t *testing.T) {
+	t.Parallel()
+	var w worker
+	if err := w.start(New().cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	sound, path := w.inst, write(t, textPDF("hello"))
+	for name, inst := range map[string]pdfium.Pdfium{
+		"opening": failing{Pdfium: sound, open: errTrap},
+		"drawing": failing{Pdfium: sound, draw: errTrap},
+	} {
+		w.inst = inst
+		_, err := w.do(request{Op: opRender, Path: path, Page: 1})
+		if !errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %v, want ErrFailed only, on one line", name, err)
+		}
+	}
+}
+
+// sabotaged hands out documents on an engine that then fails under them.
 type sabotaged struct {
 	e      *Engine
-	draw   error
 	closed bool // Close the engine under the document instead
 	times  int  // how many opens to spoil
 	opens  int
@@ -110,7 +120,7 @@ func (s *sabotaged) Open(ctx context.Context, path string) (*Doc, error) {
 		if s.closed {
 			_ = s.e.Close()
 		} else {
-			s.e.inst = failing{Pdfium: s.e.inst, draw: s.draw}
+			_ = s.e.child.cmd.Process.Kill()
 		}
 	}
 	return d, err
@@ -118,21 +128,23 @@ func (s *sabotaged) Open(ctx context.Context, path string) (*Doc, error) {
 
 func TestThumbnailOfAPageThatFailsToDraw(t *testing.T) {
 	t.Parallel()
+	noPage := build([]string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [9 0 R] /Count 1 >>"}, "")
 	for name, c := range map[string]struct {
+		file   []byte
 		opener sabotaged
 		opens  int
 		// stored is what is kept: a picture, the empty marker or nothing.
 		stored string
 	}{
-		"the engine failed once":     {sabotaged{draw: errTrap, times: 1}, 2, "picture"},
-		"it fails on a new one too":  {sabotaged{draw: errTrap, times: 9}, 2, "marker"},
-		"a page that will not draw":  {sabotaged{draw: errors.New("no"), times: 9}, 1, "marker"},
-		"the engine was closed away": {sabotaged{closed: true, times: 9}, 1, "nothing"},
+		"the engine failed once":     {textPDF("hello"), sabotaged{times: 1}, 2, "picture"},
+		"it fails on a new one too":  {textPDF("hello"), sabotaged{times: 9}, 2, "marker"},
+		"a page that will not draw":  {noPage, sabotaged{}, 1, "marker"},
+		"the engine was closed away": {textPDF("hello"), sabotaged{closed: true, times: 9}, 1, "nothing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			store := files.New(t.TempDir())
-			sha, _, err := store.Put(context.Background(), bytes.NewReader(textPDF("hello")), 1<<20)
+			sha, _, err := store.Put(context.Background(), bytes.NewReader(c.file), 1<<20)
 			if err != nil {
 				t.Fatal(err)
 			}

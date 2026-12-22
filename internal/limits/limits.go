@@ -67,6 +67,17 @@ const (
 	// PdfiumIdleClose is how long the PDF engine stays loaded without work;
 	// closing it returns its memory when the archive is idle.
 	PdfiumIdleClose = 60 * time.Second
+	// PdfiumCallTime is how long one page may hold the PDF engine, which serves
+	// one page at a time. The slowest scan measured, a colour A4 at 600 dpi in
+	// JPEG 2000, takes 1.3 s on a fast machine; a small server gets ten times that.
+	PdfiumCallTime = 15 * time.Second
+	// PdfiumGoneTime is how much longer a page is worked on once nobody waits for
+	// it: enough to finish an ordinary one, which is then kept.
+	PdfiumGoneTime = 2 * time.Second
+	// PdfiumSlowRest is how long a page that ran out of time is refused at once,
+	// and PdfiumSlowPages how many such pages refuse their whole file.
+	PdfiumSlowRest  = time.Hour
+	PdfiumSlowPages = 3
 
 	// UploadLinkTTL is how long a one-time upload link works.
 	UploadLinkTTL = 15 * time.Minute

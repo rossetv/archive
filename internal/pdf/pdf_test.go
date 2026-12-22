@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"image/jpeg"
 	"os"
 	"path/filepath"
@@ -459,15 +458,16 @@ func TestEveryOneOfManyOpenScansDrawsItsImage(t *testing.T) {
 					t.Fatalf("scan %d: %v", i+1, err)
 				}
 				defer func() { _ = d.Close(ctx) }()
-				err = d.render(ctx, 1, fitPage, func(img image.Image) error {
-					b := img.Bounds()
-					if r, _, _, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r > 0x8000 {
-						blank = append(blank, i+1)
-					}
-					return nil
-				})
+				data, w, h, err := d.RenderPage(ctx, 1)
 				if err != nil {
 					t.Fatalf("scan %d: %v", i+1, err)
+				}
+				img, err := jpeg.Decode(bytes.NewReader(data))
+				if err != nil {
+					t.Fatalf("scan %d: %v", i+1, err)
+				}
+				if r, _, _, _ := img.At(w/2, h/2).RGBA(); r > 0x8000 {
+					blank = append(blank, i+1)
 				}
 			}
 			if len(blank) > 0 {

@@ -1,0 +1,448 @@
+package pdf
+
+import (
+	"bytes"
+	"context"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
+	"log/slog"
+	"math"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/enums"
+	pdferrors "github.com/klippa-app/go-pdfium/errors"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
+	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
+
+	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/limits"
+)
+
+const (
+	jpegQuality = 80
+	// tallPageWidth is the width an upright A4 page renders at, the width its
+	// text is read at, kept for a page too tall to hold its long side.
+	tallPageWidth = 1130
+	instanceWait  = 30 * time.Second
+	// memoryLimitPages caps pdfium's WebAssembly memory at 256 MiB (64 KiB
+	// pages): a 2000 px render needs tens of MiB, and a hostile PDF must not
+	// grow it towards 4 GiB inside the 768 MB container.
+	memoryLimitPages = 4096
+	// goMemoryLimit makes Go collect its garbage once it holds 64 MiB beside
+	// that memory.
+	goMemoryLimit = memoryLimitPages<<16 + 64<<20
+)
+
+// An init, so that every program with this package can be its own child, the
+// test binaries among them.
+func init() {
+	if dir, ok := os.LookupEnv(childEnv); ok {
+		work(dir, os.Stdin, os.Stdout)
+		os.Exit(0)
+	}
+}
+
+// worker is the child's side: one pdfium instance.
+type worker struct {
+	inst pdfium.Pdfium
+}
+
+// work answers requests until in ends or pdfium breaks.
+func work(cacheDir string, in io.Reader, out io.Writer) {
+	// A Ctrl-C reaches the child too: its parent decides when it ends.
+	signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	debug.SetMemoryLimit(goMemoryLimit)
+	requests, answers := gob.NewDecoder(in), gob.NewEncoder(out)
+	var w worker
+	var ready answer
+	err := w.start(cacheDir)
+	if err != nil {
+		ready.setErr(err)
+	}
+	if answers.Encode(ready) != nil || err != nil {
+		return
+	}
+	for {
+		var q request
+		if requests.Decode(&q) != nil {
+			return
+		}
+		a, err := w.do(q)
+		if err != nil {
+			a = answer{}
+			a.setErr(err)
+		}
+		if answers.Encode(a) != nil || errors.Is(err, ErrFailed) {
+			return
+		}
+	}
+}
+
+// start loads pdfium.
+func (w *worker) start(cacheDir string) error {
+	var pool pdfium.Pool
+	var err error
+	if cacheDir != "" {
+		if pool, err = startWithFolderCache(cacheDir); err != nil {
+			slog.Warn("pdf: compiled-code cache unusable, compiling at every start", "err", err)
+			pool = nil
+		}
+	}
+	if pool == nil {
+		if pool, err = initPool(wazero.NewCompilationCache()); err != nil {
+			return err
+		}
+	}
+	w.inst, err = pool.GetInstance(instanceWait)
+	return err
+}
+
+// initPool loads pdfium with the compiler, not the interpreter: it runs pdfium
+// about a hundred times faster, and with a cache folder its start costs little.
+func initPool(cache wazero.CompilationCache) (pdfium.Pool, error) {
+	return webassembly.Init(webassembly.Config{
+		Stdout:  io.Discard, // the child's own carries its answers
+		MinIdle: 1, MaxIdle: 1, MaxTotal: 1,
+		RuntimeConfig: wazero.NewRuntimeConfig().
+			WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
+			WithMemoryLimitPages(memoryLimitPages).
+			WithCompilationCache(cache),
+	})
+}
+
+// startWithFolderCache loads pdfium through the cache folder. A damaged entry
+// makes every start fail and wazero never deletes it, so the folder is removed
+// and the start tried once more. Older wazero folders beside it are removed.
+func startWithFolderCache(cacheDir string) (pdfium.Pool, error) {
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		var c wazero.CompilationCache
+		if c, err = wazero.NewCompilationCacheWithDir(cacheDir); err != nil {
+			return nil, err
+		}
+		var pool pdfium.Pool
+		if pool, err = initPool(c); err == nil {
+			pruneOldCaches(cacheDir)
+			return pool, nil
+		}
+		_ = c.Close(context.Background())
+		slog.Warn("pdf: compiled-code cache damaged, rebuilding it", "err", err)
+		if name, nerr := currentCacheFolder(cacheDir); nerr == nil {
+			_ = os.RemoveAll(filepath.Join(cacheDir, name))
+		}
+	}
+	return nil, err
+}
+
+// currentCacheFolder is the name of the folder wazero uses for this build; it
+// is read from a throwaway cache inside the cache folder (the one place known
+// to be writable) because wazero does not export it.
+func currentCacheFolder(cacheDir string) (string, error) {
+	tmp, err := os.MkdirTemp(cacheDir, ".name-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	c, err := wazero.NewCompilationCacheWithDir(tmp)
+	if err != nil {
+		return "", err
+	}
+	_ = c.Close(context.Background())
+	entries, err := os.ReadDir(tmp)
+	if err != nil || len(entries) != 1 {
+		return "", fmt.Errorf("pdf: cache folder name not found: %v", err)
+	}
+	return entries[0].Name(), nil
+}
+
+// pruneOldCaches removes the folders of other wazero versions, which are never
+// used again and weigh about 20 MiB each.
+func pruneOldCaches(cacheDir string) {
+	cur, err := currentCacheFolder(cacheDir)
+	if err != nil {
+		return
+	}
+	entries, _ := os.ReadDir(cacheDir)
+	for _, ent := range entries {
+		if ent.IsDir() && ent.Name() != cur && strings.HasPrefix(ent.Name(), "wazero-") {
+			_ = os.RemoveAll(filepath.Join(cacheDir, ent.Name()))
+		}
+	}
+}
+
+// check passes an ordinary error through. After a trap, a panic or a failed
+// allocation the instance's memory cannot be trusted and every later call on it
+// fails or draws nothing, so the child ends itself on an ErrFailed.
+func check(err error) error {
+	if err == nil || !broke(err) {
+		return err
+	}
+	// The first line only: the rest is a stack trace.
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	return fmt.Errorf("%w: %s", ErrFailed, line)
+}
+
+// broke goes by the message: go-pdfium and wazero give these no error values.
+func broke(err error) bool {
+	msg := err.Error()
+	for _, sign := range []string{
+		"wasm error:", "wasm stack trace", "exit_code", "panic occurred in",
+		"could not allocate memory", "could not create bitmap", "could not write file data", "could not get bitmap buffer",
+	} {
+		if strings.Contains(msg, sign) {
+			return true
+		}
+	}
+	return false
+}
+
+// do loads the file for one request only: a document keeps what it has drawn
+// until it is unloaded, and once pdfium's memory is full it leaves images out of
+// a picture without an error.
+func (w *worker) do(q request) (a answer, err error) {
+	doc, err := w.load(q.Path)
+	if err != nil {
+		return a, err
+	}
+	defer func() {
+		if errors.Is(err, ErrFailed) {
+			return
+		}
+		_, cerr := w.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc})
+		if err == nil {
+			err = check(cerr)
+		}
+	}()
+	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: q.Page - 1}}
+	switch q.Op {
+	case opCount:
+		a.Pages, err = w.pageCount(doc)
+	case opText:
+		var r *responses.GetPageText
+		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {
+			err = fmt.Errorf("pdf: page text: %w", err)
+		} else {
+			a.Text = r.Text
+		}
+	case opHasImage:
+		a.HasImage, err = hasImage(w.inst, pg)
+	default:
+		a, err = w.draw(q.Op, pg)
+	}
+	return a, check(err)
+}
+
+func (w *worker) load(path string) (references.FPDF_DOCUMENT, error) {
+	d, err := w.inst.OpenDocument(&requests.OpenDocument{FilePath: &path})
+	if err != nil {
+		if errors.Is(err, pdferrors.ErrPassword) || errors.Is(err, pdferrors.ErrSecurity) {
+			return "", ErrEncrypted
+		}
+		if err = check(err); errors.Is(err, ErrFailed) {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	return d.Document, nil
+}
+
+// pageCount is the number of pages of a loaded document, an error if it is one
+// that cannot be read.
+func (w *worker) pageCount(doc references.FPDF_DOCUMENT) (int, error) {
+	count, err := w.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc})
+	if err = check(err); errors.Is(err, ErrFailed) {
+		return 0, err
+	} else if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if count.PageCount > limits.MaxPages {
+		return 0, ErrTooManyPages
+	}
+	if count.PageCount < 1 {
+		return 0, ErrInvalid
+	}
+	return count.PageCount, nil
+}
+
+// minScanShare is the share of the page that images must cover for the page
+// to count as a scan; a logo, stamp or signature covers far less.
+const minScanShare = 0.5
+
+// maxFormDepth bounds how deep HasImage follows forms inside forms.
+const maxFormDepth = 4
+
+// hasImage is what Doc.HasImage reports.
+func hasImage(p pdfium.Pdfium, pg requests.Page) (bool, error) {
+	size, err := p.GetPageSize(&requests.GetPageSize{Page: pg})
+	if err != nil {
+		return false, fmt.Errorf("pdf: page size: %w", err)
+	}
+	count, err := p.FPDFPage_CountObjects(&requests.FPDFPage_CountObjects{Page: pg})
+	if err != nil {
+		return false, fmt.Errorf("pdf: count objects: %w", err)
+	}
+	var area float64
+	for i := 0; i < count.Count; i++ {
+		obj, err := p.FPDFPage_GetObject(&requests.FPDFPage_GetObject{Page: pg, Index: i})
+		if err != nil {
+			return false, fmt.Errorf("pdf: page object: %w", err)
+		}
+		a, err := imageArea(p, obj.PageObject, [6]float64{1, 0, 0, 1, 0, 0}, 0)
+		if err != nil {
+			return false, err
+		}
+		area += a
+	}
+	return size.Width > 0 && size.Height > 0 && area >= minScanShare*size.Width*size.Height, nil
+}
+
+// imageArea is the area an object covers if it is an image, or the sum over
+// the images inside it if it is a form. m maps the object's space to the page.
+func imageArea(p pdfium.Pdfium, obj references.FPDF_PAGEOBJECT, m [6]float64, depth int) (float64, error) {
+	typ, err := p.FPDFPageObj_GetType(&requests.FPDFPageObj_GetType{PageObject: obj})
+	if err != nil {
+		return 0, fmt.Errorf("pdf: object type: %w", err)
+	}
+	switch typ.Type {
+	case enums.FPDF_PAGEOBJ_IMAGE:
+		b, err := p.FPDFPageObj_GetBounds(&requests.FPDFPageObj_GetBounds{PageObject: obj})
+		if err != nil {
+			return 0, fmt.Errorf("pdf: object bounds: %w", err)
+		}
+		// Width and height after the matrix: the bounds are an axis-aligned box.
+		w := float64(b.Right-b.Left) * math.Hypot(m[0], m[1])
+		h := float64(b.Top-b.Bottom) * math.Hypot(m[2], m[3])
+		return math.Abs(w * h), nil
+	case enums.FPDF_PAGEOBJ_FORM:
+		if depth >= maxFormDepth {
+			return 0, nil
+		}
+		fm, err := p.FPDFPageObj_GetMatrix(&requests.FPDFPageObj_GetMatrix{PageObject: obj})
+		if err != nil {
+			return 0, fmt.Errorf("pdf: form matrix: %w", err)
+		}
+		f := fm.Matrix
+		inner := multiply([6]float64{float64(f.A), float64(f.B), float64(f.C), float64(f.D), float64(f.E), float64(f.F)}, m)
+		n, err := p.FPDFFormObj_CountObjects(&requests.FPDFFormObj_CountObjects{PageObject: obj})
+		if err != nil {
+			return 0, fmt.Errorf("pdf: count form objects: %w", err)
+		}
+		var area float64
+		for i := 0; i < n.Count; i++ {
+			c, err := p.FPDFFormObj_GetObject(&requests.FPDFFormObj_GetObject{PageObject: obj, Index: uint64(i)})
+			if err != nil {
+				return 0, fmt.Errorf("pdf: form object: %w", err)
+			}
+			a, err := imageArea(p, c.PageObject, inner, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			area += a
+		}
+		return area, nil
+	}
+	return 0, nil
+}
+
+// multiply returns the matrix that applies a, then b.
+func multiply(a, b [6]float64) [6]float64 {
+	return [6]float64{
+		a[0]*b[0] + a[1]*b[2], a[0]*b[1] + a[1]*b[3],
+		a[2]*b[0] + a[3]*b[2], a[2]*b[1] + a[3]*b[3],
+		a[4]*b[0] + a[5]*b[2] + b[4], a[4]*b[1] + a[5]*b[3] + b[5],
+	}
+}
+
+// draw draws a page as the pictures op asks for.
+func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
+	points, err := w.inst.GetPageSize(&requests.GetPageSize{Page: pg})
+	if err != nil {
+		return a, fmt.Errorf("pdf: page size: %w", err)
+	}
+	if points.Width <= 0 || points.Height <= 0 {
+		return a, fmt.Errorf("%w: the page has no size", ErrInvalid)
+	}
+	width, height, tall := drawSize(op, points.Width, points.Height)
+	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height})
+	if err != nil {
+		return a, fmt.Errorf("pdf: render: %w", err)
+	}
+	defer r.Cleanup()
+	img := r.Result.RenderedImage
+	b := img.Bounds()
+	a.Width, a.Height = b.Dx(), b.Dy()
+	switch {
+	case tall:
+		a.Images, err = imaging.Slices(img, b.Dx())
+	case op == opThumb:
+		if sub, ok := img.(interface {
+			SubImage(image.Rectangle) image.Image
+		}); ok {
+			img = sub.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+min(b.Dy(), imaging.ThumbHeight(b.Dx()))))
+		}
+		var data []byte
+		data, err = imaging.EncodeThumb(img)
+		a.Images = [][]byte{data}
+	default:
+		var buf bytes.Buffer
+		if err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+			err = fmt.Errorf("pdf: encode: %w", err)
+		}
+		a.Images = [][]byte{buf.Bytes()}
+	}
+	return a, err
+}
+
+// drawSize is the size in pixels to draw a page of pw x ph points at, and
+// whether it is to be cut into slices.
+func drawSize(op op, pw, ph float64) (w, h int, tall bool) {
+	switch op {
+	case opThumb:
+		// The area bound keeps a page a few points wide and metres long small.
+		s := min(limits.ThumbWidth/pw, math.Sqrt(limits.PageLargePixels/(pw*ph)))
+		return max(1, int(pw*s+0.5)), max(1, int(ph*s+0.5)), false
+	case opRead:
+		// Hundredths of a point keep the shape when rounded to whole numbers.
+		if w, h := int(pw*100), int(ph*100); w > 0 && imaging.Tall(w, h) {
+			w, h = imaging.SliceSize(w, h, tallPageWidth)
+			return w, h, true
+		}
+	case opLarge:
+		w, h = imaging.ViewSize(pw, ph, true)
+		return w, h, false
+	case opView:
+		if 5*pw < 2*ph {
+			w, h = imaging.ViewSize(pw, ph, false)
+			return w, h, false
+		}
+	}
+	w, h = fitLongSide(pw, ph, limits.PageRenderLongSide)
+	return w, h, false
+}
+
+// fitLongSide scales a page of pw x ph points so its long side is side pixels.
+func fitLongSide(pw, ph float64, side int) (w, h int) {
+	if pw <= 0 || ph <= 0 {
+		return 0, 0
+	}
+	long := max(pw, ph)
+	scale := float64(side) / long
+	w, h = max(1, int(pw*scale+0.5)), max(1, int(ph*scale+0.5))
+	return min(w, side), min(h, side)
+}

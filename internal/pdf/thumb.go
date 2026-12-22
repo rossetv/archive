@@ -4,14 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"log/slog"
-	"math"
 	"os"
 
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/imaging"
-	"github.com/rossetv/archive/internal/limits"
 )
 
 // ThumbVariant names the thumbnail among a blob's derived files.
@@ -45,7 +42,8 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 			if errors.Is(err, ErrFailed) {
 				data, err = pageThumbnail(ctx, engine, path)
 			}
-			if errors.Is(err, ErrFailed) {
+			// A page may be slow only because the machine is busy.
+			if errors.Is(err, ErrFailed) && !errors.Is(err, ErrTooSlow) {
 				slog.Warn("pdf: thumbnail", "sha", sha, "err", err)
 				data, err = nil, nil
 			}
@@ -64,33 +62,16 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 	}
 }
 
-func pageThumbnail(ctx context.Context, engine Opener, path string) (data []byte, err error) {
+func pageThumbnail(ctx context.Context, engine Opener, path string) ([]byte, error) {
 	doc, err := engine.Open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
-	size := func(pw, ph float64) (int, int) {
-		if pw <= 0 || ph <= 0 {
-			return 0, 0
-		}
-		// The area bound keeps a page a few points wide and metres long small.
-		s := min(limits.ThumbWidth/pw, math.Sqrt(limits.PageLargePixels/(pw*ph)))
-		return max(1, int(pw*s+0.5)), max(1, int(ph*s+0.5))
-	}
-	err = doc.render(ctx, 1, size, func(img image.Image) error {
-		if sub, ok := img.(interface {
-			SubImage(image.Rectangle) image.Image
-		}); ok {
-			b := img.Bounds()
-			img = sub.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+min(b.Dy(), imaging.ThumbHeight(b.Dx()))))
-		}
-		data, err = imaging.EncodeThumb(img)
-		return err
-	})
+	a, err := doc.use(ctx, opThumb, 1)
 	// The engine is sound, so a page it will not draw never will be.
 	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrFailed) {
 		err = fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	return data, err
+	return a.image(), err
 }

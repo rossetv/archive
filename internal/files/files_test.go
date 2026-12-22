@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -491,4 +492,109 @@ func TestTheCacheIsWalkedOnlyWhenItsRunningTotalPassesTheBudget(t *testing.T) {
 	if _, err := os.Stat(stray); err == nil {
 		t.Error("over budget, yet nothing was pruned")
 	}
+}
+
+func TestAPictureLandingWhileTheCacheIsBeingDroppedDoesNotSurvive(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	sha := sumOf([]byte("gone"))
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	// The first answer was true when it was asked: the document goes while it is on its way.
+	s.InUse = func(string) (bool, error) {
+		if calls.Add(1) > 1 {
+			return false, nil
+		}
+		close(asked)
+		<-answer
+		return true, nil
+	}
+	stored, dropped := make(chan error, 1), make(chan error, 1)
+	go func() { stored <- s.CachePage(sha, 1, "", []byte("jpg")) }()
+	<-asked
+	go func() { dropped <- s.DropPictures() }()
+	var early bool
+	select {
+	case err := <-dropped:
+		early = true
+		dropped <- err
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	if err := errors.Join(<-stored, <-dropped); err != nil {
+		t.Fatal(err)
+	}
+	if cached(s, sha, 1, "") {
+		t.Errorf("the picture survived (drop finished before it landed: %v)", early)
+	}
+}
+
+func TestPicturesAnotherDropHasTakenAreNotAnError(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	sha := sumOf([]byte("gone"))
+	if err := s.CachePage(sha, 1, "", []byte("jpg")); err != nil {
+		t.Fatal(err)
+	}
+	s.InUse = func(string) (bool, error) {
+		return false, os.RemoveAll(filepath.Join(s.root, "cache", sha))
+	}
+	if err := s.DropPictures(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAPictureThatCannotBeRemovedStaysInTheTotal(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	sha := sumOf([]byte("gone"))
+	if err := s.CachePage(sha, 1, "", []byte("jpg")); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(s.root, "cache", sha)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
+	inUse(s, sha)
+	if err := s.DropPictures(); err == nil {
+		t.Skip("this user removes from a read-only folder")
+	}
+	if s.cacheSize != 3 {
+		t.Errorf("total %d, want the 3 bytes still on disk", s.cacheSize)
+	}
+}
+
+func TestDroppingPicturesTakesTheThumbnailAndNeverTheOriginal(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	var shas []string
+	for _, body := range []string{"gone", "kept"} {
+		sha, _, err := s.Put(bg, strings.NewReader(body), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PutDerived(sha, "thumb", []byte("jpg")); err != nil {
+			t.Fatal(err)
+		}
+		shas = append(shas, sha)
+	}
+	inUse(s, shas[0])
+	if err := s.DropPictures(); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.OpenDerived(shas[0], "thumb"); err == nil {
+		_ = f.Close()
+		t.Error("the thumbnail of the unused file remains")
+	}
+	f, err := s.OpenDerived(shas[1], "thumb")
+	if err != nil {
+		t.Fatalf("a thumbnail still in use went: %v", err)
+	}
+	_ = f.Close()
+	f, err = s.Open(shas[0])
+	if err != nil {
+		t.Fatalf("an original went: %v", err)
+	}
+	_ = f.Close()
 }

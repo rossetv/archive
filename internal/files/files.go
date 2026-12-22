@@ -336,41 +336,77 @@ func (s *Store) prune() {
 	s.cacheSize, s.sized = total, true
 }
 
-// DropPictures removes the cached page pictures of files nothing uses any more.
+// DropPictures removes the cached page pictures and the derived files of files
+// nothing uses any more.
 func (s *Store) DropPictures() error {
 	if s.InUse == nil {
 		return nil
 	}
-	entries, err := os.ReadDir(filepath.Join(s.root, "cache"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	derived, err := s.pictured()
+	errs := []error{err}
+	for sha, paths := range derived {
+		errs = append(errs, s.dropPicturesOf(sha, paths))
 	}
-	var errs []error
-	for _, e := range entries {
-		if e.IsDir() && shaRe.MatchString(e.Name()) {
-			errs = append(errs, s.dropPicturesOf(e.Name()))
-		}
-	}
-	return errors.Join(append(errs, err)...)
+	return errors.Join(errs...)
 }
 
-func (s *Store) dropPicturesOf(sha string) error {
+// pictured lists the shas that have pictures, each with its derived files.
+func (s *Store) pictured() (map[string][]string, error) {
+	// Locked, so a picture whose in-use check has passed has landed before the listing.
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	found := map[string][]string{}
+	cached, cerr := os.ReadDir(filepath.Join(s.root, "cache"))
+	for _, e := range cached {
+		if e.IsDir() && shaRe.MatchString(e.Name()) {
+			found[e.Name()] = nil
+		}
+	}
+	derived, derr := os.ReadDir(filepath.Join(s.root, "derived"))
+	for _, e := range derived {
+		if sha, _, _ := strings.Cut(e.Name(), "."); e.Type().IsRegular() && shaRe.MatchString(sha) {
+			found[sha] = append(found[sha], filepath.Join(s.root, "derived", e.Name()))
+		}
+	}
+	for _, err := range []error{cerr, derr} {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return found, err
+		}
+	}
+	return found, nil
+}
+
+func (s *Store) dropPicturesOf(sha string, derived []string) error {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	if in, err := s.InUse(sha); err != nil || in {
 		return err
 	}
-	dir := filepath.Join(s.root, "cache", sha)
-	pictures, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, p := range pictures {
-		if info, err := p.Info(); err == nil {
-			s.cacheSize -= info.Size()
+	var errs []error
+	// Another drop may have been here first: what is already gone is no error.
+	gone := func(err error) {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
-	return os.RemoveAll(dir)
+	for _, p := range derived {
+		gone(os.Remove(p))
+	}
+	dir := filepath.Join(s.root, "cache", sha)
+	pictures, err := os.ReadDir(dir)
+	gone(err)
+	for _, p := range pictures {
+		info, err := p.Info()
+		if err == nil {
+			err = os.Remove(filepath.Join(dir, p.Name()))
+		}
+		if err == nil {
+			s.cacheSize -= info.Size()
+		}
+		gone(err)
+	}
+	gone(os.Remove(dir))
+	return errors.Join(errs...)
 }
 
 // Sweep removes derived files that referenced reports false for and that are

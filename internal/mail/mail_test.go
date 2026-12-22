@@ -278,6 +278,55 @@ func TestAuthenticatedRules(t *testing.T) {
 	}
 }
 
+const icloud = "Authentication-Results: bimi.icloud.com; bimi=pass header.d=example.org\r\nBIMI-Location: v=BIMI1\r\nAuthentication-Results: arc.icloud.com; arc=none\r\n"
+
+func TestTheTopmostSenderCheckDecides(t *testing.T) {
+	for name, tc := range map[string]struct {
+		headers string
+		cfg     settings.Mail
+		want    bool
+	}{
+		"icloud, nothing set":            {icloud + "Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=example.org\r\n", settings.Mail{Host: "imap.mail.me.com"}, true},
+		"icloud, a parent domain set":    {icloud + "Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=example.org\r\n", settings.Mail{TrustedAuthservID: " iCloud.com "}, true},
+		"icloud, forged pass below fail": {icloud + "Authentication-Results: dmarc.icloud.com; dmarc=fail\r\nAuthentication-Results: dmarc.icloud.com; dmarc=pass\r\n", settings.Mail{Host: "imap.mail.me.com"}, false},
+		"icloud, only the sender's own":  {icloud + "Authentication-Results: mx.example.net; dmarc=pass\r\n", settings.Mail{Host: "imap.mail.me.com"}, false},
+		"icloud, a lookalike id":         {"Authentication-Results: noticloud.com; dmarc=pass\r\n", settings.Mail{Host: "imap.mail.me.com"}, false},
+		"icloud, no sender check at all": {icloud, settings.Mail{Host: "imap.mail.me.com"}, false},
+		"elsewhere, nothing set":         {"Authentication-Results: mx.example.com; dmarc=pass\r\n", settings.Mail{Host: "imap.example.com"}, true},
+		"elsewhere, spf on top decides":  {"Authentication-Results: mx.example.com; spf=pass\r\nAuthentication-Results: mx.example.com; dmarc=pass\r\n", settings.Mail{Host: "imap.example.com"}, false},
+		"elsewhere, no header":           {"", settings.Mail{Host: "imap.example.com"}, false},
+		"another server set":             {"Authentication-Results: mx.example.net; dmarc=pass\r\nAuthentication-Results: mx.example.com; dmarc=pass\r\n", settings.Mail{TrustedAuthservID: "mx.example.com"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, err := readEntity([]byte(tc.headers + "From: a@example.org\r\n\r\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := authenticated(e.Header, trustedAuthserv(tc.cfg), "a@example.org"); got != tc.want {
+				t.Errorf("authenticated = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMailIsFiledWithoutATrustedAuthservID(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.Mail(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TrustedAuthservID = ""
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.deliver(msg("alex@example.org", acceptAddr, "o1@example.org", goodAuth, att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+	e.poll()
+	if e.n(`SELECT count(*) FROM documents`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
+		t.Fatal("mail was held because no authserv-id is set")
+	}
+}
+
 func TestMessageNotForAcceptedAddressIsLeftAlone(t *testing.T) {
 	e := newEnv(t)
 	e.deliver(msg("alex@example.org", "someone@example.com", "m4@example.org", goodAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("x")}))

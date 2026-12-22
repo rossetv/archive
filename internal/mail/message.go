@@ -12,6 +12,8 @@ import (
 	gomail "github.com/emersion/go-message/mail"
 
 	"github.com/rossetv/archive/internal/limits"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // addressKeys are the headers a delivery address can appear in.
@@ -93,40 +95,58 @@ func stripComments(s string) string {
 	return b.String()
 }
 
-// authenticated reports whether the topmost Authentication-Results header,
-// the one the trusted server prepended, shows dmarc=pass or dkim=pass aligned
-// with the From domain. Lower headers can be forged by the sender, so they
-// are never read.
+// authenticated reports whether the receiving server vouches for the From
+// domain, with dmarc=pass or an aligned dkim=pass. The server writes its
+// results above whatever the sender wrote, so the topmost header holding a
+// sender check decides alone and any below it are never read. Headers above it
+// that check something else are passed over: iCloud, for one, writes a header
+// per check, with BIMI and ARC on top.
+//
+// trusted is the authserv-id that header must carry, or a parent domain of it.
+// When empty, any id is believed.
 func authenticated(h message.Header, trusted, from string) bool {
-	trusted = strings.TrimSpace(trusted)
-	value := h.Get("Authentication-Results")
-	if trusted == "" || value == "" {
-		return false
+	fields := h.FieldsByKey("Authentication-Results")
+	for fields.Next() {
+		id, results := authResults(fields.Value())
+		if !checksSender(results) {
+			continue
+		}
+		return (trusted == "" || within(id, trusted)) && vouches(results, from[strings.LastIndex(from, "@")+1:])
 	}
+	return false
+}
+
+// authResults splits a header into its authserv-id and the words of each result.
+func authResults(value string) (id string, results [][]string) {
 	segs := strings.Split(stripComments(value), ";")
-	ids := strings.Fields(segs[0])
-	if len(ids) == 0 {
-		return false
+	if f := strings.Fields(segs[0]); len(f) > 0 {
+		id, _, _ = strings.Cut(f[0], "/")
 	}
-	id, _, _ := strings.Cut(ids[0], "/")
-	if !strings.EqualFold(id, trusted) {
-		return false
-	}
-	domain := from[strings.LastIndex(from, "@")+1:]
 	for _, seg := range segs[1:] {
-		fields := strings.Fields(seg)
-		if len(fields) == 0 {
-			continue
+		if f := strings.Fields(seg); len(f) > 0 {
+			results = append(results, f)
 		}
-		method, result, _ := strings.Cut(fields[0], "=")
-		if !strings.EqualFold(result, "pass") {
-			continue
-		}
-		switch strings.ToLower(method) {
-		case "dmarc":
+	}
+	return id, results
+}
+
+func checksSender(results [][]string) bool {
+	for _, r := range results {
+		switch method, _, _ := strings.Cut(strings.ToLower(r[0]), "="); method {
+		case "dmarc", "dkim", "spf":
 			return true
-		case "dkim":
-			for _, f := range fields[1:] {
+		}
+	}
+	return false
+}
+
+func vouches(results [][]string, domain string) bool {
+	for _, r := range results {
+		switch strings.ToLower(r[0]) {
+		case "dmarc=pass":
+			return true
+		case "dkim=pass":
+			for _, f := range r[1:] {
 				if k, v, ok := strings.Cut(f, "="); ok && strings.EqualFold(k, "header.d") && aligned(v, domain) {
 					return true
 				}
@@ -134,6 +154,24 @@ func authenticated(h message.Header, trusted, from string) bool {
 		}
 	}
 	return false
+}
+
+// trustedAuthserv is the authserv-id to insist on. iCloud's is known, so it
+// need not be set there.
+func trustedAuthserv(cfg settings.Mail) string {
+	if t := strings.TrimSpace(cfg.TrustedAuthservID); t != "" {
+		return t
+	}
+	if within(cfg.Host, "mail.me.com") {
+		return "icloud.com"
+	}
+	return ""
+}
+
+// within reports whether host is domain or a name under it.
+func within(host, domain string) bool {
+	host, domain = strings.ToLower(host), strings.ToLower(domain)
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 // aligned is relaxed DKIM alignment: the signing domain and the From domain

@@ -168,3 +168,12 @@ test('a sender is found whichever apostrophe is typed', async ({ page }) => {
   await find.fill('d’arc');
   await expect(filters.getByRole('button', { name: /^D'Arcy/ })).toBeVisible();
 });
+
+test('dates the wrong way round are said in the filter sheet, which counts nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await filters.getByLabel('From date').fill('2025-02-01');
+  await filters.getByLabel('To date').fill('2024-01-01');
+  await expect(filters.getByRole('alert')).toContainText('The From date is after the To date.');
+  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
+});

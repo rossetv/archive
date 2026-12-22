@@ -875,3 +875,19 @@ func TestDocsAnAnswerToADocumentSettledMeanwhileIsRefused(t *testing.T) {
 		t.Errorf("changed all the same: %+v", doc)
 	}
 }
+
+func TestDocsBulkRerunSaysWhatItSkipped(t *testing.T) {
+	e := newDocsEnv(t)
+	busy := e.addDoc(t, e.Alex, e.AlexCol, "Reading now", "application/pdf", strings.Repeat("4", 64))
+	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, busy)
+	binned := e.addDoc(t, e.Alex, e.AlexCol, "Binned", "application/pdf", strings.Repeat("5", 64))
+	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, binned)
+	// Sam's document, made busy, and one that does not exist are neither counted nor named.
+	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, e.SamDoc)
+	rec := e.json(e.Alex, "POST", "/api/bulk", api.BulkRequest{IDs: []int64{busy, binned, e.SamDoc, 999999}, Op: "rerun", What: "text"})
+	res := decodeInto[api.BulkResponse](t, rec)
+	want := []api.SkippedDocument{{ID: busy, Why: "being read already"}, {ID: binned, Why: "in Trash"}}
+	if rec.Code != 200 || res.Count != 0 || !slices.Equal(res.Skipped, want) {
+		t.Errorf("rerun: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -248,10 +248,13 @@ async function bulk(body, message, undo = true) {
   drawBar();
   try {
     const r = await M.ctx.api.post('/api/bulk', { ids, ...body });
-    if (!r.count) M.ctx.toast('Nothing to change');
+    const reasons = {};
+    for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
+    const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
+    if (!r.count) M.ctx.toast(why || 'Nothing to change');
     else {
       const rest = ids.length - r.count;
-      M.ctx.toast(message(r.count) + (rest > 0 ? ` (${fmtN(rest)} unchanged)` : ''), {
+      M.ctx.toast(message(r.count) + (why ? `; ${why}` : rest > 0 ? ` (${fmtN(rest)} unchanged)` : ''), {
         undo: undo && r.undoable !== false ? async () => {
           try {
             const u = await M.ctx.api.post(`/api/bulk/${r.batch}/undo`);

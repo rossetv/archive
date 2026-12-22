@@ -5,7 +5,7 @@ import { api, setMode } from './api.js';
 import { navigate } from './router.js';
 import { reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
-import { sheet, closeSheet } from './sheet.js';
+import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
 import { toast, host as messageHost } from './toast.js';
 import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
@@ -203,7 +203,7 @@ export function routeChanged(r) {
   document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
   if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
   closeMenu();
-  closeSheet();
+  closeSheetOnMove();
   renderChrome();
   parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);

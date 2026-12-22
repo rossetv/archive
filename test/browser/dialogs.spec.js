@@ -197,3 +197,15 @@ test('Enter in a field presses the main button, not a destructive one beside it'
   await dialog(page).getByLabel('Name').press('Enter');
   expect(await page.evaluate(() => [window.ran, window.removed])).toEqual([1, 0]);
 });
+
+test('a dialog waiting behind a menu is there after the menu has led elsewhere', async ({ page }) => {
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.evaluate(async () => {
+    const { sheet } = await window.appModule('sheet.js');
+    sheet(document.createElement('p'), { label: 'Report', queue: true });
+  });
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Report' })).toBeVisible();
+});

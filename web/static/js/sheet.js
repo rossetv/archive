@@ -21,7 +21,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   let typed = false;
   // Nor must the second click of the double-click that opened it.
   const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.detail < 2 && !typed) close(); } });
-  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose };
+  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose, queue };
   function close() {
     if (box === top) { closeSheet(); return; }
     const i = waiting.indexOf(box);
@@ -48,6 +48,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
 
 function show(box) {
   box.opener = document.activeElement;
+  box.shownAt = location.href;
   top = box;
   document.body.appendChild(box.el);
   cover();
@@ -65,6 +66,12 @@ export function closeSheet() {
   focusBack(opener);
   if (onClose) onClose();
   closed();
+}
+
+// For a change of screen. A sheet that waited behind a menu may come up once the address has already
+// changed: it was not part of the screen being left.
+export function closeSheetOnMove() {
+  if (!(top?.queue && top.shownAt === location.href)) closeSheet();
 }
 
 // The first field; without one the main button, or the safe one where the main button destroys.

@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { showText } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages === 12 && !d.photo);
@@ -96,7 +97,7 @@ test('the text opens at the page being read', async ({ page }) => {
   const { id } = await paged(page);
   await page.goto(`/#/doc/${id}?page=4`);
   await expect(page.getByRole('img', { name: 'Page 4 of 12' })).toBeVisible();
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText(page);
   await expect(page.locator('.text-page').nth(3)).toBeInViewport();
   await expect(page.locator('.text-page').first()).not.toBeInViewport();
 });

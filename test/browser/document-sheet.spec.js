@@ -1,6 +1,7 @@
 // The page sheet of the open document: where it says what it is doing, and what moves.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
+const { showText } = require('./support/helpers');
 
 // The seeded document with twelve pages.
 async function longDocument(page) {
@@ -28,7 +29,8 @@ test('a short screen shows that the page is loading, or has failed, without scro
   const path = `/api/documents/${id}/pages/1`;
   const release = await hold(page, `**${path}?*`, { status: 500 });
   expectError(500, path);
-  await page.goto(`/#/doc/${id}`);
+  // Not `load`, which a held picture can keep from coming.
+  await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   // The picture is asked for only once the sheet has been laid out, which the first page of a run is slow to do.
   await expect(page.getByRole('article', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
@@ -55,7 +57,7 @@ test('a page of text that cannot be loaded can be tried again', async ({ page, e
   await page.route(`**${path}?page=1*`, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }), { times: 1 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText(page);
   const first = page.locator('.text-page').first();
   await expect(first).toContainText('The disk is full');
   await first.getByRole('button', { name: 'Retry' }).click();
@@ -90,7 +92,7 @@ test('the page strip does not move when a landscape page arrives', async ({ page
   const { id } = await longDocument(page);
   const body = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600"><rect width="1200" height="600" fill="#ddd"/></svg>';
   const release = await hold(page, `**/api/documents/${id}/pages/1?*`, { contentType: 'image/svg+xml', body });
-  await page.goto(`/#/doc/${id}`);
+  await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   await expect(page.locator('.paper .spinner')).toBeVisible();
   // Nothing to see yet, so nothing that could be seen to move.
   await expect(strip(page)).toBeHidden();

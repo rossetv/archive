@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { api, ENTRY, onSignedOut, toSignIn } from './api.js';
+import { api, ENTRY, onSignedOut, setMode, toSignIn } from './api.js';
 import { register, start, navigate, waiting } from './router.js';
 import * as shell from './shell.js';
 import { forgetPerson } from './upload.js';
@@ -53,7 +53,14 @@ onSignedOut(() => {
   if (!was) return null;
   return import('./signin.js').then(async (signin) => {
     if (was.mode === 'sso') return signin.offerReload();
-    if (!await signin.signInAgain(was)) {
+    // The gateway may have been switched on since this page asked who is signed in.
+    const on = await signin.methods();
+    if (on.mode === 'sso') {
+      setMode(on.mode);
+      return signin.offerReload();
+    }
+    if (!await signin.signInAgain(was, on)) {
+
       toSignIn(was.user.id);
       shell.setMe(null);
       return false;

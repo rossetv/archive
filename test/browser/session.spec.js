@@ -81,6 +81,32 @@ test('an ended gateway session offers a reload', async ({ page, expectError }) =
   await expect(page.locator('#probe')).toHaveValue('half a note');
 });
 
+test('a session ended by switching the gateway on offers a reload, not buttons that cannot work', async ({ page, expectError }) => {
+  await halfTyped(page);
+  // The gateway has been switched on since this page asked who is signed in.
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'sso' } }));
+  await page.route('**/api/trash', (route) => route.fulfill({ status: 401, json: { error: 'Sign in' } }));
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page).getByRole('button', { name: 'Reload' })).toBeVisible();
+  await reauth(page).getByRole('button', { name: 'Not now' }).click();
+  await expect(reauth(page)).toHaveCount(0);
+  await expect(page.locator('#probe')).toHaveValue('half a note');
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('putting off setting up a way to sign in goes on to the page that was opened', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), needs_method: true } });
+  });
+  await page.goto('/#/trash');
+  await expect(page).toHaveURL(/#\/setup$/);
+  await page.getByRole('link', { name: 'Not now' }).click();
+  await expect(page).toHaveURL(/#\/trash$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+});
+
 test('a server that is away at load says so and comes back by itself', async ({ page, expectError }) => {
   expectError(502, '/api/me');
   expectError(502, '/healthz');

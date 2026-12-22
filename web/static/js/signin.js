@@ -277,9 +277,8 @@ function overlay(title, text, build) {
 }
 
 // Resolves true once signed in again, false to leave for the sign-in page.
-export async function signInAgain(me) {
+export async function signInAgain(me, on) {
   await loadStyles('signin');
-  const on = await methods();
   forget();
   typed.email = me.user.email || '';
   const signedIn = await overlay('Sign in again', 'Your session has ended. Sign in and carry on where you were.', (body, answer) => {

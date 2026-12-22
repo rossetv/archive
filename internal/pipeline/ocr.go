@@ -499,7 +499,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 			}
 			if blank {
 				if was != nil {
-					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
+					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true, false); err != nil || restored {
 						return err
 					}
 				}
@@ -529,7 +529,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 			return err
 		}
 		if was != nil {
-			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
+			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true, false); err != nil || restored {
 				return err
 			}
 		}

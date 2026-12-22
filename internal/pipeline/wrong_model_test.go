@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // refuseEveryPage is a reading model that does not exist; it counts the calls.
@@ -89,6 +90,7 @@ func TestRetryingARefusedPageLeavesTheDocumentFiled(t *testing.T) {
 func TestSavingTheSettingsReadsThePagesAWrongModelLeftMissing(t *testing.T) {
 	e := newEnv(t, 0)
 	e.set.OnChange = e.p.SettingsChanged
+	e.p.SettingsChanged(context.Background(), settings.KeyAI)
 	wrong := true
 	e.onReading(t, func(w http.ResponseWriter, _, _ int) bool {
 		if wrong {
@@ -107,7 +109,11 @@ func TestSavingTheSettingsReadsThePagesAWrongModelLeftMissing(t *testing.T) {
 	e.fake.mu.Lock()
 	wrong = false
 	e.fake.mu.Unlock()
-	e.tested(t)
+	cfg, _ := e.set.AI(context.Background())
+	cfg.OCR.Model = "another-model"
+	if err := e.set.Put(context.Background(), settings.KeyAI, cfg); err != nil {
+		t.Fatal(err)
+	}
 	e.status(t, id, "ready")
 	if got := e.pageNumbers(t, id); got != "1,2" {
 		t.Errorf("pages with text %q", got)

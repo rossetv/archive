@@ -26,6 +26,13 @@ type refusingAI struct {
 	status     int
 	body, path string
 	key        string
+	requests   int
+}
+
+func (r *refusingAI) asked() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.requests
 }
 
 func (r *refusingAI) set(status int, path, body string) {
@@ -40,6 +47,7 @@ func refusingEnv(t *testing.T) (*env, *refusingAI) {
 	r := &refusingAI{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
+		r.requests++
 		status, path, body := r.status, r.path, r.body
 		r.mu.Unlock()
 		if status != 0 && strings.HasSuffix(req.URL.Path, path) {
@@ -71,7 +79,6 @@ func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
 		body   string
 	}{
 		"refused key":   {401, `{"error":{"message":"Incorrect API key"}}`},
-		"no such model": {404, `{"error":{"message":"The model does not exist"}}`},
 		"out of credit": {400, `{"error":{"message":"Your credit balance is too low"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -106,6 +113,9 @@ func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
 
 func TestChoosingAWorkingEmbeddingModelClearsTheOldError(t *testing.T) {
 	e, r := refusingEnv(t)
+	e.set.OnChange = e.p.SettingsChanged
+	// What the settings were, for the next save to be compared with.
+	e.p.SettingsChanged(context.Background(), settings.KeyAI)
 	r.set(404, "/embeddings", `{"error":{"message":"The model does not exist"}}`)
 	id := e.upload(t, "bill.pdf", pdfOf(billText))
 	e.status(t, id, "needs_look")
@@ -113,6 +123,12 @@ func TestChoosingAWorkingEmbeddingModelClearsTheOldError(t *testing.T) {
 
 	r.set(0, "", "")
 	e.tested(t)
+	e.status(t, id, "needs_look")
+	cfg, _ := e.set.AI(context.Background())
+	cfg.Embed.Model = "embed-b"
+	if err := e.set.Put(context.Background(), settings.KeyAI, cfg); err != nil {
+		t.Fatal(err)
+	}
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "" {
 		t.Errorf("reason %q", got)
@@ -210,6 +226,15 @@ func TestAnAcceptedScanStaysAcceptedWhileARestartReadsNothing(t *testing.T) {
 
 			r.set(0, "", "")
 			e.tested(t)
+			// Pages refused for themselves wait for another model.
+			if refusal == 400 {
+				e.jobsIdle(t)
+				e.status(t, id, "ready")
+				if got := e.str(t, `SELECT COUNT(*) FROM pages WHERE document_id = ?`, id); got != "0" {
+					t.Errorf("a test read %s refused pages", got)
+				}
+				e.p.SettingsChanged(context.Background(), settings.KeyAI)
+			}
 			e.until(t, `SELECT status || '|' || (SELECT COUNT(*) FROM pages WHERE document_id = documents.id) FROM documents WHERE id = ?`,
 				[]any{id}, "ready|2")
 		})
@@ -302,7 +327,8 @@ func TestARestartDoesNotPayForBlankPagesAgain(t *testing.T) {
 	}
 	before := len(calls())
 
-	e.p.RestartStopped(context.Background(), ai.OpenAI)
+	// Saving the settings starts it again, as another model would.
+	e.p.SettingsChanged(context.Background(), settings.KeyAI)
 	e.jobsIdle(t)
 	if got := calls()[before:]; !slices.Equal(got, []int{1}) {
 		t.Fatalf("images per call on the restart %v, want only the refused page", got)
@@ -366,5 +392,46 @@ func TestAWorkingKeyRestartsOnlyWhatItsProviderStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tested(t)
+	e.status(t, id, "needs_look")
+}
+
+func TestATestNeverReadsAgainWhatTheModelGaveUpOnOrAPersonAccepted(t *testing.T) {
+	e := newEnv(t, 0)
+	calls := refuseEveryPage(e, t)
+	partly := e.upload(t, "partly.pdf", mixedPDF(billText, scanPage))
+	e.status(t, partly, "needs_look")
+	accepted := e.upload(t, "scan.pdf", mixedPDF(scanPage))
+	e.status(t, accepted, "needs_look")
+	e.jobsIdle(t)
+	// A person accepted it with no text, and a later reading failed.
+	e.exec(t, `UPDATE documents SET status = 'ready', reason = '', ai_blocked = 1 WHERE id = ?`, accepted)
+	before := e.counted(calls)
+
+	for range 2 {
+		e.tested(t)
+		e.jobsIdle(t)
+	}
+	if n := e.counted(calls); n != before {
+		t.Errorf("%d more reading calls", n-before)
+	}
+}
+
+func TestADocumentRefusedForItselfIsNotAskedAgainByATest(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(400, "", `{"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"too long"}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); strings.Contains(got, "model") {
+		t.Errorf("one document's refusal is blamed on the model: %q", got)
+	}
+	before := r.asked()
+	r.set(0, "", "")
+	e.tested(t)
+	e.tested(t)
+	e.jobsIdle(t)
+	if n := r.asked(); n != before {
+		t.Errorf("%d more calls to the provider", n-before)
+	}
 	e.status(t, id, "needs_look")
 }

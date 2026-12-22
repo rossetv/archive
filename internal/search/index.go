@@ -382,7 +382,7 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 	// of them.
 	pence := []bool{false, true}
 	upTo := func(without bool, f func(a, b word) bool) func(a, b word) bool {
-		return func(a, b word) bool { return f(a, b) && !(without && decimal(a, b)) }
+		return func(a, b word) bool { return f(a, b) && (!without || !decimal(a, b)) }
 	}
 	for _, without := range pence {
 		for _, c := range chains(ws, upTo(without, punctuated)) {

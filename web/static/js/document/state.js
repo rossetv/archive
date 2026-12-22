@@ -45,7 +45,7 @@ export function save(key, typed, send) {
         mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
         return false;
       }
-      setPill(null);
+      setPill(mine.pending ? 'saving' : null);
       draw();
       fail(e);
       return false;

@@ -216,23 +216,27 @@ test('Set date sends the date in the box, however often the panel was redrawn si
   await expect.poll(() => sent).toEqual({ date: '2022-05-02' });
 });
 
-test('a tag that failed to save keeps its suggestions when the panel is redrawn', async ({ page, standin, expectError }) => {
+test('the tag being typed keeps its suggestions when the panel is redrawn', async ({ page, standin, expectError }) => {
   const { id, note } = await open(page, standin);
   await page.route('**/api/values/tag*', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'for-' + new URL(route.request().url()).searchParams.get('q') }] } }));
-  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
-  // Twice: the tag, then the note.
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await slow;
+    await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
   expectError(500, `/api/documents/${id}`);
-  expectError(500, `/api/documents/${id}`);
+  await note.fill('A note');
+  await note.blur();
   const input = page.getByRole('combobox', { name: 'New tag' });
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('mine');
-  await input.press('Enter');
-  await expect(page.getByText('Not saved', { exact: true }).first()).toBeVisible();
   const options = page.locator('datalist#values-tag option');
+  await expect(options).toHaveAttribute('value', 'for-mine');
+  release();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
   await expect(options).toHaveCount(1);
-  await note.fill('A note');
-  await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toHaveCount(2);
   await input.fill('min');
   await expect(options).toHaveAttribute('value', 'for-min');
 });
@@ -247,6 +251,43 @@ test('a second tag starts empty while the first is still being saved', async ({ 
   await page.getByRole('button', { name: 'Add tag' }).click();
   await expect(input).toHaveValue('');
   release();
+});
+
+test('every tag that could not be saved or removed stays with its own Retry', async ({ page, standin, expectError }) => {
+  const { id } = await open(page, standin);
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  let fail = 1;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || !fail) return route.fallback();
+    fail--;
+    await slow;
+    await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  for (const name of ['alpha', 'beta']) {
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    await input.fill(name);
+    await input.press('Enter');
+  }
+  release();
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('beta');
+  const failed = page.getByRole('alert').filter({ hasText: '“alpha” not saved' });
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toEqual(expect.arrayContaining(['alpha', 'beta']));
+
+  // Phones have no remove buttons.
+  if (page.viewportSize().width < 700) return;
+  fail = 1;
+  expectError(500, `/api/documents/${id}`);
+  await page.getByRole('button', { name: 'Remove tag alpha' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '“alpha” not removed' })).toBeVisible();
+  const asked = page.waitForEvent('dialog', { timeout: 5000 });
+  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
+  await (await asked).dismiss();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
 test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {

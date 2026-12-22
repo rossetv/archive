@@ -60,7 +60,7 @@ export function callout() {
         !d.date && h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
     } else fix = [accept, retry(!accept && 'primary')];
     if (keep) {
-      const file = () => { const mine = st; patch({ collection: keep.id }).then((ok) => ok && mine.ctx.refreshMe()); };
+      const file = () => { const mine = st; patch({ collection: keep.id }, 'collection', String(keep.id)).then((ok) => ok && mine.ctx.refreshMe()); };
       fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: file }, icon('check', 's'), h('span', null, `Keep in ${keep.name}`)),
         retry()];
     }

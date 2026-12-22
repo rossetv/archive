@@ -9,8 +9,8 @@ import { undo } from './actions.js';
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
-// Under a field whose save failed; its value is still in the field.
-function unsaved(key) {
+// Under what could not be saved, which is kept until it is retried or discarded.
+function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
@@ -19,7 +19,7 @@ function unsaved(key) {
     draw();
   };
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
-    h('span', null, d.send ? 'Not saved' : `Not saved: ${d.failed}`),
+    h('span', null, d.send ? what : `${what}: ${d.failed}`),
     d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
     h('button', { type: 'button', class: 'btn ghost small', onclick: () => discard(key) }, 'Discard'));
 }
@@ -246,19 +246,15 @@ export function details() {
 
 function tagPicker() {
   const stop = () => {
-    delete st.drafts.tag;
     st.addingTag = false;
     draw();
   };
-  // Only a failed name comes back; one still on its way is not typed again.
-  const picker = namePicker('tag', st.drafts.tag?.failed ? st.drafts.tag.value : '', 'New tag', {
+  const picker = namePicker('tag', '', 'New tag', {
     pick: (name, ref) => {
-      // Left open after a failure, and left again as it was.
-      if (st.drafts.tag?.failed && name === st.drafts.tag.value) return;
       const dup = st.doc.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === name.toLowerCase());
       if (!name || dup) { stop(); return; }
       st.addingTag = false;
-      patch({ add_tags: [ref] }, 'tag', name);
+      patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name);
     },
     cancel: stop,
     entered: () => draw(),
@@ -270,14 +266,17 @@ export function tags() {
   const d = st.doc;
   const edit = canEdit();
   const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }) }, icon('close', 's'))));
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name) }, icon('close', 's'))));
   let add = null;
-  if (edit && (st.addingTag || st.drafts.tag?.failed)) add = tagPicker();
+  if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
     add = h('button', { type: 'button', class: 'chip outline', onclick: () => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); } }, icon('plus', 's'), 'Add tag');
   }
+  // Each tag on its way has a draft of its own, so that one never takes another's place.
+  const failed = Object.entries(st.drafts).filter(([k]) => /^(un)?tag:/.test(k))
+    .map(([k, draft]) => unsaved(k, `“${draft.value}” not ${k.startsWith('un') ? 'removed' : 'saved'}`));
   return h('section', { 'data-key': 'tags' }, h('h2', { class: 'section-h' }, 'Tags'),
-    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), unsaved('tag'));
+    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), failed);
 }
 
 export function note() {

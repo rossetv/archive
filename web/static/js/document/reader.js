@@ -138,14 +138,6 @@ function textReader() {
   };
   const target = st.jump ? blocks[st.jump - 1] : null;
   const later = target ? blocks.slice(st.jump) : blocks;
-  // The pages above the wanted one have their full height only once they are loaded.
-  if (target) {
-    Promise.all(blocks.slice(0, st.jump).map(load)).then(() => {
-      if (!target.el.isConnected) return;
-      st.jump = 0;
-      (target.el.querySelector('mark') || target.el).scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
-  }
   if ('IntersectionObserver' in window) {
     st.observer = new IntersectionObserver((entries) => {
       for (const e of entries) {
@@ -154,9 +146,29 @@ function textReader() {
         load(blocks.find((b) => b.el === e.target));
       }
     }, { rootMargin: '400px' });
-    later.forEach((b) => st.observer.observe(b.el));
-  } else later.forEach(load);
+  }
+  const whenSeen = (list) => list.forEach((b) => (st.observer ? st.observer.observe(b.el) : load(b)));
+  whenSeen(later);
+  if (target) jump(target, blocks.slice(0, st.jump), load, whenSeen);
   return h('article', { class: 'paper text-mode', 'aria-label': 'Text of the document' }, blocks.map((b) => b.el));
+}
+
+// The pages above the wanted one have their full height only once they are loaded, so they are fetched in
+// order, a few at a time, before going there. Someone who scrolls meanwhile is left where they are.
+async function jump(target, above, load, whenSeen) {
+  const mine = st;
+  const moved = new AbortController();
+  for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) addEventListener(type, () => { mine.jump = 0; moved.abort(); }, { passive: true, signal: moved.signal });
+  let n = 0;
+  while (n < above.length && mine.jump) {
+    await Promise.all(above.slice(n, n += 4).map(load));
+    // Left, or drawn again: the new reader starts its own.
+    if (st !== mine || !target.el.isConnected) return moved.abort();
+  }
+  moved.abort();
+  if (!mine.jump) return whenSeen(above.slice(n));
+  mine.jump = 0;
+  (target.el.querySelector('mark') || target.el).scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 export function strip() {

@@ -54,12 +54,12 @@ At first-run setup the public address is required for passkey sign-in and option
 
 ### Behind a proxy or tunnel
 
-Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in trusted proxies in Settings:
+Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in Trusted proxies in Settings, Sign-in:
 
 | Field | Fill in |
 |---|---|
-| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
-| Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+| Proxy addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
+| Address header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
 
 Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
 

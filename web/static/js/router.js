@@ -75,12 +75,13 @@ async function go() {
   const { ctx, allow } = started;
   const next = parse();
   let entry = history.state?.n;
-  if (entry === undefined) {
+  // Only now, on the first sight of an entry, is its address newly opened.
+  const opened = entry === undefined;
+  if (opened) {
     entry = shown + 1;
-    history.replaceState({ ...history.state, n: entry, unseen: true }, '');
+    history.replaceState({ ...history.state, n: entry }, '');
   }
-  if (!allow(next)) return;
-  if (history.state?.unseen) history.replaceState({ ...history.state, unseen: false }, '');
+  if (!allow(next, opened)) return;
   // Signed out, nothing can be saved, so there is nothing to ask.
   if (active?.mod.canLeave && ctx.me()) {
     const move = steps.deciding(entry - shown);

@@ -465,3 +465,20 @@ func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 		t.Fatalf("logged %q, want %q", got, want)
 	}
 }
+
+func TestUndoingABatchNamesWhatItLeft(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	batch := ok[api.BulkResponse](t, cs, "bulk_edit", m{"ids": []int64{f.SamDoc}, "op": "add_tag", "value": m{"name": "Receipts"}})
+	ok[any](t, cs, "edit_document", m{"id": f.SamDoc, "add_tags": []m{{"name": "Water"}}})
+	got := ok[struct {
+		Count   int
+		Skipped []struct {
+			ID  int64
+			Why string
+		}
+	}](t, cs, "undo", m{"batch": batch.Batch})
+	if got.Count != 0 || len(got.Skipped) != 1 || got.Skipped[0].ID != f.SamDoc || got.Skipped[0].Why == "" {
+		t.Errorf("undo answered %+v", got)
+	}
+}

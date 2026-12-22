@@ -91,7 +91,7 @@ func newServer(d Deps, p authz.Principal, cache *sdk.SchemaCache) *sdk.Server {
 	add(s, "rerun_documents", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept.", destructive, t.rerun)
 	add(s, "move_to_trash", "Move a document to the Trash. A person must empty the Trash; you cannot.", destructive, t.trash)
 	add(s, "restore_from_trash", "Take a document out of the Trash.", idempotent, t.restore)
-	add(s, "undo", "Take back changes (\"undo that\"): give batch (from bulk_edit) to undo a whole bulk change, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone.", destructive, t.undo)
+	add(s, "undo", "Take back changes (\"undo that\"): give batch (from bulk_edit) to undo a whole bulk change, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped names those documents and why.", destructive, t.undo)
 	add(s, "looks_right", "Settle a document that needs a look (status needs) after checking it, for example with get_documents and get_page_image: its details are accepted as they are. With no_date true, record instead that a document waiting on a date (fix date) has none. To correct details, use edit_document.", additive, t.looksRight)
 	add(s, "get_page_image", "See one page of a document as a picture, for layout, signatures, stamps, handwriting or to check the text that was read. Pages are numbered from 1 up to the document's pages.", readOnly, t.pageImage)
 	add(s, "create_value", "Create a sender, type, tag or person. Needs administrator rights.", idempotent, t.createValue)
@@ -676,14 +676,18 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 		}
 		return t.document(ctx, d), nil
 	}
-	r, err := t.Store.UndoBatch(ctx, t.p, in.Batch)
+	r, left, err := t.Store.UndoBatchSkips(ctx, t.p, in.Batch)
 	if err != nil {
 		return nil, err
 	}
-	if r.Count == 0 {
+	if r.Count == 0 && len(left) == 0 {
 		return nil, badInput("nothing to undo: the batch is unknown, already undone or replaced by later changes")
 	}
-	return r, nil
+	out := bulkOut{BulkResponse: r}
+	for _, l := range left {
+		out.Skipped = append(out.Skipped, skipped{l.ID, l.Why})
+	}
+	return out, nil
 }
 
 type bulkIn struct {

@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 )
 
@@ -194,5 +196,33 @@ func TestLooksRightCannotBeUndoneOnceTheDocumentHasMovedOn(t *testing.T) {
 				t.Errorf("changed to %s", got)
 			}
 		})
+	}
+}
+
+func TestAPartialBatchUndoSaysWhichDocumentsItLeftAndWhy(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	done, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "add_tag", Value: &api.SetRef{Name: "Receipts"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Edit(ctx, boss, 2, api.PatchRequest{RemoveTags: []int64{20}}); err != nil {
+		t.Fatal(err)
+	}
+	// Document 3 has since moved out of this person's reach.
+	exec(t, s, "UPDATE documents SET collection_id = 2, owner_id = 2 WHERE id = 3")
+
+	got, left, err := s.UndoBatchSkips(ctx, boss, done.Batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Skipped{{2, "a later change replaced this one"}, {3, "not found"}}
+	if got.Count != 1 || !slices.Equal(left, want) {
+		t.Errorf("restored %d, left %v", got.Count, left)
+	}
+	// Someone who sees none of it learns nothing about what the batch holds.
+	stranger := authz.Principal{UserID: 3, Perms: authz.View | authz.Edit}
+	if _, left, err := s.UndoBatchSkips(ctx, stranger, done.Batch); err != nil || len(left) != 0 {
+		t.Errorf("a stranger: left %v, %v", left, err)
 	}
 }

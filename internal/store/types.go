@@ -22,9 +22,9 @@ type Hit struct {
 }
 
 // SearchFunc returns every match for q, best first. It only orders: the store
-// counts and facets the matches itself. It should apply f before ranking. List
-// still applies scope and filter itself, so an id outside them is dropped,
-// never shown.
+// counts and facets the matches itself. It should apply f before ranking, and
+// return only documents that match q: List checks scope and filter again, so an
+// id outside them is dropped, never shown, but does not repeat the match.
 type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]int64, error)
 
 // SnippetFunc returns the line to show for each of the documents that has one.

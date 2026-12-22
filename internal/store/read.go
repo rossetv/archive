@@ -97,7 +97,8 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 				return empty, err
 			}
 		}
-		rows, next, err = s.bestPage(ctx, p, where, args, ranked, cur, limit)
+		scope, scopeArgs := query.Where(p, f, "d", query.FacetNone)
+		rows, next, err = s.bestPage(ctx, p, scope, scopeArgs, ranked, cur, limit)
 	} else {
 		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit, resp.Total)
 	}
@@ -203,8 +204,17 @@ func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string,
 }
 
 // bestPage pages the search order by offset, keeping only ids that pass scope and filter.
+// The ranking holds only matches, so where leaves the match out.
 func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
-	order, err := s.rankedMatches(ctx, where, args, ranked)
+	if len(ranked) == 0 {
+		return nil, "", nil
+	}
+	list, err := json.Marshal(ranked)
+	if err != nil {
+		return nil, "", err
+	}
+	order, err := s.rankedMatches(ctx, where+" AND d.id IN (SELECT value FROM json_each(?))",
+		append(slices.Clone(args), string(list)), ranked)
 	if err != nil {
 		return nil, "", err
 	}

@@ -20,9 +20,12 @@ export async function email(c, ctx) {
     if (secret !== undefined) body.password = secret;
     return body;
   };
+  // The banner and the health pill say how the mailbox is doing, which the calls here change.
+  const refresh = () => ctx.refreshMe().catch(() => {});
   let saved; // the form as it opened, to tell whether a test has anything new to try
   const bar = savebar(ctx, async () => {
     await api.put('/api/settings/mail', values());
+    await refresh();
   }, () => reload(ctx), values);
   const text = (key, label, hint, attrs) => srow(label, input({ value: f[key], 'aria-label': label, oninput: (e) => { f[key] = e.target.value; bar.mark(); }, ...attrs }), hint);
 
@@ -80,6 +83,7 @@ export async function email(c, ctx) {
         result.replaceChildren();
         const typed = values();
         try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); result.append(status(r.ok ? 'ok' : 'bad', r.message)); } catch (err) { result.append(status('bad', err.message)); }
+        await refresh();
       }) }, icon('refresh', 's'), 'Test connection'),
       h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
         result.replaceChildren();

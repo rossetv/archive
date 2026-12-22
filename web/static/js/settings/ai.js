@@ -32,10 +32,13 @@ export async function ai(c, ctx) {
     }
     return models[provider];
   };
+  // The banner and the health pill say how the keys are doing, which most calls here change.
+  const refresh = () => ctx.refreshMe().catch(() => {});
   const bar = savebar(ctx, async () => {
     if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for reading and for classifying.');
     if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
     s = await api.put('/api/settings/ai', { read: steps.read, classify: steps.classify, embed: steps.embed });
+    await refresh();
   }, () => reload(ctx), () => steps);
 
   const keyRows = {};
@@ -52,6 +55,7 @@ export async function ai(c, ctx) {
       result.replaceChildren();
       // The test says nothing of a restart while reading cannot resume, and then neither does the save's.
       try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message + (r.restarted ? startedAgain([saved, r.restarted]) : ''))); } catch (err) { result.replaceChildren(status('bad', err.message)); }
+      await refresh();
     };
     const draw = () => {
       const st = k();
@@ -64,7 +68,7 @@ export async function ai(c, ctx) {
           st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => test()) }, 'Test'),
           st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
             title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
-          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); }) }, 'Remove')),
+          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); await refresh(); }) }, 'Remove')),
         h('p', { class: 'hint' }, result));
     };
     draw();
@@ -114,13 +118,14 @@ export async function ai(c, ctx) {
       tried.replaceChildren(status('busy', `Asking ${asked.model}…`));
       let res;
       try { res = await api.post('/api/settings/ai/try', asked); } catch (e) { res = { ok: false, message: e.message }; }
+      await refresh();
       // The call also tells how the key is doing.
       try {
         const now = await api.get('/api/settings/ai');
         s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key };
         redrawKeys();
       } catch { /* the rows keep what they showed */ }
-      if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message));
+      if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message + (res.restarted ? startedAgain([res.restarted]) : '')));
     }));
     const fill = async () => {
       const p = steps[k].provider;

@@ -39,11 +39,11 @@ test('a key has one status line, and search off says what to do with the saved k
   await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key.getByRole('button', { name: 'Test' }).click();
-  await expect(key.getByRole('status')).toContainText('key was refused');
+  await expect(key.getByRole('status')).toContainText('refused the key');
   // A refused key cannot list models either.
   expectError(502, '/api/ai/models');
   await page.reload();
-  await expect(key.getByRole('status')).toContainText('key was refused');
+  await expect(key.getByRole('status')).toContainText('refused the key');
 
   await standin.control('/ai', { mode: 'ok' });
   await key.getByRole('button', { name: 'Test' }).click();
@@ -102,4 +102,17 @@ test('a key test says how many stopped documents were started again, counting th
   after = {};
   await key.getByRole('button', { name: 'Test' }).click();
   await expect(key.getByRole('status')).toHaveText('The key works. Waiting documents were started again.');
+});
+
+test('the warning at the top goes once a test shows the key works again', async ({ page, standin }) => {
+  await page.goto('/#/settings/ai');
+  const key = keyRow(page, 'OpenAI');
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await standin.control('/ai', { mode: 'badkey' });
+  await key.getByRole('button', { name: 'Test' }).click();
+  const banner = page.locator('.health');
+  await expect(banner).toContainText('refused the key');
+  await standin.control('/ai', { mode: 'ok' });
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(banner).toHaveCount(0);
 });

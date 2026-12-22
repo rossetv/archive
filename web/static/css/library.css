@@ -47,3 +47,6 @@
   .lib .cards .entry .text > .side + .meta { display: none; }
   .lib .cards .entry .side .kind { display: inline; }
 }
+
+/* Old rows are no answer to the new search. Held back like the dimming, so a quick answer shows nothing. */
+#results[data-stale] :is(.page-head .sub, .group-h .t3, .group-h.best, .more-row) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }

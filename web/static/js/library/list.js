@@ -102,7 +102,7 @@ export function groups(shown) {
   const sort = effectiveSort();
   if (S.q || sort === 'title' || sort === 'added') {
     const label = S.q ? 'Best matches' : sort === 'title' ? 'By title' : 'Recently added';
-    return h('div', { class: 'group' }, h('div', { class: 'group-h' }, label, h('span', { class: 't3' }, fmtN(T.matches))), shown.map((d) => entry(d)));
+    return h('div', { class: 'group' }, h('div', { class: ['group-h', S.q && 'best'] }, label, h('span', { class: 't3' }, fmtN(T.matches))), shown.map((d) => entry(d)));
   }
   const out = [];
   for (const d of shown) {

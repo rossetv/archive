@@ -92,6 +92,12 @@ function dim(on) {
   T.main.style.opacity = on ? '.55' : '';
 }
 
+// The rows on screen answer an earlier search: what counts them is hidden (library.css).
+function setStale(on) {
+  T.stale = on;
+  T.main.toggleAttribute('data-stale', on);
+}
+
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, quiet = false } = {}) {
@@ -107,6 +113,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
   const same = !more && query === T.query;
   const before = same && snapshot();
   if (!quiet) dim(true);
+  if (!quiet && !more) setStale(!same && T.docs.length > 0);
   try {
     if (S.from && S.to && S.from > S.to) throw new Error(BACKWARDS);
     if (more) {
@@ -139,7 +146,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       else if (base) T.base = base.total;
     }
     T.error = '';
-    T.stale = false;
+    setStale(false);
     setList({ ids: T.docs.map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
@@ -151,7 +158,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
     T.error = T.noAccess ? NO_ACCESS : e.message;
     if (T.noAccess) T.docs = [];
     // After a failed "Show more" the rows still answer what was asked.
-    T.stale = !more && T.docs.length > 0;
+    setStale(!more && T.docs.length > 0);
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
   }
   dim(false);

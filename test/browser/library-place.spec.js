@@ -187,3 +187,26 @@ test('a document that a later page repeats is listed once', async ({ page }) => 
   await expect(rows(page)).toHaveCount(119);
   expect(await listIds(page)).toEqual(all.slice(0, 119).map((d) => d.id));
 });
+
+test('a failed or unfinished search counts nothing for the old rows', async ({ page, expectError }) => {
+  await longList(page);
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route(/\/api\/documents\?.*q=/, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { error: 'The search broke.' } });
+  });
+  expectError(500, '/api/documents');
+  await page.goto('/#/library');
+  await showAll(page);
+  await expect(page.locator('#results .page-head .sub')).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 3000));
+  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await expect(page.locator('#results .page-head .sub')).toBeHidden();
+  await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
+  answer();
+  const alert = page.locator('#results').getByRole('alert');
+  await expect(alert).toContainText('The search broke.');
+  await expect(page.locator('#results .page-head .sub')).toBeHidden();
+  await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
+});

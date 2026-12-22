@@ -104,6 +104,13 @@ test('a card that has settled holds its place, and takes what arrives next witho
     await expect(card).toContainText(words);
     expect(await row.evaluate((el) => el.getBoundingClientRect().top)).toBe(before);
   }
+  // The room is held for this width only.
+  now.processing = [];
+  await look();
+  await expect(card).toContainText('All settled');
+  const tall = (await card.boundingBox()).height;
+  await page.setViewportSize({ width: page.viewportSize().width + 200, height: page.viewportSize().height });
+  await expect.poll(async () => (await card.boundingBox()).height).toBeLessThan(tall / 2);
 });
 
 test('coming back to what needs a look since shows the card, as one line', async ({ page }) => {

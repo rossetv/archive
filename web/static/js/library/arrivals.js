@@ -37,21 +37,30 @@ export function arrivalsCard() {
   const arriving = a.processing_total > 0;
   const settled = !arriving && !a.needs_look_total;
   // Nor does the card get shorter as its documents are seen to.
-  const held = T.main?.querySelector('.arrivals')?.getBoundingClientRect().height;
+  const old = T.main?.querySelector('.arrivals');
+  const held = old?.dataset.width === String(innerWidth) && old.getBoundingClientRect().height;
+  const box = (...kids) => h('section', { class: ['card arrivals', settled && 'settled'], 'aria-label': 'Arriving and needing a look', 'data-width': String(innerWidth), style: held && `min-height:${held}px` }, ...kids);
   const rows = cardRows();
   T.carded = new Set(rows.map((d) => d.id));
   const rest = a.processing_total + a.needs_look_total - rows.length;
   const n = a.needs_look_total;
   const review = n > 0 ? reviewable(a.needs_look_causes, n, can) : 0;
-  return h('section', { class: 'card arrivals', 'aria-label': 'Arriving and needing a look', style: held && `min-height:${held}px` },
-    h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : settled ? 'ok' : 'warn'] }),
-      h('span', null, settled ? 'All settled' : arrivalsWords(a.processing_total, n)),
-      !arriving && !settled && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
+  if (settled) return box(h('div', { class: 'arrivals-head' }, icon('check', 's'), h('span', null, 'All settled')));
+  return box(
+    h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : 'warn'] }),
+      h('span', null, arrivalsWords(a.processing_total, n)),
+      !arriving && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
       review > 0
         ? h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(navigate) }, `Review ${review}`)
-        : !settled && h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
+        : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
     rows.map((d) => entry(d)),
     arriving && rows.length > 0 && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
+}
+
+// A height held for one width would leave a blank at another.
+export function releaseCard() {
+  const el = T.main?.querySelector('.arrivals');
+  if (el && el.dataset.width !== String(innerWidth)) el.style.minHeight = '';
 }
 
 // Every document that is not ready yet, in the list below.

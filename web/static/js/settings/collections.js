@@ -16,6 +16,8 @@ export async function collections(c, ctx) {
   }
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited && !p.disabled);
+  // What each save says it started from, so that it cannot undo what someone else made since.
+  const read = { collections: cols.version, rules: rulesReply.version };
   const rows = cols.collections.map((x) => ({ ...x }));
   let defaultId = cols.default_id;
   // A collection that is not saved yet has a negative id, so rules can already point to it.
@@ -27,7 +29,10 @@ export async function collections(c, ctx) {
   const bar = savebar(ctx, async () => {
     if (colsDirty) {
       if (rows.some((r) => !r.name.trim())) throw new Error('Every collection needs a name.');
-      const saved = await api.put('/api/collections', { collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId });
+      const saved = await api.put('/api/collections', { version: read.collections, collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId });
+      // The rules may follow this save only if they were read in the same state.
+      if (read.rules === read.collections) read.rules = saved.version;
+      read.collections = saved.version;
       for (const r of rows.filter((x) => x.id < 0)) {
         const { id } = saved.collections.find((x) => x.name.toLowerCase() === r.name.trim().toLowerCase());
         rules.forEach((rule) => { if (rule.collection === r.id) rule.collection = id; });
@@ -36,7 +41,7 @@ export async function collections(c, ctx) {
       colsDirty = false;
     }
     if (rulesDirty) {
-      await api.put('/api/collection-rules', { rules: rules.filter((r) => !r.removed).map((r) => ({
+      await api.put('/api/collection-rules', { version: read.rules, rules: rules.filter((r) => !r.removed).map((r) => ({
         kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
       })) });
     }

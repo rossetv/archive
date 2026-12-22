@@ -114,7 +114,7 @@ func TestPeopleLogEntriesNameWhoAndWhatAtTheTime(t *testing.T) {
 	e.ok(t, 204, "DELETE", "/api/users/"+itoa(u.ID), "")
 	e.ok(t, 201, "POST", "/api/invites", `{"name":"Sasha","email":"sasha@example.com"}`)
 	e.ok(t, 204, "DELETE", "/api/invites/"+itoa(pendingInvites(t, e)[0].ID), "")
-	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Aides","perms":["view"],"collection_ids":[]}`)
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"version":"`+groupVersionNow(t, e, g)+`","name":"Aides","perms":["view"],"collection_ids":[]}`)
 	e.ok(t, 204, "DELETE", "/api/groups/"+itoa(g), "")
 
 	entries, _, err := e.deps.Log.List(context.Background(), 0, 50)
@@ -167,7 +167,7 @@ func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
 	if _, err := e.f.Auth.IssueInvite(ctx, "robin@example.com", []int64{g}, inviteTTL); err != nil {
 		t.Fatal(err)
 	}
-	got := e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
+	got := e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"version":"`+groupVersionNow(t, e, g)+`","name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
 	if !strings.Contains(got, `"invites_ended":1`) {
 		t.Errorf("growing the group: %s", got)
 	}

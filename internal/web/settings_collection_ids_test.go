@@ -17,7 +17,7 @@ func TestTheIdOfARemovedCollectionIsNotGivenAgain(t *testing.T) {
 	keep := itoa(cs.Collections[0].ID)
 	save := func(extra string) int64 {
 		var highest int64
-		body := `{"default_id":` + keep + `,"collections":[`
+		body := `{"version":"` + filingNow(t, e) + `","default_id":` + keep + `,"collections":[`
 		for _, c := range cs.Collections {
 			body += `{"id":` + itoa(c.ID) + `,"name":"` + c.Name + `"},`
 		}

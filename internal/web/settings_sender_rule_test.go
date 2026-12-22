@@ -13,7 +13,8 @@ func TestSenderRulesAreStoredAsTheAllowListWritesThem(t *testing.T) {
 	e.seeAll(t)
 	col := itoa(e.f.AlexCol)
 	rule := func(v string) string {
-		return `{"rules":[{"kind":"sender","value":"` + v + `","collection_id":` + col + `}]}`
+		version := readAs[api.CollectionRulesResponse](t, e, "/api/collection-rules").Version
+		return `{"version":"` + version + `","rules":[{"kind":"sender","value":"` + v + `","collection_id":` + col + `}]}`
 	}
 	for in, want := range map[string]string{
 		" Billing@Example.com ": "billing@example.com",

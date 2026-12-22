@@ -2,7 +2,10 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -140,10 +143,50 @@ func visibleDocs(p authz.Principal, alias string) (string, []any) {
 	return "(" + live + " OR " + trash + ")", append(la, ta...)
 }
 
+// errStale refuses a save that could undo what was changed after its sender read it.
+var errStale = &apiErr{http.StatusConflict, "This may have changed since you opened it, so nothing was saved. Copy anything you want to keep, then reload the page."}
+
+// versionOf stands for what was read, so that a save can say which state it started from.
+func versionOf(v any) string {
+	b, _ := json.Marshal(v) // strings, numbers and booleans only
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+// filingVersion stands for the collections, their rules and who sees them.
+func filingVersion(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) (string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT 'c', id, name, is_default FROM collections
+		UNION ALL SELECT 'g', collection_id, '', group_id FROM group_collections
+		UNION ALL SELECT 'r', collection_id, kind || ' ' || value, position FROM collection_rules
+		ORDER BY 1, 4, 2, 3`)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	var state []any
+	for rows.Next() {
+		var of, text string
+		var id, extra int64
+		if err := rows.Scan(&of, &id, &text, &extra); err != nil {
+			return "", err
+		}
+		state = append(state, of, id, text, extra)
+	}
+	return versionOf(state), rows.Err()
+}
+
 // collectionsResponse lists the collections p may see; admins also get who sees
 // each and how many documents it holds.
 func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal) (api.CollectionsResponse, error) {
 	out := api.CollectionsResponse{Collections: []api.Collection{}}
+	// Read first: a change made while the rest is read then refuses the next save.
+	version, err := filingVersion(ctx, s.DB.R)
+	if err != nil {
+		return out, err
+	}
+	out.Version = version
 	seenBy := map[int64][]string{}
 	docs := map[int64]int{}
 	if p.Admin() {
@@ -256,6 +299,15 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	vis, vargs := visibleDocs(p, "d")
 	var added, removed, renamed, newDefault []logCollection
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if req.Version != "" {
+			now, err := filingVersion(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if now != req.Version {
+				return errStale
+			}
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
 		if err != nil {
 			return err
@@ -300,6 +352,9 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			}
 			if docs > 0 {
 				return settingsConflict(exName[id] + " still has documents; move them first")
+			}
+			if req.Version == "" { // it may have been made since the caller read the list
+				return errStale
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM collections WHERE id = ?`, id); err != nil {
 				if strings.Contains(err.Error(), "FOREIGN KEY") {
@@ -358,6 +413,11 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI, "sender": collections.Sender}
 
 func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
+	version, err := filingVersion(r.Context(), s.DB.R)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
 	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT r.kind, r.value, c.id, c.name, COALESCE(u.id, CAST(r.value AS INTEGER)), COALESCE(u.name, ''), COALESCE(u.disabled, 1)
 		FROM collection_rules r JOIN collections c ON c.id = r.collection_id
 		LEFT JOIN users u ON r.kind = 'brought_by' AND CAST(u.id AS TEXT) = r.value
@@ -367,7 +427,7 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer func() { _ = rows.Close() }()
-	out := api.CollectionRulesResponse{Rules: []api.CollectionRule{}}
+	out := api.CollectionRulesResponse{Rules: []api.CollectionRule{}, Version: version}
 	for rows.Next() {
 		var kind, value, cname, uname string
 		var cid, uid int64
@@ -410,11 +470,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
-	type row struct {
-		kind, value string
-		collection  int64
-	}
-	var rows []row
+	var rows []ruleRow
 	for _, in := range req.Rules {
 		kind, ok := ruleKinds[in.Kind]
 		if !ok {
@@ -452,9 +508,20 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 			settingsFail(w, settingsBad("unknown collection"))
 			return
 		}
-		rows = append(rows, row{kind, value, in.CollectionID})
+		rows = append(rows, ruleRow{kind, value, in.CollectionID})
 	}
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if req.Version != "" {
+			now, err := filingVersion(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if now != req.Version {
+				return errStale
+			}
+		} else if err := keepsEveryRule(ctx, tx, rows); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM collection_rules`); err != nil {
 			return err
 		}
@@ -471,4 +538,35 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collection_rules"})
 	s.getCollectionRules(w, r)
+}
+
+type ruleRow struct {
+	kind, value string
+	collection  int64
+}
+
+// keepsEveryRule refuses a list that leaves a stored rule out. A rule about a
+// removed person is not asked for: it cannot be sent back.
+func keepsEveryRule(ctx context.Context, tx *sql.Tx, next []ruleRow) error {
+	sent := map[ruleRow]int{}
+	for _, r := range next {
+		sent[r]++
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT kind, value, collection_id FROM collection_rules WHERE kind <> ?
+		OR value IN (SELECT CAST(id AS TEXT) FROM users WHERE disabled = 0)`, collections.BroughtBy)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var r ruleRow
+		if err := rows.Scan(&r.kind, &r.value, &r.collection); err != nil {
+			return err
+		}
+		if sent[r] == 0 {
+			return errStale
+		}
+		sent[r]--
+	}
+	return rows.Err()
 }

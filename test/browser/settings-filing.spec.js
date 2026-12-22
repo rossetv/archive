@@ -83,6 +83,25 @@ test('a new collection can take a rule at once, and removing it names the rule t
   await expect.poll(stored).not.toContain('garden@archive.example > Garden');
 });
 
+test('a save from a page opened before someone added a collection is refused and keeps what was typed', async ({ page, expectError }) => {
+  expectError(409, '/api/collections');
+  await open(page, 'collections', 'Collections');
+  const { collections, default_id: fallback } = await (await page.request.get('/api/collections')).json();
+  const added = await page.request.put('/api/collections', {
+    headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin },
+    data: { collections: [...collections.map(({ id, name }) => ({ id, name })), { name: 'Cellar' }], default_id: fallback },
+  });
+  expect(added.status()).toBe(200);
+  const name = page.getByRole('textbox', { name: 'Collection name' }).first();
+  await name.fill('Renamed here');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.toast', { hasText: 'reload the page' })).toBeVisible();
+  await expect(name).toHaveValue('Renamed here');
+  const now = (await (await page.request.get('/api/collections')).json()).collections.map((c) => c.name);
+  expect(now).toContain('Cellar');
+  expect(now).not.toContain('Renamed here');
+});
+
 test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

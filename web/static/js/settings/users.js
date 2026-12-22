@@ -215,7 +215,7 @@ function groupDialog(ctx, g, everything) {
         name: name.value.trim(), perms: allowed.filter((_, i) => perms[i].get()), all_collections: all,
         collection_ids: all ? [] : collections.filter((_, i) => picks[i].get()).map((x) => x.id),
       };
-      sayEnded(ctx, g ? await api.patch('/api/groups/' + g.id, body) : await api.post('/api/groups', body));
+      sayEnded(ctx, g ? await api.patch('/api/groups/' + g.id, { ...body, version: g.version }) : await api.post('/api/groups', body));
       close();
       await draw();
     });

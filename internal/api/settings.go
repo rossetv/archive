@@ -36,6 +36,8 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// Version stands for the group as read; see GroupRequest.
+	Version string `json:"version"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
 }
@@ -58,6 +60,9 @@ type GroupRequest struct {
 	CollectionIDs  []int64  `json:"collection_ids"`
 	// ForInvite, on a new group, has it go with its invite if nobody joins it.
 	ForInvite bool `json:"for_invite,omitempty"`
+	// Version is the one the group was read with: a PATCH naming another is
+	// refused. Without it a PATCH may not take a collection away.
+	Version string `json:"version,omitempty"`
 }
 
 // ManagedUser is a person on the users page. Signin is "passkey",
@@ -220,10 +225,13 @@ type Collection struct {
 type CollectionsResponse struct {
 	Collections []Collection `json:"collections"`
 	DefaultID   int64        `json:"default_id"`
+	// Version stands for the collections, their rules and who sees them, as
+	// read; see CollectionsRequest and CollectionRulesRequest.
+	Version string `json:"version"`
 }
 
 // CollectionInput is one collection in a PUT. A missing ID creates it;
-// collections left out are deleted only when empty.
+// collections left out are deleted only when empty, and only with Version.
 type CollectionInput struct {
 	ID   int64  `json:"id,omitempty"`
 	Name string `json:"name"`
@@ -234,6 +242,9 @@ type CollectionInput struct {
 type CollectionsRequest struct {
 	Collections []CollectionInput `json:"collections"`
 	DefaultID   int64             `json:"default_id"`
+	// Version is the one the collections were read with: a PUT naming another
+	// is refused. Without it a PUT may add and rename, but removes nothing.
+	Version string `json:"version,omitempty"`
 }
 
 // CollectionRule sends documents to a collection. Kind is "recipient" (Value
@@ -253,6 +264,8 @@ type CollectionRule struct {
 // PUT /api/collection-rules.
 type CollectionRulesResponse struct {
 	Rules []CollectionRule `json:"rules"`
+	// Version is the one CollectionsResponse carries.
+	Version string `json:"version"`
 }
 
 // CollectionRuleInput is one rule in a PUT.
@@ -266,6 +279,9 @@ type CollectionRuleInput struct {
 // CollectionRulesRequest is the body of PUT /api/collection-rules, in order.
 type CollectionRulesRequest struct {
 	Rules []CollectionRuleInput `json:"rules"`
+	// Version is the one the rules were read with: a PUT naming another is
+	// refused. Without it every stored rule must still be in Rules.
+	Version string `json:"version,omitempty"`
 }
 
 // MailStatus is the mailbox connection state. State is "ok", "error" or

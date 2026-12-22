@@ -1,9 +1,12 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/api"
 )
 
 func TestSecurityLogSaysWhichGroupsAPersonGainedAndLost(t *testing.T) {
@@ -32,8 +35,13 @@ func TestSecurityLogSaysWhatAGroupGainedWithoutNamingWhatTheReaderCannotSee(t *t
 		}
 		return rec.Body.String()
 	}
-	id := idOf(t, as(201, "POST", "/api/groups", fmt.Sprintf(`{"name":"Readers","perms":["view","trash"],"all_collections":false,"collection_ids":[%d]}`, e.f.AlexCol)))
-	as(200, "PATCH", "/api/groups/"+itoa(id), fmt.Sprintf(`{"name":"Readers","perms":["view","upload"],"all_collections":false,"collection_ids":[%d]}`, e.f.SamCol))
+	made := as(201, "POST", "/api/groups", fmt.Sprintf(`{"name":"Readers","perms":["view","trash"],"all_collections":false,"collection_ids":[%d]}`, e.f.AlexCol))
+	var group api.Group
+	if err := json.Unmarshal([]byte(made), &group); err != nil {
+		t.Fatal(err)
+	}
+	id := group.ID
+	as(200, "PATCH", "/api/groups/"+itoa(id), fmt.Sprintf(`{"version":%q,"name":"Readers","perms":["view","upload"],"all_collections":false,"collection_ids":[%d]}`, group.Version, e.f.SamCol))
 	got := e.latest(t, 2)
 	for i, want := range []string{
 		"Readers: allowed Upload; no longer allowed Move to Trash; added collections another collection; removed collections Alex household",

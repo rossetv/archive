@@ -520,7 +520,30 @@ func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64
 	if others {
 		out.Collections = append(out.Collections, api.Ref{Name: "another collection"})
 	}
+	var seen []int64
+	for _, c := range out.Collections {
+		seen = append(seen, c.ID)
+	}
+	out.Version = versionOf([]any{out.Name, out.Perms, out.AllCollections, seen})
 	return out
+}
+
+// unchanged refuses an edit of a group that is not as the caller read it, and
+// one that names no version but would take a collection away.
+func (s *settingsAPI) unchanged(r *http.Request, next auth.Group, version string) auth.Guard {
+	return func(v auth.View) error {
+		groups, err := v.Groups()
+		i := slices.IndexFunc(groups, func(g auth.Group) bool { return g.ID == next.ID })
+		if err != nil || i < 0 {
+			return err
+		}
+		old := groups[i]
+		takes := !next.AllCollections && (old.AllCollections || len(without(old.Collections, next.Collections)) > 0)
+		if version == "" && takes || version != "" && version != s.apiGroup(r, old, nil, nil).Version {
+			return errStale
+		}
+		return nil
+	}
 }
 
 func (s *settingsAPI) collectionNames(r *http.Request) (map[int64]string, error) {
@@ -682,7 +705,7 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	var ended int
 	if err == nil {
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
+			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version))
 		})
 	}
 	if err != nil {

@@ -100,14 +100,19 @@ test('someone else signing in over the page gets a fresh one, with no leave ques
   expect(questions).toEqual([]);
 });
 
-test('leaving the question goes to sign-in, which comes back to the same page', async ({ page, standin, expectError }) => {
+test('leaving the question goes to sign-in, which forgets the last search and comes back to the same page', async ({ page, standin, expectError }) => {
+  const stored = () => page.evaluate(() => ['archive-list', 'archive-place'].filter((k) => sessionStorage.getItem(k) !== null));
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
   await halfTyped(page);
+  expect(await stored()).toEqual(['archive-list', 'archive-place']);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
   await reauth(page).getByRole('button', { name: 'Leave this page' }).click();
   await expect(signInHeading(page)).toBeVisible();
+  expect(await stored()).toEqual([]);
   await ask(page, '/api/activity');
   await expect.poll(() => page.evaluate(() => window.got?.length)).toBe(2);
   await expect(reauth(page)).toHaveCount(0);

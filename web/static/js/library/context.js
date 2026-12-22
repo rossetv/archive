@@ -41,7 +41,9 @@ export function forgetOthers(person) {
   }
 }
 
-addEventListener('archive:signout', () => {
+export function forget() {
   clearList();
   session.drop(PLACE);
-});
+}
+
+addEventListener('archive:signout', forget);

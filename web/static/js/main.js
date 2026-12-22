@@ -2,7 +2,7 @@ import { h } from './dom.js';
 import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
 import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
-import { forgetOthers } from './library/context.js';
+import { forget, forgetOthers } from './library/context.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -65,6 +65,7 @@ onSignedOut(() => {
       return signin.offerReload();
     }
     if (!await signin.signInAgain(was, on)) {
+      forget();
       toSignIn(was.user.id);
       shell.setMe(null);
       return false;

@@ -37,6 +37,12 @@ function beyond(ctx, g, collections) {
   return g.perms.some((p) => !ctx.can(p)) || (g.all_collections ? !ctx.me().all_collections : g.collections.some((x) => !collections.some((y) => y.id === x.id)));
 }
 
+// A change to who holds what can end invites that are still waiting.
+function sayEnded(ctx, answer) {
+  const n = answer && answer.invites_ended;
+  if (n) ctx.toast(`${plural(n, 'unused invite', 'unused invites')} ended. Renew the link to send a new one.`);
+}
+
 const badges = (list) => h('div', { class: 'row-flex' }, list.map((g) => h('span', { class: 'badge' }, g.name)));
 
 function peopleTable(ctx, all) {
@@ -140,7 +146,7 @@ function userDialog(ctx, p, { groups, collections, draw }) {
     const email = h('input', { class: 'field', type: 'email', value: p.email, 'aria-label': 'Email' });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), p.groups.map((g) => g.id));
     const { note, btn } = submitter('Save', async () => {
-      await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes) });
+      sayEnded(ctx, await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes) }));
       close();
       await draw();
     });
@@ -158,7 +164,7 @@ function userDialog(ctx, p, { groups, collections, draw }) {
         title: linked ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
         desc: linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
         label: linked ? 'Cancel invite' : 'Remove access',
-      }, async () => { await api.del('/api/users/' + p.id); await draw(); });
+      }, async () => { sayEnded(ctx, await api.del('/api/users/' + p.id)); await draw(); });
     } }, linked ? 'Cancel invite' : 'Remove access');
     return {
       body: [field('Name', name), field('Email', email), boxList('Groups', boxes), link,
@@ -187,7 +193,7 @@ function deleteGroup(ctx, g, { invites, draw }) {
   }
   const waiting = invites.filter((i) => i.groups.some((x) => x.id === g.id)).length;
   confirmDialog(ctx, { title, desc: waiting ? `No one is in it. ${plural(waiting, 'unused invite includes', 'unused invites include')} it and will no longer give it.` : 'No one is in it.', label: 'Delete group' },
-    async () => { await api.del('/api/groups/' + g.id); await draw(); });
+    async () => { sayEnded(ctx, await api.del('/api/groups/' + g.id)); await draw(); });
 }
 
 // A group offered here holds nothing the signed-in person lacks, so filtering the choices to theirs drops nothing.
@@ -206,7 +212,7 @@ function groupDialog(ctx, g, everything) {
         name: name.value.trim(), perms: allowed.filter((_, i) => perms[i].get()), all_collections: all,
         collection_ids: all ? [] : collections.filter((_, i) => picks[i].get()).map((x) => x.id),
       };
-      if (g) await api.patch('/api/groups/' + g.id, body); else await api.post('/api/groups', body);
+      sayEnded(ctx, g ? await api.patch('/api/groups/' + g.id, body) : await api.post('/api/groups', body));
       close();
       await draw();
     });

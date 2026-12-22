@@ -103,3 +103,15 @@ test.describe('for someone who may manage people and nothing else', () => {
     await expect(page.locator('.group-locked').first()).toBeVisible();
   });
 });
+
+test('a group change that ends invites says how many', async ({ page }) => {
+  await page.route('**/api/groups/*', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), invites_ended: 2 } });
+  });
+  await page.goto('/#/settings/users');
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  await page.getByRole('button', { name: /^Edit / }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.toast', { hasText: '2 unused invites ended' })).toBeVisible();
+});

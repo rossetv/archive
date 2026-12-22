@@ -1,0 +1,36 @@
+// The theme from the first paint on, and stylesheets that fail to arrive.
+const { test, expect } = require('./support/fixtures');
+
+const theme = (page) => page.locator('html');
+
+test('a light-theme reader is in light before any module has run', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('archive-theme', 'light'));
+  await page.route('**/js/main.js', () => {});
+  await page.goto('/#/library', { waitUntil: 'commit' });
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+});
+
+test('dark is the default, and System follows the system and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/#/library');
+  await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'System' }).click();
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
+});
+
+test('a stylesheet that failed to load is asked for again', async ({ page, expectError }) => {
+  let asked = 0;
+  await page.route('**/css/trash.css*', (route) => (asked++ ? route.fallback() : route.fulfill({ status: 500, body: 'no' })));
+  expectError(500, '/css/trash.css');
+  await page.goto('/#/trash');
+  const rules = () => page.evaluate(() => {
+    try { return document.querySelector('link[href^="/css/trash.css"]').sheet.cssRules.length; } catch { return 0; }
+  });
+  await expect.poll(rules).toBeGreaterThan(0);
+  expect(asked).toBe(2);
+});

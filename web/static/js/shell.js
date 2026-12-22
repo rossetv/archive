@@ -45,7 +45,8 @@ export function loadStyles(name) {
     const old = document.querySelector(`link[href="${href}"]`);
     if (old && loaded(old)) return Promise.resolve();
     styles.set(href, new Promise((resolve) => {
-      const link = h('link', { rel: 'stylesheet', href });
+      // WebKit hands a second link to the same address the first one's failure without asking again.
+      const link = h('link', { rel: 'stylesheet', href: old ? href + '?again' : href });
       link.onload = resolve;
       link.onerror = () => { styles.delete(href); link.remove(); resolve(); };
       // In its old place, so that the order of the rules stays.

@@ -2,7 +2,6 @@ import { h } from './dom.js';
 import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
 import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
-import { forgetPerson } from './upload.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -23,8 +22,8 @@ let person = null;
 
 function setMe(me) {
   if (me && person && me.user.id !== person) {
-    // Stops an upload, whose leave-page question would otherwise keep the old page up.
-    forgetPerson();
+    // Stops uploads and drops unsaved changes, whose leave-page questions would otherwise keep the old page up.
+    dispatchEvent(new Event('archive:signout'));
     if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
     location.reload();
     return new Promise(() => {});

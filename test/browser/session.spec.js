@@ -276,3 +276,61 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
   await signIn(page, standin, 'sam');
   await expect(page).toHaveURL(/#\/trash$/);
 });
+
+// A settings page with something typed and not saved.
+async function unsavedRule(page) {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('textbox', { name: 'Rule 1' }).fill('Not saved yet');
+}
+
+const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+
+test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError }) => {
+  await endsSession(page);
+  expectError(401, '/api/me');
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/logout')) sent.push(r.url()); });
+  const native = [];
+  page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
+  await unsavedRule(page);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(leaveQuestion(page)).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Not saved yet');
+  expect(sent).toEqual([]);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  expect(native).toEqual([]);
+});
+
+test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page }) => {
+  await behindAGateway(page);
+  let ended = false;
+  await page.route('**/api/logout', (route) => { ended = true; return route.fulfill({ status: 204 }); });
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
+  await unsavedRule(page);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  expect(ended).toBe(false);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+  expect(ended).toBe(true);
+});
+
+test('someone else signing in over unsaved settings never sees them, and is not asked about them', async ({ page, standin, expectError }) => {
+  const native = [];
+  page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
+  await unsavedRule(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(reauth(page), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  expect(native).toEqual([]);
+});

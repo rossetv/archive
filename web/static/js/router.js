@@ -48,6 +48,9 @@ export function parse(hash = location.hash) {
 
 export const navigate = (hash) => steps.navigate(hash);
 
+// What the screen on show says to being left for good, as by signing out.
+export const canLeave = () => active?.mod.canLeave?.() ?? true;
+
 export const current = () => (active ? { name: active.name, params: active.params } : null);
 
 // A sign of life for a slow load; the stylesheet holds it back so that a quick one shows nothing.

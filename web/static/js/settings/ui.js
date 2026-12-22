@@ -148,6 +148,9 @@ export function destroy() {
 
 export const addCleanup = (fn) => cleanup.push(fn);
 
+// Whoever signs out, or takes this page over, takes nothing unsaved with them.
+addEventListener('archive:signout', destroy);
+
 // The context of the page whose changes are not saved, while there is one.
 let unsaved = null;
 let saving = false;

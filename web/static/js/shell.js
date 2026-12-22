@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
-import { navigate } from './router.js';
+import { navigate, canLeave } from './router.js';
 import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
@@ -90,6 +90,8 @@ export async function signOut(then = '#/login') {
   const going = uploading();
   const lost = unsent();
   if ((going || lost) && !await askToStop(going, lost)) return;
+  // Asked before the session ends: afterwards nothing could be saved, and staying would mean signed out.
+  if (!await canLeave()) return;
   // A session already over is signed out: no reason to ask to sign in again.
   try {
     await api.post('/api/logout', {}, { ask: false });
@@ -103,7 +105,7 @@ export async function signOut(then = '#/login') {
   // The next person to sign in here does not carry on someone else's setup.
   try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
   const gateway = state.me?.mode === 'sso';
-  // Stops uploads, and with them their leave-page question.
+  // Stops uploads and drops unsaved changes, and with them their leave-page questions.
   dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();

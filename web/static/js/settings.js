@@ -880,7 +880,7 @@ async function email(c, ctx) {
   if (m.password.needs_reentry) state = status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
   else if (!m.server) state = status('', 'Not set up yet.');
   else if (s.state === 'error') state = status('bad', `${s.message || 'Can’t connect.'}${checked}`);
-  else if (s.state === 'ok' && m.last_check_at) state = status('ok', `Connected${checked} · ${plural(s.messages_today, 'message', 'messages')} read today`);
+  else if (s.state === 'ok' && m.last_check_at) state = status('ok', `Connected${checked} · ${s.message || `${plural(s.messages_today, 'message', 'messages')} read today`}`);
   else state = status('', 'Not checked yet.');
   const result = h('span', { role: 'status' });
   const passwordRow = h('div', { class: 'srow' });

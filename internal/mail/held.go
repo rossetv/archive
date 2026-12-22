@@ -43,7 +43,7 @@ type heldFile struct {
 
 // hold keeps the raw message for an admin and records the outcome in the same
 // transaction, so a resumed message is not held twice.
-func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, uv uint32, uid imap.UID) (string, error) {
+func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, box string, uv uint32, uid imap.UID) (string, error) {
 	if len(raw) > limits.HeldMailMaxBytes {
 		return "dropped: too large to hold", nil
 	}
@@ -76,7 +76,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, from, subjectOf(e.Header), now.Unix(), sha, size, string(meta), now.Add(limits.HeldMailTTL).Unix()); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE uidvalidity = ? AND uid = ?`, outcome, uv, uid)
+		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ?`, outcome, box, uv, uid)
 		return err
 	})
 	return outcome, err

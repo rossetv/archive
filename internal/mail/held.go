@@ -28,6 +28,9 @@ var ErrNotFound = errors.New("mail: held message not found")
 // none can be read, or the sender check did not vouch for it.
 var ErrCannotAllow = errors.New("mail: sender cannot be allowed")
 
+// ErrFiling means a held message is being filed at this moment.
+var ErrFiling = errors.New("mail: held message is being filed")
+
 // Why a message is held. Mail held before reasons were kept has none.
 const (
 	reasonUnknown  = "unknown"
@@ -167,12 +170,22 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 		return err
 	}
 	for _, x := range gone {
-		// The condition again: an undo may have come since.
-		r, err := s.DB.W.ExecContext(ctx, `DELETE FROM held_mail WHERE id = ? AND (expires_at <= ? OR dropped_at <= ?)`, x.id, now, droppedBefore)
+		var n int64
+		err := s.unclaimed(x.id, func() error {
+			// The condition again: an undo may have come since.
+			r, err := s.DB.W.ExecContext(ctx, `DELETE FROM held_mail WHERE id = ? AND (expires_at <= ? OR dropped_at <= ?)`, x.id, now, droppedBefore)
+			if err == nil {
+				n, _ = r.RowsAffected()
+			}
+			return err
+		})
+		if errors.Is(err, ErrFiling) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		if n, _ := r.RowsAffected(); n == 0 || x.dropped {
+		if n == 0 || x.dropped {
 			continue
 		}
 		s.noteSkippedFrom(ctx, "held-expired/"+strconv.FormatInt(x.id, 10)+"/"+strconv.FormatInt(x.received, 10), x.from, x.subject,
@@ -327,12 +340,13 @@ func (s *Service) AllowHeld(ctx context.Context, id, userID int64) (Allowed, err
 
 func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) (Allowed, error) {
 	var a Allowed
-	var sha, from, reason string
-	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, from_addr, reason FROM held_mail WHERE id = ? AND dropped_at IS NULL`, id).Scan(&sha, &from, &reason)
-	if errors.Is(err, sql.ErrNoRows) {
-		return a, ErrNotFound
-	}
+	release, err := s.claim(ctx, id)
 	if err != nil {
+		return a, err
+	}
+	defer release()
+	var sha, from, reason string
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, from_addr, reason FROM held_mail WHERE id = ?`, id).Scan(&sha, &from, &reason); err != nil {
 		return a, err
 	}
 	p, err := s.principal(ctx, userID)
@@ -372,6 +386,45 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	return a, nil
 }
 
+// claim takes a held message to file it: until release, it cannot be dropped,
+// pruned or filed again. Claims live in memory, so a restart leaves none.
+func (s *Service) claim(ctx context.Context, id int64) (release func(), err error) {
+	err = s.unclaimed(id, func() error {
+		var one int
+		err := s.DB.R.QueryRowContext(ctx, `SELECT 1 FROM held_mail WHERE id = ? AND dropped_at IS NULL`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if s.filing == nil {
+			s.filing = map[int64]bool{}
+		}
+		s.filing[id] = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		s.filingMu.Lock()
+		defer s.filingMu.Unlock()
+		delete(s.filing, id)
+	}, nil
+}
+
+// unclaimed runs a change to a held message, unless it is being filed. No claim
+// can be taken while the change runs.
+func (s *Service) unclaimed(id int64, change func() error) error {
+	s.filingMu.Lock()
+	defer s.filingMu.Unlock()
+	if s.filing[id] {
+		return ErrFiling
+	}
+	return change()
+}
+
 // fileHeldFrom files what is held from a newly allowed sender and passes the
 // sender check. The rest stays held, and a says how much of it and why.
 func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string, a *Allowed) {
@@ -403,9 +456,18 @@ func (s *Service) heldFrom(ctx context.Context, from string) ([]int64, error) {
 }
 
 func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settings.Mail, from string, id int64, a *Allowed) {
+	release, err := s.claim(ctx, id)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrFiling) {
+		return // no longer waiting
+	}
+	if err != nil {
+		slog.Warn("held mail not filed", "held", id, "err", err)
+		return
+	}
+	defer release()
 	var sha, reason string
 	var raw []byte
-	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason)
+	err = s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason)
 	if err == nil {
 		raw, err = s.heldRaw(sha)
 	}
@@ -456,12 +518,15 @@ func (s *Service) heldRaw(sha string) ([]byte, error) {
 }
 
 // DropHeld discards a held message for user by, noting it in the skipped list.
-// UndropHeld brings it back until PruneHeld deletes it.
+// UndropHeld brings it back until PruneHeld deletes it. It refuses with
+// ErrFiling one that is being filed.
 func (s *Service) DropHeld(ctx context.Context, id, by int64) error {
 	var from, subject, name string
 	var received int64
-	err := s.DB.W.QueryRowContext(ctx, `UPDATE held_mail SET dropped_at = ? WHERE id = ? AND dropped_at IS NULL
-		RETURNING from_addr, subject, received_at`, s.Now().Unix(), id).Scan(&from, &subject, &received)
+	err := s.unclaimed(id, func() error {
+		return s.DB.W.QueryRowContext(ctx, `UPDATE held_mail SET dropped_at = ? WHERE id = ? AND dropped_at IS NULL
+			RETURNING from_addr, subject, received_at`, s.Now().Unix(), id).Scan(&from, &subject, &received)
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

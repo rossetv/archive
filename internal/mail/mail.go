@@ -81,6 +81,9 @@ type Service struct {
 	lastErr string
 	// progress says how far a backlog has got, while one is being read.
 	progress string
+	// filing holds the held messages being filed now.
+	filingMu sync.Mutex
+	filing   map[int64]bool
 }
 
 // Status is the mailbox state shown in settings. State is "ok", "error" or

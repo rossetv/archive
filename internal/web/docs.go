@@ -127,6 +127,8 @@ func docsFail(w http.ResponseWriter, err error) {
 		Error(w, http.StatusBadRequest, "invalid request")
 	case errors.Is(err, mail.ErrNotFound):
 		Error(w, http.StatusNotFound, "not found")
+	case errors.Is(err, mail.ErrFiling):
+		Error(w, http.StatusConflict, "this mail is already being filed, so nothing was changed")
 	case errors.Is(err, mail.ErrCannotAllow):
 		Error(w, http.StatusBadRequest, "this sender cannot be allowed; the mail can be filed once")
 	case errors.Is(err, mail.ErrNoUser):

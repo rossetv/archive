@@ -4,6 +4,18 @@ const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`
 const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', ...more });
 const reading = (id) => doc(id, { title: '', status: 'processing', step: 1, via: { how: 'upload', by: 'Robin' } });
 const mailDown = { key: 'mail', state: 'bad', summary: 'Email inbox can’t connect', explain: 'The server did not answer.' };
+// The same part as /api/me names it.
+const meMailDown = { key: 'email', title: 'Email inbox', state: 'bad', summary: mailDown.summary };
+
+async function meWarns(page, warnings) {
+  const me = { asked: 0 };
+  await page.route('**/api/me', async (route) => {
+    me.asked++;
+    const answer = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...answer, warnings } });
+  });
+  return me;
+}
 
 // Answers /api/activity from `now`, which a test may change between two refreshes.
 async function activity(page, more) {
@@ -79,13 +91,28 @@ test('a warning that appears reaches the pill, and the badge takes the server’
   await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: [], needs_look: [], processing_total: 0, needs_look_total: 0, activity_count: 7 } }));
   await page.goto('/#/activity');
   await expect(page.getByRole('navigation').getByLabel('7 waiting')).toBeVisible();
-  await page.route('**/api/me', async (route) => {
-    const me = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...me, warnings: [mailDown] } });
-  });
+  await meWarns(page, [meMailDown]);
   server.now.warnings = [mailDown];
   await comeBack(page);
   await expect(page.locator('.top .health')).toContainText(mailDown.summary);
+});
+
+test('a warning already shown does not have the account read again on each visit', async ({ page }) => {
+  const me = await meWarns(page, [meMailDown]);
+  await activity(page, { warnings: [mailDown] });
+  let waiting = 7;
+  await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: [], needs_look: [], processing_total: 0, needs_look_total: 0, activity_count: waiting } }));
+  const nav = page.getByRole('navigation');
+  await page.goto('/#/activity');
+  await expect(nav.getByLabel('7 waiting')).toBeVisible();
+  await nav.getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
+  const before = me.asked;
+  waiting = 8;
+  await nav.getByRole('link', { name: 'Activity' }).click();
+  // The badge is set only after the warnings have been compared.
+  await expect(nav.getByLabel('8 waiting')).toBeVisible();
+  expect(me.asked).toBe(before);
 });
 
 test('Try again now says whether the inbox came back', async ({ page }) => {

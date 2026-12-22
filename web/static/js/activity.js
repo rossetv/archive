@@ -74,7 +74,8 @@ function later(ms) {
   if (!document.hidden) A.st.timer = setTimeout(load, ms);
 }
 
-const warned = (warnings) => JSON.stringify((warnings || []).map((w) => [w.key, w.state, w.summary]));
+// /api/me and /api/activity name the parts differently, so the names are left out.
+const warned = (warnings) => JSON.stringify((warnings || []).map((w) => [w.state, w.summary]));
 
 // The pill and the badge belong to the frame, which redraws its navigation when told: only say what changed.
 async function tellShell(mine, data, arrivals) {

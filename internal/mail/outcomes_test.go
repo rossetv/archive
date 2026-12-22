@@ -128,8 +128,8 @@ func TestAllowHeldFilesAndAllowsTheSender(t *testing.T) {
 	if len(held) != 1 {
 		t.Fatalf("held = %+v", held)
 	}
-	if n, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
-		t.Fatalf("allow = %d, %v", n, err)
+	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || a.Documents != 1 {
+		t.Fatalf("allow = %+v, %v", a, err)
 	}
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address = 'stranger@example.net' AND user_id = 2`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
 		t.Fatal("sender not allowed or message still held")
@@ -150,8 +150,8 @@ func TestAllowingAForgedWildcardSenderDoesNotAllowItsDomain(t *testing.T) {
 	if len(held) != 1 {
 		t.Fatalf("held = %+v", held)
 	}
-	if n, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
-		t.Fatalf("allow = %d, %v", n, err)
+	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || a.Documents != 1 {
+		t.Fatalf("allow = %+v, %v", a, err)
 	}
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address LIKE '*%'`) != 0 {
 		t.Fatal("a whole domain was allowed from one message")

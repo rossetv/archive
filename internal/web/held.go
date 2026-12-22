@@ -23,10 +23,13 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "user_id is required")
 		return
 	}
-	if _, err := d.Mail.AllowHeld(r.Context(), id, req.UserID); err != nil {
+	allowed, err := d.Mail.AllowHeld(r.Context(), id, req.UserID)
+	if err != nil {
 		docsFail(w, err)
 		return
 	}
-	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID, "allowed_sender": true})
-	w.WriteHeader(http.StatusNoContent)
+	for _, held := range allowed.Released {
+		d.audit(r, seclog.HeldAccepted, map[string]any{"held": held, "for_user": req.UserID, "allowed_sender": true})
+	}
+	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: len(allowed.Released), DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified})
 }

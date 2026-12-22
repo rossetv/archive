@@ -162,9 +162,9 @@ func TestAllowingASenderFilesWhatElseIsHeldFromThemAndPassesTheCheck(t *testing.
 		t.Fatalf("held = %+v, %v", held, err)
 	}
 	// Newest first: the last of sam's two good ones is the one clicked.
-	n, err := e.svc.AllowHeld(ctx, held[3].ID, 2)
-	if err != nil || n != 2 {
-		t.Fatalf("allow = %d, %v", n, err)
+	a, err := e.svc.AllowHeld(ctx, held[3].ID, 2)
+	if err != nil || a.Documents != 2 || len(a.Released) != 2 || a.Unverified != 2 {
+		t.Fatalf("allow = %+v, %v", a, err)
 	}
 	if e.n(`SELECT count(*) FROM documents WHERE filename IN ('ga.pdf', 'gb.pdf')`) != 2 || e.n(`SELECT count(*) FROM documents`) != 2 ||
 		e.n(`SELECT count(*) FROM held_mail`) != 3 {

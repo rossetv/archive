@@ -1,7 +1,7 @@
 // What can be done to the open document.
 import { sendStepup, confirmStepUp } from '../stepup.js';
 import { load } from '../document.js';
-import { st, url, fail, save } from './state.js';
+import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
   const mine = st;
@@ -16,16 +16,16 @@ export async function moveToTrash() {
   const mine = st;
   const { api, navigate, toast, refreshMe, can: allowed } = mine.ctx;
   const id = mine.id;
+  const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   try {
     await api.post(url('/trash'));
-  } catch (e) { return fail(e); }
+  } catch (e) { return problem(e); }
   if (st === mine) {
     // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
     mine.drafts = {};
     navigate('#/library');
   }
   refreshMe();
-  const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   toast('Moved to Trash. Deleted for good in 30 days.', {
     undo: allowed('restore')
       ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`)

@@ -41,7 +41,7 @@ async function walk(by) {
       const more = await st.ctx.api.get(`/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
       list = { ...list, ids: list.ids.concat(more.documents.map((d) => d.id)), cursor: more.next_cursor || '' };
       setList(list);
-    } catch (e) { return fail(e); }
+    } catch (e) { return st === mine && fail(e); }
     if (st !== mine) return;
   }
   if (list.ids[to] !== undefined) st.ctx.navigate(`#/doc/${list.ids[to]}${st.q ? '?q=' + encodeURIComponent(st.q) : ''}`);

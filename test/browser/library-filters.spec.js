@@ -188,7 +188,7 @@ test('dates the wrong way round are said in the filter sheet, which counts nothi
 async function sheetOver(page, query) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/library?' + query);
-  await expect(page.locator('#results .page-head')).toBeVisible();
+  await expect(page.locator('#results > *').first()).toBeVisible();
   await page.locator('.bar button[aria-haspopup="dialog"]').click();
   return page.getByRole('dialog', { name: 'Filters' });
 }

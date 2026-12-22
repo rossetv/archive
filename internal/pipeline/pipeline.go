@@ -285,14 +285,23 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 	return err == nil
 }
 
+// errStale marks a refusal of settings or a key that have since been saved
+// over, so the job runs again with the new ones.
+var errStale = errors.New("the AI settings changed during the call")
+
 // withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result.
-func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() error) error {
+// limiter, and reports the provider's health from the result. cfg and c are
+// what the job began with.
+func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
 	defer p.Limiter.Release()
 	err := call()
+	var e *ai.Error
+	if errors.As(err, &e) && e.Kind != ai.Temporary && p.changed(ctx, cfg, provider, c) {
+		return errStale
+	}
 	if p.Health == nil {
 		return err
 	}
@@ -300,7 +309,6 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
-	var e *ai.Error
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
@@ -310,6 +318,23 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 		p.Health.Set(part, false, e.Message)
 	}
 	return err
+}
+
+// changed reports whether the AI settings, or the provider's key, are no longer
+// the ones c was made from.
+func (p *Pipeline) changed(ctx context.Context, cfg settings.AI, provider string, c *ai.Client) bool {
+	now, err := p.Settings.AI(ctx)
+	if err != nil {
+		return false
+	}
+	if now != cfg {
+		return true
+	}
+	cur, err := p.Client(ctx, provider)
+	if err != nil {
+		return errors.Is(err, ErrNoKey)
+	}
+	return !cur.SameAs(c)
 }
 
 // document is the row a handler works from.

@@ -73,7 +73,7 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	}
 	var vecs [][]float32
 	if len(texts) > 0 {
-		err = p.withLimit(ctx, cfg.Embed.Provider, func() (err error) {
+		err = p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() (err error) {
 			vecs, _, err = c.Embed(ctx, model, texts)
 			return err
 		})

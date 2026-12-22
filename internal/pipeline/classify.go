@@ -74,7 +74,7 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 		return p.needsLook(ctx, d.id, "No text to classify", fixRetry)
 	}
 	var res classify.Result
-	err = p.withLimit(ctx, cfg.Classify.Provider, func() (err error) {
+	err = p.withLimit(ctx, cfg, cfg.Classify.Provider, c, func() (err error) {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
 		return err
 	})

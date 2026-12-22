@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -44,6 +45,7 @@ func hist(t *testing.T, s *Store, doc int64) (fields []string) {
 
 func TestEditRecordsHistoryAndMarksPersonFields(t *testing.T) {
 	s := newStore(t)
+	s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 	ctx := context.Background()
 	resp, err := s.Edit(ctx, alex, 1, api.PatchRequest{
 		Title:   str("  Winter bill "),

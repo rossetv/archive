@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -26,6 +27,7 @@ func TestAPersonsEditSettlesADocumentWaitingOnADate(t *testing.T) {
 		"the date": {Date: str("2026-03-04")},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.Edit(ctx, alex, 9, patch); err != nil {
 			t.Fatal(err)
 		}
@@ -38,6 +40,7 @@ func TestAPersonsEditSettlesADocumentWaitingOnADate(t *testing.T) {
 func TestATitleOnlyEditLeavesADocumentWaitingOnADateOrSender(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
+	s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 	if _, err := s.Edit(ctx, alex, 9, api.PatchRequest{Title: str("Renamed")}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +85,7 @@ func TestUndoingTheEditThatSettledADocumentPutsItBackToNeedsALook(t *testing.T) 
 		"sender": {Sender: &api.SetRef{ID: 10}},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.db.W.Exec("UPDATE documents SET step = ?, doc_date = NULL WHERE id = 9", fix); err != nil {
 			t.Fatal(err)
 		}
@@ -298,6 +302,7 @@ func TestUndoingAnOrdinaryEditOnADocumentFiledReadyWithoutADateOrSenderStaysRead
 		"sender": {Sender: &api.SetRef{ID: 10}},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.db.W.Exec("UPDATE documents SET status = 'ready', step = '', reason = '', doc_date = NULL, sender_id = NULL WHERE id = 9"); err != nil {
 			t.Fatal(err)
 		}

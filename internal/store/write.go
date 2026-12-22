@@ -417,12 +417,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	}
 	if r.Date != nil {
 		v := strings.TrimSpace(*r.Date)
-		if v != "" {
-			if _, err := time.Parse(time.DateOnly, v); err != nil {
-				return false, invalid("bad date")
-			}
-		}
+		// A date already stored is left be, so saving other fields still works.
 		if v != d.date.String {
+			if v != "" && !classify.PlausibleDate(v, time.Unix(e.now, 0)) {
+				return false, invalid("bad date: use a day from 1900 to a year from now")
+			}
 			changed = true
 			var oldJSON, newJSON, arg any
 			if d.date.Valid {

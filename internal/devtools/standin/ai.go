@@ -1,0 +1,200 @@
+//go:build dev
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"hash/fnv"
+	"io"
+	"log"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rossetv/archive/internal/limits"
+)
+
+var refRe = regexp.MustCompile(`REF-(\d{4})`)
+
+type aiState struct {
+	mu      sync.Mutex
+	mode    string
+	delay   time.Duration
+	changed chan struct{} // closed on every change, releasing waiting requests
+}
+
+var fake = &aiState{mode: "ok", changed: make(chan struct{})}
+
+func (s *aiState) set(mode string, delay time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode, s.delay = mode, delay
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *aiState) get() (string, time.Duration, chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mode, s.delay, s.changed
+}
+
+// wait holds a request as the mode says and returns the mode to answer in.
+func (s *aiState) wait(ctx context.Context, slowable bool) (string, bool) {
+	mode, delay, changed := s.get()
+	var after <-chan time.Time
+	switch {
+	case mode == "hang":
+	case slowable && delay > 0:
+		after = time.After(delay)
+	default:
+		return mode, true
+	}
+	select {
+	case <-after:
+		return mode, true
+	case <-changed:
+		mode, _, _ = s.get()
+		return mode, mode != "hang"
+	case <-ctx.Done():
+		return mode, false
+	}
+}
+
+// images collects the base64 page pictures of a request, in order.
+func images(v any, out *[]string) {
+	switch x := v.(type) {
+	case []any:
+		for _, e := range x {
+			images(e, out)
+		}
+	case map[string]any:
+		if u, ok := x["image_url"].(string); ok {
+			_, d, _ := strings.Cut(u, "base64,")
+			*out = append(*out, d)
+			return
+		}
+		if d, ok := x["data"].(string); ok && x["media_type"] == "image/jpeg" {
+			*out = append(*out, d)
+			return
+		}
+		for _, k := range []string{"content", "source"} {
+			images(x[k], out)
+		}
+	}
+}
+
+func fakeAI(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var body struct {
+		Input    json.RawMessage `json:"input"`
+		Messages json.RawMessage `json:"messages"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	anthropic := r.Header.Get("x-api-key") != ""
+	content := body.Input
+	if anthropic {
+		content = body.Messages
+	}
+	mode, ok := fake.wait(r.Context(), r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/messages")
+	if !ok {
+		panic(http.ErrAbortHandler)
+	}
+	key := r.Header.Get("x-api-key") + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if strings.Contains(key, "bad") {
+		mode = "badkey"
+	}
+	log.Printf("fake ai %s %s", mode, r.URL.Path)
+	refuse := func(code int, msg string) {
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
+	}
+	switch mode {
+	case "error500":
+		refuse(500, "stand-in: the provider is broken")
+		return
+	case "error400":
+		refuse(400, "stand-in: this request is refused on purpose")
+		return
+	case "badkey":
+		refuse(401, "stand-in: bad key")
+		return
+	}
+	switch r.URL.Path {
+	case "/v1/models":
+		list := openAIModels
+		if anthropic {
+			list = anthropicModels
+		}
+		data := []map[string]string{}
+		for _, id := range list {
+			m := map[string]string{"id": id[0]}
+			if id[1] != "" {
+				m["display_name"] = id[1]
+			}
+			data = append(data, m)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		return
+	case "/v1/embeddings":
+		var in []string
+		_ = json.Unmarshal(body.Input, &in)
+		data := []map[string]any{}
+		for i := range in {
+			v := make([]float32, limits.EmbedDims)
+			v[i%limits.EmbedDims] = 1
+			data = append(data, map[string]any{"index": i, "embedding": v})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "usage": map[string]int{"prompt_tokens": 1}})
+		return
+	}
+	var parsed any
+	_ = json.Unmarshal(content, &parsed)
+	var pics []string
+	images(parsed, &pics)
+	var answer any
+	if len(pics) > 0 {
+		pages := []map[string]any{}
+		for i, p := range pics {
+			jpg, _ := base64.StdEncoding.DecodeString(p)
+			n, total, page, marked := readMark(jpg)
+			if !marked { // someone's own picture: a made-up paper chosen by its bytes
+				h := fnv.New32()
+				_, _ = h.Write(jpg)
+				n, total, page = 9100+int(h.Sum32()%800), 1, 1
+			}
+			pages = append(pages, map[string]any{"page": i + 1, "text": makePaper(n, max(total, 1)).text(max(page, 1))})
+		}
+		answer = map[string]any{"pages": pages}
+	} else {
+		if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
+			n, _ := strconv.Atoi(string(m[1]))
+			if n >= 100 && n < 9000 && n%19 == 0 {
+				refuse(400, "stand-in: this document is refused on purpose")
+				return
+			}
+			answer = makePaper(n, 1).filing()
+		} else {
+			answer = paper{Title: "Uploaded letter", Sender: "Unknown sender", Kind: "Letter", Tags: []string{}}.filing()
+		}
+	}
+	text, _ := json.Marshal(answer)
+	if anthropic {
+		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": string(text)}}})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+}
+
+var openAIModels = [][2]string{{"gpt-5.5"}, {"gpt-5.5-pro"}, {"gpt-5"}, {"gpt-5-mini"}, {"gpt-4.1"}, {"gpt-4o-mini"}, {"o4-mini"},
+	{"text-embedding-3-small"}, {"text-embedding-3-large"}, {"text-embedding-ada-002"}, {"whisper-1"}, {"dall-e-3"}}
+
+var anthropicModels = [][2]string{{"claude-opus-4-8", "Claude Opus 4.8"}, {"claude-sonnet-5", "Claude Sonnet 5"},
+	{"claude-sonnet-4-6", "Claude Sonnet 4.6"}, {"claude-haiku-4-5-20251001", "Claude Haiku 4.5"}}

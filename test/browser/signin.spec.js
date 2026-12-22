@@ -1,0 +1,32 @@
+const { test, expect } = require('./support/fixtures');
+const { totp } = require('./support/totp');
+
+test.use({ user: null });
+
+test('a signed-out visitor lands on sign-in', async ({ page, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/documents');
+  expectError(401, '/api/facets');
+  expectError(401, '/api/arrivals');
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('the password then the code sign in, and a wrong code is refused', async ({ page, standin, expectError }) => {
+  const { email, password, totp_secret: secret } = standin.info.sam;
+  expectError(401, '/api/me');
+  expectError(401, '/api/login/code');
+  await page.goto('/#/login/password');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  const code = page.getByLabel('Code', { exact: true });
+  await code.fill(totp(secret) === '000000' ? '111111' : '000000');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+
+  await code.fill(totp(secret));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+});

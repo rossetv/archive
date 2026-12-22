@@ -227,3 +227,27 @@ test('the bar keeps its names and sends an action once while it works', async ({
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   expect(sent).toEqual([{ ids: [id], op: 'trash' }]);
 });
+
+test.describe('against the server itself', () => {
+  test.use({ ownStandin: true });
+
+  test('a sender, type or person can be taken off many documents at once, and Undo gives them back', async ({ page, hasTouch }) => {
+    await page.unroute('**/api/bulk');
+    const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
+    const two = (await read()).filter((d) => d.sender && d.type && d.person).slice(0, 2);
+    expect(two).toHaveLength(2);
+    const held = async (kind) => (await read()).filter((d) => two.some((t) => t.id === d.id)).map((d) => d[kind]?.name ?? null);
+    await open(page);
+    await selectFirst(page, hasTouch);
+    for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+    for (const [kind, label] of [['sender', 'Sender'], ['type', 'Type'], ['person', 'Person']]) {
+      const before = await held(kind);
+      await bar(page).getByRole('button', { name: 'Details' }).click();
+      await page.getByRole('menuitem', { name: `${label}…` }).click();
+      await page.getByRole('dialog').getByRole('button', { name: `No ${kind}`, exact: true }).click();
+      await expect.poll(() => held(kind)).toEqual([null, null]);
+      await page.locator('.toast', { hasText: `${label} cleared for 2 documents` }).getByRole('button', { name: 'Undo' }).click();
+      await expect.poll(() => held(kind)).toEqual(before);
+    }
+  });
+});

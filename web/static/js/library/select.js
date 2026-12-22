@@ -310,8 +310,8 @@ function tagMenu(e) {
 }
 
 // A search box over every value of a kind, not only the ones the current view shows.
-// create: offers the typed name as a new value.
-function finder(kind, heading, choose, create) {
+// create: offers the typed name as a new value. none: offers leaving the field empty.
+function finder(kind, heading, choose, create, none) {
   const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: `Find a ${kind}`, 'aria-label': `Find a ${kind}` });
   const results = h('div', { class: 'value-results' }, h('p', { class: 't2' }, 'Loading…'));
   let s;
@@ -330,7 +330,8 @@ function finder(kind, heading, choose, create) {
     }
     if (mine !== latest) return;
     const fresh = create && typed && !values.some((v) => v.name.toLowerCase() === typed.toLowerCase());
-    put(results, values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
+    put(results, none && !typed && hit('close', `No ${kind}`, null, none),
+      values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
     markMore(results);
@@ -346,7 +347,8 @@ function setMenu(e) {
   const n = sendable().length;
   const items = [['type', 'Type'], ['sender', 'Sender'], ['person', 'Person']].map(([kind, label]) => ({ label: label + '…', fn: () => {
     const set = (value, name) => bulk({ op: `set_${kind}`, value }, (c) => `${label} set to “${name}” for ${docs(c)}`);
-    finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name));
+    const clear = () => bulk({ op: `set_${kind}`, value: {} }, (c) => `${label} cleared for ${docs(c)}`);
+    finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
   } }));
   const cols = M.ctx.me().collections || [];
   if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });

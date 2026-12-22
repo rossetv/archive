@@ -8,6 +8,7 @@ const modules = new Map();
 let active = null;
 let token = 0;
 let drawn = 0;
+let drawnHash = null;
 // The history index of the entry on screen, so a refused move can be undone.
 let shown = 0;
 let spinner = null;
@@ -80,17 +81,8 @@ async function go() {
       return;
     }
   }
-  const swap = () => {
-    if (mine !== token) return;
-    shown = entry;
-    show(next);
-  };
-  // A crossfade only when the screen's code is here already, so that it never holds the new page back.
-  if (active && modules.has(next.route) && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const transition = document.startViewTransition(swap);
-    transition.ready.catch(() => {});
-    await transition.updateCallbackDone;
-  } else swap();
+  shown = entry;
+  show(next);
 }
 
 function leaveScreen() {
@@ -103,6 +95,14 @@ function show(next) {
   started.onChange(next);
   const root = started.root(next);
   root.replaceChildren();
+  // A move to another screen fades it in: not the first load, nor the same address drawn again. Taking the
+  // class off and reading a size starts the animation afresh.
+  root.classList.remove('screen-in');
+  if (drawnHash !== null && drawnHash !== next.hash) {
+    void root.offsetWidth;
+    root.classList.add('screen-in');
+  }
+  drawnHash = next.hash;
   fill(next, root);
 }
 

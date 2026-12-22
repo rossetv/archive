@@ -21,6 +21,13 @@ const comesTo = (page, text) => expect.poll(async () => {
   await page.clock.runFor(5000);
   return message(page).allTextContents();
 }, { intervals: [20], timeout: 15_000 }).toContain(text);
+// Whether every message ends above the sheet, once everything has stopped sliding.
+const clearOf = async (page, sheet) => {
+  await sheet.evaluate((el) => Promise.all([el, ...document.querySelectorAll('.toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {}))));
+  const { y } = await sheet.boundingBox();
+  const boxes = await Promise.all((await page.locator('.toast:not(.leaving)').all()).map((t) => t.boundingBox()));
+  return boxes.length > 0 && boxes.every((b) => b.y + b.height <= y);
+};
 
 test('Undo survives other messages, and waits under the pointer and the focus', async ({ page }) => {
   await page.clock.install();
@@ -112,6 +119,30 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
   expect(await warns()).toBe(false);
 });
 
+test('cancelling after a file was refused still names it, and Retry sends it with the rest', async ({ page, expectError }) => {
+  await library(page);
+  const asked = [];
+  let down = true;
+  await uploads(page, (route) => {
+    const name = nameIn(route);
+    asked.push(name);
+    if (!down) return route.fulfill(results({ name, document_id: 1, duplicate: true }));
+    if (name === 'a.pdf') return route.fulfill({ status: 413, json: { error: 'too large for the server' } });
+    return undefined;
+  });
+  expectError(413, '/api/documents');
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect.poll(() => asked.length).toBe(2);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report).toContainText('Too large for the server');
+  down = false;
+  asked.length = 0;
+  await report.getByRole('button', { name: 'Retry 2 files' }).click();
+  await expect(message(page)).toContainText('2 already in the archive');
+  expect(asked).toEqual(['a.pdf', 'b.pdf']);
+});
+
 test('a file deleted after it was picked is named, and the others are still sent', async ({ page }, testInfo) => {
   await library(page);
   const paths = ['a.pdf', 'b.pdf', 'c.pdf'].map((n) => testInfo.outputPath(n));
@@ -146,28 +177,28 @@ test('an upload refused while the server restarts says the archive cannot be rea
   await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('Can’t reach the archive.');
 });
 
-test('cancelling after a file was refused still names it, and Retry sends it with the rest', async ({ page, expectError }) => {
+test('a message never covers an open sheet, and its Undo stays reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await library(page);
-  const asked = [];
-  let down = true;
-  await uploads(page, (route) => {
-    const name = nameIn(route);
-    asked.push(name);
-    if (!down) return route.fulfill(results({ name, document_id: 1, duplicate: true }));
-    if (name === 'a.pdf') return route.fulfill({ status: 413, json: { error: 'too large for the server' } });
-    return undefined;
+  await page.evaluate(async () => {
+    const { sheet } = await window.appModule('sheet.js');
+    const { toast } = await window.appModule('toast.js');
+    const tall = document.createElement('div');
+    tall.style.height = '2000px';
+    sheet(tall, { label: 'Tall' });
+    toast('Moved', { undo: () => { window.undone = true; } });
+    toast('a.pdf added', { action: { label: 'Open', fn: () => {} } });
   });
-  expectError(413, '/api/documents');
-  await pick(page, ['a.pdf', 'b.pdf']);
-  await expect.poll(() => asked.length).toBe(2);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toContainText('Too large for the server');
-  down = false;
-  asked.length = 0;
-  await report.getByRole('button', { name: 'Retry 2 files' }).click();
-  await expect(message(page)).toContainText('2 already in the archive');
-  expect(asked).toEqual(['a.pdf', 'b.pdf']);
+  const panel = page.getByRole('dialog', { name: 'Tall' });
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect.poll(() => clearOf(page, panel)).toBe(true);
+  await undo.click();
+  expect(await page.evaluate(() => window.undone)).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await account(page).click();
+  await expect.poll(() => clearOf(page, page.getByRole('menu'))).toBe(true);
 });
 
 test('files that could not be sent are kept, and only those are retried', async ({ page, expectError }) => {

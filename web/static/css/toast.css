@@ -19,6 +19,27 @@
   .toasts { bottom: calc(var(--safe-bottom) + 150px); }
   .on-doc .toasts { bottom: calc(var(--safe-bottom) + 84px); }
 }
+/* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. */
+html:has(.overlay) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
+html:has(.overlay) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
+@media (width < 700px) {
+  html:has(.menu) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
+  html:has(.menu) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
+  .sheet-layer > .panel, html:has(.toast) .drop.sheetable { max-height: calc(100dvh - max(var(--safe-top) + var(--space-24), var(--toasts-room, 0px))); }
+}
+@media (width >= 700px) {
+  .sheet-layer > .panel { max-height: calc(100dvh - max(var(--space-56), 2 * var(--toasts-room, 0px))); }
+}
+@media (width >= 700px) and (height < 600px) {
+  .sheet-layer { padding-top: max(var(--space-24), var(--toasts-room, 0px)); }
+  .sheet-layer > .panel { max-height: calc(100dvh - max(var(--space-24), var(--toasts-room, 0px)) - var(--space-24)); }
+  /* Side by side, they leave a short screen more of the sheet. */
+  html:has(.overlay) .toasts { flex-flow: row wrap; justify-content: center; align-content: flex-start; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-layer { transition: padding-top var(--duration-standard) var(--easing-out); }
+  .sheet-layer > .panel:not(.dragging), html:has(.toast) .drop.sheetable:not(.dragging) { transition: translate var(--duration-sheet) var(--easing-spring), max-height var(--duration-standard) var(--easing-out); }
+}
 
 /* ---------- Upload report ---------- */
 .upload-report { list-style: none; display: grid; gap: var(--space-12); }

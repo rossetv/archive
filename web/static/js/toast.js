@@ -13,6 +13,8 @@ export function host() {
   stack = h('div', { class: 'toasts' });
   live = h('div', { class: 'vh', role: 'status' });
   document.body.prepend(stack, live);
+  // An open sheet ends below the messages, so it has to know how tall they are.
+  new ResizeObserver(() => document.documentElement.style.setProperty('--toasts-height', `${stack.offsetHeight}px`)).observe(stack);
   addEventListener('keydown', undoKey);
 }
 

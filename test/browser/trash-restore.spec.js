@@ -260,6 +260,85 @@ test('a delete that is never answered is given up, said to be in doubt and not s
   expect(sent).toBe(1);
 });
 
+// Presses the named button and confirms, then asks again from the dialog that says the first try got no answer.
+async function tryTwice(page, button) {
+  await button.click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('may or may not have been deleted');
+  await page.getByRole('button', { name: 'Try again' }).click();
+}
+
+// The first delete gets no answer; the next is told the document is not there, as gone says whether that is so.
+async function loseThenNotFound(page, id, gone) {
+  let sent = 0;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') return sent++ ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.abort();
+    return gone && sent > 1 ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.fallback();
+  });
+}
+
+for (const from of ['the Trash', 'its page']) {
+  test(`a second delete from ${from} says the first one, never answered, went through`, async ({ page, standin, expectError }) => {
+    const [{ id, title }] = await addTrashed(page, standin, 1);
+    await fakePasskey(page);
+    await loseThenNotFound(page, id, true);
+    for (const status of [0, 404, 404]) expectError(status, `/api/documents/${id}`);
+    if (from === 'its page') {
+      await page.goto(`/#/doc/${id}`);
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await tryTwice(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
+    } else {
+      await page.goto('/#/trash');
+      await tryTwice(page, page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }));
+    }
+    await expect(said(page, 'Already deleted: the first try went through.')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+}
+
+test('a second delete of a document restored meanwhile does not claim the first went through', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  await fakePasskey(page);
+  await loseThenNotFound(page, id, false);
+  for (const status of [0, 404]) expectError(status, `/api/documents/${id}`);
+  await page.goto('/#/trash');
+  await tryTwice(page, page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }));
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Not found');
+});
+
+for (const [name, second, check] of [
+  ['went through', { json: { count: 0 } }, (page) => expect(said(page, 'Already deleted: the first try went through.')).toBeVisible()],
+  ['may have, with more there now', { status: 409, json: { error: 'The Trash changed', stale: true } },
+    (page) => expect(page.getByRole('dialog')).toContainText('nothing more was deleted')],
+]) {
+  test(`a second emptying says the first one, never answered, ${name}`, async ({ page, standin, expectError }) => {
+    await addTrashed(page, standin, 1);
+    await fakePasskey(page);
+    let sent = 0;
+    await page.route('**/api/trash/empty', (route) => (sent++ ? route.fulfill(second) : route.abort()));
+    expectError(0, '/api/trash/empty');
+    if (second.status) expectError(second.status, '/api/trash/empty');
+    await page.goto('/#/trash');
+    await tryTwice(page, page.getByRole('button', { name: 'Empty Trash…' }));
+    await check(page);
+  });
+}
+
+for (const status of [502, 503, 504]) {
+  test(`a delete a gateway answers ${status} is said to be in doubt`, async ({ page, standin, expectError }) => {
+    const [{ id, title }] = await addTrashed(page, standin, 1);
+    await fakePasskey(page);
+    await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'DELETE'
+      ? route.fulfill({ status, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : route.fallback()));
+    expectError(status, `/api/documents/${id}`);
+    await page.goto('/#/trash');
+    await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }).click();
+    await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('may or may not have been deleted');
+  });
+}
+
 test('a delete started on a document holds up one asked for in the Trash', async ({ page, standin }) => {
   const [first, second] = await addTrashed(page, standin, 2);
   await fakePasskey(page);

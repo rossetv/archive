@@ -262,3 +262,34 @@ func TestTheOverviewSaysWhenClaudeWasLastUsedAndIsGreenOnlyWhileThatIsRecent(t *
 		t.Errorf("used a month ago: %+v, asked to connect: %v", c, asked)
 	}
 }
+
+func TestClaudeAnswersBehindAGatewayFollowTheContractShapes(t *testing.T) {
+	e := claudeEnv(t)
+	verifier, token := fakeAccess(t)
+	e.h = New(Deps{Auth: e.f.Auth, Settings: e.f.Settings, Verifier: verifier, Static: testShell()}, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	for key, v := range map[string]any{
+		settings.KeyPublicURL: "https://archive.example.com",
+		settings.KeySignIn:    settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web", MCPAudience: "mcp"},
+	} {
+		if err := e.f.Settings.Put(t.Context(), key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A change of mode ends the connections Archive held.
+	if _, err := e.f.DB.W.Exec(`DELETE FROM oauth_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2)`, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, 2, ?, 1, 'type')`, e.f.AlexDoc, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	for golden, path := range map[string]string{"connector_gateway.json": "/api/connector", "my_claude_gateway.json": "/api/me/claude"} {
+		code, body := e.call(e.f.AlexCookie, token("alex@example.com", "web"), "GET", path, "")
+		if code != http.StatusOK {
+			t.Fatalf("%s = %d %s", path, code, body)
+		}
+		sameShape(t, golden, body)
+	}
+}

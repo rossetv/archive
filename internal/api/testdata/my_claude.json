@@ -1,6 +1,5 @@
 {
   "clients": [
     {"id": 1, "user": {"id": 1, "name": "Alex Moreno"}, "since": "2026-03-02T09:30:00Z", "last_used_at": "2026-12-20T20:12:00Z"}
-  ],
-  "connection": {"user": {"id": 1, "name": "Alex Moreno"}, "at": "2026-12-20T20:12:00Z", "since": "2026-03-02T09:30:00Z"}
+  ]
 }

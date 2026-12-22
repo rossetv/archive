@@ -1,0 +1,11 @@
+{
+  "url": "https://archive.example/mcp",
+  "clients": [],
+  "activity": [
+    {"at": "2026-12-21T08:51:00Z", "what": "Uploaded IMG_4471.HEIC", "for": "Sam"}
+  ],
+  "mode": "sso",
+  "recent": [
+    {"user": {"id": 1, "name": "Alex Moreno"}, "at": "2026-12-20T20:12:00Z", "since": "2026-03-02T09:30:00Z"}
+  ]
+}

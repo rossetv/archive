@@ -252,6 +252,8 @@ func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setAuthCookie(w, SessionCookie, "", -1)
+	// Page pictures stay on disk for revalidating; a browser shared with others should not keep them.
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	if id.SessionID != 0 {
 		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": true})
 	}

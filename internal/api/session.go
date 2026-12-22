@@ -59,7 +59,8 @@ type SessionInfo struct {
 
 // SessionsResponse answers GET /api/sessions (any signed-in user; own
 // sessions only). DELETE /api/sessions/{id} ends one (204). POST /api/logout
-// ends the current one (204).
+// ends the current one (204), and POST /api/sessions/revoke-others (no body)
+// every one but the current (204).
 type SessionsResponse struct {
 	Sessions []SessionInfo `json:"sessions"`
 }

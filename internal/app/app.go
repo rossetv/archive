@@ -174,6 +174,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, Now: a.now}
 
+	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
@@ -184,6 +185,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas.Auth = web.AuthArea(authDeps)
 	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy,
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
+		Verifier: verifier,
+		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
 		Reindex: func(ctx context.Context) (bool, int) {
 			r, err := a.Pipeline.ReindexStatus(ctx)
 			if err != nil {
@@ -194,9 +197,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 
 	reg := web.Routes(areas)
 	a.mountPublic(reg)
-	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: cfaccess.NewVerifier(), SecLog: seclogs, Static: staticFS(), Now: a.now}, reg)
+	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now}, reg)
 
-	a.mcpAuth = &mcpVerifier{a: a, cf: cfaccess.NewVerifier(), log: seclogs}
+	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
 		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()

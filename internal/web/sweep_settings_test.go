@@ -43,6 +43,7 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/settings/ai", "GET", "/api/settings/ai"),
 	settingsRow("PUT /api/settings/ai", "PUT", "/api/settings/ai"),
 	settingsRow("POST /api/settings/ai/test", "POST", "/api/settings/ai/test"),
+	settingsRow("POST /api/settings/ai/try", "POST", "/api/settings/ai/try"),
 	settingsRow("GET /api/ai/models", "GET", "/api/ai/models?provider=anthropic"),
 	settingsRow("GET /api/rules", "GET", "/api/rules"),
 	settingsRow("PUT /api/rules", "PUT", "/api/rules"),

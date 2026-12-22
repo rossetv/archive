@@ -164,6 +164,10 @@ func (s *settingsAPI) signOutOthers(r *http.Request) error {
 
 // testSignin checks the saved gateway's shape; it makes no network call.
 func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength != 0 {
+		s.testTypedSignin(w, r)
+		return
+	}
 	out, err := s.signinResponse(r.Context())
 	if err != nil {
 		settingsFail(w, err)
@@ -178,6 +182,11 @@ func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+// testTypedSignin checks values that are not saved yet.
+func (s *settingsAPI) testTypedSignin(w http.ResponseWriter, _ *http.Request) {
+	Error(w, http.StatusNotImplemented, "checking unsaved values is not available yet")
 }
 
 func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {

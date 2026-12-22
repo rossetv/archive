@@ -243,3 +243,7 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 	}
 	JSON(w, http.StatusOK, out)
 }
+
+func (s *settingsAPI) tryAI(w http.ResponseWriter, _ *http.Request) {
+	Error(w, http.StatusNotImplemented, "trying a model is not available yet")
+}

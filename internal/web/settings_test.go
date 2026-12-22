@@ -206,15 +206,15 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	}{
 		{"signin_settings.json", "/api/settings/signin", nil},
 		{"users.json", "/api/users", []string{".users[].last_seen_at"}},
-		{"groups.json", "/api/groups", nil},
+		{"groups.json", "/api/groups", []string{".collections", ".collections[].id", ".collections[].name"}},
 		{"ai_settings.json", "/api/settings/ai", nil},
-		{"rules.json", "/api/rules", nil},
+		{"rules.json", "/api/rules", []string{".builtin[].detail"}},
 		{"collections.json", "/api/collections", nil},
-		{"collection_rules.json", "/api/collection-rules", nil},
+		{"collection_rules.json", "/api/collection-rules", []string{".rules[].user_removed"}},
 		{"mail_settings.json", "/api/settings/mail", []string{".status.checked_at"}},
 		{"connector.json", "/api/connector", nil},
 		{"security_log.json", "/api/security-log", nil},
-		{"health.json", "/api/health", nil},
+		{"health.json", "/api/health", []string{".todo", ".todo[].key", ".todo[].text", ".todo[].link"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -223,9 +223,18 @@ func (s *settingsAPI) pollMail(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *settingsAPI) testMail(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength != 0 {
+		s.testTypedMail(w, r)
+		return
+	}
 	res := api.TestResult{OK: true, Message: "Connected to the mailbox."}
 	if err := s.Mail.Test(r.Context()); err != nil {
 		res = api.TestResult{Message: err.Error()}
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+// testTypedMail tries values that are not saved yet.
+func (s *settingsAPI) testTypedMail(w http.ResponseWriter, _ *http.Request) {
+	Error(w, http.StatusNotImplemented, "testing unsaved values is not available yet")
 }

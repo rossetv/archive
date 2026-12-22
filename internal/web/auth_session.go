@@ -34,6 +34,7 @@ func SessionArea(d SessionDeps) Area {
 		r.HandleRecovery("POST", "/api/logout", authz.Perm(0), d.logout)
 		r.HandleRecovery("GET", "/api/sessions", authz.Perm(0), d.sessions)
 		r.HandleRecovery("DELETE", "/api/sessions/{id}", authz.Perm(0), d.endSession)
+		r.HandleRecovery("POST", "/api/sessions/revoke-others", authz.Perm(0), d.revokeOtherSessions)
 	}
 }
 
@@ -216,6 +217,10 @@ func (d *SessionDeps) endSession(w http.ResponseWriter, r *http.Request) {
 	}
 	d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": sid == id.SessionID})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *SessionDeps) revokeOtherSessions(w http.ResponseWriter, _ *http.Request) {
+	Error(w, http.StatusNotImplemented, "signing out elsewhere is not available yet")
 }
 
 func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {

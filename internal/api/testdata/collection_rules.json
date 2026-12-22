@@ -1,5 +1,5 @@
 {"rules": [
   {"kind": "recipient", "value": "jo@archive.example", "collection": {"id": 4, "name": "Jo"}},
-  {"kind": "uploader", "user": {"id": 6, "name": "Jo Keane"}, "collection": {"id": 1, "name": "Household"}},
+  {"kind": "uploader", "user": {"id": 6, "name": "Jo Keane"}, "user_removed": true, "collection": {"id": 1, "name": "Household"}},
   {"kind": "ai", "value": "Payslips and tax papers for Alex are private to Alex.", "collection": {"id": 2, "name": "Alex private"}}
 ]}

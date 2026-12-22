@@ -11,8 +11,9 @@ type Gateway struct {
 
 // SigninSettings is the body of GET and PUT /api/settings/signin (the PUT
 // response is the saved value). Mode is "own" or "sso". Changing the mode
-// signs everyone else out. POST /api/settings/signin/test (no body)
-// checks the gateway and answers TestResult. PublicURL is the address people
+// signs everyone else out. POST /api/settings/signin/test checks the
+// saved gateway (no body), or the values in a SigninSettings body before they
+// are saved, and answers TestResult. PublicURL is the address people
 // reach Archive at (an origin such as https://archive.example.com); passkeys
 // and the Claude connector need it. On PUT, leaving it out keeps the saved one.
 type SigninSettings struct {
@@ -42,6 +43,9 @@ type Group struct {
 // DELETE /api/groups/{id} answers 204.
 type GroupsResponse struct {
 	Groups []Group `json:"groups"`
+	// Collections are those the caller may give a group, for people who
+	// cannot read the collection list.
+	Collections []Ref `json:"collections,omitempty"`
 }
 
 // GroupRequest is the body of POST and PATCH /api/groups.
@@ -138,6 +142,17 @@ type Model struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Purposes []string `json:"purposes"`
+	// Recommended marks the models to suggest first.
+	Recommended bool `json:"recommended,omitempty"`
+}
+
+// AITryRequest is the body of POST /api/settings/ai/try, which sends one small
+// request with the saved key and answers TestResult. Step is "read",
+// "classify" or "embed".
+type AITryRequest struct {
+	Step     string `json:"step"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
 }
 
 // ModelsResponse answers GET /api/ai/models?provider.
@@ -148,8 +163,11 @@ type ModelsResponse struct {
 
 // BuiltinRule is a built-in classification rule.
 type BuiltinRule struct {
-	ID      string `json:"id"`
-	Text    string `json:"text"`
+	ID string `json:"id"`
+	// Text is the rule's short title.
+	Text string `json:"text"`
+	// Detail is what the rule tells the AI to do.
+	Detail  string `json:"detail,omitempty"`
 	Enabled bool   `json:"enabled"`
 }
 
@@ -211,6 +229,8 @@ type CollectionRule struct {
 	Value      string `json:"value,omitempty"`
 	User       *Ref   `json:"user,omitempty"`
 	Collection Ref    `json:"collection"`
+	// UserRemoved means User can no longer be chosen in a saved rule.
+	UserRemoved bool `json:"user_removed,omitempty"`
 }
 
 // CollectionRulesResponse answers GET /api/collection-rules and
@@ -288,8 +308,9 @@ type AllowedSenderInput struct {
 }
 
 // MailSettingsRequest is the body of PUT /api/settings/mail. The sender list
-// replaces the saved one. POST /api/settings/mail/test (no body) answers
-// TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
+// replaces the saved one. POST /api/settings/mail/test tries the saved
+// mailbox (no body), or the values in a MailSettingsRequest body before they
+// are saved, and answers TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
 // mailbox now and answers 204 without waiting for it.
 type MailSettingsRequest struct {
 	Server                     string               `json:"server"`
@@ -431,4 +452,13 @@ type MaintenanceResponse struct {
 // each part for the settings overview.
 type HealthResponse struct {
 	Parts []HealthPart `json:"parts"`
+	// Todo is what is left to set up, in the order to do it.
+	Todo []Todo `json:"todo,omitempty"`
+}
+
+// Todo is one thing left to set up. Link is the web route that does it.
+type Todo struct {
+	Key  string `json:"key"`
+	Text string `json:"text"`
+	Link string `json:"link"`
 }

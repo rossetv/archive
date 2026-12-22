@@ -12,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
@@ -38,8 +39,8 @@ type ClaudeClients interface {
 	RevokeAll(ctx context.Context) error
 }
 
-// SettingsDeps is what the settings routes need. Log, Health, NewAI and
-// Reindex are optional.
+// SettingsDeps is what the settings routes need. Log, Health, Verifier, NewAI
+// and Reindex are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
@@ -54,6 +55,8 @@ type SettingsDeps struct {
 	OAuth  ClaudeClients
 	Log    *seclog.Log
 	Health *health.Registry
+	// Verifier checks Cloudflare Access tokens.
+	Verifier *cfaccess.Verifier
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
 	// Reindex reports the meaning-search rebuild; nil means idle.
@@ -91,6 +94,7 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("GET", "/api/settings/ai", ms, s.getAI)
 		r.Handle("PUT", "/api/settings/ai", ms, s.putAI)
 		r.Handle("POST", "/api/settings/ai/test", ms, s.testAI)
+		r.Handle("POST", "/api/settings/ai/try", ms, s.tryAI)
 		r.Handle("GET", "/api/ai/models", ms, s.models)
 
 		r.Handle("GET", "/api/rules", ms, s.getRules)

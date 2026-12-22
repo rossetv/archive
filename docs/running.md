@@ -40,7 +40,7 @@ The same can be given as `--data`, `--addr` and `--key`. Everything else is in t
 | `archive.db` | the database (plus `-wal` and `-shm` files while running) |
 | `archive.key` | the key for stored secrets, unless `ARCHIVE_KEY` moves it |
 | `backup/` | nightly database snapshots |
-| `orphans/` | files no document refers to, moved here as `orphans/<ab>/<sha>`, deleted after 30 days |
+| `orphans/` | a deleted document's file, moved here as `orphans/<ab>/<sha>` and deleted after 30 days |
 | `files/` | the documents |
 | `cache/` | rebuilt when needed |
 

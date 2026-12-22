@@ -127,15 +127,15 @@ test('cancelling after a file was refused still names it, and Retry sends it wit
     const name = nameIn(route);
     asked.push(name);
     if (!down) return route.fulfill(results({ name, document_id: 1, duplicate: true }));
-    if (name === 'a.pdf') return route.fulfill({ status: 413, json: { error: 'too large for the server' } });
+    if (name === 'a.pdf') return route.fulfill({ status: 400, json: { error: 'that file is damaged' } });
     return undefined;
   });
-  expectError(413, '/api/documents');
+  expectError(400, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect.poll(() => asked.length).toBe(2);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toContainText('Too large for the server');
+  await expect(report).toContainText('That file is damaged');
   down = false;
   asked.length = 0;
   await report.getByRole('button', { name: 'Retry 2 files' }).click();
@@ -417,14 +417,23 @@ test('a file over the limit is named with its size and the limit before anything
   await expect(page.getByRole('dialog', { name: 'Upload results' }).getByRole('listitem').filter({ hasText: 'big.pdf' })).toContainText('120.0 MB');
 });
 
-test('a size refused by something in front of Archive is said in words, and the file is kept', async ({ page, expectError }) => {
+test('a file too large for something in front of Archive is called so, and only the others are offered again', async ({ page, expectError }) => {
   await library(page);
-  await uploads(page, (route) => route.fulfill({ status: 413, contentType: 'text/html', body: '<h1>413 Payload Too Large</h1>' }));
+  await uploads(page, (route) => (nameIn(route) === 'a.pdf'
+    ? route.fulfill({ status: 413, contentType: 'text/html', body: '<h1>413 Payload Too Large</h1>' })
+    : route.fulfill({ status: 400, json: { error: 'that file is damaged' } })));
   expectError(413, '/api/documents');
-  await pick(page, ['a.pdf']);
+  expectError(400, '/api/documents');
+  await pick(page, ['a.pdf', 'b.pdf']);
   const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toContainText('Something in front of Archive refused a file of this size');
-  await expect(report.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(report.getByRole('listitem').filter({ hasText: 'a.pdf' })).toContainText('Too large');
+  await expect(report.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'POST') sent.push(r.postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1]); });
+  expectError(400, '/api/documents');
+  await report.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('damaged');
+  expect(sent).toEqual(['b.pdf']);
 });
 
 test('a document moved to Trash while watched is no longer called still being read', async ({ page }) => {

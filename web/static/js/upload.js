@@ -213,7 +213,9 @@ async function send(rows, signal, message) {
     } catch (e) {
       if (e.name === 'AbortError') return;
       const gone = !e.status && !await readable(row.file);
-      Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+      // The same file would be refused again, so it is not offered.
+      if (e.status === 413) row.reason = `Too large (${size(row.file)}). ${sentence(e.message)}`;
+      else Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
       if (!gone && stopsAll(e)) {
         for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
         return;

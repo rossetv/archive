@@ -429,7 +429,8 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 			}
 			oldJSON, newJSON = tagsJSON(before), "["+strings.Join(after, ",")+"]"
 		} else {
-			oldJSON = ref{from, fromName}.json()
+			// by_list tells filing again that no person chose this document's value.
+			oldJSON = strings.TrimSuffix(ref{from, fromName}.json(), "}") + `,"by_list":true}`
 			if into != 0 {
 				newJSON = ref{into, intoName}.json()
 			}

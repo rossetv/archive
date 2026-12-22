@@ -225,8 +225,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				continue
 			}
 			var edited bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL
-				AND (user_id IS NOT NULL OR via_claude = 1))`, d.id, f.field).Scan(&edited); err != nil {
+			// Removing or merging a sender writes an entry too: marked, or in older
+			// ones naming a sender the list no longer holds.
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field = ?2 AND undone_at IS NULL
+				AND (user_id IS NOT NULL OR via_claude = 1)
+				AND (?2 <> 'sender' OR old IS NULL OR json_extract(old, '$.by_list') IS NULL AND EXISTS (SELECT 1 FROM senders
+					WHERE id = json_extract(old, '$.id') AND name = json_extract(old, '$.name'))))`, d.id, f.field).Scan(&edited); err != nil {
 				return err
 			}
 			if edited {

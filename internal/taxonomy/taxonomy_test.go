@@ -154,7 +154,7 @@ func TestMergeMovesLinksAndWritesHistoryWithIDsAndNames(t *testing.T) {
 	if err := d.R.QueryRow(`SELECT old, new FROM history WHERE document_id = 3 AND field = 'sender'`).Scan(&old, &nw); err != nil {
 		t.Fatal(err)
 	}
-	if old != `{"id":1,"name":"Acme"}` || nw != `{"id":2,"name":"Zed"}` {
+	if old != `{"id":1,"name":"Acme","by_list":true}` || nw != `{"id":2,"name":"Zed"}` {
 		t.Fatalf("history %s -> %s", old, nw)
 	}
 	if !reflect.DeepEqual(reindexed, []int64{1, 2, 3}) {

@@ -26,7 +26,7 @@ function sessionRows(ctx, list, redraw) {
 }
 
 // The person's own Claude connections, and how to make one. Draws nothing where Claude cannot be connected.
-function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
+function claudeSection(ctx, box, { mode, clients, set_up: setUp, url, connection }) {
   let list = clients;
   const row = (x) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
@@ -46,7 +46,16 @@ function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
   const draw = () => {
     let rows = list.map(row);
     if (mode === 'sso') {
-      rows = setUp ? [h('div', { class: 'rule' }, h('div', { class: 'body t2' }, 'Your gateway signs Claude in, so there is no connection here to end. To stop Claude, remove Archive from Claude’s connectors.'))] : [];
+      const note = (text) => h('div', { class: 'rule' }, h('div', { class: 'body t2' }, text));
+      rows = [];
+      if (connection) {
+        rows = [h('div', { class: 'rule' },
+          h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
+          h('div', { class: 'body' }, `Connected since ${date(connection.since)}`, h('div', { class: 's' }, `Last used ${midSentence(connection.at)}`))),
+        note('Archive can’t end this connection: remove Archive from Claude’s connectors, and end your session at your gateway.')];
+      } else if (setUp) {
+        rows = [note('Claude has not connected yet.')];
+      }
     }
     box.replaceChildren(...(rows.length ? [sgroup('Claude', '', rows)] : []), ...steps);
   };

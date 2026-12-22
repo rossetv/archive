@@ -464,7 +464,7 @@ type ConnectorResponse struct {
 	URL      string              `json:"url"`
 	Clients  []ConnectorClient   `json:"clients"`
 	Activity []ConnectorActivity `json:"activity"`
-	// Mode is "sso" when a gateway signs Claude in; Recent then lists who used it in the last 30 days.
+	// Mode is "sso" when a gateway signs Claude in; Recent then lists everyone it has signed Claude in for.
 	Mode   string            `json:"mode,omitempty"`
 	Recent []ConnectorRecent `json:"recent,omitempty"`
 }
@@ -479,12 +479,16 @@ type MyClaudeResponse struct {
 	// given, empty until a public address is saved, as in ConnectorResponse.
 	SetUp bool   `json:"set_up,omitempty"`
 	URL   string `json:"url,omitempty"`
+	// Connection is the caller's own behind a gateway, absent until Claude has come.
+	Connection *ConnectorRecent `json:"connection,omitempty"`
 }
 
-// ConnectorRecent is a person Claude recently acted for.
+// ConnectorRecent is a person Claude has connected for: At is when it last
+// came for them, Since when it first did.
 type ConnectorRecent struct {
-	User Ref    `json:"user"`
-	At   string `json:"at"`
+	User  Ref    `json:"user"`
+	At    string `json:"at"`
+	Since string `json:"since,omitempty"`
 }
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
@@ -555,7 +559,7 @@ type HealthResponse struct {
 	Todo []Todo `json:"todo,omitempty"`
 }
 
-// Todo is one thing left to set up. Link is the web route that does it.
+// Todo is one thing left to set up or see to. Link is the web route that does it, or a guide's address.
 type Todo struct {
 	Key  string `json:"key"`
 	Text string `json:"text"`

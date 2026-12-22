@@ -54,6 +54,11 @@ func New(d *db.DB) *Log { return &Log{db: d, now: time.Now} }
 
 // Write appends an entry. detail must not hold secrets.
 func (l *Log) Write(ctx context.Context, kind string, userID *int64, ip string, detail map[string]any) error {
+	return l.db.Write(ctx, func(tx *sql.Tx) error { return l.WriteTx(ctx, tx, kind, userID, ip, detail) })
+}
+
+// WriteTx is Write within a transaction, for an entry that must not be lost apart from what it tells of.
+func (l *Log) WriteTx(ctx context.Context, tx *sql.Tx, kind string, userID *int64, ip string, detail map[string]any) error {
 	if detail == nil {
 		detail = map[string]any{}
 	}
@@ -61,11 +66,9 @@ func (l *Log) Write(ctx context.Context, kind string, userID *int64, ip string, 
 	if err != nil {
 		return err
 	}
-	return l.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO security_log (at, user_id, kind, detail, ip) VALUES (?, ?, ?, ?, ?)`,
-			l.now().Unix(), userID, kind, string(b), ip)
-		return err
-	})
+	_, err = tx.ExecContext(ctx, `INSERT INTO security_log (at, user_id, kind, detail, ip) VALUES (?, ?, ?, ?, ?)`,
+		l.now().Unix(), userID, kind, string(b), ip)
+	return err
 }
 
 // WriteMerged is Write for noisy events: when an entry of the same kind, user,

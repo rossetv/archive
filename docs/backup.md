@@ -26,16 +26,37 @@ docker start archive
 
 The `-wal` and `-shm` files belong to the database you replaced. Left in place, SQLite could apply them to the restored copy, so delete them.
 
-Documents added after the snapshot are missing from the database. Their files are now unreferenced, and the nightly clean-up moves unreferenced files to `orphans/<ab>/<sha>` in the data folder and deletes them after 30 days. The database no longer knows them, so moving a file back does not bring the document back: upload it again from `orphans/<ab>/<sha>` before then. The log lists each file moved, with its sha and new path.
+Documents added after the snapshot are missing from the database. Their files stay where they were, in `files/files/<ab>/<sha>` in the data folder.
 
-The Archive image has no shell, so reach the data folder from another container. With a named volume:
+## Files no document knows
+
+The nightly clean-up removes only files whose document or held email was deleted. Any other stored file is left where it is: Settings says how many there are, and `unknown-files.txt` in the data folder lists them. Until there are none, the snapshots from before are kept beside the newest three.
+
+**Look first.** Many of them usually means the wrong database: restore the right one as above, and at the next clean-up the files it needs go back by themselves.
+
+The Archive image has no shell, so reach the data folder from another container. Replace `archive-data` with your volume's name (`docker volume ls`), or with the folder of a bind mount.
 
 ```sh
-docker run --rm -v archive-data:/data alpine ls /data/orphans
-docker run --rm -v archive-data:/data -v "$PWD":/out alpine cp /data/orphans/<ab>/<sha> /out/recovered
+docker run --rm -v archive-data:/data alpine cat /data/unknown-files.txt
 ```
 
-The file has no extension: name the copy with the right one for the file type (`recovered.pdf`, `recovered.jpg`) so it opens and uploads cleanly. Replace `archive-data` with your volume's name (`docker volume ls`). The same two commands with `-v` pointing at a folder work for a bind mount.
+If you want them (documents added after the snapshot you restored), copy them out and upload them again:
+
+```sh
+docker run --rm -v archive-data:/data -v "$PWD/recovered":/out -w /data alpine sh -c 'while read -r f; do cp "$f" /out/; done < unknown-files.txt'
+```
+
+The files have no extension: give each the right one for its type (`.pdf`, `.jpg`) so it opens and uploads cleanly.
+
+If they are what was deleted, remove them. This cannot be undone, so upload what you want first. After a restore or a change of database, wait for the next clean-up, so the list is current. The note in Settings stays until that clean-up, up to a day after you act.
+
+```sh
+docker run --rm -v archive-data:/data -w /data alpine sh -c 'while read -r f; do [ "$f" -nt unknown-files.txt ] || rm -f "$f"; done < unknown-files.txt'
+```
+
+If you start Archive with no `archive.db` (or an empty one) in a data folder that still holds document files or snapshots, it stops and says so, and makes no empty archive: restore a snapshot with the commands above.
+
+A deleted document's file is moved to `orphans/<ab>/<sha>` and deleted there after 30 days.
 
 ## If the key file is lost
 

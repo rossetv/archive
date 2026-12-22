@@ -105,6 +105,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return nil, err
 	}
+	// Before anything is made there.
+	if err := checkNothingLeftBehind(cfg.Data); err != nil {
+		return nil, err
+	}
 	keyFile := cfg.KeyFile
 	if keyFile == "" {
 		keyFile = filepath.Join(cfg.Data, "archive.key")
@@ -305,8 +309,10 @@ type mcpVerifier struct {
 	cf  *cfaccess.Verifier
 	log *seclog.Log
 
+	writes  sync.WaitGroup // records of Claude's use still being written
+	writing sync.Map       // the user ids they are for
+
 	mu      sync.Mutex
-	seen    map[string]string    // email to the day it was last logged as a connection
 	refused map[string]time.Time // last time a refused email was logged
 }
 
@@ -316,6 +322,7 @@ type mcpAddrKey struct{}
 const (
 	maxSeenTokens   = 1000
 	refusedLogEvery = time.Hour
+	claudeUsedEvery = 5 * time.Minute
 )
 
 func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal, error) {
@@ -344,13 +351,7 @@ func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal
 		return authz.Principal{}, oauth.ErrInvalidToken
 	}
 	if err == nil {
-		// Connecting Claude is a visit too; at most hourly, so that its calls do not each write.
-		if now := v.a.now(); now.Sub(time.Unix(u.LastSeenAt, 0)) >= time.Hour {
-			if err := v.a.Auth.Seen(ctx, u.ID, now); err != nil {
-				slog.Error("app: note last seen", "err", err)
-			}
-		}
-		v.logConnected(ctx, claims.Email, u.ID)
+		v.noteUse(ctx, u.ID, u.LastSeenAt)
 	}
 	return p, err
 }
@@ -360,26 +361,57 @@ func (v *mcpVerifier) addr(ctx context.Context) string {
 	return ip
 }
 
-// logConnected records a person's first Claude connection each day (Access
-// issues a new token often, so a token is not the key).
-func (v *mcpVerifier) logConnected(ctx context.Context, email string, userID int64) {
-	if v.log == nil {
+// noteUse records that Claude came through the gateway for a person. It runs on
+// its own, so that a busy or failing database never delays or fails the request;
+// one at a time for each person, so that a busy one does not pile them up.
+func (v *mcpVerifier) noteUse(ctx context.Context, userID, lastSeen int64) {
+	if _, busy := v.writing.LoadOrStore(userID, true); busy {
 		return
 	}
-	email = strings.ToLower(email)
-	day := v.a.now().UTC().Format("2006-01-02")
-	v.mu.Lock()
-	seen := v.seen[email] == day
-	if !seen {
-		if v.seen == nil || len(v.seen) >= maxSeenTokens {
-			v.seen = map[string]string{}
+	now, ip := v.a.now(), v.addr(ctx)
+	ctx = context.WithoutCancel(ctx)
+	v.writes.Add(1)
+	go func() {
+		defer v.writes.Done()
+		defer v.writing.Delete(userID)
+		// Connecting Claude is a visit too; at most hourly.
+		if now.Sub(time.Unix(lastSeen, 0)) >= time.Hour {
+			if err := v.a.Auth.Seen(ctx, userID, now); err != nil {
+				slog.Error("app: note last seen", "err", err)
+			}
 		}
-		v.seen[email] = day
+		if err := v.recordUse(ctx, userID, ip, now); err != nil {
+			slog.Error("app: note Claude's use", "err", err)
+		}
+	}()
+}
+
+// recordUse notes a use, at most every claudeUsedEvery, and logs the person's first.
+func (v *mcpVerifier) recordUse(ctx context.Context, userID int64, ip string, now time.Time) error {
+	var last int64
+	err := v.a.DB.R.QueryRowContext(ctx, `SELECT last_used FROM claude_use WHERE user_id = ?`, userID).Scan(&last)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return err
+	case now.Sub(time.Unix(last, 0)) < claudeUsedEvery:
+		return nil
 	}
-	v.mu.Unlock()
-	if !seen {
-		_ = v.log.Write(ctx, seclog.ClaudeConnected, &userID, v.addr(ctx), map[string]any{"via": "cloudflare"})
-	}
+	return v.a.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO claude_use (user_id, since, last_used) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, userID, now.Unix(), now.Unix())
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		switch {
+		case err != nil:
+			return err
+		case n == 1:
+			return v.log.WriteTx(ctx, tx, seclog.ClaudeConnected, &userID, ip, map[string]any{"via": "cloudflare"})
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE claude_use SET last_used = ? WHERE user_id = ?`, now.Unix(), userID)
+		return err
+	})
 }
 
 // logRefused records a signed-in Access identity that Archive has no user for
@@ -513,6 +545,7 @@ func (a *App) reindexStale(ctx context.Context) {
 
 // Close stops pdfium and closes the database. Stop Run first.
 func (a *App) Close() error {
+	a.mcpAuth.writes.Wait()
 	return errors.Join(a.PDF.Close(), a.DB.Close())
 }
 

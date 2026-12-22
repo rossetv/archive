@@ -9,6 +9,10 @@ In Claude, open Customize, then Connectors, choose **+ Add**, then **Add custom 
 - Archive's own sign-in: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Claude connector › "Claude Code on this computer". Approve the consent screen.
 - Single sign-on through a gateway: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
 
+## Who is connected, and disconnecting
+
+Settings, Claude connector names who has connected, since when and when Claude last came for them; Your account shows your own. With Archive's own sign-in, Disconnect ends a connection at once. Behind a gateway Archive cannot end one: remove Archive from Claude's connectors, and end the session at the gateway. Archive is not told, so the person stays listed with the date Claude last used it, until the sign-in mode changes or they are disabled or removed.
+
 ## Uploading from Claude
 
 When you attach a file and ask Claude to add it, Claude asks Archive for a one-time upload link and sends the file from its code sandbox to `https://archive.example.com/drop/<token>`. The document is filed as you. The link works once, for one file, for about 15 minutes. Filing carries on after the upload, so the title and status can still change for a little while.

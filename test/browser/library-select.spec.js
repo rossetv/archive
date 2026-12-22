@@ -147,6 +147,18 @@ test('Enter in the search box opens the best match', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`#/doc/${best.documents[0].id}\\b`));
 });
 
+test('Enter in the search box asks for its results once', async ({ page, isMobile }) => {
+  await open(page);
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('/api/documents?') && r.url().includes('q=')) asked.push(r.url()); });
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await search.fill('invoice');
+  await search.press('Enter');
+  if (isMobile) await expect(page.locator('#results .match').first()).toBeVisible();
+  else await expect(page).toHaveURL(/#\/doc\//);
+  expect(asked).toHaveLength(1);
+});
+
 test('the bar keeps its names and sends an action once while it works', async ({ page }) => {
   let release;
   const held = new Promise((r) => { release = r; });

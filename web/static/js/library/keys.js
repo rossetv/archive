@@ -3,7 +3,6 @@ import { WIDE, S, T, M, selectionOn } from './state.js';
 import { drawPreview } from './preview.js';
 import { pick, endSelecting } from './select.js';
 import { load } from './data.js';
-import { changed } from './filters.js';
 import { docQuery } from './list.js';
 
 export function onKey(e) {
@@ -63,9 +62,9 @@ async function openTop(q) {
   if (!q) return;
   clearTimeout(M.timers.search);
   const lib = T.lib;
-  if (q !== S.q) { S.q = q; changed(); }
-  await load();
-  if (T.lib !== lib || S.q !== q || T.error || !T.docs.length) return;
+  if (q !== S.q) { S.q = q; T.current = null; }
+  if (!await load()) return;
+  if (T.lib !== lib || S.q !== q || !T.docs.length) return;
   if (selectionOn()) moveTo(T.main.querySelector('.entry'));
   else M.ctx.navigate(`#/doc/${T.docs[0].id}${docQuery(T.docs[0])}`);
 }

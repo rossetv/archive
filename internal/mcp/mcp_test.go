@@ -218,6 +218,7 @@ func sweepRows(f *fixture) map[string]m {
 		"rerun_documents":    {"ids": []int64{a}, "what": "text"},
 		"move_to_trash":      {"id": a},
 		"restore_from_trash": {"id": a},
+		"undo":               {"history_id": 1},
 		"create_value":       {"kind": "sender", "name": alexSender},
 		"rename_value":       {"kind": "sender", "id": f.AlexSender, "name": "x"},
 		"merge_values":       {"kind": "tag", "from_id": f.AlexTag, "into_id": f.AlexTag + 1},

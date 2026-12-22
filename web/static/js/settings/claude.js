@@ -29,7 +29,7 @@ export async function claude(c, ctx) {
     h('div', { class: 'body' }, x.user.name,
       h('div', { class: 's' }, `Connected since ${date(x.since)} · last used ${midSentence(x.at)}`)));
   const people = gateway ? (k.recent || []).map(person) : [];
-  if (people.length) people.push(h('div', { class: 'rule' }, h('div', { class: 'body t2' }, 'Archive can’t end these connections: remove Archive from Claude’s connectors, and end the session at your gateway.')));
+  if (people.length) people.push(h('div', { class: 'rule' }, h('div', { class: 'body t2' }, 'Archive can’t end a connection made through your gateway: remove Archive from Claude’s connectors, and end the session at the gateway.')));
   // Several people can share one connection, which can then be ended for all of them.
   const shared = (people) => {
     const names = new Intl.ListFormat('en-GB').format(people.map((x) => x.user.name));

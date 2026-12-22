@@ -2,6 +2,7 @@ const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 const { totp } = require('./support/totp');
 const { startStandin } = require('./support/standin');
+const { behindAGateway, signOutFromMenu } = require('./support/session');
 
 test.use({ standinFlags: ['-empty'], ownStandin: true, user: null });
 
@@ -170,4 +171,110 @@ test('sign-in leads someone with no way to sign in again back to the unfinished 
   await page.getByRole('button', { name: 'Continue' }).click();
   await confirmCode(page);
   await expect(page.getByText('Step 3 of 5')).toBeVisible();
+});
+
+const securing = (page) => page.getByRole('heading', { name: 'Set up how you sign in' });
+const storedStep = (page) => page.evaluate(() => localStorage.getItem('archive-setup'));
+
+test('someone with no way to sign in is taken to set one up from any page, and can put it off', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(403, '/api/password');
+  await createAdmin(page, standin);
+  await page.goto(`${standin.url}/#/library`);
+  await page.reload();
+  await expect(securing(page)).toBeVisible();
+  // As the server answers once the hour has passed.
+  await page.route('**/api/password', (route) => route.fulfill({ status: 403, json: { error: 'sign in again' } }));
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert')).toContainText('archive recover');
+  await page.getByRole('link', { name: 'Not now' }).click();
+  await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+});
+
+test('the recover command’s link takes someone with no way to sign in to set one up', async ({ page, standin, context, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await context.clearCookies();
+  const { url } = await standin.control('/link', { kind: 'recovery' });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await expect(securing(page)).toBeVisible();
+});
+
+test('a sign-in cut short on the way to set-up still ends where it was asked from', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await page.goto(`${standin.url}/#/login?next=%2F%23%2Ftrash`);
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await confirmCode(page);
+  await expect(page).toHaveURL(/#\/trash$/);
+});
+
+test('leaving the last setup step forgets how far setup got', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('link', { name: 'Open the library' }).click();
+  await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+  expect(await storedStep(page)).toBeFalsy();
+});
+
+test('choosing the gateway in setup makes signing out end its session too', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
+  await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await behindAGateway(page);
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
+  await page.getByRole('radio', { name: /gateway/ }).click();
+  await page.getByLabel('Team domain').fill('house.cloudflareaccess.com');
+  await page.getByLabel('Web app AUD tag').fill('aud-web');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('link', { name: 'Open the library' }).click();
+  await signOutFromMenu(page);
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+});
+
+seeded('an invite offers only the ways to sign in that are on', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.context().clearCookies();
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'own', passkeys: true, password_code: false } }));
+  const { url } = await standin.control('/link', { kind: 'invite', email: 'casey@example.com' });
+  await page.goto(url);
+  await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByLabel('Password', { exact: true })).toBeHidden();
+});
+
+seeded('a new code from a recovery link does not leave someone without a password', async ({ page, standin, context, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  await context.clearCookies();
+  const invite = await standin.control('/link', { kind: 'invite', email: 'casey@example.com' });
+  await page.goto(invite.url);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(page.getByRole('heading', { name: 'Create your passkey' })).toBeVisible();
+  await context.clearCookies();
+  const { url } = await standin.control('/link', { kind: 'passkey', user: 'casey' });
+  await page.goto('about:blank');
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
+  await confirmCode(page);
+  await expect(securing(page)).toBeVisible();
+  // With the code made, the password is all that is left to set.
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
 });

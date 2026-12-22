@@ -55,4 +55,12 @@ const quiet = (page) => page.evaluate(async () => {
   await fetch('/healthz');
 });
 
-module.exports = { account, signIn, endsSession, signOutFromMenu, ask, slowPasskey, touch, quiet };
+module.exports = { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet };
+
+// The server's answer about who is signed in says a gateway does the signing in.
+async function behindAGateway(page) {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), mode: 'sso' } });
+  });
+}

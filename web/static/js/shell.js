@@ -100,14 +100,19 @@ export async function signOut(then = '#/login') {
       return;
     }
   }
+  // The next person to sign in here does not carry on someone else's setup.
+  try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
   const gateway = state.me?.mode === 'sso';
   // Stops uploads, and with them their leave-page question.
   dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();
   // Behind a gateway, ending only our session would sign the person straight back in.
-  if (gateway) location.assign(GATEWAY_SIGN_OUT);
-  else await reloadAt(then);
+  if (gateway) {
+    // Back may bring this page out of the browser's cache, with what it showed.
+    addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+    location.assign(GATEWAY_SIGN_OUT);
+  } else await reloadAt(then);
 }
 
 function accountMenu(e) {

@@ -1,6 +1,6 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, signIn, endsSession, signOutFromMenu, ask } = require('./support/session');
+const { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
@@ -11,13 +11,6 @@ async function halfTyped(page) {
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));
   await page.locator('#probe').fill('half a note');
-}
-
-async function behindAGateway(page) {
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), mode: 'sso' } });
-  });
 }
 
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
@@ -156,6 +149,37 @@ test('signing out behind a gateway ends the gateway’s session too', async ({ p
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
   expect(ended).toBe(true);
+});
+
+test('the page shown before a gateway sign-out is loaded again if Back brings it back', async ({ page }) => {
+  await behindAGateway(page);
+  await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
+  // Answering nothing keeps the page, as a browser's page cache would.
+  let left = false;
+  await page.route('**/cdn-cgi/access/logout', (route) => { left = true; return route.fulfill({ status: 204 }); });
+  await page.goto('/#/library');
+  await signOutFromMenu(page);
+  await expect.poll(() => left).toBe(true);
+  const again = page.waitForEvent('load');
+  await page.evaluate(() => { setTimeout(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); });
+  await again;
+});
+
+test('switching to the gateway in Settings makes signing out end its session too', async ({ page }) => {
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
+  await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/#/settings/signin');
+  await page.getByRole('radio', { name: /gateway/ }).click();
+  await page.getByLabel('Team name').fill('house.cloudflareaccess.com');
+  await page.getByLabel('Audience codes').fill('aud-web');
+  // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
+  await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await behindAGateway(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Change it' }).click();
+  await expect(page.getByText('Saved.').first()).toBeVisible();
+  await signOutFromMenu(page);
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {

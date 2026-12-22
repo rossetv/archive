@@ -27,7 +27,7 @@ function nextParam() {
 }
 
 // Goes where sign-in was asked from: the ?next= page, else the page that was open, else the library.
-async function onward(ctx) {
+export async function onward(ctx) {
   const me = ctx.me();
   // Signed in but with no way back in: finishing that comes before anywhere else.
   if (me?.needs_method && !me.recovery) return ctx.navigate('#/setup');
@@ -49,7 +49,7 @@ async function finish(ctx) {
 }
 
 // Which methods the admin left on; if the call fails, offer both and let the server refuse.
-async function methods() {
+export async function methods() {
   try {
     const { mode, passkeys, password_code: passwordCode, gateway_email: stranger } = await api.get('/api/login/next');
     return { mode, passkeys, passwordCode, stranger };

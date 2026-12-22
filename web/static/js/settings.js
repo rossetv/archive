@@ -395,6 +395,8 @@ async function signin(c, ctx) {
     const body = { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: s.gateway.audiences.filter(Boolean) } };
     if (s.mode !== was && !(await confirmed(ctx))) throw new Error('Not saved.');
     await api.put('/api/settings/signin', body);
+    // Signing out goes by who signs people in now; a refused read leaves what was known.
+    if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
     reload(ctx);
   }, () => reload(ctx));
   const draw = () => {

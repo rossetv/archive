@@ -2,8 +2,9 @@
 // the person enrolling a passkey or an authenticator code.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey } from './api.js';
+import { api, busy, passkey, session } from './api.js';
 import { loadStyles, signOut } from './shell.js';
+import { methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -167,13 +168,11 @@ function enrol(root, reply, { n, done, other, email }) {
   code.focus();
 }
 
+const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask an admin for a recovery link; if you are the only admin, run “archive recover” on the server.';
+
 // For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
 async function secureIt(root, ctx, { n, done }) {
-  let on;
-  try {
-    const next = await api.get('/api/login/next');
-    on = { passkeys: next.passkeys, passwordCode: next.password_code };
-  } catch { /* offer both and let the server refuse */ }
+  const on = await methods();
   const { email } = ctx.me().user;
   const kept = {};
   const draw = () => {
@@ -183,17 +182,21 @@ async function secureIt(root, ctx, { n, done }) {
       withFields: username(email),
       kept,
       on,
+      back: h('a', { class: 'btn ghost', href: '#/library', onclick: () => session.drop('archive-next') }, 'Not now'),
       async onSubmit(method, password) {
         let reply;
         try {
           if (method === 'passkey') reply = { passkey: await api.post('/api/passkeys/begin') };
           else {
             await api.put('/api/password', { password });
+            await ctx.refreshMe();
+            // A code made earlier is enough to go with it.
+            if (!ctx.me()?.needs_method) return await done();
             reply = { totp: await api.post('/api/totp/begin') };
           }
         } catch (e) {
           if (e.status !== 403) throw e;
-          throw new Error('It’s been too long since you opened your link. Ask an admin for a recovery link; the first admin runs the recover command on the server.');
+          throw new Error(TOO_LATE);
         }
         enrol(root, reply, { n, done, other: draw, email });
       },
@@ -233,7 +236,12 @@ async function setup(root, token, ctx) {
       h('div', { class: 'entry-group' }, h('h3', null, 'You’ll choose'), h('p', { class: 't2 cl' }, 'Who you are and how you sign in · how everyone signs in · which AI reads and files documents')),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary end', onclick: admin }, 'Start')))));
 
-  const afterSignIn = async () => { await ctx.refreshMe(); mode(); };
+  const afterSignIn = async () => {
+    await ctx.refreshMe();
+    // Sign-in was asked for by another page, which is still waiting.
+    if (session.get('archive-next')) await onward(ctx);
+    else mode();
+  };
 
   const admin = () => view(() => {
     const field = (key, attrs) => {
@@ -361,6 +369,8 @@ async function setup(root, token, ctx) {
     reached.set('ai');
     try {
       await api.get('/api/settings/ai', { ask: false });
+      // Signing out has to know by now whether a gateway signs people in.
+      await ctx.refreshMe().catch(() => {});
     } catch (e) {
       // Sign-in has just moved to a gateway that this page did not come through.
       if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run the recover command on the server.', []));
@@ -422,6 +432,8 @@ async function setup(root, token, ctx) {
   // What is left to do, each with its link.
   const done = async () => {
     reached.set('done');
+    // A reload comes back to this step; going anywhere from it ends setup.
+    addEventListener('hashchange', () => reached.set(''), { once: true });
     let ready = false;
     try {
       const a = await api.get('/api/settings/ai');
@@ -447,7 +459,7 @@ async function setup(root, token, ctx) {
   }
   const me = ctx.me();
   const isAdmin = me && ctx.can('manage_settings');
-  if (me?.needs_method) return secureIt(root, ctx, isAdmin && reached.get() ? { n: 2, done: afterSignIn } : { done: () => toLibrary(ctx) });
+  if (me?.needs_method) return secureIt(root, ctx, isAdmin && !me.recovery && reached.get() ? { n: 2, done: afterSignIn } : { done: () => goOn(ctx) });
   const step = isAdmin && { mode, ai, done }[reached.get()];
   if (step) return step();
   return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.', me && openLibrary());
@@ -457,7 +469,7 @@ async function setup(root, token, ctx) {
 
 const openLibrary = () => h('a', { class: 'btn primary', href: '#/library' }, 'Open the library');
 
-const toLibrary = async (ctx) => { await ctx.refreshMe(); ctx.navigate('#/library'); };
+const goOn = async (ctx) => { await ctx.refreshMe(); await onward(ctx); };
 
 // A link that is someone else's: signing out stays on its address, which then draws it again.
 function signOutFirst(root, title, text) {
@@ -475,15 +487,18 @@ async function invite(root, token, ctx) {
   }
   const me = ctx.me();
   if (!info.valid) {
-    if (me?.needs_method) return secureIt(root, ctx, { done: () => toLibrary(ctx) });
+    if (me?.needs_method) return secureIt(root, ctx, { done: () => goOn(ctx) });
     return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.', me && openLibrary());
   }
   if (me && me.user.email.toLowerCase() !== (info.email || '').toLowerCase()) {
     return signOutFirst(root, `This invite is for ${info.email}`, `You’re signed in as ${me.user.email}. Sign out first, then open the link again to set up ${info.email}’s sign-in.`);
   }
+  const on = await methods();
+  if (on.mode === 'sso') return notice(root, 'Sign in through your gateway', 'This Archive is reached through a sign-in gateway, so there is nothing to set up here.');
   const first = (info.name || '').split(/\s+/)[0];
-  const done = () => toLibrary(ctx);
+  const done = () => goOn(ctx);
   const form = methodForm({
+    on,
     submitLabel: 'Create passkey',
     back: h('a', { class: 'btn ghost', href: '#/login' }, 'Sign in instead'),
     withFields: info.email && username(info.email),
@@ -518,11 +533,7 @@ async function passkeyLink(root, link, ctx) {
   if (info && info.signed_in_as_other) {
     return signOutFirst(root, `This link is for ${info.name}`, `You’re signed in as someone else. Sign out first, then open the link again to set up ${info.name}’s sign-in.`);
   }
-  let allowed;
-  try {
-    const next = await api.get('/api/login/next');
-    allowed = { passkeys: next.passkeys, passwordCode: next.password_code };
-  } catch { allowed = { passkeys: true, passwordCode: true }; }
+  const allowed = await methods();
   if (!allowed.passkeys && !allowed.passwordCode) allowed.passkeys = true;
   const note = h('div', { class: 'form-note' });
   const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
@@ -532,7 +543,13 @@ async function passkeyLink(root, link, ctx) {
     await api.post('/api/passkey-link/' + encodeURIComponent(link));
     await ctx.refreshMe();
   };
-  const finished = async () => { ctx.toast('Sign-in updated', { kind: 'ok' }); await ctx.refreshMe(); ctx.navigate(ctx.me() && ctx.me().recovery ? '#/settings/account' : '#/library'); };
+  const finished = async () => {
+    await ctx.refreshMe();
+    // A code without a password, or the other way round, is not yet a way in.
+    if (ctx.me()?.needs_method) return ctx.navigate('#/setup');
+    ctx.toast('Sign-in updated', { kind: 'ok' });
+    ctx.navigate(ctx.me()?.recovery ? '#/settings/account' : '#/library');
+  };
   const goPasskey = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Add a passkey');
   goPasskey.addEventListener('click', () => busy(goPasskey, async () => {
     note.replaceChildren();
@@ -559,7 +576,7 @@ async function passkeyLink(root, link, ctx) {
       const reply = await api.post('/api/totp/begin?link=' + encodeURIComponent(link));
       enrol(root, { totp: reply }, { done: finished, email: ctx.me()?.user.email });
     } catch (e) {
-      at.append(alertBox(e.message));
+      at.append(alertBox(e.status === 403 && ctx.me()?.needs_method ? TOO_LATE : e.message));
     }
   };
 
@@ -630,7 +647,9 @@ async function recover(root, token, ctx) {
   await ctx.refreshMe();
   ctx.toast('Signed in with a recovery link. Fix your sign-in below.', { kind: 'ok' });
   // Behind a gateway it is the gateway that needs fixing; otherwise the person's own passkey or code.
-  ctx.navigate(ctx.me()?.mode === 'sso' ? '#/settings/signin' : '#/settings/account');
+  const me = ctx.me();
+  if (me?.mode === 'sso') ctx.navigate('#/settings/signin');
+  else ctx.navigate(me?.needs_method ? '#/setup' : '#/settings/account');
 }
 
 // Over plain http away from localhost the browser drops the sign-in cookies, so a link opened there

@@ -160,6 +160,9 @@ async function boot() {
   }
   await styled;
   frame.entryRoot.replaceChildren();
+  // With no way to sign in again, setting one up comes before the page that was asked for.
+  const who = shell.me();
+  if (who?.needs_method && !who.recovery && !ENTRY.test(location.hash)) history.replaceState(null, '', '#/setup');
   await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable });
 }
 

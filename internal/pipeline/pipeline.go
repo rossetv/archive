@@ -59,6 +59,10 @@ const reasonProviderDown = store.ReasonProviderDown
 
 const reasonNoKey = "Set a model and its key in Settings"
 
+// reasonGaveUp says a job ran out of tries. One the AI had stopped was waiting
+// for the provider all along.
+const reasonGaveUp = "Processing failed after several tries"
+
 // fileAttempts is how many tries a file that cannot be read gets: waiting does
 // not change it, unlike a provider outage.
 const fileAttempts = 3
@@ -112,6 +116,8 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
+	// refusals counts, by provider, the documents refused since a call last worked.
+	refusals map[string]int
 	// hasImage tells whether a page is a scan; a test replaces it to fail.
 	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
 }
@@ -201,14 +207,16 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
 		restored := false
 		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
-			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false, true)
+			var e *ai.Error
+			outage := errors.As(err, &e) && e.Kind == ai.Temporary
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false, outage)
 			return werr
 		})
 		if werr == nil && restored {
 			return
 		}
 	}
-	reason, fix := "Processing failed after several tries", fixRetry
+	reason, fix := reasonGaveUp, fixRetry
 	switch {
 	case errors.Is(err, jobs.ErrInterrupted):
 		reason, fix = "This file stopped Archive while processing; it was set aside", ""
@@ -331,6 +339,7 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
+	refusedInARow := p.count(provider, err)
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
@@ -343,8 +352,28 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 		}
 	case errors.As(err, &e) && (e.Kind != ai.Permanent || e.NoModel):
 		p.Health.SetFailed(part, e.Fault, e.Summary, e.Message)
+	case refusedInARow >= 3:
+		p.Health.SetFailed(part, health.FaultModel, ai.Provider(provider).Name()+" has refused several documents in a row; the model may be the cause, so choose another in the AI settings.", e.Message)
 	}
 	return err
+}
+
+// count keeps the run of documents provider has refused, and says how long it is.
+func (p *Pipeline) count(provider string, err error) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var e *ai.Error
+	switch {
+	case err == nil:
+		delete(p.refusals, provider)
+	case errors.As(err, &e) && e.Kind == ai.Permanent && e.Summary != "" && e.Fault == "":
+		if p.refusals == nil {
+			p.refusals = map[string]int{}
+		}
+		p.refusals[provider]++
+		return p.refusals[provider]
+	}
+	return 0
 }
 
 // changed reports whether the AI settings, or the provider's key, are no longer
@@ -483,10 +512,19 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider 
 			if err != nil {
 				return err
 			}
-			if changed == nil && (d.blocked != stoppedByAI || !stoppedFor(d.stopped, kind, cfg, provider)) {
+			// Proving a key changes nothing that was read or given up on, so a filing
+			// that stopped is all that is done again.
+			if changed == nil && d.hasText {
+				if kind, step, payload, err = stoppedFiling(ctx, tx, d.id, kind, step, payload); err != nil {
+					return err
+				}
+			}
+			unasked := d.blocked == pagesNeverAsked && cfg.OCR.Provider == string(provider)
+			if changed == nil && !unasked && (d.blocked != stoppedByAI || !stoppedFor(d.stopped, kind, cfg, provider)) {
 				continue
 			}
-			if !changed.restarts(kind, d.blocked == pagesLeftByAI || d.accepted, d.hasText, d.classified) {
+			leftPages := d.blocked == pagesLeftByAI || d.blocked == pagesNeverAsked
+			if !changed.restarts(kind, leftPages || d.accepted, d.hasText, d.classified) {
 				continue
 			}
 			// Reading it replaces the acceptance, which must not be undone after.
@@ -504,7 +542,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider 
 				// A payload here asks for a forced read that was left unfinished.
 				forced := payload != nil
 				pl := extractPayload{ForceOCR: forced, KeepBlank: true}
-				if d.accepted || d.blocked == pagesLeftByAI && !forced {
+				if d.accepted || leftPages && !forced {
 					if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
 						return err
 					}
@@ -532,12 +570,29 @@ func stoppedFor(reason, kind string, cfg settings.AI, provider ai.Provider) bool
 			return true
 		}
 	}
-	if reason != reasonProviderDown && reason != reasonNoKey {
+	if reason != reasonProviderDown && reason != reasonNoKey && reason != reasonGaveUp {
 		return false
 	}
 	// These name no provider: it is the one set for the step the document is at.
 	at := map[string][]settings.AIChoice{KindExtract: {cfg.OCR, cfg.Classify}, KindOCR: {cfg.OCR}, KindClassify: {cfg.Classify}, KindEmbed: {cfg.Embed}}
 	return slices.ContainsFunc(at[kind], func(c settings.AIChoice) bool { return c.Provider == string(provider) })
+}
+
+// stoppedFiling gives the plan for the document's newest job when that filed or
+// embedded it, and the one given otherwise.
+func stoppedFiling(ctx context.Context, tx *sql.Tx, id int64, kind, step string, payload any) (string, string, any, error) {
+	var last, had string
+	err := tx.QueryRowContext(ctx, `SELECT kind, payload FROM jobs WHERE document_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&last, &had)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return "", "", nil, err
+	case last == KindClassify:
+		return last, stepClassifying, json.RawMessage(had), nil
+	case last == KindEmbed:
+		return last, stepFiling, nil, nil
+	}
+	return kind, step, payload, nil
 }
 
 // requeue replaces the document's queued jobs with a new chain starting at kind.

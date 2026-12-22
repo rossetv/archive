@@ -10,11 +10,14 @@ import (
 	"github.com/rossetv/archive/internal/settings"
 )
 
-// aiBlocked values: a document the AI stopped, and one filed with pages left
-// because the reading model was given up on. Saving the AI settings restarts both.
+// aiBlocked values: a document the AI stopped, one filed with pages left because
+// the reading model was given up on, and one whose pages left were not asked for,
+// the key, account or connection failing first. Saving the AI settings restarts
+// all of them.
 const (
-	stoppedByAI   = 1
-	pagesLeftByAI = 2
+	stoppedByAI     = 1
+	pagesLeftByAI   = 2
+	pagesNeverAsked = 3
 )
 
 // inUse is the AI settings, and the clients for their keys, as last looked at.
@@ -93,6 +96,9 @@ func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int6
 		return false, err
 	}
 	status, blocked := "needs_look", pagesLeftByAI
+	if again {
+		blocked = pagesNeverAsked
+	}
 	if was.Accepted {
 		var text bool
 		if err := tx.QueryRowContext(ctx, `SELECT `+withText+` FROM documents d WHERE d.id = ?`, id).Scan(&text); err != nil || text {

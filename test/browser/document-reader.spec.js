@@ -310,3 +310,31 @@ test('a sharper picture that did not arrive is asked for again when the window n
   await page.setViewportSize(laptop);
   await expect.poll(() => pageImage(page, 1).evaluate((img) => img.naturalWidth)).toBe(800);
 });
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+  test('the full screen page is shown by its width, and each new one from its top', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const shown = viewer(page).getByRole('img');
+    const stage = page.locator('.viewer-stage');
+    const width = () => shown.evaluate((img) => img.offsetWidth);
+    const down = () => stage.evaluate((el) => el.scrollTop);
+    await expect.poll(width).toBeGreaterThan(600);
+    expect(await down()).toBe(0);
+    // How far down the page the top of the screen is.
+    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
+    // The reader hears of a scroll at the next frame, which a turn made in the same one would beat.
+    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 200; }));
+    const was = await place();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(width).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(place).toBeCloseTo(was, 1);
+    await viewer(page).getByRole('button', { name: 'Next page' }).click();
+    await expect(shown).toHaveAccessibleName('Page 2 of 12');
+    await expect.poll(down).toBe(0);
+  });
+});

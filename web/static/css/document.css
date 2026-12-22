@@ -48,6 +48,11 @@
 .viewer-bar { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-8) calc(var(--safe-bottom) + var(--space-8)); border-radius: 0; }
 .viewer-bar .count { padding: 0 var(--space-8); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .viewer-bar .tool:disabled { opacity: 0.4; }
+@media (orientation: landscape) and (height < 500px) {
+  .viewer { padding-inline: var(--safe-left) var(--safe-right); }
+  /* Or a scrollbar that takes room appears beside a page already fitted to the width, and pushes it sideways. */
+  .viewer-stage { scrollbar-gutter: stable; }
+}
 .step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
 @media (width < 700px) {
   /* The paging controls get a row of their own above the rest. */

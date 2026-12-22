@@ -6,6 +6,8 @@ import { picture, onSwipe, pageAddress } from './reader.js';
 import { sharpen, widthOf } from '../common.js';
 
 const STEP = 1.5;
+// A window too low to read a whole page in, such as a phone's on its side.
+const low = matchMedia('(orientation: landscape) and (height < 500px)');
 const span = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
 
@@ -26,14 +28,15 @@ export function openViewer({ page, pages, shown, onClose }) {
   const inn = tool('Zoom in', icon('plus'), () => zoomTo(zoom * STEP));
   const content = h('div', { class: 'viewer' }, stage, h('div', { class: 'viewer-bar glass solid' },
     pages > 1 && [prev, count, next], out, inn, tool('Close', icon('close'), () => view.close())));
-  const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', fit); onClose(n); } });
+  const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', resized); onClose(n); } });
   view.panel.classList.add('viewer-panel');
 
-  // The width at which the whole page is on screen. A receipt would be a thin strip there, so it is
-  // shown by a comfortable reading width and scrolled.
-  const widest = (ratio, own) => (2 * ratio > 5
-    ? Math.min(stage.clientWidth, own, 640)
-    : Math.min(stage.clientWidth, ratio ? stage.clientHeight / ratio : Infinity));
+  // The width at which the whole page is on screen. A receipt would be a thin strip there, and so would
+  // any page in a low window: those are shown by a comfortable reading width and scrolled.
+  const widest = (ratio, own) => {
+    if (2 * ratio > 5) return Math.min(stage.clientWidth, own, 640);
+    return Math.min(stage.clientWidth, low.matches ? 700 : ratio ? stage.clientHeight / ratio : Infinity);
+  };
   const whole = () => widest(img.naturalHeight / img.naturalWidth, img.naturalWidth);
   const most = () => Math.max(4, 2 * stage.clientWidth / whole());
 
@@ -45,6 +48,22 @@ export function openViewer({ page, pages, shown, onClose }) {
     stage.classList.toggle('zoomed', zoom > 1);
     // Zoomed, the sharpest there is, so that a pinch does not fetch each step on its way.
     sharpen(img, img.clientWidth, fit, zoom > 1 ? 2400 : undefined);
+  }
+
+  // How far into the picture the stage's top left corner is, as fractions, which a turned screen keeps.
+  let place = [0, 0];
+  stage.addEventListener('scroll', () => {
+    // A screen with the whole page on it has no place of its own to remember.
+    if (img && (stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth)) {
+      place = [stage.scrollLeft / img.offsetWidth, stage.scrollTop / img.offsetHeight];
+    }
+  });
+  function resized() {
+    const [x, y] = place;
+    fit();
+    if (!img?.isConnected) return;
+    stage.scrollLeft = x * img.offsetWidth;
+    stage.scrollTop = y * img.offsetHeight;
   }
 
   // Zooms about a point of the screen, so that what is under it stays there.
@@ -78,6 +97,7 @@ export function openViewer({ page, pages, shown, onClose }) {
       shape = img.naturalHeight / img.naturalWidth;
       fit();
       stage.scrollTo(0, 0);
+      place = [0, 0];
     });
   }
 
@@ -134,7 +154,7 @@ export function openViewer({ page, pages, shown, onClose }) {
     else return;
     e.preventDefault();
   });
-  addEventListener('resize', fit);
+  addEventListener('resize', resized);
   stage.focus();
   go(n);
 }

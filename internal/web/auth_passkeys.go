@@ -108,7 +108,7 @@ func (d *AuthDeps) keepsAWayIn(ctx context.Context, uid, kid int64) error {
 	}
 	switch lockoutOf(before, after, at, false, "") {
 	case onlyUntried:
-		return errOnlyWay{"this passkey is the only way in that is known to work here: sign in once with another first, or " + passwordFirst(cfg.PasswordCode)}
+		return errOnlyWay{"this passkey is the only way in that is known to work here: sign in once with another first, or have another owner sign in with theirs, or " + passwordFirst(cfg.PasswordCode)}
 	case nobodyLeft:
 		return errOnlyWay{"this passkey is your only way to sign in, and nobody else could let you back in: add another passkey first, or " + passwordFirst(cfg.PasswordCode)}
 	}

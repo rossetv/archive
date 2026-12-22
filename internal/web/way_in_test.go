@@ -139,3 +139,26 @@ func TestAnOwnerWhoCanSignInAlwaysRemains(t *testing.T) {
 		})
 	}
 }
+
+func TestAPasskeyIsNotRemovedOnTheStrengthOfAnotherOwnersUntriedOne(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	s := &settingsEnv{f: e.sweepFixture}
+	makeOwner(t, s)
+	g, err := e.Auth.CreateGroup(context.Background(), auth.Group{Name: "More owners", Perms: everyPerm, AllCollections: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.SetUserGroups(context.Background(), e.Sam, []int64{g}); err != nil {
+		t.Fatal(err)
+	}
+	givePasskey(t, s, e.Alex)
+	givePasskeyFor(t, s, e.Sam, "")
+	var id int64
+	if err := e.DB.R.QueryRow(`SELECT id FROM passkeys WHERE user_id = ?`, e.Alex).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do("DELETE", "/api/passkeys/"+itoa(id), "", e.session(t, e.Alex, auth.KindNormal, true))
+	if out := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(out, "have another owner sign in with theirs") {
+		t.Errorf("%d %s", rec.Code, out)
+	}
+}

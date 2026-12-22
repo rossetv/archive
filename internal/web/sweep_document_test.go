@@ -92,6 +92,11 @@ var sweepDocument = []sweepCase{
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", missingDocPath("/no-date"), nil)
 	}},
+	{Route: "POST /api/documents/{id}/confirm", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", alexDocPath(f, "/confirm"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", missingDocPath("/confirm"), nil)
+	}},
 	{Route: "POST /api/history/{hid}/undo", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", fmt.Sprintf("/api/history/%d/undo", alexHistory(f)), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {

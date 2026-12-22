@@ -396,6 +396,42 @@ func TestDocsSingleRerun(t *testing.T) {
 	}
 }
 
+func TestDocsConfirmClearsNeedsALook(t *testing.T) {
+	e := newDocsEnv(t)
+	doubt := func(id int64) {
+		e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates' WHERE id = ?`, id)
+	}
+	confirm := func(user, id int64) *httptest.ResponseRecorder {
+		return e.call(user, "POST", docPath(id, "/confirm"), nil)
+	}
+	doubt(e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "no text") {
+		t.Errorf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	e.exec(t, `INSERT INTO pages (document_id, page, text, source) VALUES (?, 1, 'Dear Alex', 'layer')`, e.AlexDoc)
+	rec := confirm(e.Alex, e.AlexDoc)
+	if rec.Code != 200 {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, rec)
+	if doc.Status != "ready" || doc.Reason != "" || len(doc.History) != 1 || doc.History[0].Field != "confirmed" || doc.History[0].Who != "Alex" {
+		t.Errorf("confirmed: %+v", doc)
+	}
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "does not need a look") {
+		t.Errorf("second confirm: %d %s", rec.Code, rec.Body)
+	}
+	doubt(e.AlexDoc)
+	e.trashDoc(t, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 404 {
+		t.Errorf("trashed: %d", rec.Code)
+	}
+	doubt(e.SamDoc)
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Sam group")
+	if rec := confirm(e.Sam, e.SamDoc); rec.Code != 403 {
+		t.Errorf("without edit: %d", rec.Code)
+	}
+}
+
 func upload(e *docsEnv, user int64, parts ...[2]string) *httptest.ResponseRecorder {
 	body, ct := multipartBody(parts...)
 	return e.call(user, "POST", "/api/documents", body, "Content-Type", ct)

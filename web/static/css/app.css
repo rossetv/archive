@@ -174,7 +174,7 @@ button.chip.on:hover { background-color: var(--colour-accent-wash-strong); }
 textarea.field { height: auto; min-height: 88px; padding: var(--space-10) var(--space-12); line-height: var(--line-height-body); resize: vertical; }
 select.field { appearance: none; padding-right: var(--space-32); background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='1.8' stroke-linecap='round'><path d='M7 10l5 5 5-5'/></svg>"); background-repeat: no-repeat; background-position: right 10px center; }
 .field.code { font-family: var(--font-mono); letter-spacing: 0.3em; text-align: center; font-size: var(--font-size-title-3); height: var(--size-control-sheet); }
-@media (pointer: coarse) { .field { height: var(--size-touch); font-size: var(--font-size-field-touch); } }
+@media (pointer: coarse) { .field, .field.compact { height: var(--size-touch); font-size: var(--font-size-field-touch); } }
 .label { display: block; margin-bottom: var(--space-6); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); }
 .hint { font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-tertiary); }
 
@@ -286,6 +286,8 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 
 .kinds { display: flex; gap: var(--space-8); margin: 0 calc(var(--space-24) * -1) var(--space-12); padding: var(--space-4) var(--space-24); overflow-x: auto; scrollbar-width: none; }
 .kinds::-webkit-scrollbar { display: none; }
+/* The scroller clips a chip's touch reach, so it leaves room for it without moving what is around. */
+@media (pointer: coarse) { .kinds { margin-top: -2px; margin-bottom: calc(var(--space-12) - 2px); padding-block: var(--space-6); } }
 .active-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-bottom: var(--space-16); }
 .lib-tools { display: flex; align-items: center; gap: var(--space-8); }
 

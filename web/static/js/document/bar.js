@@ -125,7 +125,7 @@ export function drawBar() {
       here && documents(here), here && h('span', { class: 'sep' }),
       paged && h('span', { class: 'pages row-flex' },
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', disabled: st.page <= 1, onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
-        h('span', { class: 'count' }, `${st.page} of ${d.pages}`),
+        h('span', { class: 'count' }, `p. ${st.page} of ${d.pages}`),
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', disabled: st.page >= d.pages, onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
@@ -173,7 +173,7 @@ function update(old, next) {
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }
 
-// The bar stays inside the reader's column on wide screens.
+// The bar stays inside the reader's column on wide screens, where its controls fit there.
 export function placeBar() {
   if (!st) return;
   const bar = st.ctx.barHost.querySelector('.bar');
@@ -187,5 +187,7 @@ export function placeBar() {
     bar.style.left = r.left + r.width / 2 + 'px';
     bar.style.maxWidth = Math.max(0, r.width - 16) + 'px';
     if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    // A column too narrow for its controls even so: the bar takes what width the window allows.
+    if (bar.scrollWidth > bar.clientWidth + 1) bar.style.removeProperty('max-width');
   }
 }

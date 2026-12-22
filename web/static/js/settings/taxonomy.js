@@ -1,17 +1,32 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { plural, head, select, notice, dialog, submitter } from './ui.js';
+import { loadStyles } from '../shell.js';
+import { plural, head, notice, failed, dialog, submitter } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
 
 export async function taxonomy(c, ctx) {
+  // The touch sizes of the buttons in the table live with the rules' styles.
+  await loadStyles('settings/rules');
   let find = '';
   const draw = async () => {
-    const { values } = await api.get('/api/taxonomy/' + taxKind);
-    const table = h('div', { class: 'card' });
+    const kind = taxKind;
+    let values;
+    let error;
+    try {
+      ({ values } = await api.get('/api/taxonomy/' + kind));
+    } catch (e) {
+      error = e;
+    }
+    if (kind !== taxKind) return;
+    const table = h('div', { class: 'card tax' });
     const paint = () => {
+      if (error) {
+        table.replaceChildren(failed(error, draw));
+        return;
+      }
       const shown = values.filter((v) => v.name.toLowerCase().includes(find.toLowerCase()));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
@@ -20,10 +35,10 @@ export async function taxonomy(c, ctx) {
           h('td', { class: 'num nowrap' }, h('button', {
             type: 'button', class: 'icon-btn small', 'aria-label': `Actions for ${v.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
             onclick: (e) => ctx.menu(e.currentTarget, [
-              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, 'rename', v, values, draw) },
-              { label: 'Merge into…', icon: 'link', fn: () => taxDialog(ctx, 'merge', v, values, draw) },
+              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, kind, 'rename', v, values, draw) },
+              { label: 'Merge into…', icon: 'link', fn: () => taxDialog(ctx, kind, 'merge', v, values, draw) },
               { sep: true },
-              { label: 'Delete', icon: 'trash', danger: true, fn: () => taxDialog(ctx, 'delete', v, values, draw) },
+              { label: 'Delete', icon: 'trash', danger: true, fn: () => taxDialog(ctx, kind, 'delete', v, values, draw) },
             ]),
           }, icon('more', 's'))))) : h('tr', null, h('td', { class: 't2', colspan: '3' }, find ? 'Nothing matches.' : 'Nothing here yet.')))));
     };
@@ -32,21 +47,24 @@ export async function taxonomy(c, ctx) {
     c.replaceChildren(head('Tags, types and senders', 'Rename, merge or delete. You see what happens to the documents before anything changes.'),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; draw(); },
-      }, l, taxKind === k && [' ', h('span', { class: 't3 fn' }, values.length)]))),
+      }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),
       h('div', { class: 'row-flex toolbar' }, search), table);
     paint();
   };
   await draw();
 }
 
-function taxDialog(ctx, op, v, values, draw) {
-  const base = `/api/taxonomy/${taxKind}/${v.id}`;
+function taxDialog(ctx, kind, op, v, values, draw) {
+  const base = `/api/taxonomy/${kind}/${v.id}`;
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
-  const showImpact = (text) => api.get(base + '/impact').then((i) => {
-    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length && h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))));
+  // ready() runs once the person can see what the change will do.
+  const showImpact = (text, ready) => api.get(base + '/impact').then((i) => {
+    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length > 0 && h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))));
+    ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
   const cancel = (close) => h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
+  const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); };
   if (op === 'rename') {
     dialog(ctx, { title: `Rename “${v.name}”` }, (close) => {
       const name = h('input', { class: 'field', value: v.name, 'aria-label': 'New name' });
@@ -54,26 +72,41 @@ function taxDialog(ctx, op, v, values, draw) {
       const { note, btn } = submitter('Rename', async () => {
         if (!name.value.trim()) throw new Error('Enter a name.');
         await api.post(base + '/rename', { name: name.value.trim() });
-        close(); await draw();
+        await done(close, 'Renamed');
       });
       return { body: [name, impactBox, note], foot: [cancel(close), btn] };
     });
   } else if (op === 'merge') {
     dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {
-      const others = values.filter((x) => x.id !== v.id);
-      const into = select(others.map((x) => [x.id, `${x.name} (${x.count})`]), others[0] ? others[0].id : '', { class: 'field auto', 'aria-label': 'Merge into' });
-      showImpact((i) => `${docs(i.documents)} will move.`);
+      let into = 0;
+      let seen = false;
       const { note, btn } = submitter('Merge', async () => {
-        if (!others.length) throw new Error('There is nothing to merge into.');
-        await api.post(base + '/merge', { into_id: Number(into.value) });
-        close(); await draw();
+        await api.post(base + '/merge', { into_id: into });
+        await done(close, 'Merged');
       });
-      return { body: [h('label', null, h('span', { class: 'label' }, 'Merge into'), into), impactBox, note], foot: [cancel(close), btn] };
+      const ready = () => { btn.disabled = !(seen && into); };
+      ready();
+      showImpact((i) => `${docs(i.documents)} will move.`, () => { seen = true; ready(); });
+      const others = values.filter((x) => x.id !== v.id);
+      const choices = others.map((x) => h('label', { class: 'pick' },
+        h('input', { type: 'radio', name: 'into', onchange: () => { into = x.id; ready(); } }),
+        h('span', null, x.name), h('span', { class: 't3' }, x.count.toLocaleString('en-GB'))));
+      const none = h('p', { class: 't2 none', hidden: others.length > 0 }, others.length ? 'Nothing matches.' : 'There is nothing to merge into.');
+      const search = h('input', {
+        class: 'field', type: 'search', placeholder: 'Type to find the one to keep', 'aria-label': 'Find the one to keep',
+        oninput: () => {
+          const q = search.value.trim().toLowerCase();
+          others.forEach((x, i) => { choices[i].hidden = !x.name.toLowerCase().includes(q); });
+          none.hidden = choices.some((el) => !el.hidden);
+        },
+      });
+      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close), btn] };
     });
   } else {
     dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {
-      showImpact((i) => `${docs(i.documents)} will lose this ${taxKind}.`);
-      const { note, btn } = submitter('Delete', async () => { await api.del(base); close(); await draw(); }, { danger: true });
+      const { note, btn } = submitter('Delete', async () => { await api.del(base); await done(close, 'Deleted'); }, { danger: true });
+      btn.disabled = true;
+      showImpact((i) => `${docs(i.documents)} will lose this ${kind}.`, () => { btn.disabled = false; });
       return { body: [impactBox, note], foot: [cancel(close), btn] };
     });
   }

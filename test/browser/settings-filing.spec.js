@@ -1,0 +1,126 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+// A flag value of its own keeps the collections and rules changed here from other files' pages.
+test.use({ standinFlags: ['-docs', '13'] });
+
+const UPLOADER = { kind: 'uploader', user: { id: 2, name: 'Sam' }, collection: { id: 1, name: 'Household' } };
+
+// Serves the rules from the test and records what a save sends.
+async function fakeRules(page, rules) {
+  const saved = [];
+  await page.route('**/api/collection-rules', async (route) => {
+    if (route.request().method() === 'PUT') saved.push(route.request().postDataJSON());
+    await route.fulfill({ json: { rules } });
+  });
+  return saved;
+}
+
+async function open(page, name, heading) {
+  await page.goto(`/#/settings/${name}`);
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+}
+
+test('a built-in rule says what the AI is told', async ({ page }) => {
+  await open(page, 'rules', 'Classification rules');
+  await expect(page.getByText('Use the date the document is about')).toBeVisible();
+  const rest = page.getByText('If no date can be found', { exact: false });
+  await expect(rest).toBeHidden();
+  await page.getByLabel('More about Document date').click();
+  await expect(rest).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('someone who cannot manage people still sees who a rule names', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    me.perms = me.perms.filter((p) => p !== 'manage_users');
+    await route.fulfill({ response: res, json: me });
+  });
+  await fakeRules(page, [UPLOADER]);
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('button', { name: 'Edit rule' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox', { name: 'Kind' })).toHaveValue('uploader');
+  await expect(dialog.getByRole('textbox', { name: 'Person' })).toHaveValue('Sam');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Uploaded by Sam')).toBeVisible();
+});
+
+test('a rule about a removed person is marked and does not stop the others being saved', async ({ page }) => {
+  const saved = await fakeRules(page, [
+    { ...UPLOADER, user_removed: true },
+    { kind: 'recipient', value: 'in@archive.example', collection: UPLOADER.collection },
+    { kind: 'recipient', value: 'home@archive.example', collection: UPLOADER.collection },
+  ]);
+  await open(page, 'collections', 'Collections');
+  await expect(page.getByText('This person was removed')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete rule' }).last().click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saved.map((s) => s.rules.map((r) => r.value))).toEqual([['in@archive.example']]);
+});
+
+test('a new collection can take a rule at once, and removing it names the rule that goes too', async ({ page }) => {
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('button', { name: 'New collection' }).click();
+  await page.getByRole('textbox', { name: 'Collection name' }).last().fill('Garden');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Value' }).fill('garden@archive.example');
+  await dialog.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Garden' });
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const stored = async () => (await (await page.request.get('/api/collection-rules')).json()).rules.map((r) => `${r.value} > ${r.collection.name}`);
+  await expect.poll(stored).toContain('garden@archive.example > Garden');
+
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+  await page.getByRole('button', { name: 'Remove Garden' }).click();
+  await expect(dialog).toContainText('garden@archive.example');
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(stored).not.toContain('garden@archive.example > Garden');
+});
+
+test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/taxonomy/*/*/impact', async (route) => { await held; await route.continue(); });
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  const actions = page.getByRole('button', { name: /^Actions for/ });
+  const dialog = page.getByRole('dialog');
+
+  await actions.first().click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  answer();
+  await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+
+  await actions.first().click();
+  await page.getByRole('menuitem', { name: 'Merge into…' }).click();
+  await expect(dialog).toContainText('will move');
+  const merge = dialog.getByRole('button', { name: 'Merge', exact: true });
+  await expect(merge).toBeDisabled();
+  const choices = dialog.getByRole('radio');
+  const last = await dialog.locator('.pick span:first-of-type').last().textContent();
+  await dialog.getByRole('searchbox').fill(last);
+  await expect(choices.filter({ visible: true })).toHaveCount(1);
+  await choices.filter({ visible: true }).check();
+  await expect(merge).toBeEnabled();
+});
+
+test('a tab that fails to load says so and can be tried again', async ({ page, expectError }) => {
+  let broken = true;
+  await page.route('**/api/taxonomy/tag', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'the database is busy' } }) : route.continue()));
+  expectError(500, '/api/taxonomy/tag');
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('tab', { name: 'Tags' }).click();
+  await expect(page.getByText('the database is busy')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true');
+  broken = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: /^Actions for/ }).first()).toBeVisible();
+});

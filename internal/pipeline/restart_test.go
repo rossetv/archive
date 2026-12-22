@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ type refusingAI struct {
 	mu         sync.Mutex
 	status     int
 	body, path string
+	key        string
 }
 
 func (r *refusingAI) set(status int, path, body string) {
@@ -48,22 +51,18 @@ func refusingEnv(t *testing.T) (*env, *refusingAI) {
 	}))
 	t.Cleanup(srv.Close)
 	e.p.Client = func(context.Context, string) (*ai.Client, error) {
-		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return ai.New(ai.OpenAI, "test-key"+r.key, ai.WithBaseURL(srv.URL)), nil
 	}
 	e.set.OnChange = e.p.SettingsChanged
 	return e, r
 }
 
-// save saves the AI settings unchanged, as entering a new key does.
-func (e *env) save(t *testing.T) {
+// tested is what a successful Test of a key does.
+func (e *env) tested(t *testing.T) {
 	t.Helper()
-	cfg, err := e.set.AI(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.set.Put(context.Background(), settings.KeyAI, cfg); err != nil {
-		t.Fatal(err)
-	}
+	e.p.RestartStopped(context.Background())
 }
 
 func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
@@ -87,8 +86,8 @@ func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
 			e.jobsIdle(t)
 
 			r.set(0, "", "")
-			e.save(t)
-			e.save(t)
+			e.tested(t)
+			e.tested(t)
 			e.status(t, id, "ready")
 			e.jobsIdle(t)
 
@@ -113,7 +112,7 @@ func TestChoosingAWorkingEmbeddingModelClearsTheOldError(t *testing.T) {
 	e.jobsIdle(t)
 
 	r.set(0, "", "")
-	e.save(t)
+	e.tested(t)
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "" {
 		t.Errorf("reason %q", got)
@@ -156,7 +155,7 @@ func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
 	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, trashed)
 
 	r.set(0, "", "")
-	e.save(t)
+	e.tested(t)
 	e.until(t, `SELECT COUNT(*) FROM jobs WHERE document_id = ? AND state IN ('queued','running')`, []any{id}, "0")
 	doc, err := st.Get(context.Background(), e.alex, id)
 	if err != nil {
@@ -199,7 +198,7 @@ func TestAnAcceptedScanStaysAcceptedWhileARestartReadsNothing(t *testing.T) {
 			}
 
 			r.set(refusal, "", `{"error":{"message":"no"}}`)
-			e.save(t)
+			e.tested(t)
 			e.jobsIdle(t)
 			doc, err := st.Get(context.Background(), e.alex, id)
 			if err != nil {
@@ -210,7 +209,7 @@ func TestAnAcceptedScanStaysAcceptedWhileARestartReadsNothing(t *testing.T) {
 			}
 
 			r.set(0, "", "")
-			e.save(t)
+			e.tested(t)
 			e.until(t, `SELECT status || '|' || (SELECT COUNT(*) FROM pages WHERE document_id = documents.id) FROM documents WHERE id = ?`,
 				[]any{id}, "ready|2")
 		})
@@ -228,9 +227,111 @@ func TestAnAcceptedScanReadAsBlankStaysAcceptedAndIsNotReadAgain(t *testing.T) {
 	}
 	answerPages(e, t, " ")
 	r.set(0, "", "")
-	e.save(t)
+	e.tested(t)
 	e.jobsIdle(t)
 	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|0" {
 		t.Errorf("document %q", got)
+	}
+}
+
+func TestOnlyASaveThatChangesWhatStoppedADocumentStartsItAgain(t *testing.T) {
+	for name, fix := range map[string]func(*refusingAI, *settings.AI){
+		"another reading model": func(_ *refusingAI, cfg *settings.AI) { cfg.OCR.Model = "other" },
+		"another key":           func(r *refusingAI, _ *settings.AI) { r.key = "-new" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, r := refusingEnv(t)
+			if err := e.p.Resume(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			r.set(404, "", `{"error":{"message":"The model does not exist"}}`)
+			id := e.upload(t, "scan.pdf", pdfOf(""))
+			e.status(t, id, "needs_look")
+			e.jobsIdle(t)
+			r.set(0, "", "")
+			cfg, err := e.set.AI(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			save := func() {
+				t.Helper()
+				if err := e.set.Put(context.Background(), settings.KeyAI, cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			jobs := `SELECT COUNT(*) FROM jobs WHERE document_id = ?`
+			before := e.str(t, jobs, id)
+
+			save()
+			cfg.Classify.Model = "another"
+			save()
+			if got := e.str(t, jobs, id); got != before {
+				t.Fatalf("jobs %s -> %s for a save that changes nothing about reading", before, got)
+			}
+
+			r.mu.Lock()
+			fix(r, &cfg)
+			r.mu.Unlock()
+			save()
+			e.status(t, id, "ready")
+		})
+	}
+}
+
+func TestARestartDoesNotPayForBlankPagesAgain(t *testing.T) {
+	e := newEnv(t, 0)
+	var sent []int // images in each reading call
+	// The batch and the second page are refused; the first page reads as blank.
+	e.onReading(t, func(w http.ResponseWriter, call, images int) bool {
+		sent = append(sent, images)
+		if call == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+				"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"pages":[{"page":1,"text":""}]}`}}}}})
+		} else {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+		return true
+	})
+	id := e.upload(t, "scan.pdf", pdfOf("", ""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	calls := func() []int {
+		e.fake.mu.Lock()
+		defer e.fake.mu.Unlock()
+		return slices.Clone(sent)
+	}
+	before := len(calls())
+
+	e.p.RestartStopped(context.Background())
+	e.jobsIdle(t)
+	if got := calls()[before:]; !slices.Equal(got, []int{1}) {
+		t.Fatalf("images per call on the restart %v, want only the refused page", got)
+	}
+
+	before = len(calls())
+	e.rerun(t, id, "retry")
+	e.jobsIdle(t)
+	if got := calls()[before:]; len(got) == 0 || got[0] != 2 {
+		t.Errorf("images per call on Retry %v, want both pages", got)
+	}
+}
+
+func TestAnAcceptedScanStaysToBeReadAfterARefusedReadOfItsBlankPages(t *testing.T) {
+	e := newEnv(t, 0)
+	answerPages(e, t, " ")
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	e.p.Client = func(context.Context, string) (*ai.Client, error) { return nil, ErrNoKey }
+	e.rerun(t, id, "text")
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
+		t.Fatal(err)
+	}
+	e.p.RestartStopped(context.Background())
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|1" {
+		t.Errorf("document %q, want it accepted and still to be read", got)
 	}
 }

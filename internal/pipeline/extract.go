@@ -31,8 +31,9 @@ type ocrPayload struct {
 // extractPayload asks for every page to be read again, or carries a restart on
 // to the reading.
 type extractPayload struct {
-	ForceOCR bool   `json:"force_ocr,omitempty"`
-	Restore  *filed `json:"restore,omitempty"`
+	ForceOCR  bool   `json:"force_ocr,omitempty"`
+	KeepBlank bool   `json:"keep_blank,omitempty"` // a restart does not pay for blank pages again
+	Restore   *filed `json:"restore,omitempty"`
 }
 
 // extract reads the text layer of a stored PDF page by page. Pages with a
@@ -122,10 +123,11 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 	force := pl.ForceOCR
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if !force {
-			// With no text at all, pages read as blank go too, to be read again.
+			// With no text at all, pages read as blank go too, to be read again,
+			// except on a restart.
 			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ?
-				AND (page > ? OR source = 'layer' OR NOT EXISTS
-				(SELECT 1 FROM pages t WHERE t.document_id = pages.document_id AND trim(t.text, char(9, 10, 13, 32)) <> ''))`, id, pages); err != nil {
+				AND (page > ? OR source = 'layer' OR NOT ? AND NOT EXISTS
+				(SELECT 1 FROM pages t WHERE t.document_id = pages.document_id AND trim(t.text, char(9, 10, 13, 32)) <> ''))`, id, pages, pl.KeepBlank); err != nil {
 				return err
 			}
 			for n, t := range layer {

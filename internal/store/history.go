@@ -62,10 +62,8 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if err := e.restore(d, field, oldV); err != nil {
 		return 0, err
 	}
-	if field == "date" || field == "sender" {
-		if err := e.reopen(doc, field, hid); err != nil {
-			return 0, err
-		}
+	if err := e.reopen(doc, field, hid); err != nil {
+		return 0, err
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE id = ?", e.now, hid); err != nil {
 		return 0, err
@@ -74,11 +72,38 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 }
 
 // reopen puts a document back to needs-a-look when undoing the very entry that
-// settled it left the field empty.
+// settled it brings back what was wrong: a missing date or sender, or the value
+// the AI doubted.
 func (e *editor) reopen(doc int64, field string, hid int64) error {
-	col := specs[field].col
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+col+" IS NULL AND status = 'ready' AND EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND new = ?)", //nolint:gosec // columns come from a fixed map
-		field, "The "+field+" is missing", doc, doc, fieldSettled, hid)
+	var doubt sql.NullString
+	err := e.tx.QueryRowContext(e.ctx, "SELECT old FROM history WHERE document_id = ? AND field = ? AND new = ?", doc, fieldSettled, hid).Scan(&doubt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !doubt.Valid {
+		col := specs[field].col
+		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+col+" IS NULL AND status = 'ready'", //nolint:gosec // columns come from a fixed map
+			field, "The "+field+" is missing", doc)
+		return err
+	}
+	var reason string
+	if err := json.Unmarshal([]byte(doubt.String), &reason); err != nil {
+		return invalid("bad history entry")
+	}
+	// A later reading judged the document again, and its verdict stands.
+	res, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = ? WHERE id = ? AND status = 'ready'
+		AND NOT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field IN ('reread', 'reclassify') AND id > ?)`, reason, doc, doc, hid)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	// Set on its own: the change of status above would clear it.
+	_, err = e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc)
 	return err
 }
 

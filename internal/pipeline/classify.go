@@ -282,6 +282,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			status, step, reason, a.now, d.id); err != nil {
 			return err
 		}
+		// A doubt about what was read, not a missing field or a failed reading.
+		// Set on its own: the change of status above would clear it.
+		if res.NeedsLook && step == fixRetry && !cur.unread {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
+				return err
+			}
+		}
 		return p.next(ctx, tx, d.id, KindEmbed, nil)
 	})
 	if err == nil {

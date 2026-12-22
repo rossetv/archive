@@ -498,6 +498,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "trash" {
 		return "Moved to Trash"
 	}
+	if field == "confirmed" {
+		return "Marked as looking right"
+	}
 	if field == "date" && len(n) == 1 && n[0] == noDateMark {
 		return "Marked as having no date"
 	}
@@ -564,7 +567,7 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		e.What, e.ByClaude, e.At, e.Undone = describe(e.Kind, field, oldV, newV), via, stamp(at), undone.Valid
 		// Entries run newest first: a live later change to the field blocks undoing this one.
 		if e.Kind == "edit" && !e.Undone {
-			e.CanUndo = p.Has(authz.Edit) && !replaced[field]
+			e.CanUndo = p.Has(authz.Edit) && !replaced[field] && field != "confirmed"
 			replaced[field] = true
 		}
 		hideCollections(p, field, oldV, newV, &e)

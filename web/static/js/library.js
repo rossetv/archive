@@ -56,7 +56,7 @@ export async function render(root, params, c) {
   listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
-  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); });
+  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); });
   listen(window, 'scroll', markStuck, { passive: true });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
@@ -108,6 +108,7 @@ export function destroy() {
   M.stops = [];
   if (T.barHost) clear(T.barHost);
   document.getElementById('app').classList.remove('choosing');
+  document.documentElement.style.removeProperty('--bar-shift');
   T.lib = T.main = T.rail = T.preview = T.barHost = T.input = null;
   T.onFilters = null;
 }

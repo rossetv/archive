@@ -1,5 +1,5 @@
 /* ---------- Toasts ---------- */
-.toasts { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); left: 0; right: 0; z-index: var(--z-toast); display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--space-8); pointer-events: none; }
+.toasts { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); left: var(--bar-shift, 0px); right: calc(-1 * var(--bar-shift, 0px)); z-index: var(--z-toast); display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--space-8); pointer-events: none; }
 .toast { position: relative; overflow: hidden; display: flex; align-items: center; gap: var(--space-10); width: max-content; max-width: min(var(--width-toast-max), calc(100vw - var(--space-24))); min-height: var(--size-bar-phone); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-20); border-radius: var(--radius-toast); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); pointer-events: auto; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
 .toast.leaving { position: fixed; pointer-events: none; animation: toast-out var(--duration-exit) var(--easing-in) both; }
 @keyframes toast-out { to { opacity: 0; transform: translateY(var(--motion-rise)); } }
@@ -24,7 +24,7 @@
 /* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. A screen that
    lifts the messages over its own bar keeps its selector weak with :where(), or they stretch the whole height. */
 html:has(.overlay) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
-html:has(.overlay) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
+html:has(.overlay) .toasts { left: 0; right: 0; top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
 @media (width < 700px) {
   html:has(.menu) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
   html:has(.menu) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }

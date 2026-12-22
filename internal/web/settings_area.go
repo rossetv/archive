@@ -39,8 +39,8 @@ type ClaudeClients interface {
 	RevokeAll(ctx context.Context) error
 }
 
-// SettingsDeps is what the settings routes need. Log, Health, NewAI and
-// Reindex are optional.
+// SettingsDeps is what the settings routes need. Log, Health, NewAI, Restart
+// and Reindex are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
@@ -57,6 +57,8 @@ type SettingsDeps struct {
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
+	// Restart starts the documents the AI stopped again.
+	Restart func(ctx context.Context)
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time

@@ -99,6 +99,7 @@ func TestConnectorActivityListsOnlyDocumentsTheAdminCanSee(t *testing.T) {
 
 func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	ctx := context.Background()
 	if _, err := e.f.DB.W.ExecContext(ctx, `UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
 		t.Fatal(err)
@@ -118,6 +119,7 @@ func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 
 func TestMailSendersMayBeAnAddressOrAWholeDomain(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	for addr, want := range map[string]int{
 		"alex@example.com": 200, "*@example.com": 200,
 		"*": 400, "*@": 400, "*@*": 400, "*@*.example.com": 400, "a*@example.com": 400, "*@a@example.com": 400,

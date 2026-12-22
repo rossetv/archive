@@ -45,7 +45,7 @@ var transport = &http.Transport{
 const OutOfCredit = " is out of credit"
 
 // KeyRefusals ends with the wordings that stored documents may still carry.
-var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"}
+var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"} //nolint:gosec // wordings of a message, not credentials
 
 // Kind says what a caller should do about a failure.
 type Kind int

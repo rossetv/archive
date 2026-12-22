@@ -10,10 +10,12 @@ import (
 	"net/mail"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -187,6 +189,10 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	if !authDecode(w, r, &req) || !validEnrol(w, req.Method, req.Password) {
 		return
 	}
+	// Checked before the link is spent, so a refusal costs the person nothing.
+	if !d.methodOn(w, r, req.Method == "passkey") {
+		return
+	}
 	token := r.PathValue("token")
 	email, name, err := d.Auth.InviteWho(r.Context(), token)
 	if errors.Is(err, auth.ErrInvalidLink) {
@@ -358,7 +364,8 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 // live must be the caller's own, whatever else they hold; it is returned when
 // it is what allows the change, so the caller spends it. Otherwise it takes a
 // fresh sign-in, a recovery session, or a step-up grant for action, which is
-// spent here. It answers 403 itself when the proof is missing.
+// spent here. Someone with no way to sign in may add a first one without any of
+// these while the session is young. It answers 403 itself when the proof is missing.
 func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id Identity, action string) (link string, ok bool) {
 	ctx := r.Context()
 	uid := id.Principal.UserID
@@ -378,6 +385,16 @@ func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id 
 	if id.Fresh || id.Recovery {
 		return "", true
 	}
+	if action != passkey.ActionRemovePasskey {
+		first, err := d.addingFirstWay(ctx, id, action == passkey.ActionAddPasskey)
+		if err != nil {
+			Fail(w, err)
+			return "", false
+		}
+		if first {
+			return "", true
+		}
+	}
 	grant, nonce := StepupGrant(r)
 	err := d.Passkeys.ConsumeStepUp(ctx, grant, nonce, uid, action)
 	switch {
@@ -389,4 +406,36 @@ func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id 
 		Fail(w, err)
 	}
 	return "", false
+}
+
+// addingFirstWay reports whether the account has no way to sign in, the wanted
+// one is switched on and the session is younger than a recovery session lasts.
+// Setup cut off part way is then finished without signing in, which nobody can.
+func (d *AuthDeps) addingFirstWay(ctx context.Context, id Identity, passkeys bool) (bool, error) {
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil || cfg.Mode != settings.ModeDirect || passkeys && !cfg.Passkeys || !passkeys && !cfg.PasswordCode {
+		return false, err
+	}
+	needs, err := d.needsMethod(ctx, id.Principal.UserID, cfg)
+	if err != nil || !needs {
+		return false, err
+	}
+	sessions, err := d.Auth.ListSessions(ctx, id.Principal.UserID)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range sessions {
+		if s.ID == id.SessionID {
+			return d.now().Sub(time.Unix(s.CreatedAt, 0)) < limits.RecoverySessionTTL, nil
+		}
+	}
+	return false, nil
+}
+
+// needsMethod reports that the person has no complete way to sign in that is
+// switched on: neither a passkey nor a password with a code.
+func (d *AuthDeps) needsMethod(ctx context.Context, uid int64, cfg settings.SignIn) (needs bool, err error) {
+	err = d.Auth.DB.R.QueryRowContext(ctx, `SELECT NOT (? AND password_hash IS NOT NULL AND totp_secret_enc IS NOT NULL
+		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)) FROM users WHERE id = ?`, cfg.PasswordCode, cfg.Passkeys, uid).Scan(&needs)
+	return needs, err
 }

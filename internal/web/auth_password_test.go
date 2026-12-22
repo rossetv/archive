@@ -79,6 +79,10 @@ func TestANewPasswordFromALinkEndsTheOtherSessionsButNotThisOne(t *testing.T) {
 
 func TestANewPasswordFromAccountNeedsAFreshSignInOrAPasskeyCheck(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
+	// Sam can sign in already, so changing how takes proof.
+	if _, err := e.DB.W.ExecContext(context.Background(), `UPDATE users SET password_hash = 'x', totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
 	stale, other := e.session(t, e.Sam, auth.KindNormal, false), e.session(t, e.Sam, auth.KindNormal, false)
 	authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, stale), http.StatusForbidden)
 

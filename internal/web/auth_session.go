@@ -101,7 +101,7 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if mode.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"
-	} else if out.NeedsMethod, err = d.needsMethod(ctx, p.UserID); err != nil {
+	} else if out.NeedsMethod, err = d.needsMethod(ctx, p.UserID, mode); err != nil {
 		Fail(w, err)
 		return
 	}
@@ -127,13 +127,6 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 		out.ActivityCount += held
 	}
 	JSON(w, http.StatusOK, out)
-}
-
-// needsMethod reports that the person has neither a passkey nor a password with a code.
-func (d *SessionDeps) needsMethod(ctx context.Context, uid int64) (needs bool, err error) {
-	err = d.Auth.DB.R.QueryRowContext(ctx, `SELECT (password_hash IS NULL OR totp_secret_enc IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id) FROM users WHERE id = ?`, uid).Scan(&needs)
-	return needs, err
 }
 
 // heldCount counts the held mail Activity shows p: only an admin who can open

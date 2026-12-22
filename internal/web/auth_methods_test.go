@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/settings"
@@ -156,5 +157,119 @@ func TestLoginNextNamesTheGatewayAddressOnlyOfAVerifiedStranger(t *testing.T) {
 	}
 	if body := next(cfaccess.Header, "good"); !strings.Contains(body, named) {
 		t.Fatalf("a disabled user: %s", body)
+	}
+}
+
+// signedInUser is a person with no way to sign in, on a session that is not fresh.
+func (e *authEnv) signedInUser(t *testing.T) (int64, *http.Cookie) {
+	t.Helper()
+	ctx := context.Background()
+	uid, err := e.auth.CreateUser(ctx, "robin@example.com", "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.auth.CreateSession(ctx, uid, auth.KindNormal, "192.0.2.9", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uid, &http.Cookie{Name: SessionCookie, Value: tok}
+}
+
+func (e *authEnv) ageSessions(t *testing.T, by time.Duration) {
+	t.Helper()
+	if _, err := e.db.W.ExecContext(context.Background(), `UPDATE sessions SET created_at = created_at - ?`, int(by.Seconds())); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSomeoneWithNoWayToSignInAddsTheFirstWithinTheHour(t *testing.T) {
+	const password = `{"password":"correct horse battery"}`
+	t.Run("password then code", func(t *testing.T) {
+		e := newAuthEnv(t)
+		_, c := e.signedInUser(t)
+		e.ageSessions(t, 59*time.Minute)
+		authWantStatus(t, e.do("PUT", "/api/password", password, c), http.StatusNoContent)
+		rec := e.do("POST", "/api/totp/begin", "", c)
+		authWantStatus(t, rec, 200)
+		var begin api.TOTPBeginResponse
+		authDecodeInto(t, rec, &begin)
+		authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, c, authCookie(rec, totpCookie)), http.StatusNoContent)
+		// With a way in, the usual proof is needed again.
+		authWantStatus(t, e.do("POST", "/api/totp/begin", "", c), http.StatusForbidden)
+		authWantStatus(t, e.do("PUT", "/api/password", password, c), http.StatusForbidden)
+	})
+	t.Run("passkey", func(t *testing.T) {
+		e := newAuthEnv(t)
+		_, c := e.signedInUser(t)
+		authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", c), 200)
+	})
+	t.Run("not after the hour", func(t *testing.T) {
+		e := newAuthEnv(t)
+		_, c := e.signedInUser(t)
+		e.ageSessions(t, time.Hour+time.Second)
+		for _, call := range [][3]string{{"PUT", "/api/password", password}, {"POST", "/api/totp/begin", ""}, {"POST", "/api/passkeys/begin", ""}} {
+			authWantStatus(t, e.do(call[0], call[1], call[2], c), http.StatusForbidden)
+		}
+	})
+	t.Run("not by a method that is switched off", func(t *testing.T) {
+		e := newAuthEnv(t)
+		_, c := e.signedInUser(t)
+		e.putSignIn(t, settings.SignIn{Passkeys: true, SessionDays: 30})
+		authWantStatus(t, e.do("POST", "/api/totp/begin", "", c), http.StatusForbidden)
+		e.putSignIn(t, settings.SignIn{PasswordCode: true, SessionDays: 30})
+		authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", c), http.StatusForbidden)
+	})
+	t.Run("not to remove a passkey", func(t *testing.T) {
+		e := newAuthEnv(t)
+		uid, c := e.signedInUser(t)
+		if _, err := e.db.W.ExecContext(context.Background(), `INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, x'01', x'02', 0)`, uid); err != nil {
+			t.Fatal(err)
+		}
+		e.putSignIn(t, settings.SignIn{PasswordCode: true, SessionDays: 30})
+		authWantStatus(t, e.do("DELETE", "/api/passkeys/1", "", c), http.StatusForbidden)
+	})
+}
+
+func TestOnlyASwitchedOnWayCountsAsAWayToSignIn(t *testing.T) {
+	e := newAuthEnv(t)
+	uid, c := e.signedInUser(t)
+	ctx := context.Background()
+	needs := func() bool {
+		t.Helper()
+		rec := e.do("GET", "/api/me", "", c)
+		authWantStatus(t, rec, 200)
+		return strings.Contains(rec.Body.String(), `"needs_method":true`)
+	}
+	if _, err := e.db.W.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, x'01', x'02', 0)`, uid); err != nil {
+		t.Fatal(err)
+	}
+	e.putSignIn(t, settings.SignIn{PasswordCode: true, SessionDays: 30})
+	if !needs() {
+		t.Error("a passkey counted with passkeys off")
+	}
+	if _, err := e.db.W.ExecContext(ctx, `DELETE FROM passkeys; UPDATE users SET password_hash = 'x', totp_secret_enc = x'01'`); err != nil {
+		t.Fatal(err)
+	}
+	e.putSignIn(t, settings.SignIn{Passkeys: true, SessionDays: 30})
+	if !needs() {
+		t.Error("a password and code counted with them off")
+	}
+}
+
+func TestAnInviteCannotBeAcceptedWithAMethodThatIsOff(t *testing.T) {
+	for method, on := range map[string]settings.SignIn{
+		"password": {Passkeys: true, SessionDays: 30},
+		"passkey":  {PasswordCode: true, SessionDays: 30},
+	} {
+		e := newAuthEnv(t)
+		e.putSignIn(t, on)
+		token, err := e.auth.IssueInvite(context.Background(), "robin@example.com", nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		authWantStatus(t, e.do("POST", "/api/invites/"+token+"/accept", `{"method":"`+method+`","password":"correct horse battery"}`), http.StatusForbidden)
+		if body := e.do("GET", "/api/invites/"+token, "").Body.String(); !strings.Contains(body, `"valid":true`) {
+			t.Errorf("%s: the invite was used up: %s", method, body)
+		}
 	}
 }

@@ -169,3 +169,18 @@ func TestSnapshotsHeldForUnknownFilesAreBoundedAndKeepTheOnesFromBefore(t *testi
 		t.Errorf("once all files are accounted for: %v", got)
 	}
 }
+
+// The guide's remove command spares files newer than the list.
+func TestTheListOfUnknownFilesIsDatedBeforeAnythingWrittenDuringItsRun(t *testing.T) {
+	e := newEnv(t)
+	putOld(t, e, "stray", noon.Add(-48*time.Hour))
+	run(t, e)
+	list, err := os.Stat(filepath.Join(e.dir, "unknown-files.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A shell may compare whole seconds only, so the very second the run began must count as newer.
+	if !list.ModTime().Before(noon.Truncate(time.Second)) {
+		t.Errorf("the list is dated %v, not before the run that began at %v", list.ModTime(), noon)
+	}
+}

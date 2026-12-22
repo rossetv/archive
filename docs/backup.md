@@ -48,7 +48,7 @@ docker run --rm -v archive-data:/data -v "$PWD/recovered":/out -w /data alpine s
 
 The files have no extension: give each the right one for its type (`.pdf`, `.jpg`) so it opens and uploads cleanly.
 
-If they were deleted long ago, remove them. This cannot be undone, so upload what you want first. After a restore or a change of database, wait for the next clean-up, so the list is current.
+If they are what was deleted, remove them. This cannot be undone, so upload what you want first. After a restore or a change of database, wait for the next clean-up, so the list is current. The note in Settings stays until that clean-up, up to a day after you act.
 
 ```sh
 docker run --rm -v archive-data:/data -w /data alpine sh -c 'while read -r f; do [ "$f" -nt unknown-files.txt ] || rm -f "$f"; done < unknown-files.txt'

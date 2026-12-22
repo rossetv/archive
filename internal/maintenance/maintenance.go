@@ -273,6 +273,7 @@ const unknownList = "unknown-files.txt"
 // is and listed: after a restore of an older snapshot, or beside the wrong
 // database, it may be a document's.
 func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
+	started := s.now()
 	referenced := func(sha string) (bool, error) {
 		var one int
 		err := s.DB.R.QueryRowContext(ctx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM documents WHERE sha256 = ?1)
@@ -326,13 +327,13 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 		return in
 	}, limits.OrphanMinAge)
 	s.unsure = errors.Join(qerr, lookupErr) != nil
-	lerr := s.listUnknown()
+	lerr := s.listUnknown(started)
 	return fmt.Sprintf("moved %d files to orphans, brought %d back, deleted %d from orphans, removed %d derived or temporary files, left %d that no document knows", moved, back, deleted, n, len(s.unknown)),
 		errors.Join(qerr, derr, err, lookupErr, lerr)
 }
 
 // listUnknown writes down the files left alone, for whoever has to decide about them.
-func (s *Service) listUnknown() error {
+func (s *Service) listUnknown(started time.Time) error {
 	path := filepath.Join(s.DataDir, unknownList)
 	if len(s.unknown) == 0 {
 		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
@@ -342,7 +343,12 @@ func (s *Service) listUnknown() error {
 	}
 	s.log().Warn("stored files that no document knows were left alone", "count", len(s.unknown), "list", unknownList)
 	sort.Strings(s.unknown)
-	return os.WriteFile(path, []byte(strings.Join(s.unknown, "\n")+"\n"), 0o600)
+	if err := os.WriteFile(path, []byte(strings.Join(s.unknown, "\n")+"\n"), 0o600); err != nil {
+		return err
+	}
+	// Dated just before the run, so that a file written during it counts as newer than the list, even by whole seconds.
+	before := started.Add(-time.Second)
+	return os.Chtimes(path, before, before)
 }
 
 // tendOrphans brings back each set-aside file that is referenced again, as after

@@ -795,7 +795,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		last, ran, err := s.Maintenance.Last(ctx)
 		if err == nil && ran && last.Unknown > 0 {
 			todo = append(todo, api.Todo{Key: "unknown_files", Link: unknownFilesGuide,
-				Text: plural(last.Unknown, "stored file belongs", "stored files belong") + " to no document. Look at unknown-files.txt in the data folder first, then upload what you want again, or remove what was deleted long ago with the command in the backup guide"})
+				Text: plural(last.Unknown, "stored file belongs", "stored files belong") + " to no document. Look at unknown-files.txt in the data folder first, then upload what you want again, or remove what was deleted with the command in the backup guide"})
 		}
 		if err == nil && ran && slices.ContainsFunc(last.Steps, func(st maintenance.Step) bool { return st.Name == "orphans" && st.Error != "" }) {
 			todo = append(todo, api.Todo{Key: "clean_up", Link: unknownFilesGuide,

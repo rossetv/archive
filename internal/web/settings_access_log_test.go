@@ -3,10 +3,14 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 func TestSecurityLogSaysWhichGroupsAPersonGainedAndLost(t *testing.T) {
@@ -115,5 +119,51 @@ func TestAnEmptyActivityBadgeIsSentAsZero(t *testing.T) {
 	rec := e.call(e.Robin, "GET", "/api/arrivals", nil)
 	if !strings.Contains(rec.Body.String(), `"activity_count":0`) {
 		t.Errorf("arrivals = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSecurityLogSaysWhichRuleChangedToThoseWhoSeeItsCollection(t *testing.T) {
+	e := newSettingsEnv(t)
+	grantEverything(t, e.f, e.f.Alex)
+	if _, err := e.f.Auth.CreateGroup(t.Context(), auth.Group{Name: "Settings", Perms: authz.ManageSettings, Collections: []int64{e.f.SamCol}}); err != nil {
+		t.Fatal(err)
+	}
+	var group int64
+	if err := e.f.DB.R.QueryRow(`SELECT id FROM groups WHERE name = 'Settings'`).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	sam, err := e.f.Auth.GetUser(t.Context(), e.f.Sam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.SetUserGroups(t.Context(), e.f.Sam, append(sam.GroupIDs, group)); err != nil {
+		t.Fatal(err)
+	}
+	hidden := fmt.Sprintf(`{"kind":"ai","value":"Bills about the boiler","collection_id":%d}`, e.f.AlexCol)
+	seen := fmt.Sprintf(`{"kind":"recipient","value":"Scans@example.com","collection_id":%d}`, e.f.SamCol)
+	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[`+hidden+`]}`)
+	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[`+hidden+`,`+seen+`]}`)
+	e.ok(t, 200, "PUT", "/api/collection-rules", `{"version":"","rules":[`+hidden+`,`+seen+`]}`)
+	subjects := func(user int64) []string {
+		var page struct{ Entries []logLine }
+		rec := e.do(user, "GET", "/api/security-log?limit=3", "")
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Entries) != 3 {
+			t.Fatalf("log = %d: %s", rec.Code, rec.Body)
+		}
+		return []string{page.Entries[0].Subject, page.Entries[1].Subject, page.Entries[2].Subject}
+	}
+	added := "added rule received at scans@example.com → Sam household"
+	if got, want := subjects(e.f.Alex), []string{"", added, "added rule “Bills about the boiler” → Alex household"}; !slices.Equal(got, want) {
+		t.Errorf("who sees both: %q, want %q", got, want)
+	}
+	if got, want := subjects(e.f.Sam), []string{"", added, "added a rule for another collection"}; !slices.Equal(got, want) {
+		t.Errorf("who sees one: %q, want %q", got, want)
+	}
+
+	e.ok(t, 200, "PUT", "/api/rules", `{"own":["File boiler papers under Home"]}`)
+	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"builtin":[{"id":%q,"enabled":false}],"own":[]}`, classify.Builtins()[0].ID))
+	want := "removed rule “File boiler papers under Home”; switched off “" + classify.Builtins()[0].Title + "”"
+	if got := e.latest(t, 1)[0].Subject; got != want {
+		t.Errorf("filing rules: %q, want %q", got, want)
 	}
 }

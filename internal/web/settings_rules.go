@@ -105,7 +105,11 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	detail := map[string]any{"setting": "rules"}
 	err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
+		if err := filingChanges(r.Context(), tx, detail, req.Builtin, own); err != nil {
+			return err
+		}
 		for _, t := range req.Builtin {
 			if _, err := tx.ExecContext(r.Context(), `INSERT INTO builtin_rules (id, enabled) VALUES (?, ?)
 				ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled`, t.ID, t.Enabled); err != nil {
@@ -126,7 +130,7 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "rules"})
+	s.audit(r, seclog.SettingChanged, detail)
 	s.getRules(w, r)
 }
 
@@ -541,6 +545,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		}
 		rows = append(rows, ruleRow{kind, value, in.CollectionID})
 	}
+	detail := map[string]any{"setting": "collection_rules"}
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if req.Version != "" {
 			now, err := filingVersion(ctx, tx, p)
@@ -551,6 +556,9 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 				return errStale
 			}
 		} else if err := keepsEveryRule(ctx, tx, rows); err != nil {
+			return err
+		}
+		if err := collectionRuleChanges(ctx, tx, detail, rows); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM collection_rules`); err != nil {
@@ -567,7 +575,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collection_rules"})
+	s.audit(r, seclog.SettingChanged, detail)
 	s.getCollectionRules(w, r)
 }
 

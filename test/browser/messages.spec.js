@@ -114,6 +114,30 @@ test('an upload refused while the server restarts says the archive cannot be rea
   await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('Can’t reach the archive.');
 });
 
+test('cancelling after a file was refused still names it, and Retry sends it with the rest', async ({ page, expectError }) => {
+  await library(page);
+  const asked = [];
+  let down = true;
+  await uploads(page, (route) => {
+    const name = nameIn(route);
+    asked.push(name);
+    if (!down) return route.fulfill(results({ name, document_id: 1, duplicate: true }));
+    if (name === 'a.pdf') return route.fulfill({ status: 413, json: { error: 'too large for the server' } });
+    return undefined;
+  });
+  expectError(413, '/api/documents');
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect.poll(() => asked.length).toBe(2);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report).toContainText('Too large for the server');
+  down = false;
+  asked.length = 0;
+  await report.getByRole('button', { name: 'Retry 2 files' }).click();
+  await expect(message(page)).toContainText('2 already in the archive');
+  expect(asked).toEqual(['a.pdf', 'b.pdf']);
+});
+
 test('files that could not be sent are kept, and only those are retried', async ({ page, expectError }) => {
   await library(page);
   const asked = [];

@@ -179,9 +179,9 @@ async function send(rows, signal, message) {
       else Object.assign(row, { id: result.document_id, duplicate: Boolean(result.duplicate), sent: true });
     } catch (e) {
       if (e.name === 'AbortError') return;
-      Object.assign(row, { reason: e.message, retry: true });
+      Object.assign(row, { reason: sentence(e.message), retry: true });
       if (stopsAll(e)) {
-        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${e.message}`, retry: true });
+        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
         return;
       }
     }
@@ -221,15 +221,17 @@ export async function uploadFiles(files, skipped = []) {
   // A plain message, which the one saying what was filed then takes the place of.
   let said;
   const all = rows.concat(skipped);
-  if (abort.signal.aborted) {
-    const rest = sendable.filter((r) => !r.sent && !r.reason).map((r) => r.file);
+  const unfinished = abort.signal.aborted ? sendable.filter((r) => !r.sent && !r.reason) : [];
+  if (abort.signal.aborted && !all.some((r) => r.reason)) {
+    const rest = unfinished.map((r) => r.file);
     keep(rest);
     toast(sent.length ? `Upload cancelled. ${sent.length} of ${files.length} files were sent` : 'Upload cancelled', {
       sticky: true, dismiss: () => letGo(rest),
       // A refusal is a bad message, which keeps this one and with it the files.
       action: { label: 'Retry', fn: () => { if (maySend(user)) { letGo(rest); uploadFiles(rest); } } },
     });
-  } else if (rows.some((r) => r.reason)) {
+  } else if (abort.signal.aborted || rows.some((r) => r.reason)) {
+    for (const r of unfinished) Object.assign(r, { reason: 'Not sent: the upload was cancelled', retry: true });
     report(all, user);
   } else if (all.length === 1 && sent.length) {
     const [r] = sent;

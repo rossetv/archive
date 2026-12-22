@@ -56,7 +56,7 @@ test('the overview leads to what is left to do', async ({ page }) => {
 test('the Claude page names the domain that uploads go to', async ({ page }) => {
   await page.route('**/api/connector', (route) => route.fulfill({ json: { url: 'https://archive.example.com/mcp', clients: [], activity: [] } }));
   await page.goto('/#/settings/claude');
-  await expect(page.locator('.copyline code')).toHaveText(['Archive', 'https://archive.example.com/mcp', 'archive.example.com']);
+  await expect(page.locator('.copyline code')).toHaveText(['https://archive.example.com/mcp', 'Archive', 'archive.example.com']);
   await expect(page.getByRole('button', { name: 'Copy upload domain' })).toBeVisible();
 });
 

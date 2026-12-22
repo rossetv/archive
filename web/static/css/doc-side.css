@@ -13,3 +13,5 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .awaiting { padding: var(--space-8) 0; border-bottom: 1px solid var(--colour-line); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
 .history .what { overflow-wrap: anywhere; }
 .history .ev > div { min-width: 0; }
+.callout .confirm .spinner { border-color: currentColor; border-top-color: transparent; }
+@media (pointer: coarse) { .callout .c-actions .btn { height: var(--size-touch); } }

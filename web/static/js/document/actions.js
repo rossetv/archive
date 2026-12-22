@@ -1,6 +1,6 @@
 // What can be done to the open document.
 import { sendStepup, confirmStepUp } from '../stepup.js';
-import { load } from '../document.js';
+import { load, draw } from '../document.js';
 import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
@@ -65,6 +65,40 @@ export async function noDate() {
   const doc = url();
   const path = url('/no-date');
   if (await save(null, null, async () => { await api.post(path); return api.get(doc); })) refreshMe();
+}
+
+// Settles a document that needs a look as it is.
+export async function looksRight() {
+  const mine = st;
+  if (mine.confirming) return;
+  const { api, toast, refreshMe } = mine.ctx;
+  const path = url('/confirm');
+  const before = new Set(mine.doc.history.map((e) => e.id));
+  // The button is redrawn, which would drop the keyboard's place.
+  const redraw = () => {
+    if (st !== mine) return;
+    draw();
+    if (document.activeElement === document.body) (mine.root.querySelector('.callout .confirm') || document.getElementById('page')).focus({ preventScroll: true });
+  };
+  mine.confirming = true;
+  redraw();
+  const ok = await save(null, null, () => api.post(path));
+  mine.confirming = false;
+  redraw();
+  if (!ok) return;
+  refreshMe();
+  const entry = mine.doc.history.find((e) => !before.has(e.id) && e.can_undo);
+  toast('Marked as looking right', {
+    undo: entry && (() => {
+      if (st === mine) return undo(entry);
+      // Another screen by now, or the same document opened again.
+      return api.post(`/api/history/${entry.id}/undo`).then(() => {
+        refreshMe();
+        toast('Undone');
+        if (st?.id === mine.id) return load();
+      }).catch((e) => toast(e.message || 'Something went wrong', { kind: 'bad' }));
+    }),
+  });
 }
 
 export function undo(entry) {

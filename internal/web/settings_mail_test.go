@@ -123,3 +123,27 @@ func TestTestingAnUntouchedFormTriesTheSavedMailbox(t *testing.T) {
 		}
 	}
 }
+
+func TestTryingTheSavedPasswordWithWeakerSecurityIsLogged(t *testing.T) {
+	e, _ := newMailEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e))
+	logged := func() (n int) {
+		t.Helper()
+		if err := e.f.DB.R.QueryRowContext(t.Context(), `SELECT count(*) FROM security_log WHERE detail LIKE '%"tested":true%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	try := func(security string) {
+		t.Helper()
+		e.ok(t, 200, "POST", "/api/settings/mail/test", mailBody(t, func(r *api.MailSettingsRequest) { r.Security = security }, e))
+	}
+	try("tls")
+	if logged() != 0 {
+		t.Error("an ordinary test was logged")
+	}
+	try("none")
+	if logged() != 1 {
+		t.Error("a weaker test left no line")
+	}
+}

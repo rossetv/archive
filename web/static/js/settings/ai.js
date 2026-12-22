@@ -156,7 +156,7 @@ export async function ai(c, ctx) {
   };
 
   const stepsBox = h('div');
-  const keyword = h('p', { class: 'hint', role: 'status' });
+  const keyword = h('p', { class: 'hint keyword-note', role: 'status' });
   const drawNote = () => {
     const turnOn = usable('openai') ? 'Choose OpenAI for it above' : s.openai_key.set ? 'Enter the OpenAI key again' : 'Add an OpenAI key';
     keyword.textContent = steps.embed.provider === 'openai' ? '' : `Search by meaning is off, so search matches keywords only. ${turnOn} to turn it on.`;

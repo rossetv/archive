@@ -81,7 +81,7 @@ export async function email(c, ctx) {
           : 'Never shown again. iCloud, Gmail and most providers want an app password, created in your account’s security settings.'));
   };
   drawPassword();
-  const serverRow = text('server', 'Server', 'Your provider’s incoming (IMAP) server: imap.mail.me.com for iCloud, imap.gmail.com for Gmail.', { placeholder: 'imap.example.com' });
+  const serverRow = text('server', 'Server', 'Your provider’s incoming (IMAP) server: imap.mail.me.com for iCloud, imap.gmail.com for Gmail, imap.fastmail.com for Fastmail.', { placeholder: 'imap.example.com' });
   serverRow.addEventListener('input', drawPassword);
   const portRow = text('port', 'Port', 'Follows the security choice. Change it only if your provider says so.', { type: 'number', inputmode: 'numeric', class: 'field compact narrow' });
 
@@ -139,12 +139,13 @@ export async function email(c, ctx) {
         'Only accept mail your mail server vouches for (SPF, DKIM or DMARC pass). Turn off only if your server adds no such results.', 'inline'),
       text('trusted_authserv_id', 'Trusted authserv-id', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
     ]),
-    seesAll ? sgroup('Recently skipped', 'Mail from the last 7 days that was held, dropped or skipped.', skipped.length ? skipped.map((x) => h('div', { class: 'rule mail-skipped' },
+    seesAll ? sgroup('Recently skipped', 'Mail from the last 7 days that was not filed. Mail still held for you is under Activity.', skipped.length ? skipped.map((x) => h('div', { class: 'rule mail-skipped' },
       h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`))))
       .concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : []) : h('div', { class: 'rule t2' }, 'Nothing skipped.')) : '',
-    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.', wrap,
-      h('button', { type: 'button', class: 'btn small', disabled: !people.length && !senders.length, onclick: () => {
-        senders.push({ address: '', user_id: (people[0] || { id: 0 }).id, name: '' });
+    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.'
+      + (ctx.can('manage_users') ? '' : ' Only someone who manages users can add a sender.'), wrap,
+      h('button', { type: 'button', class: 'btn small', disabled: !people.length, onclick: () => {
+        senders.push({ address: '', user_id: people[0].id, name: '' });
         bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();
       } }, icon('plus', 's'), 'Add sender')));
 }

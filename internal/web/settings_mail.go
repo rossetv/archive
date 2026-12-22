@@ -278,7 +278,7 @@ func (s *settingsAPI) pollMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cfg.Host == "" || len(cfg.AcceptAddresses) == 0 || !password.Set {
-		settingsFail(w, settingsConflict("enter the server, the password and the address to accept mail for, then save"))
+		settingsFail(w, settingsConflict("Enter the server, the password and the address to accept mail for, then save."))
 		return
 	}
 	s.Mail.Trigger()
@@ -346,8 +346,30 @@ func (s *settingsAPI) testTypedMail(w http.ResponseWriter, r *http.Request) {
 		}
 		password = req.Password.Value
 	}
+	if password == nil {
+		// Sending the saved password with less protection than it is saved with is worth a line.
+		saved, err := s.Store.Mail(r.Context())
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		if protection(cfg.Security) < protection(saved.Security) {
+			s.audit(r, seclog.SettingChanged, map[string]any{"setting": "mail", "tested": true, "security": cfg.Security})
+		}
+	}
 	note, err := s.Mail.TestConfig(r.Context(), cfg, password)
 	mailTested(w, note, err)
+}
+
+// protection ranks a connection setting by how it guards the password; unset is TLS.
+func protection(security string) int {
+	switch security {
+	case "none":
+		return 0
+	case "starttls":
+		return 1
+	}
+	return 2
 }
 
 func mailTested(w http.ResponseWriter, note string, err error) {

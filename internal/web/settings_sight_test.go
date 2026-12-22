@@ -121,3 +121,14 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 		t.Errorf("without View or manage_settings: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestTheListsCardSaysThereAreNoneOnlyToWhoeverSeesEveryFile(t *testing.T) {
+	e := newSettingsEnv(t)
+	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No names you can change here") {
+		t.Errorf("seeing some collections: %s", card)
+	}
+	e.seeAll(t)
+	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No senders or tags yet") {
+		t.Errorf("seeing every file: %s", card)
+	}
+}

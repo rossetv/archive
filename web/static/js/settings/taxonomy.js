@@ -32,7 +32,7 @@ export async function taxonomy(c, ctx) {
         return;
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
-      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'No names you can change here. Names also used on files you can’t see are not listed.';
+      const empty = full ? 'Nothing here yet.' : 'No names you can change here. Names also used on files you can’t see are not listed.';
       const shown = values.filter((v) => fold(v.name).includes(fold(find)));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),

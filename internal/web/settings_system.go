@@ -926,6 +926,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	taxonomy := "No senders or tags yet"
+	if !seesEverything(me) {
+		taxonomy = "No names you can change here"
+	}
 	if len(lists) > 0 {
 		taxonomy = strings.Join(lists, " · ")
 	}

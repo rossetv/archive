@@ -136,7 +136,19 @@ test('the keyboard ticks the focused row, ends the selection and follows the gri
   await expect(cards.nth(1 + columns)).toBeFocused();
 });
 
-test('Enter in the search box opens the best match', async ({ page }) => {
+test('the Search key of a touch keyboard shows the results and puts the keyboard away', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'with a mouse or trackpad Enter opens the best match');
+  await open(page);
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await search.fill('invoice');
+  await search.press('Enter');
+  await expect(search).not.toBeFocused();
+  await expect(page.locator('#results .match').first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/library\?q=invoice/);
+});
+
+test('Enter in the search box opens the best match', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a touch keyboard only shows the results');
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const wanted = documents.find((d) => d.sender?.name === 'Initech Insurance');
   const best = await (await page.request.get(`/api/documents?q=${encodeURIComponent(wanted.title)}`)).json();

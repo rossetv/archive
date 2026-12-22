@@ -15,7 +15,7 @@ export function onKey(e) {
   if (typing) {
     if (t.id !== 'q' || e.isComposing) return;
     if (e.key === 'ArrowDown' && rows[0]) { e.preventDefault(); moveTo(rows[0]); }
-    if (e.key === 'Enter') { e.preventDefault(); openTop(t.value.trim()); }
+    if (e.key === 'Enter') { e.preventDefault(); enter(t); }
     return;
   }
   const focused = document.activeElement?.closest('.entry');
@@ -57,14 +57,18 @@ function neighbour(rows, at, key, focused) {
   return best;
 }
 
-// Enter opens the best match of what is typed, which the list may not show yet.
-async function openTop(q) {
+// Where Enter is a keyboard's Search key, it shows the results and puts the keyboard away. With a mouse or
+// trackpad it opens the best match of what is typed, which the list may not show yet.
+async function enter(box) {
+  const open = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const q = box.value.trim();
+  if (!open) box.blur();
   if (!q) return;
   clearTimeout(M.timers.search);
   const lib = T.lib;
   if (q !== S.q) { S.q = q; T.current = null; }
   if (!await load()) return;
-  if (T.lib !== lib || S.q !== q || !T.docs.length) return;
+  if (!open || T.lib !== lib || S.q !== q || !T.docs.length) return;
   if (selectionOn()) moveTo(T.main.querySelector('.entry'));
   else M.ctx.navigate(`#/doc/${T.docs[0].id}${docQuery(T.docs[0])}`);
 }

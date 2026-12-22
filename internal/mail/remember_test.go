@@ -20,22 +20,43 @@ func TestAServerOnAnotherPortIsAnotherMailbox(t *testing.T) {
 	}
 }
 
-func TestAMailboxNoLongerReadIsForgottenAfterTheRetention(t *testing.T) {
+func TestRecordsOfAMailboxNoLongerReadAreForgottenAfterTheRetention(t *testing.T) {
 	e := newEnv(t)
 	now := e.svc.Now()
-	row := func(box string, uid int, at int64) {
-		if _, err := e.d.W.ExecContext(context.Background(), `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, 1, ?, 'done', 'held', ?)`, box, uid, at); err != nil {
+	old := now.Add(-limits.MailSeenRetention - time.Hour).Unix()
+	for uid, at := range []int64{old, now.Unix()} {
+		if _, err := e.d.W.Exec(`INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES ('left', 1, ?, 'done', 'held', ?)`, uid, at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	old := now.Add(-limits.MailSeenRetention - time.Hour).Unix()
-	row("left", 1, old)
-	row("left", 2, old)
-	row("back soon", 1, old)
-	row("back soon", 2, now.Unix())
 	e.poll()
-	if e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'left'`) != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'back soon'`) != 2 {
-		t.Fatalf("left = %d, back soon = %d", e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'left'`), e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'back soon'`))
+	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'left'`); n != 1 || e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'left' AND uid = 0`) != 0 {
+		t.Fatalf("records left = %d, want the recent one alone", n)
+	}
+}
+
+func TestAnotherMailboxsPendingMailIsNeitherCountedNorForgotten(t *testing.T) {
+	e := newEnv(t)
+	var box string
+	// A record of this mailbox that the search no longer finds, and its twin elsewhere.
+	e.deliver(msg("alex@example.org", acceptAddr, "1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	e.poll()
+	if err := e.d.R.QueryRow(`SELECT mailbox FROM mail_seen`).Scan(&box); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{box, "elsewhere"} {
+		if _, err := e.d.W.Exec(`INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, at, attempts, last_attempt_at) VALUES (?, 1, 99, 'pending', ?, 1, ?)`,
+			m, e.svc.Now().Unix(), e.svc.Now().Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := e.svc.Status(context.Background())
+	if err != nil || st.Failing != 1 {
+		t.Fatalf("failing = %d, %v", st.Failing, err)
+	}
+	e.poll()
+	if e.n(`SELECT count(*) FROM mail_seen WHERE uid = 99 AND mailbox = 'elsewhere'`) != 1 || e.n(`SELECT count(*) FROM mail_seen WHERE uid = 99`) != 1 {
+		t.Fatal("pruning was not limited to the mailbox being read")
 	}
 }
 

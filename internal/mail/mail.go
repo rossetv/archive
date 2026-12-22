@@ -623,9 +623,7 @@ func (s *Service) Claim(ctx context.Context) error {
 // message still in the read folder is never forgotten, or it would be read again.
 func (s *Service) pruneGone(ctx context.Context, box string, uv uint32, found []imap.UID) error {
 	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
-	// A mailbox no longer read goes as a whole, once none of it is recent.
-	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox IN
-		(SELECT mailbox FROM mail_seen WHERE mailbox <> ? GROUP BY mailbox HAVING max(at) < ?)`, box, cutoff); err != nil {
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox <> ? AND at < ?`, box, cutoff); err != nil {
 		return err
 	}
 	have := make(map[imap.UID]bool, len(found))

@@ -122,6 +122,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       T.next = dr.next_cursor;
       T.facets = fr;
       T.arrivals = ar;
+      if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
@@ -173,6 +174,7 @@ async function refresh() {
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
   T.arrivals = a;
+  M.ctx.setActivityCount(a.activity_count);
   T.docs = T.docs.map((d) => fresh.get(d.id) || d);
   const same = unchanged(before);
   for (const d of fresh.values()) if (!same.has(d.id)) patchRow(d);

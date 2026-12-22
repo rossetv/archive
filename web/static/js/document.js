@@ -104,7 +104,7 @@ export function draw() {
     clear(root).append(frame);
     st.shown = '';
   }
-  const shown = JSON.stringify([st.mode, st.page, doc.status, doc.step, doc.pages, doc.photo]);
+  const shown = JSON.stringify([st.mode, st.page, doc.status, doc.step, doc.pages, doc.photo, doc.in_trash]);
   if (shown !== st.shown) {
     st.shown = shown;
     if (st.observer) st.observer.disconnect();

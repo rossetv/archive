@@ -40,11 +40,12 @@ function dateRange() {
     let typing = false;
     // What was in force when a typed date was refused: what was typed stays until that changes.
     let held = null;
+    const inForce = () => `${S[key]} ${T.cleared}`;
     const note = h('p', { class: 'hint', role: 'alert', hidden: true });
     const say = (text) => {
       note.textContent = text;
       note.hidden = !text;
-      held = text ? S[key] : null;
+      held = text ? inForce() : null;
       typing = false;
     };
     const commit = () => {
@@ -75,7 +76,11 @@ function dateRange() {
       },
     });
     const sync = () => {
-      if (!note.hidden && S[key] !== held) say('');
+      if (!note.hidden && inForce() !== held) {
+        say('');
+        // Setting the value a box already reports leaves what was typed in it: another goes in first.
+        input.value = '2000-01-01';
+      }
       if (note.hidden && document.activeElement !== input) input.value = S[key];
     };
     return { sync, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input, note) };

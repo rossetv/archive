@@ -206,3 +206,19 @@ for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
     await expect(page.getByRole('button', { name: `Remove ${label} 1 Jun 2025` })).toBeAttached();
   });
 }
+
+test('Clear all takes a refused date and its message away too', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const filters = await openFilters(page);
+  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  const from = filters.getByLabel('From date');
+  await from.focus();
+  // A date left half typed is none, however the field orders its parts.
+  await page.keyboard.type('12');
+  await page.keyboard.press('Enter');
+  await filters.getByLabel('To date').focus();
+  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
+  await page.getByRole('button', { name: 'Clear all' }).first().click();
+  await expect(filters.getByRole('alert')).toHaveCount(0);
+  expect(await from.evaluate((el) => el.validity.badInput)).toBe(false);
+});

@@ -434,8 +434,8 @@ func (s *Service) CompleteSetup(ctx context.Context, plain, email, name string) 
 	return id, err
 }
 
-// IssueRecovery makes a one-hour sign-in link for the first enabled user who
-// holds both ManageSettings and ManageUsers.
+// IssueRecovery makes a one-hour sign-in link for an enabled user who holds both
+// ManageSettings and ManageUsers, one who holds everything when there is one.
 func (s *Service) IssueRecovery(ctx context.Context) (string, error) {
 	id, err := recoveryUser(ctx, s.DB.R)
 	if err != nil {
@@ -444,11 +444,25 @@ func (s *Service) IssueRecovery(ctx context.Context) (string, error) {
 	return s.IssueLink(ctx, LinkRecovery, &id, nil, recoveryLinkTTL)
 }
 
-func recoveryUser(ctx context.Context, q rowQuerier) (int64, error) {
-	var id int64
-	err := q.QueryRowContext(ctx, `SELECT u.id FROM users u WHERE `+holdsBoth+` ORDER BY u.id LIMIT 1`,
-		int64(authz.ManageSettings), int64(authz.ManageUsers)).Scan(&id)
-	return id, mapNoRows(err)
+func recoveryUser(ctx context.Context, q reader) (int64, error) {
+	ids, err := int64s(ctx, q, `SELECT u.id FROM users u WHERE `+holdsBoth+` ORDER BY u.id`,
+		int64(authz.ManageSettings), int64(authz.ManageUsers))
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, ErrNotFound
+	}
+	for _, id := range ids {
+		p, err := holdings(ctx, q, id)
+		if err != nil {
+			return 0, err
+		}
+		if p.AllCollections && p.Perms&EveryPerm == EveryPerm {
+			return id, nil
+		}
+	}
+	return ids[0], nil
 }
 
 // RestoreFullAccess gives the administrator IssueRecovery would pick every

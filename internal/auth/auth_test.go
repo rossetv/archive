@@ -690,3 +690,24 @@ func TestIdsOfPeopleAndGroupsGoUpAndAreNeverGivenTwice(t *testing.T) {
 		t.Errorf("ids %d and %d follow %d and %d", u, g, user, group)
 	}
 }
+
+func TestRecoveryPrefersSomeoneWhoHoldsEverything(t *testing.T) {
+	s, _ := newSvc(t)
+	older := adminSetup(t, s)
+	admins, _ := s.GetUser(ctx, older)
+	owner, err := s.AddUser(ctx, "sam@example.com", "Sam", admins.GroupIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, _ := s.CreateGroup(ctx, Group{Name: "Helpers", Perms: authz.ManageSettings | authz.ManageUsers})
+	if err := s.SetUserGroups(ctx, older, []int64{limited}); err != nil {
+		t.Fatal(err)
+	}
+	link, err := s.IssueRecovery(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.ConsumeLink(ctx, LinkRecovery, link); err != nil || l.UserID != owner {
+		t.Fatalf("recovery is for %d, want %d (%v)", l.UserID, owner, err)
+	}
+}

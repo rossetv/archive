@@ -306,11 +306,11 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 	}
 	if strings.HasPrefix(mt, "image/") {
 		head, err := io.ReadAll(io.LimitReader(body, limits.InlineImageSkipBytes))
-		if len(head) < limits.InlineImageSkipBytes && disp != "attachment" {
-			return nil
-		}
-		if err != nil {
+		switch {
+		case err != nil:
 			body = errReader{err} // let fn meet the error and count the part
+		case len(head) < limits.InlineImageSkipBytes && disp != "attachment":
+			return nil
 		}
 		body = io.MultiReader(bytes.NewReader(head), body)
 	}

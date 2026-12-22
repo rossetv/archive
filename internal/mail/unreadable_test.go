@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"testing"
 )
 
@@ -14,6 +15,17 @@ func TestAFromNamingNobodyIsHeld(t *testing.T) {
 	e.poll()
 	if e.n(`SELECT count(*) FROM held_mail WHERE from_addr = ''`) != 1 || e.count("INBOX") != 0 {
 		t.Fatal("the message was not held")
+	}
+}
+
+func TestAnInlineImageThatCannotBeDecodedIsNoted(t *testing.T) {
+	e := newEnv(t)
+	raw := msg("alex@example.org", acceptAddr, "i1@example.org", goodAuth, pdfAtt("a.pdf", "i1"),
+		att{name: "photo.png", mime: "image/png", body: big("i1"), inline: true})
+	e.deliver(bytes.Replace(raw, []byte(base64.StdEncoding.EncodeToString(big("i1"))), []byte("@@@@"), 1))
+	e.poll()
+	if got := e.outcomes(); len(got) != 1 || got[0] != "1 attachment could not be read" {
+		t.Fatalf("notes = %q", got)
 	}
 }
 

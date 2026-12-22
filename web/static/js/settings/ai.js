@@ -99,7 +99,7 @@ export async function ai(c, ctx) {
       drawSteps();
       await keyRows[provider].test(restarted);
     });
-    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
   });
 
   const stepRow = ([k, label, hint]) => {
@@ -135,10 +135,15 @@ export async function ai(c, ctx) {
       // Another provider may have been chosen while this list was on its way.
       if (p !== steps[k].provider) return;
       if (!steps[k].model && list[0]) steps[k].model = list[0].id;
-      const options = list.map((m) => [m.id, m.recommended ? `${m.name} (recommended)` : m.name]);
+      const options = list.map((m) => [m.id, m.name, m.recommended]);
       if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);
       if (!options.length) options.push(['', p ? (failedLists.has(p) ? 'Couldn’t list models: check the key' : 'Add a key to choose a model') : optional ? 'No model needed' : 'Choose a provider first']);
-      modelSel.replaceChildren(...options.map(([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name)));
+      const option = ([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name);
+      const best = options.filter(([, , recommended]) => recommended);
+      const rest = options.filter(([, , recommended]) => !recommended);
+      modelSel.replaceChildren(...(best.length
+        ? [h('optgroup', { label: 'Recommended' }, best.map(option)), rest.length ? h('optgroup', { label: 'Others' }, rest.map(option)) : '']
+        : rest.map(option)));
       modelSel.value = steps[k].model;
       modelSel.disabled = !usable(p);
       offer();

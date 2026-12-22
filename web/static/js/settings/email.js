@@ -71,10 +71,10 @@ export async function email(c, ctx) {
     const word = secret === undefined ? (m.password.set ? `Saved ${date(m.password.set_at)}` : 'No password saved') : secret === null ? 'Will be removed when you save' : 'Will be replaced when you save';
     passwordRow.replaceChildren(h('div', { class: 'head' }, h('span', null, 'Password')),
       h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, word)),
-        h('button', { type: 'button', class: 'btn small', onclick: () => dialog(ctx, { title: 'Set the mailbox password', desc: 'It is stored encrypted and never shown again.' }, (close) => {
+        h('button', { type: 'button', class: 'btn small', onclick: () => dialog(ctx, { title: 'Set the mailbox password', desc: 'It is used once you save this page, stored encrypted and never shown again.' }, (close) => {
           const pw = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', 'aria-label': 'Password' });
           return { body: [h('label', null, h('span', { class: 'label' }, 'New password'), pw)], foot: [
-            h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+            h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'),
             h('button', { type: 'button', class: 'btn primary', onclick: () => { if (pw.value) { secret = pw.value; bar.mark(); drawPassword(); close(); } } }, 'Use this password')] };
         }) }, m.password.set ? 'Replace' : 'Set'),
         m.password.set && secret !== null && h('button', { type: 'button', class: 'btn ghost small', onclick: () => { secret = null; bar.mark(); drawPassword(); } }, 'Remove')),

@@ -14,7 +14,7 @@ const keyRow = (page, name) => page.locator('.srow', { has: page.locator('.with-
 test('each step offers usable models and can try the chosen one', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
   const embed = page.getByRole('combobox', { name: 'Search by meaning: model' });
-  await expect(embed.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(embed.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await expect(embed.getByRole('option', { name: /ada-002/ })).toHaveCount(0);
 
   for (const step of ['Read scans', 'File documents', 'Search by meaning']) {
@@ -36,7 +36,7 @@ test('a key has one status line, and search off says what to do with the saved k
   await page.goto('/#/settings/ai');
   const key = keyRow(page, 'OpenAI');
   // The model lists are in before the provider starts refusing.
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key.getByRole('button', { name: 'Test' }).click();
   await expect(key.getByRole('status')).toContainText('refused the key');
@@ -107,7 +107,7 @@ test('a key test says how many stopped documents were started again, counting th
 test('the warning at the top goes once a test shows the key works again', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
   const key = keyRow(page, 'OpenAI');
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key.getByRole('button', { name: 'Test' }).click();
   const banner = page.locator('.health');

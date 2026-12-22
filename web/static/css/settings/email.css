@@ -15,3 +15,4 @@
   .senders select.field { max-width: 100%; }
 }
 .tech summary { min-height: var(--size-touch); line-height: var(--size-touch); margin: 0 var(--space-16); border-top: 1px solid var(--colour-line); cursor: pointer; color: var(--colour-accent); }
+@media (width < 700px) { .srow .control > .secret { flex-basis: 100%; } }

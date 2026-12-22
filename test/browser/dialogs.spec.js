@@ -8,14 +8,15 @@ const dialog = (page) => page.getByRole('dialog');
 const open = (page, kind) => page.evaluate(async (kind) => {
   const { sheet } = await window.appModule('sheet.js');
   const { h } = await window.appModule('dom.js');
-  window.ran = 0;
+  window.ran = window.removed = 0;
   let handle;
   const foot = h('div', { class: 'panel-foot' },
+    kind === 'edit' && h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => { window.removed++; } }, 'Remove'),
     h('button', { type: 'button', class: 'btn', onclick: () => handle.close() }, 'Cancel'),
     h('button', { type: 'button', class: ['btn', kind === 'danger' ? 'danger' : 'primary'], onclick: () => { window.ran++; } }, 'Do it'));
   handle = sheet(h('div', null,
     h('div', { class: 'panel-head' }, h('h2', null, kind)),
-    h('div', { class: 'panel-body' }, kind === 'form' && h('input', { class: 'field', 'aria-label': 'Name' })),
+    h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' })),
     foot), { label: kind });
 }, kind);
 
@@ -188,4 +189,11 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await touch(page);
   await quiet(page);
   expect(finished).toBe(0);
+});
+
+test('Enter in a field presses the main button, not a destructive one beside it', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'edit');
+  await dialog(page).getByLabel('Name').press('Enter');
+  expect(await page.evaluate(() => [window.ran, window.removed])).toEqual([1, 0]);
 });

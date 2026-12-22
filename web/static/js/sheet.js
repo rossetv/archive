@@ -78,7 +78,8 @@ function initialFocus(panel) {
 function onEnter(e, panel) {
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.defaultPrevented || e.target.form) return;
   if (!e.target.matches('input:not([type=checkbox],[type=radio],[type=file],[type=button],[type=submit])')) return;
-  const main = panel.querySelector('.panel-foot .btn:is(.primary,.danger)');
+  // A destructive button answers Enter only where there is no main one.
+  const main = panel.querySelector('.panel-foot .btn.primary') || panel.querySelector('.panel-foot .btn.danger');
   if (!main) return;
   e.preventDefault();
   main.click();

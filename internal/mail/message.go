@@ -114,33 +114,33 @@ func messageID(h message.Header) string {
 }
 
 // stripComments removes parenthesised comments, which may nest, and closes up
-// quoted strings so that each value is one word.
-func stripComments(s string) string {
+// quoted strings so that each value is one word. whole is false when a comment
+// or a quoted string is never closed.
+func stripComments(s string) (out string, whole bool) {
 	var b strings.Builder
 	depth := 0
 	quoted, escaped := false, false
 	for _, r := range s {
 		switch {
+		case escaped:
+			escaped = false
+		case r == '\\' && (quoted || depth > 0):
+			escaped = true
+		case r == '"':
+			quoted = !quoted
 		case quoted:
-			if !escaped && r == '"' {
-				quoted = false
-			}
-			escaped = !escaped && r == '\\'
-			if r != ';' && !unicode.IsSpace(r) {
-				b.WriteRune(r)
-			}
-		case r == '"' && depth == 0:
-			quoted = true
-			b.WriteRune(r)
 		case r == '(':
 			depth++
+			continue
 		case r == ')' && depth > 0:
 			depth--
-		case depth == 0:
+			continue
+		}
+		if depth == 0 && (!quoted || r != ';' && !unicode.IsSpace(r)) {
 			b.WriteRune(r)
 		}
 	}
-	return b.String()
+	return b.String(), !quoted && depth == 0
 }
 
 // authenticated reports whether the receiving server vouches for the From
@@ -155,8 +155,8 @@ func stripComments(s string) string {
 func authenticated(h message.Header, trusted, from string) bool {
 	fields := h.FieldsByKey("Authentication-Results")
 	for fields.Next() {
-		id, results := authResults(fields.Value())
-		if !checksSender(results) {
+		id, results, whole := authResults(fields.Value())
+		if whole && !checksSender(results) {
 			continue
 		}
 		return (trusted == "" || within(id, trusted)) && vouches(results, from[strings.LastIndex(from, "@")+1:])
@@ -165,8 +165,9 @@ func authenticated(h message.Header, trusted, from string) bool {
 }
 
 // authResults splits a header into its authserv-id and the words of each result.
-func authResults(value string) (id string, results [][]string) {
-	segs := strings.Split(stripComments(value), ";")
+func authResults(value string) (id string, results [][]string, whole bool) {
+	text, whole := stripComments(value)
+	segs := strings.Split(text, ";")
 	if f := strings.Fields(segs[0]); len(f) > 0 {
 		id, _, _ = strings.Cut(f[0], "/")
 	}
@@ -175,7 +176,7 @@ func authResults(value string) (id string, results [][]string) {
 			results = append(results, f)
 		}
 	}
-	return id, results
+	return id, results, whole
 }
 
 func checksSender(results [][]string) bool {

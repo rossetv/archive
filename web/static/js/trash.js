@@ -1,7 +1,7 @@
 // Documents moved to the Trash: find and restore them, delete one for good, or empty the lot (both deletes need a passkey).
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, fmtDate, thumb } from './common.js';
+import { addStylesheet, fmtDate, fold, thumb } from './common.js';
 import { confirmStepUp, sendStepup } from './stepup.js';
 import { navigate } from './router.js';
 
@@ -10,6 +10,9 @@ let st = null;
 const busy = new Set();
 export const RESTORING = 'Restoring…, one moment';
 export const restoring = (id) => busy.has(id);
+// A delete on its way, which outlives its dialog and the screen.
+let deleting = false;
+const DELETING = 'Deleting…, one moment';
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
@@ -124,22 +127,32 @@ async function restore(rows) {
 async function deleteForever(row) {
   const mine = st;
   const ctx = mine.ctx;
+  if (deleting) return ctx.toast(DELETING);
   if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
+  let refused = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
     what: `“${row.title}” and its history will be gone.`,
-    run: (token) => {
+    run: async (token) => {
       if (busy.has(row.id)) throw new Error(RESTORING);
-      return sendStepup('DELETE', `/api/documents/${row.id}`, token);
+      deleting = true;
+      try {
+        await sendStepup('DELETE', `/api/documents/${row.id}`, token);
+      } catch (e) {
+        refused = true;
+        throw e;
+      } finally {
+        deleting = false;
+      }
     },
   });
   mine.asking = false;
-  if (done && st === mine) {
-    ctx.toast('Deleted for good', { kind: 'ok' });
-    await leave([row.id]);
-  }
+  if (done) ctx.toast('Deleted for good', { kind: 'ok' });
+  if (done && st === mine) await leave([row.id]);
+  // Another visit to the Trash may still list it, and a refusal says the list may be out of date.
+  else if ((done || refused) && st) await load();
 }
 
 // The line under the heading: what will be deleted by itself and what is kept until the person says.
@@ -165,38 +178,42 @@ const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was 
 async function emptyTrash(since) {
   const mine = st;
   const ctx = mine.ctx;
+  if (deleting) return ctx.toast(DELETING);
   if (mine.asking || busy.size) return;
   mine.asking = true;
   const { total: n, seen } = mine;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
   let deleted = n;
   let changed = false;
-  let closed = false;
+  let dismissed = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
     what: [since, emptyWords(n, mine.rows.length, waiting)].filter(Boolean).join(' '),
-    run: async (token) => {
+    run: async (token, shut) => {
       if (busy.size) throw new Error(RESTORING);
+      deleting = true;
       try {
         deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
       } catch (e) {
         if (!e.stale) throw e;
         changed = true;
-        // Nobody is left to ask again once the dialog has been closed.
-        if (closed) ctx.toast(NOTHING_DELETED, { kind: 'bad' });
+        // Nobody who has closed the dialog is asked again.
+        dismissed = shut();
+      } finally {
+        deleting = false;
       }
     },
   });
-  closed = true;
   mine.asking = false;
   if (done && changed) {
-    if (st === mine && await load() && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
+    const listed = st && await load();
+    if (listed && !dismissed && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
     else ctx.toast(NOTHING_DELETED, { kind: 'bad' });
-  } else if (done && st === mine) {
+  } else if (done) {
     ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
     ctx.refreshMe();
-    await load();
+    if (st) await load();
   }
 }
 
@@ -241,8 +258,6 @@ async function leave(ids) {
   // The mark is of what was listed, which has just changed.
   await load();
 }
-
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 function shown() {
   const words = fold(st.query).split(/\s+/).filter(Boolean);

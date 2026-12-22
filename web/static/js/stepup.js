@@ -15,7 +15,8 @@ export const sendStepup = (method, path, token) => {
   return method === 'DELETE' ? api.del(path, undefined, opts) : api.post(path, undefined, opts);
 };
 
-// Asks for a passkey, then runs run(token). Resolves true once run has finished, false if it failed or the person gave up first.
+// Asks for a passkey, then runs run(token, dismissed), where dismissed() says whether the sheet has been closed.
+// Resolves true once run has finished, false if it failed or the person gave up first.
 export function confirmStepUp(ctx, { action, title, what, run }) {
   return new Promise((resolve) => {
     let shut = false;
@@ -60,7 +61,7 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       // From here the answer is run's own, whether or not the sheet stays open.
       running = true;
       try {
-        await run(token);
+        await run(token, () => shut);
       } catch (e) {
         running = false;
         if (!shut) return ask(e.message);

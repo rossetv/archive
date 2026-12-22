@@ -71,20 +71,26 @@ export async function deleteForever() {
   const { ctx } = mine;
   const d = mine.doc;
   const path = url();
+  let refusal;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
     what: `“${d.title || d.file}” and its history will be gone.`,
-    run: (token) => {
+    run: async (token) => {
       if (restoring(d.id)) throw new Error(RESTORING);
-      return sendStepup('DELETE', path, token);
+      try {
+        await sendStepup('DELETE', path, token);
+      } catch (e) {
+        refusal = e;
+        throw e;
+      }
     },
   });
   if (done) {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
     ctx.toast('Deleted for good', { kind: 'ok' });
-  }
+  } else if (refusal) await reloadRefused(mine, refusal);
 }
 
 export async function noDate() {

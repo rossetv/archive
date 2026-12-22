@@ -13,6 +13,8 @@ async function addTrashed(page, standin, count) {
   return docs;
 }
 
+const quiet = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+
 const inTrash = async (page, id) => Boolean((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash);
 
 // Holds every restore until release(), then answers it, failing the ids in `failing`.
@@ -126,32 +128,101 @@ test('no delete is sent for a restore that started while the passkey was asked',
   release();
 });
 
-for (const [name, answer, said] of [
+// Holds the requests that match until release(), then answers them.
+async function holdAnswer(page, url, method, answer) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    await held;
+    return route.fulfill(answer);
+  });
+  return release;
+}
+
+// Presses the named button, confirms, and closes the dialog while the delete is still on its way.
+async function closeWhileDeleting(page, button) {
+  await button.click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Deleting…');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+const said = (page, text) => page.locator('.toast .msg', { hasText: text });
+
+for (const [name, answer, told] of [
   ['done', { status: 204 }, 'Deleted for good'],
   ['refused', { status: 500, json: { error: 'The disk is full' } }, 'The disk is full'],
 ]) {
   test(`a delete ${name} after its dialog was closed is still told`, async ({ page, standin, expectError }) => {
     const [{ id, title }] = await addTrashed(page, standin, 1);
     await fakePasskey(page);
-    let release;
-    const held = new Promise((resolve) => { release = resolve; });
-    await page.route(`**/api/documents/${id}`, async (route) => {
-      if (route.request().method() !== 'DELETE') return route.fallback();
-      await held;
-      return route.fulfill(answer);
-    });
+    const release = await holdAnswer(page, `**/api/documents/${id}`, 'DELETE', answer);
     if (answer.status === 500) expectError(500, `/api/documents/${id}`);
     await page.goto('/#/trash');
-    const row = page.locator('.li', { hasText: title });
-    await row.getByRole('button', { name: 'Delete forever…' }).click();
-    await page.getByRole('button', { name: 'Confirm with passkey' }).click();
-    await expect(page.getByRole('dialog')).toContainText('Deleting…');
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    const button = page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' });
+    await closeWhileDeleting(page, button);
+    await button.click();
+    await expect(said(page, 'Deleting…, one moment')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    // The list is read again, so what has arrived meanwhile shows.
+    const [late] = answer.status === 500 ? await addTrashed(page, standin, 1) : [];
     release();
-    await expect(page.locator('.toast .msg')).toHaveText(said);
+    await expect(said(page, told)).toBeVisible();
+    if (late) await expect(page.locator('.li', { hasText: late.title })).toBeVisible();
   });
 }
+
+for (const [name, answer, told] of [
+  ['a delete', { status: 204 }, 'Deleted for good'],
+  ['emptying', { json: { count: 1 } }, '1 document deleted for good'],
+]) {
+  test(`${name} that ends after the Trash was left is still told`, async ({ page, standin }) => {
+    const [{ id, title }] = await addTrashed(page, standin, 1);
+    await fakePasskey(page);
+    const all = name === 'emptying';
+    const release = await holdAnswer(page, all ? '**/api/trash/empty' : `**/api/documents/${id}`, all ? 'POST' : 'DELETE', answer);
+    await page.goto('/#/trash');
+    await closeWhileDeleting(page, all ? page.getByRole('button', { name: 'Empty Trash…' })
+      : page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }));
+    await page.evaluate(() => { location.hash = '#/activity'; });
+    await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+    release();
+    await expect(said(page, told)).toBeVisible();
+    await expect(page).toHaveURL(/#\/activity$/);
+  });
+}
+
+test('a Trash that changed under an emptying nobody waits for is told, and not asked about again', async ({ page, standin, expectError }) => {
+  await addTrashed(page, standin, 1);
+  await fakePasskey(page);
+  const release = await holdAnswer(page, '**/api/trash/empty', 'POST', { status: 409, json: { error: 'The Trash changed', stale: true } });
+  expectError(409, '/api/trash/empty');
+  await page.goto('/#/trash');
+  await closeWhileDeleting(page, page.getByRole('button', { name: 'Empty Trash…' }));
+  const read = page.waitForResponse('**/api/trash');
+  release();
+  await expect(said(page, 'nothing was deleted')).toBeVisible();
+  await read;
+  await quiet(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a refused delete closed before it answered shows the document as it now is', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  await fakePasskey(page);
+  const release = await holdAnswer(page, `**/api/documents/${id}`, 'DELETE', { status: 409, json: { error: 'It changed meanwhile' } });
+  expectError(409, `/api/documents/${id}`);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await closeWhileDeleting(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
+  // Someone else restores it while the delete is on its way.
+  expect((await page.request.post(`/api/documents/${id}/restore`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+  release();
+  await expect(said(page, 'It changed meanwhile')).toBeVisible();
+  await expect(page.getByText('This document is in the Trash.')).toHaveCount(0);
+});
 
 test('a delete that ends after the person has moved on does not take them back', async ({ page, standin }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
@@ -165,7 +236,7 @@ test('a delete that ends after the person has moved on does not take them back',
   });
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Delete forever…' }).click();
+  await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
   await expect(page.getByRole('dialog')).toContainText('Deleting…');
   await page.evaluate(() => { location.hash = '#/activity'; });
@@ -225,6 +296,17 @@ test('a double tap on Restore asks once', async ({ page, standin }) => {
   release();
   await expect(row).toHaveCount(0);
   expect(asked).toBe(1);
+});
+
+test('the Trash filter takes a plain apostrophe for a curly one', async ({ page, standin }) => {
+  const [{ id }] = await addTrashed(page, standin, 2);
+  const post = (path) => page.request.post(`/api/documents/${id}${path}`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+  await post('/restore');
+  expect((await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: 'Robin’s letter' } })).ok()).toBe(true);
+  await post('/trash');
+  await page.goto('/#/trash');
+  await page.getByRole('searchbox', { name: 'Filter the Trash' }).fill("robin's");
+  await expect(page.locator('.trash-list .li')).toHaveCount(1);
 });
 
 test('documents in the Trash are found by name and restored together', async ({ page, standin }) => {

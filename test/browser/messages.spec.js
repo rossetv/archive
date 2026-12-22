@@ -399,3 +399,30 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(report).toHaveCount(0);
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
 });
+
+test('a file over the limit is named with its size and the limit before anything is sent', async ({ page }) => {
+  await library(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await uploads(page, async (route) => { await held; return route.fulfill(results({ name: 'a.pdf', document_id: 1, duplicate: true })); });
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    const big = new File(['%PDF'], 'big.pdf', { type: 'application/pdf' });
+    // The size alone is read before sending; a real file this large would only slow the test.
+    Object.defineProperty(big, 'size', { value: 120 * 1024 * 1024 });
+    uploadFiles([big, new File(['%PDF a'], 'a.pdf', { type: 'application/pdf' })]);
+  });
+  await expect(message(page).filter({ hasText: 'big.pdf, 120.0 MB' })).toContainText('100 MB');
+  release();
+  await expect(page.getByRole('dialog', { name: 'Upload results' }).getByRole('listitem').filter({ hasText: 'big.pdf' })).toContainText('120.0 MB');
+});
+
+test('a size refused by something in front of Archive is said in words, and the file is kept', async ({ page, expectError }) => {
+  await library(page);
+  await uploads(page, (route) => route.fulfill({ status: 413, contentType: 'text/html', body: '<h1>413 Payload Too Large</h1>' }));
+  expectError(413, '/api/documents');
+  await pick(page, ['a.pdf']);
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report).toContainText('Something in front of Archive refused a file of this size');
+  await expect(report.getByRole('button', { name: 'Retry' })).toBeVisible();
+});

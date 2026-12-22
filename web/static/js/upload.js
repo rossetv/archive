@@ -32,6 +32,9 @@ const who = () => me()?.user?.email;
 
 // What the server takes in one file; a larger one is refused there.
 const MAX_FILE = 100 * 1024 * 1024;
+const LIMIT = '100 MB a file';
+// Rounded up, so that a file just over never reads as the limit itself.
+const size = (file) => `${(Math.ceil(file.size / 1048576 * 10) / 10).toFixed(1)} MB`;
 
 // After these the next file would fail the same way, so the rest are not tried.
 const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
@@ -219,8 +222,11 @@ export async function uploadFiles(files, skipped = []) {
   if (!can('upload') || !(files.length || skipped.length)) return;
   const user = who();
   const mine = era;
-  const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? 'Too large: files over 100 MB can’t be added' : '' }));
+  const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? `Too large: ${size(file)}. The limit is ${LIMIT}.` : '' }));
   const sendable = rows.filter((r) => !r.reason);
+  // The results come only once the others are sent; these are said before that.
+  const big = rows.filter((r) => r.reason);
+  if (big.length && sendable.length) toast(`Too large to add (the limit is ${LIMIT}): ${big.map((r) => `${r.name}, ${size(r.file)}`).join('; ')}`, { kind: 'bad' });
   const abort = new AbortController();
   if (sendable.length) {
     const label = sendable.length === 1 ? `Uploading ${sendable[0].name}…` : `Uploading ${sendable.length} files…`;

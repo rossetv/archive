@@ -89,6 +89,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) act(
 let losses = 0;
 export const lost = () => losses;
 
+// A refusal not in Archive's words is from a proxy or a gateway on the way to it.
+function inFront(status) {
+  if (status === 413) return 'Something in front of Archive refused a file of this size';
+  return status >= 400 && status < 500 ? 'Something in front of Archive refused this file, perhaps for its size' : '';
+}
+
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
   let stale = false;
@@ -177,7 +183,7 @@ export const api = {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch { /* empty or not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || xhr.statusText || 'Upload failed';
+        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || inFront(xhr.status) || xhr.statusText || 'Upload failed';
         if (xhr.status === 401) {
           try {
             if (!again && await resend(sentAt)) return resolve(this.upload(path, files, { signal, onProgress }, true));

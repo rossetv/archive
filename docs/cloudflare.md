@@ -18,6 +18,8 @@ The Bypass application is needed because Claude's code sandbox posts files to `/
 
 Archive must be able to reach Cloudflare's public key endpoint on `<team>.cloudflareaccess.com` to verify tokens.
 
+Cloudflare's free plan refuses any request over 100 MB, so a file just under Archive's own 100 MB limit can still be refused on the way.
+
 ## Wrong audience, locked out
 
 Run `docker exec archive /archive recover`, open the printed link, and fix the setting.

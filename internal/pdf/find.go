@@ -3,6 +3,7 @@ package pdf
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -22,7 +23,8 @@ func (d *Doc) Find(ctx context.Context, n int, text string) (x, y, w, h float64,
 			return fmt.Errorf("pdf: text page: %w", err)
 		}
 		defer func() { _, _ = p.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}) }()
-		search, err := p.FPDFText_FindStart(&requests.FPDFText_FindStart{TextPage: tp.TextPage, Find: text})
+		// PDFium matches a space against a line break, but not a line break itself.
+		search, err := p.FPDFText_FindStart(&requests.FPDFText_FindStart{TextPage: tp.TextPage, Find: strings.Join(strings.Fields(text), " ")})
 		if err != nil {
 			return fmt.Errorf("pdf: find: %w", err)
 		}

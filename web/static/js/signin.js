@@ -261,6 +261,8 @@ function overlay(title, text, build) {
       // Closed, the page is free at once; what leaves, as other dialogs do, is only the picture.
       const layer = h('div', { class: 'sheet-layer' }, h('div', { class: 'scrim' }), box);
       document.body.append(layer);
+      // Moving the panel started its arrival again.
+      for (const n of [layer.firstChild, box]) n.getAnimations().forEach((a) => a.finish());
       leave(layer);
       // The button that was pressed may have been disabled while its request waited, and lost the focus.
       if (document.activeElement === document.body) {

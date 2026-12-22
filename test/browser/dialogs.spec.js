@@ -202,6 +202,22 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   expect(finished).toBe(0);
 });
 
+test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError }) => {
+  await visit(page, 'library');
+  await page.context().clearCookies();
+  expectError(401, '/api/activity');
+  await ask(page, '/api/activity');
+  const button = page.locator('dialog.reauth').getByRole('button', { name: 'Leave this page' });
+  await expect(button).toBeVisible();
+  const opacity = await button.evaluate((b) => {
+    const box = b.closest('dialog');
+    for (const a of box.getAnimations()) a.finish();
+    b.click();
+    return Number(getComputedStyle(box).opacity);
+  });
+  expect(opacity).toBe(1);
+});
+
 test('Enter in a field presses the main button, not a destructive one beside it', async ({ page }) => {
   await visit(page, 'library');
   await open(page, 'edit');

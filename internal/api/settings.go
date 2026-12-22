@@ -5,8 +5,9 @@ package api
 //
 // Some answers carry a "version" of what was read, to send back with the
 // change: it is then refused, 409 with "stale": true, if that has changed
-// since. The field is optional. Without it a change may add and rename, but
-// one that would take something stored away is refused the same way.
+// since. The field is optional. Without it a change that would drop a stored
+// collection, rule, email sender or group membership is refused the same way;
+// other settings are simply replaced.
 
 // Gateway is the single sign-on gateway's details.
 type Gateway struct {

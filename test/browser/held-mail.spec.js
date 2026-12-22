@@ -103,6 +103,37 @@ test('attachments can be looked at before deciding', async ({ page, expectError 
   await expect(dialog).toContainText('No preview of this file');
 });
 
+test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route(/\/api\/held\/\d+\/(un)?drop$/, (route) => {
+    const [id, op] = route.request().url().split('/').slice(-2);
+    if (op === 'drop') gone.add(Number(id));
+    else gone.delete(Number(id));
+    return route.fulfill(op === 'drop' ? { json: { undo: true } } : { status: 204 });
+  });
+  await page.goto('/#/activity');
+  for (const subject of ['First', 'Second']) {
+    await button(row(page, subject), 'Drop').press('Enter');
+    await expect(row(page, subject)).toHaveCount(0);
+  }
+  await expect(page.locator('.toast')).toContainText('2 messages dropped');
+  await page.keyboard.press('Control+z');
+  await expect(row(page, 'First')).toBeVisible();
+  await expect(row(page, 'Second')).toBeVisible();
+});
+
+test('mail someone else has dealt with is said to be gone and leaves the list', async ({ page, expectError }) => {
+  let gone = false;
+  await holds(page, () => (gone ? [] : [{ subject: 'Taken' }]));
+  await page.route('**/api/held/9000/drop', (route) => { gone = true; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
+  expectError(404, '/api/held/9000/drop');
+  await page.goto('/#/activity');
+  await button(row(page, 'Taken'), 'Drop').click();
+  await expect(page.locator('.toast')).toContainText('already gone');
+  await expect(row(page, 'Taken')).toHaveCount(0);
+});
+
 test('allowing a sender and filing once say only what happens', async ({ page }) => {
   await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
   await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1, held_kept: 1 } }));

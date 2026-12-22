@@ -45,28 +45,56 @@ function row(m) {
 const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
 
 // One request per message at a time: a second tap would find it already gone.
-async function run(m, send, message) {
+async function run(m, send) {
   if (busy.has(m.id)) return;
+  const { ctx } = A.st;
   const focused = [...buttonsOf(m.id)].find((b) => b === document.activeElement);
   focused?.blur();
   busy.add(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = true; });
-  await act(send(), message);
+  // Someone else may have dealt with it since the list was drawn; act() then reads the list again.
+  await act(send().catch((e) => {
+    if (e.status !== 404) throw e;
+    ctx.toast('That message is already gone');
+  }));
   busy.delete(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = false; });
   if (focused?.isConnected && document.activeElement === document.body) focused.focus();
 }
 
+// The Undo message and the drops it speaks of: a later drop joins them while it is still shown.
+let note;
+let dropped;
+
 function drop(m) {
   const { ctx } = A.st;
-  const undo = async () => {
-    await ctx.api.post(`/api/held/${m.id}/undrop`);
-    if (A.st) await load();
-  };
   run(m, async () => {
     const r = await ctx.api.post(`/api/held/${m.id}/drop`);
-    ctx.toast('Message dropped', r?.undo ? { kind: 'ok', undo } : { kind: 'ok' });
+    if (!r?.undo) {
+      ctx.toast('Message dropped', { kind: 'ok' });
+      return;
+    }
+    if (!note?.shown()) dropped = new Set();
+    dropped.add(m.id);
+    const ids = dropped;
+    note = ctx.toast(ids.size === 1 ? 'Message dropped' : `${ids.size} messages dropped`, { kind: 'ok', undo: () => undrop(ctx, ids) });
   });
+}
+
+// One that cannot come back is reported and does not stop the rest.
+async function undrop(ctx, ids) {
+  let problem;
+  for (const id of [...ids]) {
+    try {
+      await ctx.api.post(`/api/held/${id}/undrop`);
+      ids.delete(id);
+    } catch (e) {
+      if (e.status === 404) ids.delete(id);
+      problem = e;
+    }
+  }
+  if (A.st) await load();
+  if (problem) throw problem;
 }
 
 // The user list needs a permission an admin may lack; then the admin can only file as themselves.
@@ -139,8 +167,13 @@ function previewSheet(m) {
     try {
       ({ files } = await ctx.api.get(`/api/held/${m.id}/files`));
     } catch (e) {
-      clear(body).append(h('p', { role: 'alert' }, e.message),
-        h('button', { type: 'button', class: 'btn', onclick: list }, 'Try again'));
+      if (e.status === 404) {
+        clear(body).append(h('p', { role: 'alert' }, 'That message is already gone.'));
+        if (A.st) load();
+      } else {
+        clear(body).append(h('p', { role: 'alert' }, e.message),
+          h('button', { type: 'button', class: 'btn', onclick: list }, 'Try again'));
+      }
       return;
     }
     clear(body).append(...files.map((f, n) => {

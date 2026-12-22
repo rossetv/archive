@@ -2,7 +2,7 @@
 // The shared helpers at the top (dates, thumbnails, the passkey check) are also used by the activity and trash screens.
 import { h, clear, mark } from './dom.js';
 import { icon } from './icons.js';
-import { api, passkey } from './api.js';
+import { api, passkey, session } from './api.js';
 import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -95,6 +95,11 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       if (problem) body.append(h('p', { class: 'step-error', role: 'alert' }, problem));
       clear(foot).append(cancel(), h('button', { type: 'button', class: 'btn danger', onclick: go }, icon('passkey', 's'), problem ? 'Try again' : 'Confirm with passkey'));
     };
+    const addOne = () => {
+      clear(body).append(h('div', { class: 'callout bad' }, icon('warning'), h('div', null, what)),
+        h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Your account, and you’ll be brought back.'));
+      clear(foot).append(cancel(), h('a', { class: 'btn primary', href: '#/settings/account', onclick: () => session.set('archive-back', location.hash) }, 'Add a passkey'));
+    };
     async function go() {
       desc.hidden = true;
       waiting(false, 'Waiting for your passkey', 'Use your fingerprint, face or security key when your device asks.');
@@ -103,7 +108,9 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       try {
         token = await passkeyGrant(action);
       } catch (e) {
-        return ask(e.message);
+        // With no passkey to use, trying again cannot work.
+        const usable = await api.get('/api/passkeys').then((r) => r.passkeys.some((k) => !k.other_address), () => true);
+        return usable ? ask(e.message) : addOne();
       }
       // Cancelled while the passkey was being checked.
       if (shut) return;

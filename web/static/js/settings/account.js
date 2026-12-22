@@ -1,6 +1,6 @@
 import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
-import { api, busy, passkey } from '../api.js';
+import { api, busy, passkey, session } from '../api.js';
 import { signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
 import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, copyline, PERM_LABELS, addCleanup } from './ui.js';
@@ -193,6 +193,9 @@ const ACCOUNT_READS = {
 
 export async function account(c, ctx) {
   const me = ctx.me();
+  // The page that sent someone here to make a passkey, to go back to once there is one.
+  const back = session.get('archive-back');
+  session.drop('archive-back');
   const read = (path) => {
     // A link session is refused the rest: draw nothing for it rather than fail the page.
     if (me.link_session && !ACCOUNT_READS.link.includes(path)) return Promise.resolve({});
@@ -291,7 +294,11 @@ export async function account(c, ctx) {
   let purpose = 'Sign in with your fingerprint, face or a security key. No password to remember.';
   if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
   else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for ever.';
-  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, drawKeys, gateway, preparing && on.passkeys) }, icon('plus', 's'), 'Add a passkey');
+  const added = async () => {
+    await drawKeys();
+    if (back) ctx.navigate(back);
+  };
+  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, added, gateway, preparing && on.passkeys) }, icon('plus', 's'), 'Add a passkey');
   keysGroup = sgroup('Passkeys', purpose, keys, add && addsAWay(add));
   c.append(keysGroup);
   if (passwords) {

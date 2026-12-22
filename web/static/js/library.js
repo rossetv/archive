@@ -29,7 +29,7 @@ export function drawAll() {
 export async function render(root, params, c) {
   M.ctx = c;
   const mine = ++M.seq;
-  await Promise.all(['library', 'lib-filters', 'lib-select', 'arrivals'].map(loadStyles));
+  await Promise.all(['lib-filters', 'lib-select', 'arrivals'].map(loadStyles));
   if (mine !== M.seq) return;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,

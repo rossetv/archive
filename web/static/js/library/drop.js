@@ -1,7 +1,7 @@
 // Dropping files on the window to upload them.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { uploadFiles } from '../shell.js';
+import { dropFiles } from '../upload.js';
 import { M } from './state.js';
 import { load } from './data.js';
 
@@ -33,7 +33,7 @@ export function dropEvents() {
     if (!hasFiles(e)) return;
     e.preventDefault();
     hide();
-    uploadFiles([...e.dataTransfer.files]);
+    dropFiles(e.dataTransfer);
   });
   M.stops.push(hide);
   listen(window, 'archive:uploaded', () => load());

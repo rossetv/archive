@@ -17,7 +17,7 @@ const GLYPHS = {
   edit: ['M11.5 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-4.5', 'M17.3 3.7l3 3-7.8 7.8H9.5v-3z'],
   download: ['M12 4v11M7 10.5l5 5 5-5M5 19.5h14'], upload: ['M12 15V4M7 8.5l5-5 5 5M5 19.5h14'],
   trash: ['M5 7h14M10 4.5h4M7 7l.8 11.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7'],
-  more: ['M6 12h.01M12 12h.01M18 12h.01'],
+  more: [ring(5.5, 12, 1.8), ring(12, 12, 1.8), ring(18.5, 12, 1.8)],
   info: [ring(12, 12, 8.5), 'M12 11v5M12 8h.01'],
   warning: ['M10.3 5.2a2 2 0 0 1 3.4 0l7 12.1a2 2 0 0 1-1.7 3H5a2 2 0 0 1-1.7-3z', 'M12 10v4M12 16.8h.01'],
   tag: ['M4 12.2V5.5A1.5 1.5 0 0 1 5.5 4h6.7l7.8 7.8-8.2 8.2z', ring(8.5, 8.5, 1.2)],
@@ -48,7 +48,11 @@ const GLYPHS = {
   rules: ['M4.5 7h9M4.5 12h15M4.5 17h11', ring(17.5, 7, 2)],
 };
 
+// Dots are too small to read as outlines.
+const FILLED = new Set(['more']);
+
 export function icon(name, size = '') {
-  const paths = (GLYPHS[name] || GLYPHS.info).map((d) => svg('path', { d }));
+  const paint = FILLED.has(name) ? { fill: 'currentColor', stroke: 'none' } : {};
+  const paths = (GLYPHS[name] || GLYPHS.info).map((d) => svg('path', { d, ...paint }));
   return svg('svg', { class: ('i ' + size).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...paths);
 }

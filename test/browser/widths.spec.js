@@ -18,7 +18,7 @@ test('the filters on a low screen open at their title', async ({ page }) => {
   await page.goto('/#/library');
   await page.getByRole('button', { name: /^Filters/ }).click();
   await expect(page.getByRole('button', { name: /^Show [\d,]+ documents?$/ })).toBeFocused();
-  await expect.poll(() => page.getByRole('dialog').evaluate((panel) => panel.scrollTop)).toBe(0);
+  await expect.poll(() => page.locator('.filters > .panel-body').evaluate((body) => body.scrollTop)).toBe(0);
 });
 
 test('the pile on Activity asks for the small picture', async ({ page }) => {

@@ -86,7 +86,7 @@ function dateRange() {
   };
 }
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase();
 
 // The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
 function facetGroups(root, inSheet) {

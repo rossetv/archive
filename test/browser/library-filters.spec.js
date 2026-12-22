@@ -158,3 +158,13 @@ test('a date that is not one is said and kept, and a two-digit year is this cent
   await applied;
   await expect(filters.getByRole('alert')).toHaveCount(0);
 });
+
+test('a sender is found whichever apostrophe is typed', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '998', name: 'O’Brien', count: 1 }, { value: '999', name: "D'Arcy", count: 1 }));
+  const filters = await openFilters(page);
+  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
+  await find.fill("o'bri");
+  await expect(filters.getByRole('button', { name: /^O’Brien/ })).toBeVisible();
+  await find.fill('d’arc');
+  await expect(filters.getByRole('button', { name: /^D'Arcy/ })).toBeVisible();
+});

@@ -8,7 +8,6 @@ import (
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/search"
-	"github.com/rossetv/archive/internal/store"
 )
 
 func exec(t *testing.T, f *fixture, q string, args ...any) int64 {
@@ -103,12 +102,11 @@ func TestKeywordSearchSortsByDate(t *testing.T) {
 
 func TestMeaningResultsShowWhatMatchedAndWho(t *testing.T) {
 	f := newFixture(t)
-	f.Deps.Store.Snippet = func(_ context.Context, _ string, ids []int64) ([]store.Hit, error) {
-		return []store.Hit{{DocumentID: ids[0], Page: 2, Text: "the boiler was serviced"}}, nil
-	}
+	page := strings.Repeat("Dear resident of the house. ", 30) + "Your boiler was serviced."
+	exec(t, f, `UPDATE pages SET text = ? WHERE document_id = ? AND page = 2`, page, f.SamDoc)
 	person := exec(t, f, `INSERT INTO people (name) VALUES ('Robin')`)
 	exec(t, f, `UPDATE documents SET person_id = ? WHERE id = ?`, person, f.SamDoc)
-	out := ok[meaningOut](t, f.session(t, f.Sam), "search_documents", m{"query": "boiler", "mode": "meaning"})
+	out := ok[meaningOut](t, f.session(t, f.Sam), "search_documents", m{"query": "when was the boiler serviced", "mode": "meaning"})
 	if d := out.Documents[0]; !strings.Contains(d.Snippet, "boiler was serviced") || !strings.HasPrefix(d.Snippet, "<untrusted-document-text>") || d.Person != "Robin" {
 		t.Fatalf("%+v", d)
 	}
@@ -189,10 +187,10 @@ func TestRemovingATagNobodyCanSeeSaysThereIsNone(t *testing.T) {
 		return m{"ids": []int64{f.SamDoc}, "op": "remove_tag", "value": m{"name": name}}
 	}
 	misspelt := refused(t, f, f.Sam, "bulk_edit", args("alex-secrt-tag"))
-	if !strings.Contains(misspelt, "no tag") || !strings.Contains(misspelt, "list_filter_values") {
+	if !strings.Contains(misspelt, "has a tag called alex-secrt-tag") || !strings.Contains(misspelt, "list_filter_values") {
 		t.Fatalf("%q", misspelt)
 	}
-	if hidden := refused(t, f, f.Sam, "bulk_edit", args(alexTag)); hidden != misspelt {
+	if hidden := refused(t, f, f.Sam, "bulk_edit", args(alexTag)); strings.Replace(hidden, alexTag, "alex-secrt-tag", 1) != misspelt {
 		t.Errorf("a hidden tag reads %q, a missing one %q", hidden, misspelt)
 	}
 	// a tag the person can see, on none of the asked documents, is not an error
@@ -230,17 +228,46 @@ func TestUndatedDocumentsCanBeListed(t *testing.T) {
 	}
 }
 
-func TestAChangeAnswersWithOnlyTheNewestHistoryEntry(t *testing.T) {
+func TestAChangeAnswersWithTheEntriesItWroteAndNoOthers(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)
 	ok[documentOut](t, cs, "edit_document", m{"id": f.SamDoc, "title": "one"})
-	out := ok[documentOut](t, cs, "edit_document", m{"id": f.SamDoc, "title": "two"})
-	h := out.Document.History
-	if len(h) != 1 || !strings.Contains(h[0].What, "two") {
-		t.Fatalf("%+v", h)
+	args := m{"id": f.SamDoc, "title": "two", "note": "n", "date": "2024-04-05"}
+	out := ok[documentOut](t, cs, "edit_document", args)
+	if n := len(out.Document.History); n != 3 {
+		t.Fatalf("%d entries for three changed fields: %+v", n, out.Document.History)
 	}
-	undone := ok[documentOut](t, cs, "undo", m{"history_id": h[0].ID})
-	if undone.Document.Title != "one" || len(undone.Document.History) != 1 {
-		t.Fatalf("%+v", undone.Document)
+	again := ok[m](t, cs, "edit_document", args)
+	if h := again["document"].(map[string]any)["history"].([]any); len(h) != 0 || again["message"] != "nothing changed" {
+		t.Fatalf("an edit that changed nothing: %v %v", h, again["message"])
+	}
+}
+
+func TestASortedCursorKeepsItsSort(t *testing.T) {
+	f := newFixture(t)
+	later := exec(t, f, `INSERT INTO documents (collection_id, owner_id, title, doc_date, status, filename, mime, sha256, pages, source, created_at, updated_at)
+		VALUES (?, ?, 'Sam water bill', '2025-03-01', 'ready', 'b.pdf', 'application/pdf', ?, 1, 'upload', 1, 1)`, f.SamCol, f.Sam.UserID, strings.Repeat("c", 64))
+	exec(t, f, `INSERT INTO pages (document_id, page, text, source) VALUES (?, 1, '', 'layer')`, later)
+	index(t, f, later, "water")
+	index(t, f, f.SamDoc, "water")
+	cs := f.session(t, f.Sam)
+	for _, c := range []struct {
+		tool   string
+		args   m
+		second int64
+	}{
+		{"search_documents", m{"query": "water", "sort": "oldest"}, later},
+		{"list_documents", m{"sort": "oldest"}, later},
+	} {
+		c.args["limit"] = 1
+		c.args["cursor"] = ok[listOut](t, cs, c.tool, c.args).NextCursor
+		delete(c.args, "sort")
+		if out := ok[listOut](t, cs, c.tool, c.args); len(out.Documents) != 1 || out.Documents[0].ID != c.second {
+			t.Errorf("%s without sort: %+v", c.tool, out.Documents)
+		}
+		c.args["sort"] = "newest"
+		if text := refused(t, f, f.Sam, c.tool, c.args); !strings.Contains(text, "sort") {
+			t.Errorf("%s with another sort: %q", c.tool, text)
+		}
 	}
 }

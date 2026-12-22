@@ -261,9 +261,8 @@ func (t *tools) search(ctx context.Context, in searchIn) (any, error) {
 	if utf8.RuneCountInString(q) > longest {
 		return nil, badInput(fmt.Sprintf("query is too long: at most %d characters in this mode", longest))
 	}
-	sort := cmp.Or(in.Sort, "best")
 	if in.Mode == "meaning" {
-		if sort != "best" {
+		if in.Sort != "" && in.Sort != "best" {
 			return nil, badInput("sort works in keyword mode only")
 		}
 		f, err := in.parse("")
@@ -276,7 +275,7 @@ func (t *tools) search(ctx context.Context, in searchIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := t.listed(ctx, f, sort, in.Cursor, in.Limit)
+	out, err := t.listed(ctx, f, in.Sort, "best", in.Cursor, in.Limit)
 	if err == nil && out.Total == 0 {
 		out.Advice = "Nothing matched. Every word has to appear somewhere in the document, so try fewer or different words"
 		if !in.empty() {
@@ -303,11 +302,7 @@ func (t *tools) list(ctx context.Context, in listIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort := in.Sort
-	if sort == "" {
-		sort = "newest"
-	}
-	return t.listed(ctx, f, sort, in.Cursor, in.Limit)
+	return t.listed(ctx, f, in.Sort, "newest", in.Cursor, in.Limit)
 }
 
 type trashRow struct {
@@ -354,7 +349,16 @@ func (t *tools) addresses(ctx context.Context) func(int64) string {
 	}
 }
 
-func (t *tools) listed(ctx context.Context, f query.Filter, sort, cursor string, limit int) (listOut, error) {
+// listed is one page of a list in the order asked for, or else def. A cursor of
+// any other order than def starts with its name, so it need not be asked again.
+func (t *tools) listed(ctx context.Context, f query.Filter, asked, def, cursor string, limit int) (listOut, error) {
+	if of, rest, ok := strings.Cut(cursor, ":"); ok {
+		if asked != "" && asked != of {
+			return listOut{}, badInput("this cursor belongs to another sort: leave sort out, or start again without the cursor")
+		}
+		asked, cursor = of, rest
+	}
+	sort := cmp.Or(asked, def)
 	r, err := t.Store.List(ctx, t.p, f, query.Sort(sort), cursor, clampLimit(limit))
 	if err != nil {
 		return listOut{}, err
@@ -366,6 +370,9 @@ func (t *tools) listed(ctx context.Context, f query.Filter, sort, cursor string,
 			// Highlight ranges point into the unfenced text, so they are dropped.
 			r.Documents[i].Match = &api.Match{Text: fence(d.Match.Text), Ranges: [][2]int{}, Page: d.Match.Page}
 		}
+	}
+	if sort != def && r.NextCursor != "" {
+		r.NextCursor = sort + ":" + r.NextCursor
 	}
 	return listOut{Notice: untrustedNotice, Documents: r.Documents, Total: r.Total, NextCursor: r.NextCursor}, nil
 }
@@ -429,6 +436,7 @@ func (t *tools) meaning(ctx context.Context, f query.Filter, in searchIn) (any, 
 		out.NextCursor = query.Cursor{Offset: cur.Offset + limit}.Encode()
 	}
 	address := t.addresses(ctx)
+	words := queryWords(q)
 	for _, m := range ms {
 		d, err := t.Store.Get(ctx, t.p, m.DocID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -448,38 +456,58 @@ func (t *tools) meaning(ctx context.Context, f query.Filter, in searchIn) (any, 
 			row.Person = d.Person.Name
 		}
 		if pt, err := t.Store.PageText(ctx, t.p, d.ID, row.Page); err == nil {
-			row.Snippet = fence(truncateRunes(pt.Text, snippetRunes))
+			row.Snippet = fence(around(pt.Text, words))
 		}
 		out.Documents = append(out.Documents, row)
-	}
-	if err := t.showMatches(ctx, q, out.Documents); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
 
-// showMatches puts the line holding a word of q in place of the top of the
-// page, where the matched page has one.
-func (t *tools) showMatches(ctx context.Context, q string, rows []meaningRow) error {
-	if t.Store.Snippet == nil || len(rows) == 0 {
-		return nil
-	}
-	ids := make([]int64, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
-	}
-	hits, err := t.Store.Snippet(ctx, q, ids)
-	if err != nil {
-		return err
-	}
-	for _, h := range hits {
-		for i := range rows {
-			if rows[i].ID == h.DocumentID && rows[i].Page == h.Page && h.Text != "" {
-				rows[i].Snippet = fence(h.Text)
-			}
+var wordPattern = regexp.MustCompile(`[\p{L}\p{M}\p{N}]+`)
+
+// commonWords say nothing about which part of a page a question is after.
+var commonWords = strings.Fields("about all and any are can did does for from had has have how last may much new not our " +
+	"that the their there this was what when where which who with you your")
+
+// queryWords are the words of q worth looking for in a page.
+func queryWords(q string) []string {
+	var out []string
+	for _, w := range wordPattern.FindAllString(q, -1) {
+		if w = db.Fold(w); utf8.RuneCountInString(w) > 2 && !slices.Contains(commonWords, w) {
+			out = append(out, w)
 		}
 	}
-	return nil
+	return out
+}
+
+// around is the part of a page that holds the most of words, or its top when it
+// holds none.
+func around(text string, words []string) string {
+	const lead = 60
+	var at []int // where each found word starts, in runes
+	var found []string
+	runes, byteAt := 0, 0
+	for _, loc := range wordPattern.FindAllStringIndex(text, -1) {
+		runes, byteAt = runes+utf8.RuneCountInString(text[byteAt:loc[0]]), loc[0]
+		w := db.Fold(text[loc[0]:loc[1]])
+		if i := slices.IndexFunc(words, func(q string) bool { return strings.HasPrefix(w, q) }); i >= 0 {
+			at, found = append(at, runes), append(found, words[i])
+		}
+	}
+	start, best := 0, 0
+	for i := range at {
+		in := map[string]bool{}
+		for j := i; j < len(at) && at[j] < at[i]+snippetRunes-lead; j++ {
+			in[found[j]] = true
+		}
+		if len(in) > best {
+			start, best = max(at[i]-lead, 0), len(in)
+		}
+	}
+	if start == 0 {
+		return truncateRunes(text, snippetRunes)
+	}
+	return "..." + truncateRunes(string([]rune(text)[start:]), snippetRunes)
 }
 
 // ErrMeaningNotSet is what a MeaningFunc returns while no embedding model or
@@ -737,6 +765,10 @@ type editIn struct {
 }
 
 func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
+	before, err := t.lastEntry(ctx)
+	if err != nil {
+		return nil, err
+	}
 	d, err := t.Store.Edit(ctx, t.p, in.ID, api.PatchRequest{
 		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, Person: in.Person,
 		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags,
@@ -744,14 +776,50 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	if err != nil {
 		return nil, t.inTrash(ctx, in.ID, err, restoreFirst)
 	}
-	return t.document(ctx, d), nil
+	out, wrote := t.document(ctx, d, before)
+	if wrote == 0 {
+		out.Message = "nothing changed"
+	}
+	return out, nil
 }
 
-// document answers a change: the newest history entry is enough to undo it.
-func (t *tools) document(ctx context.Context, d api.DocumentResponse) documentOut {
+// lastEntry is the history id a change's own entries come after.
+func (t *tools) lastEntry(ctx context.Context) (id int64, err error) {
+	err = t.DB.R.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) FROM history").Scan(&id)
+	return id, err
+}
+
+// document answers a change with the history entries it wrote, which are what
+// undoes it, and says how many there are: -1 when they could not be read.
+func (t *tools) document(ctx context.Context, d api.DocumentResponse, before int64) (documentOut, int) {
 	d.URL = t.addresses(ctx)(d.ID)
-	d.History = d.History[:min(1, len(d.History))]
-	return documentOut{untrustedNotice, d}
+	// The change is made: a failure to list its entries must not lose the answer.
+	wrote, err := t.entriesAfter(ctx, d.ID, before)
+	n := len(wrote)
+	if err != nil {
+		slog.Error("mcp: list a change's history", "err", err)
+		n = -1
+	}
+	d.History = slices.DeleteFunc(d.History, func(h api.HistoryEntry) bool { return !wrote[h.ID] })
+	return documentOut{Notice: untrustedNotice, Document: d}, n
+}
+
+func (t *tools) entriesAfter(ctx context.Context, doc, before int64) (map[int64]bool, error) {
+	rows, err := t.DB.R.QueryContext(ctx, "SELECT id FROM history WHERE document_id = ? AND id > ? AND user_id = ? AND via_claude = ?",
+		doc, before, t.p.UserID, t.p.ViaClaude)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // read-only
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 type looksRightIn struct {
@@ -764,11 +832,16 @@ func (t *tools) looksRight(ctx context.Context, in looksRightIn) (any, error) {
 	if in.NoDate {
 		settle = t.Store.NoDate
 	}
+	before, err := t.lastEntry(ctx)
+	if err != nil {
+		return nil, err
+	}
 	d, err := settle(ctx, t.p, in.ID)
 	if err != nil {
 		return nil, t.inTrash(ctx, in.ID, err, restoreFirst)
 	}
-	return t.document(ctx, d), nil
+	out, _ := t.document(ctx, d, before)
+	return out, nil
 }
 
 type pageIn struct {
@@ -798,6 +871,7 @@ func (t *tools) pageImage(ctx context.Context, in pageIn) (any, error) {
 type documentOut struct {
 	Notice   string               `json:"notice"`
 	Document api.DocumentResponse `json:"document"`
+	Message  string               `json:"message,omitempty"`
 }
 
 type undoneOut struct {
@@ -815,6 +889,10 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 		return nil, badInput("give either batch or history_id")
 	}
 	if in.HistoryID != 0 {
+		before, err := t.lastEntry(ctx)
+		if err != nil {
+			return nil, err
+		}
 		d, err := t.Store.Undo(ctx, t.p, in.HistoryID)
 		if err != nil {
 			var doc int64
@@ -830,7 +908,8 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 		if d.ID == 0 {
 			return undoneOut{true, "Undone. The document is no longer yours to see."}, nil
 		}
-		return t.document(ctx, d), nil
+		out, _ := t.document(ctx, d, before)
+		return out, nil
 	}
 	r, left, err := t.Store.UndoBatchSkips(ctx, t.p, in.Batch)
 	if err != nil {
@@ -887,7 +966,11 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 		if seen, err := t.seesTag(ctx, *in.Value); err != nil {
 			return nil, err
 		} else if !seen {
-			return nil, badInput("no tag like that; see list_filter_values")
+			tag := "that tag"
+			if in.Value.ID == 0 {
+				tag = "a tag called " + in.Value.Name
+			}
+			return nil, badInput("None of these documents has " + tag + "; see list_filter_values")
 		}
 	}
 	// The change is made: a failure to explain it must not lose the batch id.

@@ -8,6 +8,12 @@
 .facet-group .find { margin-bottom: var(--space-8); }
 .facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
 @media (pointer: coarse) { .facet-group .chip, .facet-chips .chip { min-height: var(--size-control); } }
+/* Only the choices scroll: the title and the buttons stay, so focusing a button cannot move the sheet. */
+.panel:has(> .filters) { overflow: hidden; }
+.filters { display: flex; flex-direction: column; min-height: 0; }
+.filters > .panel-body { min-height: 0; margin-inline: calc(var(--space-4) * -1); padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
+.filters > .panel-foot { position: static; }
+.panel > .filters > .panel-body :is(*, .chip) { scroll-margin-bottom: 0; }
 .sheet-label { display: flex; justify-content: space-between; }
 .sheet-label button { color: var(--colour-accent); }
 @media (pointer: coarse) {

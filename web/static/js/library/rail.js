@@ -237,7 +237,7 @@ export function activeChips() {
 export function openFilters() {
   const body = h('div', { class: 'panel-body' });
   const foot = h('div', { class: 'panel-foot' });
-  const content = h('div', null, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
+  const content = h('div', { class: 'filters' }, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
   const draw = facetGroups(body, true);
   const fill = () => keepFocus(content, () => {
     draw();
@@ -253,6 +253,6 @@ export function openFilters() {
   T.onFilters = fill;
   // Or the sheet goes on to focus the first date field, which opens a phone's picker.
   foot.querySelector('.btn.primary').focus({ preventScroll: true });
-  // Focus scrolls a low screen past the title, and WebKit only after this turn.
-  requestAnimationFrame(() => { s.panel.scrollTop = 0; });
+  // The date box's focus has already scrolled the choices down to it.
+  body.scrollTop = 0;
 }

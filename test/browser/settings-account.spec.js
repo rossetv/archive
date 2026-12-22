@@ -193,8 +193,8 @@ test.describe('after a recovery link', () => {
     await expect(notice).toContainText('You’re set. Sign out, then sign in to see your documents.');
   });
 
-  test('a passkey added after a recovery link says the person is set', async ({ page, standin, expectError }) => {
-    expectError(401, '/api/me');
+  // The browser's passkey prompt and the server's two answers to it, made up.
+  const passkeyMaker = async (page) => {
     await page.addInitScript(() => {
       const bytes = new Uint8Array(4).buffer;
       const create = async () => ({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, attestationObject: bytes } });
@@ -202,9 +202,46 @@ test.describe('after a recovery link', () => {
     });
     await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: { name: 'Archive' }, challenge: 'AAAA', user: { id: 'AAAA' } } } } }));
     await page.route('**/api/passkeys/finish', (route) => route.fulfill({ status: 204 }));
+  };
+
+  test('a passkey added after a recovery link says the person is set', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await passkeyMaker(page);
     const notice = await recovered(page, standin);
     await page.getByRole('button', { name: 'Add a passkey' }).click();
     await expect(notice).toContainText('You’re set.');
+  });
+
+  test('a passkey does not say the person is set while passkey sign-in is off', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await passkeyMaker(page);
+    await page.route('**/api/login/next', (route) => route.fulfill({ json: { mode: 'own', passkeys: false, password_code: true } }));
+    const notice = await recovered(page, standin);
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(page.locator('.toasts').getByText('Passkey added')).toBeVisible();
+    await expect(notice).toContainText('Once you have added a way to sign in');
+  });
+
+  test('a passkey added and then removed no longer says the person is set', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await passkeyMaker(page);
+    const notice = await recovered(page, standin);
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(notice).toContainText('You’re set.');
+    // As first sign-in setup leaves it.
+    await page.evaluate(() => sessionStorage.setItem('archive-secured', '1'));
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await expect(notice).toContainText('Once you have added a way to sign in');
+  });
+
+  test('a passkey link does not inherit what an earlier recovery finished', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.setItem('archive-secured', '1'));
+    await page.goto((await standin.control('/link', { kind: 'passkey' })).url);
+    await expect(page.getByText('This link works once.')).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('archive-secured'))).toBeNull();
   });
 
   test('adding a passkey after Archive moved says where the address is changed', async ({ page, standin, expectError }) => {

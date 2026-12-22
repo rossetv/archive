@@ -34,7 +34,7 @@ type User struct {
 // the number of documents processing or needing a look, plus held mail for
 // those who see it. Recovery is true in a recovery session, which may fix
 // sign-in and nothing else. NeedsMethod is true in own mode when the caller
-// has no way to sign in again.
+// has no way to sign in again and this session may still add one.
 type MeResponse struct {
 	User           User         `json:"user"`
 	Perms          []string     `json:"perms"`

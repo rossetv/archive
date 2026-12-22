@@ -125,6 +125,35 @@ func TestANewPasswordFromOnesOwnLinkLetsTheCodeBeSetUpNext(t *testing.T) {
 	authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, old, authCookie(rec, totpCookie)), http.StatusNoContent)
 }
 
+// The page sends someone to set a way up when told they need one, so it is told only while one would be accepted.
+func TestMeAsksForAFirstWayOnlyWhileOneWouldBeAccepted(t *testing.T) {
+	e := newAuthEnv(t)
+	uid, c := e.signedInUser(t)
+	needs := func(c *http.Cookie) bool {
+		t.Helper()
+		rec := e.do("GET", "/api/me", "", c)
+		authWantStatus(t, rec, 200)
+		return strings.Contains(rec.Body.String(), `"needs_method":true`)
+	}
+	if !needs(c) {
+		t.Fatal("not asked while the session is young")
+	}
+	e.ageSessions(t, time.Hour+time.Second)
+	if needs(c) {
+		t.Error("asked after the hour, when adding one is refused")
+	}
+	for name, kind := range map[string]string{"fresh sign-in": auth.KindNormal, "recovery": auth.KindRecovery} {
+		tok, err := e.auth.CreateSession(context.Background(), uid, kind, "192.0.2.9", "test", kind == auth.KindNormal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.ageSessions(t, 2*time.Hour)
+		if !needs(&http.Cookie{Name: SessionCookie, Value: tok}) {
+			t.Errorf("%s: not asked, though adding one is allowed", name)
+		}
+	}
+}
+
 func TestNoPasswordIsSetWhilePasswordSignInIsOffExceptInRecovery(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	ctx := context.Background()

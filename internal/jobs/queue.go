@@ -88,6 +88,14 @@ func (q *Queue) enqueue(ctx context.Context, tx *sql.Tx, documentID int64, kind,
 		WHERE document_id = ? AND kind = ? AND state IN ('queued', 'running')`, documentID, kind).Scan(id)
 }
 
+// Unpark makes a document's parked jobs due, inside the transaction that takes
+// it out of the Trash; the caller calls Wake after commit.
+func Unpark(ctx context.Context, tx *sql.Tx, documentID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE jobs SET run_after = 0 WHERE document_id = ? AND state = 'queued' AND run_after = ?`,
+		documentID, Parked)
+	return err
+}
+
 // claim atomically moves the next due job to running and counts the attempt,
 // so a job that crashes the process still uses one up. A job suspected of a
 // crash (solo) runs alone, and nothing else starts while one is due, so that a
@@ -159,6 +167,12 @@ func (q *Queue) Recover(ctx context.Context) error {
 		_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', updated_at = ?,
 			payload = json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, '`+key+`', `+set+`)
 			WHERE state = 'running'`, q.now().Unix())
+		if err != nil {
+			return err
+		}
+		// A version that does not park can have restored a document meanwhile.
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET run_after = 0 WHERE state = 'queued' AND run_after = ?
+			AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = jobs.document_id AND d.trashed_at IS NOT NULL)`, Parked)
 		return err
 	})
 	if err == nil {

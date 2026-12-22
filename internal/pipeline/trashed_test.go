@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -21,23 +22,23 @@ func (e *env) exec(t *testing.T, q string, args ...any) {
 
 func (e *env) trashAll(t *testing.T) { e.exec(t, `UPDATE documents SET trashed_at = 1`) }
 
-// waiting waits for the document's job of this kind to be put off.
+// waiting waits for the document's job of this kind to be set aside.
 func (e *env) waiting(t *testing.T, id int64, kind string) {
 	t.Helper()
-	e.until(t, `SELECT state || ' ' || attempts || ' ' || (run_after > unixepoch()) FROM jobs WHERE document_id = ? AND kind = ? ORDER BY id DESC LIMIT 1`,
-		[]any{id, kind}, "queued 0 1")
+	e.until(t, `SELECT state || ' ' || attempts || ' ' || (run_after = ?) FROM jobs WHERE document_id = ? AND kind = ? ORDER BY id DESC LIMIT 1`,
+		[]any{jobs.Parked, id, kind}, "queued 0 1")
 }
 
-// restore takes the document out of the Trash and lets the wait run out.
+// restore takes the document out of the Trash.
 func (e *env) restore(t *testing.T, id int64) {
 	t.Helper()
 	p := e.alex
 	p.Perms |= authz.Restore
-	if err := store.New(e.db).Restore(context.Background(), p, id); err != nil {
+	st := store.New(e.db)
+	st.Wake = e.p.Queue.Wake
+	if err := st.Restore(context.Background(), p, id); err != nil {
 		t.Fatal(err)
 	}
-	e.exec(t, `UPDATE jobs SET run_after = 0 WHERE state = 'queued'`)
-	e.p.Queue.Wake()
 }
 
 func (e *env) calls() (ocr []int, classifies, embeds int) {

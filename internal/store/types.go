@@ -39,6 +39,8 @@ type Store struct {
 	// counts and facets come from the store's own match clause.
 	Search  SearchFunc
 	Snippet SnippetFunc
+	// Wake, when set, rouses the job queue after a write that gave it work.
+	Wake func()
 	// Now is the clock; it defaults to time.Now.
 	Now func() time.Time
 }

@@ -86,8 +86,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 	switch field {
 	case fieldTrash:
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, updated_at = ? WHERE id = ?", e.now, d.id)
-		return err
+		return e.untrash(d.id)
 	case "tags":
 		var list []nameRef
 		if err := json.Unmarshal([]byte(old.String), &list); err != nil {
@@ -185,5 +184,6 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if err != nil {
 		return api.DocumentResponse{}, err
 	}
+	s.wake()
 	return s.Get(ctx, p, doc)
 }

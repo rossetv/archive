@@ -141,12 +141,8 @@ func (p *Pipeline) Handlers() map[string]jobs.Handler {
 	return handlers
 }
 
-// trashWait is how long after leaving the Trash a document may wait to carry
-// on: taking it out does not wake the queue.
-const trashWait = 10 * time.Minute
-
-// putOffTrashed returns a deferral for a document in the Trash, so that no more
-// is spent on it until it is taken out.
+// putOffTrashed parks the job of a document in the Trash, so that no more is
+// spent on it until it is taken out.
 func (p *Pipeline) putOffTrashed(ctx context.Context, id int64) error {
 	var trashed bool
 	err := p.DB.R.QueryRowContext(ctx, `SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?`, id).Scan(&trashed)
@@ -154,7 +150,7 @@ func (p *Pipeline) putOffTrashed(ctx context.Context, id int64) error {
 		return nil
 	}
 	if err == nil && trashed {
-		return jobs.Defer(trashWait)
+		return jobs.Park()
 	}
 	return err
 }

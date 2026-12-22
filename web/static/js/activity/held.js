@@ -81,6 +81,18 @@ async function people() {
 const sheetHead = (heading, close) => h('div', { class: 'panel-head' }, h('h2', null, heading),
   h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
 
+// Allowing a sender files their other held mail too, so this says all that happened.
+function allowed(m, r) {
+  const filed = r?.documents_filed || 0;
+  const mails = r?.mails_filed || 0;
+  const held = r?.held_unverified || 0;
+  return [
+    `${m.from} allowed`,
+    filed ? `${filed} ${filed === 1 ? 'document' : 'documents'} sent for filing${mails > 1 ? ` from ${mails} messages` : ''}` : 'it gave no document to file',
+    held && `${held} ${held === 1 ? 'message stays' : 'messages stay'} held, not verified`,
+  ].filter(Boolean).join('. ') + '.';
+}
+
 // allow: add the sender to the allow-list as well as filing the message; otherwise file it just this once.
 async function holdSheet(m, allow) {
   const { ctx } = A.st;
@@ -92,15 +104,16 @@ async function holdSheet(m, allow) {
   let sheet;
   const go = h('button', { type: 'button', class: 'btn primary', onclick: () => {
     sheet.close();
-    run(m, () => ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, { user_id: Number(select.value) }),
-      allow ? `${m.from} allowed, ${attach} sent for filing` : `${attach} sent for filing`);
+    const body = { user_id: Number(select.value) };
+    if (!allow) run(m, () => ctx.api.post(`/api/held/${m.id}/accept`, body), `${attach} sent for filing`);
+    else run(m, async () => ctx.toast(allowed(m, await ctx.api.post(`/api/held/${m.id}/allow`, body)), { kind: 'ok' }));
   } }, allow ? 'Allow and file' : 'File once');
   const heading = allow ? 'Allow this sender?' : 'File this mail once?';
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(heading, () => sheet.close()),
     h('p', { class: 'desc held-text' }, allow
-      ? `${mail} is filed with the permissions of the person you choose, and later mail from them is filed the same way.`
+      ? `${mail} is filed with the permissions of the person you choose, and later mail from them is filed the same way. Their other held mail is filed too, except any that could not be checked.`
       : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to the allow-list.' : ''}`),
     m.reason === 'auth' && h('p', { class: 'desc held-text' }, WHY.auth),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),

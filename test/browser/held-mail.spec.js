@@ -100,3 +100,14 @@ test('attachments can be looked at before deciding', async ({ page, expectError 
   await dialog.locator('figure').nth(1).scrollIntoViewIfNeeded();
   await expect(dialog).toContainText('No preview of this file');
 });
+
+test('allowing a sender says all that was filed and what stayed held', async ({ page }) => {
+  await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
+  await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1 } }));
+  await page.goto('/#/activity');
+  await button(row(page, 'Hello'), 'Allow sender…').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Their other held mail is filed too');
+  await button(dialog, 'Allow and file').click();
+  await expect(page.locator('.toast')).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified.');
+});

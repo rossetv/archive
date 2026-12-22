@@ -35,6 +35,7 @@ export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 export const PERSON = 'archive-person';
 
 // Set by signing out on purpose, until somebody is in again: a page gone Back to meanwhile is kept for nobody.
+// An address newly opened has no number from the router yet, or has one and has not been shown.
 const LEFT = 'archive-left';
 addEventListener('archive:signout', () => { session.drop('archive-return'); session.set(LEFT, '1'); });
 export const signedIn = () => session.drop(LEFT);
@@ -42,7 +43,8 @@ export const signedIn = () => session.drop(LEFT);
 // Goes to sign-in, remembering the page (and whose it was) to come back to.
 export function toSignIn(user = Number(session.get(PERSON)) || undefined) {
   if (ENTRY.test(location.hash)) return;
-  if (!session.get(LEFT)) session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
+  const opened = history.state?.n === undefined || history.state.unseen;
+  if (!session.get(LEFT) || opened) session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
   location.hash = '#/login';
 }
 

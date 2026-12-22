@@ -202,3 +202,27 @@ test('a search gone Back to after signing out is not kept for whoever signs in n
   await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
   await expect(page).toHaveURL(/#\/library$/);
 });
+
+for (const [how, openIt] of [
+  ['typed', (page) => page.evaluate(() => { location.hash = '#/library?q=invoice'; })],
+  ['loaded from a link', async (page, expectError) => {
+    // The page loaded anew asks once more who is there.
+    expectError(401, '/api/me');
+    await page.goto('about:blank');
+    await page.goto('/#/library?q=invoice');
+  }],
+]) {
+  test(`an address ${how} after signing out is where signing in goes`, async ({ page, standin, expectError }) => {
+    await answerFirstPages(page);
+    await endsSession(page);
+    expectError(401, '/api/me');
+    await page.goto('/#/library');
+    await expect(rows(page).first()).toBeVisible();
+    await signOutFromMenu(page);
+    await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+    await openIt(page, expectError);
+    await page.getByRole('link', { name: 'Use email and password' }).click();
+    await signIn(page, standin, 'sam');
+    await expect(page).toHaveURL(/#\/library\?q=invoice$/);
+  });
+}

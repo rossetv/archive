@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -20,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // The test binary doubles as the program, so the run below needs no build.
@@ -131,6 +134,19 @@ func TestSignsInWithTheSessionItHandsOutAndStopsOnSIGTERM(t *testing.T) {
 	if d := s.documents(); d.Total == 0 {
 		t.Fatal("no documents")
 	}
+	req, _ := http.NewRequestWithContext(s.ctx, "PUT", s.info.URL+"/api/settings/mail", strings.NewReader(`{"server":"192.0.2.1","port":143}`))
+	req.Header.Set("Cookie", "__Host-archive="+s.info.Alex.Session)
+	req.Header.Set("X-Archive", "1")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := s.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 400 || !strings.Contains(string(body), "no internet") {
+		t.Fatalf("a mail server elsewhere: %d %s %v", res.StatusCode, body, err)
+	}
 	s.stop()
 }
 
@@ -220,5 +236,25 @@ func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {
 	}
 	if _, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", "unknown.example.org:443"); err == nil || !strings.Contains(err.Error(), "no internet") {
 		t.Errorf("name lookup round the proxy: %v", err)
+	}
+
+	// The mail client dials by itself, so the program's handler refuses to be given another server.
+	saved := settings.Mail{Host: "192.0.2.1"}
+	app := guardMail(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		func(context.Context) (settings.Mail, error) { return saved, nil })
+	refused := func(method, path, body string) bool {
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)))
+		return strings.Contains(rec.Body.String(), "no internet")
+	}
+	for server, want := range map[string]bool{"192.0.2.1": true, " mail.example.org": true, "127.0.0.1": false, "::1": false, "localhost": false, "": false} {
+		if got := refused("PUT", "/api/settings/mail", fmt.Sprintf(`{"server":%q}`, server)); got != want {
+			t.Errorf("saving mail server %q: refused = %v", server, got)
+		}
+	}
+	for _, path := range []string{"/api/settings/mail/test", "/api/settings/mail/poll"} {
+		if !refused("POST", path, "") {
+			t.Errorf("%s with a server elsewhere saved: not refused", path)
+		}
 	}
 }

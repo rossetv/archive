@@ -5,10 +5,12 @@ package main
 // The stand-in must reach nothing outside this machine. All its outgoing HTTP
 // goes through a proxy of its own, trusted through a made-up certificate, where
 // only the fakes answer. A request that goes round the proxy is refused at the
-// dial or at the name lookup, and said in the log. macOS's sandbox also denies
-// every connection that is not to localhost, mail included.
+// dial or at the name lookup, and said in the log. The mail client dials by itself,
+// so a mail server elsewhere is refused when it is set or tried. macOS's sandbox
+// also denies every connection that is not to localhost.
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -30,8 +32,11 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 var fakeHosts = []string{"api.openai.com", "api.anthropic.com", team}
@@ -167,4 +172,45 @@ func fakeAccess() (sign func(email string) string, keys func(http.ResponseWriter
 			"n": b64.EncodeToString(key.N.Bytes()), "e": b64.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
 	}
 	return sign, keys
+}
+
+// guardMail keeps the mail client, which dials by itself, on this machine: the
+// program is never given, or asked to try, a server elsewhere.
+func guardMail(next http.Handler, saved func(context.Context) (settings.Mail, error)) http.Handler {
+	const message = "stand-in: no internet, so the mail server must be on this machine (127.0.0.1)"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var server string
+		status, answer := http.StatusBadRequest, any(map[string]string{"error": message})
+		switch r.Method + " " + r.URL.Path {
+		case "PUT /api/settings/mail":
+			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var q struct{ Server string }
+			_ = json.NewDecoder(bytes.NewReader(body)).Decode(&q) // the program refuses what does not parse
+			server = q.Server
+		case "POST /api/settings/mail/test", "POST /api/settings/mail/poll":
+			m, err := saved(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			server = m.Host
+			if strings.HasSuffix(r.URL.Path, "/test") {
+				status, answer = http.StatusOK, map[string]any{"ok": false, "message": message}
+			}
+		}
+		server = strings.TrimSpace(server)
+		if ip := net.ParseIP(server); server == "" || server == "localhost" || (ip != nil && ip.IsLoopback()) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		log.Printf("outgoing REFUSED a mail server elsewhere: %q", server)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(answer)
+	})
 }

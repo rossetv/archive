@@ -207,10 +207,11 @@ func run(o options) {
 		info["links"] = ctl.links(ctx, ids)
 	}
 
-	srv := &http.Server{Handler: a.Handler, ReadHeaderTimeout: 10 * time.Second}
+	handler := guardMail(a.Handler, a.Settings.Mail)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(plain{ln}) }()
 	if o.tls {
-		tl := httptest.NewUnstartedServer(a.Handler)
+		tl := httptest.NewUnstartedServer(handler)
 		_ = tl.Listener.Close()
 		tl.Listener = plain{tlsLn}
 		tl.StartTLS()

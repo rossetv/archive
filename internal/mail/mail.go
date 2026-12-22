@@ -86,8 +86,10 @@ type Status struct {
 	MessagesToday int
 	// Failing counts messages still being retried after an error.
 	Failing int
-	// RecentSkipped lists mail left unfiled in the last week, newest first.
+	// RecentSkipped lists mail left unfiled in the last week, losses first;
+	// SkippedMore counts what it leaves out.
 	RecentSkipped []Skipped
+	SkippedMore   int
 }
 
 // Trigger asks Run to poll now instead of waiting out the interval.
@@ -182,7 +184,10 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM mail_seen WHERE at >= ?`, day).Scan(&st.MessagesToday); err != nil {
 		return st, err
 	}
-	st.RecentSkipped, err = s.RecentSkipped(ctx)
+	if st.RecentSkipped, err = s.RecentSkipped(ctx); err != nil {
+		return st, err
+	}
+	st.SkippedMore, err = s.skippedMore(ctx)
 	return st, err
 }
 

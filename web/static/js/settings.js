@@ -941,7 +941,7 @@ async function email(c, ctx) {
       text('trusted_authserv_id', 'Trusted authserv-id', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
     ]),
     sgroup('Recently skipped', 'Mail from the last 7 days that was held, dropped or skipped.', skipped.length ? skipped.map((x) => h('div', { class: 'rule' },
-      h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),
+      h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))).concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : []) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),
     sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.', wrap,
       h('button', { type: 'button', class: 'btn small', disabled: !people.length && !senders.length, onclick: () => {
         senders.push({ address: '', user_id: (people[0] || { id: 0 }).id, name: '' });

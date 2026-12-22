@@ -276,9 +276,11 @@ type MailSettingsResponse struct {
 	// LastCheckAt is when the mailbox was last checked, whether or not it
 	// worked; empty before the first check.
 	LastCheckAt string `json:"last_check_at"`
-	// RecentSkipped is mail left unfiled in the last 7 days, newest first, at
-	// most 20.
+	// RecentSkipped is mail left unfiled in the last 7 days, at most 20: losses
+	// first, then mail with nothing attached, each newest first.
 	RecentSkipped []SkippedMail `json:"recent_skipped"`
+	// RecentSkippedMore counts the entries RecentSkipped leaves out.
+	RecentSkippedMore int `json:"recent_skipped_more,omitempty"`
 }
 
 // AllowedSenderInput is one allow-list entry in a PUT.

@@ -134,3 +134,51 @@ test('next fetches more of the list at its end, and there are no arrows without 
   await bar(page).getByRole('button', { name: 'Next document' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${then.documents[0].id}$`));
 });
+
+const viewer = (page) => page.getByRole('dialog', { name: 'Full screen' });
+
+// Touch events as a browser would send them, which no test driver can make in every engine.
+function touch(locator, type, down, lifted = []) {
+  return locator.evaluate((el, [type, down, lifted]) => {
+    const at = (list) => ({ value: list.map(([clientX, clientY]) => ({ clientX, clientY })) });
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { touches: at(down), changedTouches: at(lifted.length ? lifted : down) });
+    el.dispatchEvent(e);
+  }, [type, down, lifted]);
+}
+
+test('a page opens full screen, pages there by button and swipe, and closing returns to that page', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await pageImage(page, 1).click();
+  await viewer(page).getByRole('button', { name: 'Next page' }).click();
+  const shown = viewer(page).getByRole('img');
+  await expect(shown).toHaveAccessibleName('Page 2 of 12');
+  await touch(shown, 'touchstart', [[300, 300]]);
+  await touch(shown, 'touchend', [], [[100, 300]]);
+  await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(page.locator('.reader').getByRole('img', { name: 'Page 3 of 12' })).toBeVisible();
+  await expect(page).toHaveURL(/page=3$/);
+});
+
+test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
+  const { id } = await longDocument(page);
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('size=large')) asked.push(r.url()); });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const shown = viewer(page).getByRole('img');
+  await expect(shown).toBeVisible();
+  const width = () => shown.evaluate((img) => img.offsetWidth);
+  const fitted = await width();
+  expect(asked).toEqual([]);
+  await touch(shown, 'touchstart', [[150, 300], [200, 300]]);
+  await touch(shown, 'touchmove', [[50, 300], [300, 300]]);
+  await expect.poll(width).toBeGreaterThan(fitted * 2);
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('+');
+  await expect.poll(() => asked.length).toBe(1);
+  await page.keyboard.press('0');
+  await expect.poll(width).toBeCloseTo(fitted, 0);
+});

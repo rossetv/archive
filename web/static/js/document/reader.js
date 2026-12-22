@@ -2,7 +2,9 @@
 import { h, clear, mark } from '../dom.js';
 import { stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
+import { icon } from '../icons.js';
 import { drawBar } from './bar.js';
+import { openViewer } from './viewer.js';
 import { st, url } from './state.js';
 
 // A trashed document is not being read any further: its pages are shown as they are.
@@ -14,16 +16,14 @@ export function reader() {
     return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
   }
   if (st.mode === 'text') return textReader();
-  if (d.photo) {
-    const stage = h('div', { class: 'photo-stage' });
-    show(stage, stage, 1);
-    return stage;
-  }
   const box = h('div');
-  const sheet = h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
-  show(sheet, box, st.page);
-  onSwipe(sheet, (by) => turn(st.page + by));
-  return sheet;
+  const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
+  show(frame, box, d.photo ? 1 : st.page);
+  const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), onClose: turn });
+  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('search', 's')));
+  box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
+  if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
+  return frame;
 }
 
 const pageLabel = () => `Page ${st.page} of ${st.doc.pages}`;
@@ -44,12 +44,17 @@ export function picture(frame, box, src, alt, had, loaded) {
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
     clear(box).append(node);
+    if (ok) loaded?.(node);
   };
   if (had?.getAttribute('src') === src) { settle(true, had); return; }
   const img = h('img', { alt, decoding: 'async' });
   frame.setAttribute('aria-busy', 'true');
   box.append(h('div', { class: 'page-wait' }, h('span', { class: 'spinner big' })));
-  img.onload = () => img.decode().catch(() => {}).then(() => { loaded?.(img); settle(true, img); });
+  img.onload = () => {
+    // The image may be given a sharper source later, which is not a new page.
+    img.onload = img.onerror = null;
+    img.decode().catch(() => {}).then(() => settle(true, img));
+  };
   img.onerror = () => settle(false, h('div', { class: 'page-fail', role: 'alert' },
     h('p', null, 'This page couldn’t be shown.'),
     h('button', { type: 'button', class: 'btn small', onclick: () => picture(frame, box, src, alt, null, loaded) }, 'Retry')));

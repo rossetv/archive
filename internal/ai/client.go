@@ -42,10 +42,10 @@ var transport = &http.Transport{
 
 // OutOfCredit and KeyRefusals are what follows the provider's name in the
 // message for an unpaid account or a refused key.
-const OutOfCredit = " is out of credit"
+const OutOfCredit = " is out of credit" //nolint:gosec // words of a message, not a credential
 
 // KeyRefusals ends with the wordings that stored documents may still carry.
-var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"} //nolint:gosec // wordings of a message, not credentials
+var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"}
 
 // Kind says what a caller should do about a failure.
 type Kind int

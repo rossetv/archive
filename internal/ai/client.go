@@ -230,7 +230,7 @@ func outOfCredit(code int, body []byte) bool {
 }
 
 // maskedKey matches a key, or the part of one a provider echoes back.
-var maskedKey = regexp.MustCompile(`sk-[\w*-]+`)
+var maskedKey = regexp.MustCompile(`\bsk-[\w*-]+`)
 
 // maxReason caps, in runes, how much of a provider's explanation is shown.
 const maxReason = 200

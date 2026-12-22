@@ -43,3 +43,11 @@ func TestARefusedKeyIsToldInOurOwnWords(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskingAKeyLeavesOrdinaryWordsAlone(t *testing.T) {
+	s, _ := serve(t, 400, `{"error":{"message":"a task-specific model cannot use sk-abc123"}}`, nil)
+	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
+	if want := "OpenAI rejected the request (HTTP 400): a task-specific model cannot use [key]"; err == nil || err.Error() != want {
+		t.Fatalf("message %v, want %q", err, want)
+	}
+}

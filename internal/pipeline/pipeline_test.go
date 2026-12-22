@@ -518,6 +518,7 @@ func TestEmbedFailureOnAReadyDocumentKeepsItReady(t *testing.T) {
 	id := e.upload(t, "bill.pdf", pdfOf(billText))
 	e.status(t, id, "ready")
 	e.jobsIdle(t)
+	last := e.str(t, `SELECT MAX(id) FROM jobs`)
 
 	e.fake.mu.Lock()
 	e.fake.status = http.StatusUnauthorized
@@ -528,7 +529,7 @@ func TestEmbedFailureOnAReadyDocumentKeepsItReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.p.SettingsChanged(ctx, settings.KeyAI)
-	e.until(t, `SELECT COUNT(*) FROM jobs WHERE kind = 'embed' AND state = 'done' AND id > 1`, nil, "1")
+	e.until(t, `SELECT COUNT(*) FROM jobs WHERE kind = 'embed' AND state = 'done' AND id > ?`, []any{last}, "1")
 	e.jobsIdle(t)
 	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, id); got != "ready" {
 		t.Errorf("status %q after a failed re-embed", got)

@@ -69,9 +69,6 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if e.docs != 0 {
-		t.Errorf("%d documents still counted, the engine would never stop", e.docs)
-	}
 	if _, err := hit.PageText(ctx, 1); !errors.Is(err, ErrClosed) {
 		t.Errorf("a closed document: %v, want ErrClosed", err)
 	}
@@ -87,9 +84,9 @@ func TestAnOrdinaryErrorKeepsTheInstanceAndAFailedOpenIsNotAnInvalidFile(t *test
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close(ctx) }()
-	gen := e.gen
-	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.gen != gen {
-		t.Fatalf("broken header: %v, generation %d then %d", err, gen, e.gen)
+	inst := e.inst
+	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.inst != inst {
+		t.Fatalf("broken header: %v, instance kept: %t", err, e.inst == inst)
 	}
 	e.inst = failing{Pdfium: e.inst, open: errTrap}
 	if _, err := e.Open(ctx, path); !errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid) {

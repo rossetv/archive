@@ -2,9 +2,11 @@ package pdf
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"os"
 	"path/filepath"
@@ -166,15 +168,12 @@ func TestOpenErrors(t *testing.T) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
 		}
 	}
-	// The engine still works after the failures, and leaked no open document.
+	// The engine still works after the failures.
 	d, err := e.Open(ctx, write(t, textPDF("ok")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = d.Close(ctx)
-	if e.docs != 0 {
-		t.Fatalf("open documents = %d", e.docs)
-	}
 }
 
 func TestEngineStartsLazilyClosesIdleAndRestarts(t *testing.T) {
@@ -191,14 +190,8 @@ func TestEngineStartsLazilyClosesIdleAndRestarts(t *testing.T) {
 	if !e.Running() {
 		t.Fatal("engine not running after open")
 	}
-	// An open document keeps the engine loaded past the idle time.
-	time.Sleep(400 * time.Millisecond)
-	if !e.Running() {
-		t.Fatal("engine closed with a document open")
-	}
-	if err := d.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	// An open document holds nothing: the engine stops under it and starts
+	// again for its next page.
 	deadline := time.Now().Add(10 * time.Second)
 	for e.Running() {
 		if time.Now().After(deadline) {
@@ -206,9 +199,8 @@ func TestEngineStartsLazilyClosesIdleAndRestarts(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	d, err = e.Open(ctx, path)
-	if err != nil {
-		t.Fatalf("open after idle close: %v", err)
+	if text, err := d.PageText(ctx, 1); err != nil || !strings.Contains(text, "again") {
+		t.Fatalf("after idle close: %q, %v", text, err)
 	}
 	// Closing the engine under an open document is reported, not a crash.
 	_ = e.Close()
@@ -420,6 +412,66 @@ func TestHasImageCountsOnlyImagesCoveringHalfThePage(t *testing.T) {
 			got, err := d.HasImage(context.Background(), 1)
 			if err != nil || got != c.want {
 				t.Errorf("HasImage = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+}
+
+// a4Scan is one page filled by a grey A4 scan at 300 dpi, compressed to next to
+// nothing or stored as it is in a file of 26 MB.
+func a4Scan(compressed bool) []byte {
+	const w, h = 2480, 3508
+	filter, data := "", bytes.Repeat([]byte{0x40}, 3*w*h)
+	if compressed {
+		var z bytes.Buffer
+		zw := zlib.NewWriter(&z)
+		_, _ = zw.Write(data)
+		_ = zw.Close()
+		filter, data = "/Filter /FlateDecode", z.Bytes()
+	}
+	return build([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>",
+		stream("", "q 595 0 0 842 0 0 cm /Im Do Q"),
+		stream(fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 %s", w, h, filter), string(data)),
+	}, "")
+}
+
+// Each case asks for more than the engine's memory holds, were it all kept
+// until the documents close.
+func TestEveryOneOfManyOpenScansDrawsItsImage(t *testing.T) {
+	for name, c := range map[string]struct {
+		compressed bool
+		open       int
+	}{
+		"decoded images": {true, 16},
+		"large files":    {false, 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			e := newEngine(t, time.Minute)
+			path := write(t, a4Scan(c.compressed))
+			var blank []int
+			for i := range c.open {
+				d, err := e.Open(ctx, path)
+				if err != nil {
+					t.Fatalf("scan %d: %v", i+1, err)
+				}
+				defer func() { _ = d.Close(ctx) }()
+				err = d.render(ctx, 1, fitPage, func(img image.Image) error {
+					b := img.Bounds()
+					if r, _, _, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r > 0x8000 {
+						blank = append(blank, i+1)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatalf("scan %d: %v", i+1, err)
+				}
+			}
+			if len(blank) > 0 {
+				t.Errorf("scans drawn blank with no error: %v", blank)
 			}
 		})
 	}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -69,14 +70,10 @@ type Engine struct {
 	sem      imaging.Heavy // held for every pdfium call: one heavy decode at a time
 
 	// Fields below are guarded by holding sem.
-	pool  pdfium.Pool
-	inst  pdfium.Pdfium
-	cache wazero.CompilationCache // the started instance's, when it is its own
-	gen   int                     // bumped each time the instance stops, invalidating open documents
-	docs  int                     // documents open on the current instance
-	// Documents from before this generation were closed by Close; later stale
-	// ones lost their instance to a failure and are reopened.
-	closed int
+	pool   pdfium.Pool
+	inst   pdfium.Pdfium
+	cache  wazero.CompilationCache // the started instance's, when it is its own
+	closed int                     // times Close has run; a document from before the last is closed
 	timer  *time.Timer
 }
 
@@ -131,16 +128,9 @@ func (e *Engine) onIdle() {
 		e.timer.Reset(e.idle)
 		return
 	}
-	stopped := e.docs == 0
-	if stopped {
-		e.stop()
-	} else {
-		e.timer.Reset(e.idle)
-	}
+	e.stop()
 	e.sem.Release()
-	if stopped {
-		imaging.FreeMemory()
-	}
+	imaging.FreeMemory()
 }
 
 // Running reports whether pdfium is currently loaded.
@@ -272,8 +262,6 @@ func (e *Engine) unload() {
 	_ = e.pool.Close()
 	closeCache(e.cache)
 	e.inst, e.pool, e.cache = nil, nil, nil
-	e.gen++
-	e.docs = 0
 }
 
 // check passes an ordinary error through. After a trap, a panic or a failed
@@ -310,19 +298,23 @@ func broke(err error) bool {
 func (e *Engine) Close() error {
 	_ = e.sem.Acquire(context.Background())
 	e.stop()
-	e.closed = e.gen
+	e.closed++
 	e.sem.Release()
 	return nil
 }
 
 // Doc is an open PDF. Close it when done.
+//
+// The engine holds the file only for the length of one call. A document keeps
+// what it has drawn until it is unloaded, and once the engine's memory is full
+// pdfium leaves images out of a picture without an error, so one is loaded at a
+// time however many are open.
 type Doc struct {
-	e     *Engine
-	path  string
-	gen   int
-	doc   references.FPDF_DOCUMENT
-	shut  bool // guarded by the engine's sem
-	Pages int
+	e      *Engine
+	path   string
+	closed int // the engine's count when the document was opened
+	shut   atomic.Bool
+	Pages  int
 }
 
 // Open opens the PDF at path. It returns ErrEncrypted, ErrTooManyPages or
@@ -333,51 +325,68 @@ func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
 		return nil, err
 	}
 	defer e.release()
-	doc, pages, err := e.load(path)
+	doc, err := e.load(path)
 	if err != nil {
 		return nil, err
 	}
-	return &Doc{e: e, path: path, gen: e.gen, doc: doc, Pages: pages}, nil
+	pages, err := e.pageCount(doc)
+	if cerr := e.unloadDoc(doc); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Doc{e: e, path: path, closed: e.closed, Pages: pages}, nil
 }
 
-// load starts pdfium if needed and opens the file on it. The caller holds sem.
-func (e *Engine) load(path string) (references.FPDF_DOCUMENT, int, error) {
+// load starts pdfium if needed and loads the file on it. The caller holds sem
+// and unloads the document before releasing it.
+func (e *Engine) load(path string) (references.FPDF_DOCUMENT, error) {
 	if err := e.start(); err != nil {
-		return "", 0, err
+		return "", err
 	}
 	d, err := e.inst.OpenDocument(&requests.OpenDocument{FilePath: &path})
 	if err != nil {
 		if errors.Is(err, pdferrors.ErrPassword) || errors.Is(err, pdferrors.ErrSecurity) {
-			return "", 0, ErrEncrypted
+			return "", ErrEncrypted
 		}
 		if err = e.check(err); errors.Is(err, ErrFailed) {
-			return "", 0, err
+			return "", err
 		}
-		return "", 0, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	count, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: d.Document})
-	if err = e.check(err); errors.Is(err, ErrFailed) {
-		return "", 0, err
-	}
-	if err == nil && count.PageCount > limits.MaxPages {
-		err = ErrTooManyPages
-	} else if err == nil && count.PageCount < 1 {
-		err = ErrInvalid
-	}
-	if err != nil {
-		_, _ = e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.Document})
-		if errors.Is(err, ErrTooManyPages) || errors.Is(err, ErrInvalid) {
-			return "", 0, err
-		}
-		return "", 0, fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	e.docs++
-	return d.Document, count.PageCount, nil
+	return d.Document, nil
 }
 
-// use runs fn on the engine with the document's instance, reopening the
-// document if a failure has dropped the one it was on.
-func (d *Doc) use(ctx context.Context, n int, fn func(pdfium.Pdfium, requests.Page) error) error {
+// pageCount is the number of pages of a loaded document, an error if it is one
+// that cannot be read. The caller holds sem.
+func (e *Engine) pageCount(doc references.FPDF_DOCUMENT) (int, error) {
+	count, err := e.inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc})
+	if err = e.check(err); errors.Is(err, ErrFailed) {
+		return 0, err
+	} else if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if count.PageCount > limits.MaxPages {
+		return 0, ErrTooManyPages
+	}
+	if count.PageCount < 1 {
+		return 0, ErrInvalid
+	}
+	return count.PageCount, nil
+}
+
+// unloadDoc frees the document and its pages. The caller holds sem.
+func (e *Engine) unloadDoc(doc references.FPDF_DOCUMENT) error {
+	if e.inst == nil { // a failure dropped the instance, the document with it
+		return nil
+	}
+	_, err := e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc})
+	return e.check(err)
+}
+
+// use runs fn on the engine with the document loaded on it for page n.
+func (d *Doc) use(ctx context.Context, n int, fn func(pdfium.Pdfium, requests.Page) error) (err error) {
 	if n < 1 || n > d.Pages {
 		return fmt.Errorf("pdf: page %d out of range 1..%d", n, d.Pages)
 	}
@@ -385,19 +394,21 @@ func (d *Doc) use(ctx context.Context, n int, fn func(pdfium.Pdfium, requests.Pa
 		return err
 	}
 	defer d.e.release()
-	if d.shut || d.gen < d.e.closed {
+	if d.shut.Load() || d.closed != d.e.closed {
 		return ErrClosed
 	}
-	if d.gen != d.e.gen {
-		doc, _, err := d.e.load(d.path)
-		if errors.Is(err, ErrFailed) {
-			return err
-		} else if err != nil {
-			return fmt.Errorf("%w: %w", ErrClosed, err)
-		}
-		d.doc, d.gen = doc, d.e.gen
+	doc, err := d.e.load(d.path)
+	if errors.Is(err, ErrFailed) {
+		return err
+	} else if err != nil {
+		return fmt.Errorf("%w: %w", ErrClosed, err)
 	}
-	return d.e.check(fn(d.e.inst, requests.Page{ByIndex: &requests.PageByIndex{Document: d.doc, Index: n - 1}}))
+	defer func() {
+		if cerr := d.e.unloadDoc(doc); err == nil {
+			err = cerr
+		}
+	}()
+	return d.e.check(fn(d.e.inst, requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: n - 1}}))
 }
 
 // PageText returns the text layer of page n (1-based); empty for a scan.
@@ -610,19 +621,7 @@ func fitLongSide(pw, ph float64, side int) (w, h int) {
 }
 
 // Close closes the document. It is safe to call after the engine closed.
-func (d *Doc) Close(ctx context.Context) error {
-	if err := d.e.acquire(ctx); err != nil {
-		return err
-	}
-	defer d.e.release()
-	if d.shut {
-		return nil
-	}
-	d.shut = true
-	if d.e.gen != d.gen || d.e.inst == nil {
-		return nil
-	}
-	d.e.docs--
-	_, err := d.e.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.doc})
-	return d.e.check(err)
+func (d *Doc) Close(context.Context) error {
+	d.shut.Store(true)
+	return nil
 }

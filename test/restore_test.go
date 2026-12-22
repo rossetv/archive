@@ -3,7 +3,6 @@ package test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,22 +10,13 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/maintenance"
 )
 
 // snapshotNow runs the nightly run and returns the path of the snapshot it wrote.
 func (r *rig) snapshotNow(now time.Time) string {
 	r.t.Helper()
-	var res maintenance.Result
-	poll(r.t, "the maintenance run is free", func() bool {
-		var err error
-		res, err = r.maintenanceAt(now).RunOnce(r.t.Context())
-		if errors.Is(err, maintenance.ErrBusy) {
-			return false
-		}
-		must(r.t, err)
-		return true
-	})
+	res, err := r.maintenanceAt(now).RunOnce(r.t.Context())
+	must(r.t, err)
 	if !res.OK {
 		r.t.Fatalf("maintenance = %+v", res)
 	}

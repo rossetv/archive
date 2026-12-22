@@ -137,8 +137,15 @@ export function deciding(delta) {
   };
 }
 
-// A reload keeps the state of an entry whose dialog is gone.
-if (history.state?.overlay) history.replaceState({ ...history.state, overlay: false, lock: false }, '');
+// A reload keeps the extra entries of what is gone: go back under them all.
+function unwind() {
+  if (history.state?.overlay) step(-1, unwind);
+  else {
+    history.scrollRestoration = 'auto';
+    settle();
+  }
+}
+if (history.state?.overlay) unwind();
 
 addEventListener('popstate', () => {
   if (locked) {

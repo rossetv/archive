@@ -36,7 +36,7 @@ export async function render(root, params, c) {
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
-    picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
+    marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
     query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(),
   });
   const place = openView();
@@ -60,7 +60,7 @@ export async function render(root, params, c) {
   dropEvents();
   longPress(root);
   const lib = T.lib;
-  if (await load({ count: place?.count }) && place && T.lib === lib) scrollTo(0, place.y);
+  if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) scrollTo(0, place.y);
 }
 
 // A link to the Library, followed while on it: a search or filters come off, as one step in history; with

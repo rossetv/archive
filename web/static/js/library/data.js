@@ -57,7 +57,9 @@ export function writeAddress() {
 }
 
 export function keepPlace() {
-  if (T.lib && T.loaded && !T.left) setPlace({ query: addressQuery(), count: T.docs.length, y: scrollY, current: T.current });
+  if (!T.lib || !T.loaded || T.left) return;
+  const count = T.docs.length;
+  setPlace({ query: addressQuery(), count, y: scrollY, current: T.current, marks: T.marks.filter(([n]) => n < count) });
 }
 
 // Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
@@ -77,17 +79,35 @@ function joined(have, more) {
   return have.concat(more.filter((d) => !seen.has(d.id)));
 }
 
-async function fetchDocs(params, count) {
-  const q = new URLSearchParams(params);
-  q.set('limit', String(Math.min(count, MOST)));
-  const out = await M.ctx.api.get('/api/documents?' + q);
-  while (out.next_cursor && out.documents.length < count) {
-    q.set('limit', String(Math.min(count - out.documents.length, MOST)));
-    q.set('cursor', out.next_cursor);
-    const next = await M.ctx.api.get('/api/documents?' + q);
+// marks: [rows before it, cursor] pairs kept from an earlier load of this list, which let its pages be asked for
+// side by side. The answer carries its own.
+async function fetchDocs(params, count, marks = []) {
+  const ask = (cursor, limit) => {
+    const q = new URLSearchParams(params);
+    q.set('limit', String(Math.min(limit, MOST)));
+    if (cursor) q.set('cursor', cursor);
+    return M.ctx.api.get('/api/documents?' + q);
+  };
+  const starts = [[0, '']];
+  for (let at = 0; count - at > MOST;) {
+    const next = marks.findLast(([n]) => n > at && n <= at + MOST);
+    if (!next) break;
+    starts.push(next);
+    at = next[0];
+  }
+  const pages = await Promise.all(starts.map(([at, cursor], i) => ask(cursor, (starts[i + 1]?.[0] ?? count) - at)));
+  const out = pages[0];
+  out.marks = [];
+  const note = () => out.next_cursor && out.marks.push([out.documents.length, out.next_cursor]);
+  const add = (next) => {
     out.documents = joined(out.documents, next.documents);
     out.next_cursor = next.next_cursor;
-  }
+    note();
+  };
+  note();
+  // A page fits only where the one before it ends where it did last time: the list may have changed since.
+  for (let i = 1; i < pages.length && out.next_cursor === starts[i][1]; i++) add(pages[i]);
+  while (out.next_cursor && out.documents.length < count) add(await ask(out.next_cursor, count - out.documents.length));
   return out;
 }
 
@@ -111,7 +131,7 @@ function setStale(on) {
 
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
 // Resolves true once the answer is on screen.
-export async function load({ more = false, count = 0, quiet = false } = {}) {
+export async function load({ more = false, count = 0, marks, quiet = false } = {}) {
   if (!T.lib) return false;
   // "Show more" asks for no ids, so while they are awaited it brings the whole list.
   if (more && awaitingIds()) {
@@ -140,12 +160,13 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       if (mine !== M.seq) return false;
       T.docs = joined(T.docs, dr.documents);
       T.next = dr.next_cursor;
+      if (T.next) T.marks.push([T.docs.length, T.next]);
     } else {
       const get = (path) => M.ctx.api.get(path);
       const isPlain = plain();
       const [dr, fr, ar, base] = await Promise.all([
         // Rows that are ticked stay loaded.
-        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0)),
+        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && T.base == null ? get('/api/facets') : null,
@@ -157,6 +178,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       T.docs = dr.documents;
       T.matches = dr.total;
       T.next = dr.next_cursor;
+      T.marks = dr.marks;
       T.facets = fr;
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);

@@ -7,7 +7,7 @@ test('a document moves to the Trash and is restored from it', async ({ page, sta
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
-  await expect(page.getByRole('status')).toContainText('Moved to Trash');
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to Trash' })).toHaveCount(1);
 
   await page.goto('/#/trash');
   const row = page.locator('.li', { hasText: title });

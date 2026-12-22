@@ -13,8 +13,9 @@ async function upload(page, file) {
 
 test('an uploaded file arrives and is filed', async ({ page, standin }) => {
   await page.goto('/#/library');
-  const { document_id: id } = await upload(page, newPDF(standin));
-  await expect(page.getByRole('status')).toContainText('1 file added');
+  const file = newPDF(standin);
+  const { document_id: id } = await upload(page, file);
+  await expect(page.getByRole('status')).toContainText(`${file.name} added`);
 
   const doc = await filed(page, id);
   expect(doc.status).toBe('ready');
@@ -27,8 +28,8 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
   const file = newPDF(standin);
   await page.goto('/#/library');
   const first = await upload(page, file);
-  await expect(page.getByRole('status')).toContainText('1 file added');
+  await expect(page.getByRole('status')).toContainText(`${file.name} added`);
   const second = await upload(page, file);
-  await expect(page.getByRole('status')).toContainText('1 already in the archive');
+  await expect(page.getByRole('status')).toContainText(`${file.name} is already in the archive`);
   expect(second.document_id).toBe(first.document_id);
 });

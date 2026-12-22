@@ -18,8 +18,6 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/gen2brain/heic"
-
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -168,16 +166,16 @@ func Dimensions(path string, kind Kind) (w, h int, err error) {
 	return dimensions(f, kind)
 }
 
-func dimensions(r io.Reader, kind Kind) (int, int, error) {
+func dimensions(f *os.File, kind Kind) (int, int, error) {
 	var cfg image.Config
 	var err error
 	switch kind {
 	case JPEG:
-		cfg, err = jpeg.DecodeConfig(r)
+		cfg, err = jpeg.DecodeConfig(f)
 	case PNG:
-		cfg, err = png.DecodeConfig(r)
+		cfg, err = png.DecodeConfig(f)
 	case HEIC:
-		cfg, err = heic.DecodeConfig(r)
+		cfg, err = heicConfig(f)
 	default:
 		return 0, 0, ErrUnsupported
 	}
@@ -330,7 +328,7 @@ func decode(ctx context.Context, heavy Heavy, path string, kind Kind) (image.Ima
 	case PNG:
 		src, err = png.Decode(f)
 	case HEIC:
-		src, err = heic.Decode(f)
+		src, err = heicDecode(f)
 	default:
 		return nil, ErrUnsupported
 	}

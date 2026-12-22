@@ -54,6 +54,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return nil, "This picture is too large. Save it under 25 megapixels and add it again.", nil
 		case errors.Is(err, imaging.ErrUnsupported):
 			return nil, "This kind of image is not supported", nil
+		case errors.Is(err, imaging.ErrHEIC):
+			return nil, "This picture could not be read. Save it as a JPEG and add it again.", nil
 		case err != nil:
 			return nil, "", fileProblem(err)
 		}

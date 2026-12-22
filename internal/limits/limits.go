@@ -24,6 +24,12 @@ const (
 	// to at most 3 bytes a pixel with no working buffers beside it. An RGB
 	// one takes more than twice that, the worst peak the memory limit must allow.
 	MaxBaselineJPEGPixels = 50_000_000
+	// HEICMemory is what the HEIC decoder may use beside the picture it returns:
+	// a photo of MaxImagePixels, turned upright, takes about 300 MB.
+	HEICMemory = 400 << 20
+	// MaxHEICBytes caps a HEIC file, which the decoder copies three times: a photo
+	// of MaxImagePixels straight from a phone is 5 to 10 MB.
+	MaxHEICBytes = 32 << 20
 	// PageRenderLongSide is the long side in pixels of a rendered page image:
 	// legible for OCR while keeping provider payloads small.
 	PageRenderLongSide = 1600

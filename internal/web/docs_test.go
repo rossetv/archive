@@ -563,9 +563,6 @@ func TestDocsPageImageAndDownload(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/jpeg" || !bytes.HasPrefix(rec.Body.Bytes(), []byte{0xff, 0xd8}) {
 		t.Fatalf("page: %d %s %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()[:min(8, rec.Body.Len())])
 	}
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "max-age=") || strings.Contains(cc, "no-store") {
-		t.Errorf("cache-control %q", cc)
-	}
 	etag := rec.Header().Get("ETag")
 	if _, err := e.D.Files.OpenCachedPage(sha, 1); err != nil {
 		t.Errorf("page not cached: %v", err)

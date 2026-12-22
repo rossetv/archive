@@ -241,6 +241,9 @@ func TestMovedOrphanStartsItsThirtyDaysWhenMoved(t *testing.T) {
 	ctx := context.Background()
 	// Older than the retention on disk, yet it must survive the run that moves it.
 	p, h := putOld(t, e, "old orphan", noon.Add(-OrphanRetention-24*time.Hour))
+	// Without a file the database knows, the sweep would leave everything where it is.
+	_, known := putOld(t, e, "document", noon)
+	addDoc(t, e, 1, known, nil, 0)
 	if _, err := e.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}

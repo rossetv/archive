@@ -53,7 +53,7 @@ func TestAConfirmationRecordsWhatTheDocumentWaitedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := one[string](t, s, "SELECT old FROM history WHERE document_id = 1 AND field = 'confirmed'")
-	if got != `{"step":"retry","reason":"why","doubt":true,"blocked":true}` {
+	if got != `{"step":"retry","reason":"why","doubt":true,"blocked":1}` {
 		t.Errorf("recorded %s", got)
 	}
 }
@@ -125,5 +125,25 @@ func TestAScanNoAICouldReadCanBeAcceptedAndStaysToBeRead(t *testing.T) {
 	got := one[string](t, s, "SELECT ai_blocked || '/' || (SELECT COUNT(*) FROM jobs WHERE document_id = 1) FROM documents WHERE id = 1")
 	if got != "1/0" {
 		t.Errorf("blocked/jobs %s", got)
+	}
+}
+
+func TestADocumentFiledWithPagesMissingCanBeAcceptedAndTheAcceptanceUndone(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "UPDATE documents SET ai_blocked = 2, missed_pages = '[2]' WHERE id = 1")
+	const row = "SELECT status || '/' || ai_blocked || '/' || missed_pages || '/' || (SELECT COUNT(*) FROM jobs WHERE document_id = 1) FROM documents WHERE id = 1"
+	doc, err := s.Confirm(context.Background(), boss, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Already indexed, so nothing more is paid for.
+	if got := one[string](t, s, row); got != "ready/0/[2]/0" {
+		t.Errorf("accepted: %s", got)
+	}
+	if _, err := s.Undo(context.Background(), boss, doc.History[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := one[string](t, s, row); got != "needs_look/2/[2]/0" {
+		t.Errorf("undone: %s", got)
 	}
 }

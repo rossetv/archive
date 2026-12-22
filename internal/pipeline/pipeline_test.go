@@ -463,8 +463,12 @@ func TestRerunReplacesAQueuedJobAndRefusesARunningOne(t *testing.T) {
 	if n, busy, err := e.p.Rerun(ctx, e.alex, []int64{id}, "text", 0); err != nil || n != 1 || busy != 0 {
 		t.Fatalf("rerun queued %d, busy %d, %v", n, busy, err)
 	}
-	if got := e.str(t, `SELECT group_concat(kind) FROM jobs WHERE document_id = ? AND state IN ('queued','running')`, id); got != "extract" {
-		t.Errorf("live jobs %q, want one chain starting at extract", got)
+	// Workers keep running, so the new chain may already be past extract: check the old job went and only one chain lives.
+	if got := e.str(t, `SELECT count(*) FROM jobs WHERE document_id = ? AND kind = 'embed' AND run_after > ? AND state IN ('queued','running')`, id, time.Now().Unix()); got != "0" {
+		t.Errorf("%s queued embed jobs left, want the rerun to replace it", got)
+	}
+	if got := e.str(t, `SELECT count(*) FROM jobs WHERE document_id = ? AND state IN ('queued','running')`, id); got != "0" && got != "1" {
+		t.Errorf("%s live jobs, want at most one chain", got)
 	}
 
 	e.jobsIdle(t)

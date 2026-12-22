@@ -6,7 +6,7 @@ const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href'])
 // Browsers ignore whitespace and control characters inside a URL scheme, so strip them before looking.
 function unsafeURL(attr, value) {
   const u = String(value).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase();
-  return u.startsWith('javascript:') || (attr.endsWith('href') && u.startsWith('data:'));
+  return u.startsWith('javascript:') || u.startsWith('vbscript:') || (attr.endsWith('href') && u.startsWith('data:'));
 }
 
 // The page's CSP blocks a style attribute, so styles go through the CSSOM.

@@ -9,12 +9,6 @@ async function passkeyGrant(action) {
   return (await api.post('/api/stepup/finish', { ceremony: begin.ceremony, credential })).token;
 }
 
-// The delete calls carry the step-up token in X-Archive-Stepup.
-export const sendStepup = (method, path, token) => {
-  const opts = { headers: { 'X-Archive-Stepup': token } };
-  return method === 'DELETE' ? api.del(path, undefined, opts) : api.post(path, undefined, opts);
-};
-
 // Asks for a passkey, then runs run(token, dismissed), where dismissed() says whether the sheet has been closed.
 // Resolves true once run has finished, false if it failed or the person gave up first.
 export function confirmStepUp(ctx, { action, title, what, run }) {

@@ -51,10 +51,10 @@ export function arrivalsCard() {
       h('span', null, arrivalsWords(a.processing_total, n)),
       !arriving && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
       review > 0
-        ? h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(navigate) }, `Review ${review}`)
+        ? h('button', { type: 'button', class: 'btn primary small', 'data-key': 'arrivals-review', onclick: () => openReview(navigate) }, `Review ${review}`)
         : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
     rows.map((d) => entry(d)),
-    arriving && rows.length > 0 && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
+    arriving && rows.length > 0 && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', 'data-key': 'arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
 }
 
 // A height held for one width would leave a blank at another.

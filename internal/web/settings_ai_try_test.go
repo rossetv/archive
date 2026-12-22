@@ -104,6 +104,11 @@ func TestARefusedTryShowsTheReasonAndOnlyAKeyProblemMarksTheProvider(t *testing.
 	if st, ok := e.fault(health.AIOpenAI); ok && !st.OK {
 		t.Errorf("a wrong model marked the provider broken: %+v", st)
 	}
+	e.refuse = http.StatusForbidden
+	e.post(t, "/api/settings/ai/try", body)
+	if st, ok := e.fault(health.AIOpenAI); ok && !st.OK {
+		t.Errorf("one model refused to the key marked the provider broken: %+v", st)
+	}
 	e.refuse = http.StatusUnauthorized
 	e.post(t, "/api/settings/ai/try", body)
 	st, _ := e.fault(health.AIOpenAI)

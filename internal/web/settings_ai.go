@@ -348,9 +348,9 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		// A wrong model or a busy provider says nothing about the key.
+		// A model refused to the key, or a busy provider, says nothing about the key.
 		var failure *ai.Error
-		if errors.As(err, &failure) && (failure.Kind == ai.Billing || failure.Kind == ai.Auth) {
+		if errors.As(err, &failure) && (failure.Fault == health.FaultBilling || failure.Fault == health.FaultKey) {
 			s.heard(p.part, err)
 		}
 		JSON(w, http.StatusOK, api.TestResult{Message: aiMessage(err)})

@@ -30,6 +30,13 @@ function step(delta, then = settle) {
 }
 async function landed() { while (way) await way; }
 
+// Takes away the extra entry of what has just closed, ahead of its own time. To be awaited before the app
+// rewrites the address: the step back would otherwise land on top of the new one.
+export async function uncovered() {
+  uncover();
+  await landed();
+}
+
 function hear() {
   if (location.href === told) return;
   told = location.href;

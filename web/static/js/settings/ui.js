@@ -267,18 +267,27 @@ export function canLeave() {
   const visit = unsaved;
   if (!visit?.dirty()) return true;
   const desc = visit.sending ? 'Your changes are still being saved. If that fails, they are lost.' : 'What you changed on this page is not saved.';
-  visit.question = new Promise((resolve) => {
-    let leave = false;
-    dialog(visit.ctx, { title: 'Leave without saving?', desc, onClose: () => { visit.question = visit.leave = null; resolve(leave); } }, (close) => {
-      visit.leave = () => { leave = true; close(); };
+  const question = askLeave(visit.ctx, desc, () => { visit.question = visit.leave = null; });
+  visit.leave = question.leave;
+  visit.question = question.answer;
+  return visit.question;
+}
+
+// Asks before what is not saved is left behind. answer resolves to whether to go; leave() answers yes.
+export function askLeave(ctx, desc, onClose) {
+  let go = false;
+  let leave;
+  const answer = new Promise((resolve) => {
+    dialog(ctx, { title: 'Leave without saving?', desc, onClose: () => { onClose?.(); resolve(go); } }, (close) => {
+      leave = () => { go = true; close(); };
       return {
         body: [],
         foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
-          h('button', { type: 'button', class: 'btn danger', onclick: visit.leave }, 'Leave')],
+          h('button', { type: 'button', class: 'btn danger', onclick: leave }, 'Leave')],
       };
     });
   });
-  return visit.question;
+  return { answer, leave };
 }
 
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the

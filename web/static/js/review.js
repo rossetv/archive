@@ -8,12 +8,16 @@ import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey } from './review/pile.js';
 import { asAsked, current, file, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
+import { askLeave } from './settings/ui.js';
+import { uncovered } from './steps.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
 // The message of this screen now showing: a new one takes its place.
 let message;
-const LOSE = 'What you typed is not saved. Leave and lose it?';
+const LOSE = 'What you typed is not saved. If you leave, it is lost.';
+// The question about leaving while it is open.
+let leaving = null;
 
 const $ = (selector) => R.root.querySelector(selector);
 const cur = () => R.trail[R.pos];
@@ -100,7 +104,10 @@ function fresh(step, kept = {}) {
 }
 
 export function canLeave() {
-  return !typed() || confirm(LOSE);
+  if (!typed()) return true;
+  // A second ask while the first is still being answered gets the same answer.
+  leaving ||= askLeave(R.ctx, LOSE).answer.finally(() => { leaving = null; });
+  return leaving;
 }
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
@@ -375,8 +382,10 @@ function toastFiled(step, ctx, text) {
   const back = async () => {
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
     if (R?.steps.includes(step) && !R.ended && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
-      if (!confirm(LOSE)) return toastFiled(step, ctx, text);
-      fresh(cur());
+      if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
+      // Going back rewrites the address.
+      await uncovered();
+      if (R?.steps.includes(step)) fresh(cur());
     }
     await undo(step, ctx);
   };

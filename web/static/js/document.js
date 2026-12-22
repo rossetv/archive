@@ -7,7 +7,7 @@ import { reader, strip } from './document/reader.js';
 import { callout } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
-import { dialog } from './settings/ui.js';
+import { askLeave } from './settings/ui.js';
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -57,23 +57,18 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
   const left = Object.values(mine.drafts);
   if (st !== mine || !left.length) return true;
-  return askLeave(mine);
+  return askLeave(mine.ctx, lossOf(Object.entries(mine.drafts))).answer;
 }
 
-function askLeave(mine) {
-  const left = Object.entries(mine.drafts);
-  const failed = left.filter(([, d]) => d.failed);
-  const names = [...new Set((failed.length ? failed : left).map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
-  const what = `Your change to the ${new Intl.ListFormat('en-GB').format(names)}`;
-  const desc = failed.length ? `${what} was not saved. If you leave, it is lost.` : `${what} is still being saved. If that fails, it is lost.`;
-  return new Promise((resolve) => {
-    let leave = false;
-    dialog(mine.ctx, { title: 'Leave without saving?', desc, onClose: () => resolve(leave) }, (close) => ({
-      body: [],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
-        h('button', { type: 'button', class: 'btn danger', onclick: () => { leave = true; close(); } }, 'Leave')],
-    }));
-  });
+// The question, in words that name what would be lost.
+function lossOf(drafts) {
+  const failed = drafts.filter(([, d]) => d.failed);
+  const lost = failed.length ? failed : drafts;
+  const names = [...new Set(lost.map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
+  const one = lost.length === 1;
+  const what = `Your ${one ? 'change' : 'changes'} to the ${new Intl.ListFormat('en-GB').format(names)}`;
+  if (failed.length) return `${what} ${one ? 'was' : 'were'} not saved. If you leave, ${one ? 'it is' : 'they are'} lost.`;
+  return `${what} ${one ? 'is' : 'are'} still being saved. If that fails, ${one ? 'it is' : 'they are'} lost.`;
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.

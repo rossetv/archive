@@ -135,6 +135,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.PDF = pdf.New(pdf.WithHeavy(a.Heavy), pdf.WithIdle(limits.PdfiumIdleClose),
 		pdf.WithCacheDir(filepath.Join(cfg.Data, "cache", "pdfium")))
 	a.Files = files.New(filepath.Join(cfg.Data, "files"))
+	a.Files.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), d.R, sha) }
 	a.Settings = settings.New(d)
 
 	var err error

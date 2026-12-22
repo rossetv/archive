@@ -292,6 +292,45 @@ func TestDocsEmptyTrashNeedsAGrantAndCounts(t *testing.T) {
 	}
 }
 
+func TestDocsDeletingForGoodTakesThePagePictures(t *testing.T) {
+	e := newDocsEnv(t)
+	trashed := func(title, sha string) int64 {
+		id := e.addDoc(t, e.Alex, e.AlexCol, title, "application/pdf", sha)
+		if err := e.D.Files.CachePage(sha, 1, docsViewVariant, []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+		e.trashDoc(t, id)
+		return id
+	}
+	cached := func(sha string) bool {
+		f, err := e.D.Files.OpenCachedPage(sha, 1, docsViewVariant)
+		if err != nil {
+			return false
+		}
+		_ = f.Close()
+		return true
+	}
+	single, shared, rest := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	one := trashed("One", single)
+	trashed("Two", rest)
+	trashed("Copy", shared)
+	e.addDoc(t, e.Alex, e.AlexCol, "Original", "application/pdf", shared)
+
+	hdr := e.stepUp(e.Robin, "tok-one", fmt.Sprintf("delete_forever:%d", one))
+	if rec := e.call(e.Robin, "DELETE", docPath(one, ""), nil, hdr...); rec.Code != 204 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if cached(single) || !cached(rest) {
+		t.Fatalf("after deleting one: its pictures %v, another's %v", cached(single), cached(rest))
+	}
+	if rec := e.call(e.Robin, "POST", "/api/trash/empty", nil, e.stepUp(e.Robin, "tok-all", "empty_trash")...); rec.Code != 200 {
+		t.Fatalf("empty: %d", rec.Code)
+	}
+	if cached(rest) || !cached(shared) {
+		t.Errorf("after emptying: deleted %v, shared %v", cached(rest), cached(shared))
+	}
+}
+
 func TestDocsTrashRestoreAndHistory(t *testing.T) {
 	e := newDocsEnv(t)
 	if rec := e.call(e.Sam, "POST", docPath(e.AlexDoc, "/trash"), nil); rec.Code != 404 {

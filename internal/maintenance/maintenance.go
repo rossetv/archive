@@ -268,6 +268,7 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 		}
 		return err == nil, err
 	}
+	perr := s.Files.DropPictures()
 	moved, qerr := s.Files.Quarantine(ctx, filepath.Join(s.DataDir, orphansDir), referenced, s.now().Add(-limits.OrphanMinAge))
 	deleted, derr := s.expireOrphans(ctx)
 	// Derived files and stale temporary files can be rebuilt or are junk: they are deleted outright.
@@ -281,7 +282,7 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 		return in
 	}, limits.OrphanMinAge)
 	return fmt.Sprintf("moved %d files to orphans, deleted %d from orphans, removed %d derived or temporary files", moved, deleted, n),
-		errors.Join(qerr, derr, err, lookupErr)
+		errors.Join(perr, qerr, derr, err, lookupErr)
 }
 
 func (s *Service) expireOrphans(ctx context.Context) (int, error) {

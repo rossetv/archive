@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -408,5 +409,86 @@ func TestQuarantineCopiesAcrossDevices(t *testing.T) {
 	}
 	if left := leftovers(t, dest); len(left) != 1 {
 		t.Errorf("destination holds %v", left)
+	}
+}
+
+// inUse makes s treat every file but the gone ones as still held by a document.
+func inUse(s *Store, gone ...string) {
+	s.InUse = func(sha string) (bool, error) { return !slices.Contains(gone, sha), nil }
+}
+
+func cached(s *Store, sha string, page int, variant string) bool {
+	p, _ := s.cachePath(sha, page, variant)
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func TestDroppingPicturesTakesEverySizeOfAnUnusedFileOnly(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	gone, kept := sumOf([]byte("gone")), sumOf([]byte("kept"))
+	for _, sha := range []string{gone, kept} {
+		for _, variant := range []string{"", "view", "w400"} {
+			if err := s.CachePage(sha, 1, variant, []byte("jpg")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	inUse(s, gone)
+	if err := s.DropPictures(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "cache", gone)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("pictures of the unused file remain: %v", err)
+	}
+	if !cached(s, kept, 1, "view") {
+		t.Error("a picture of a file still in use went")
+	}
+}
+
+func TestAPictureDrawnAfterItsFileWentIsNotKept(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	sha := sumOf([]byte("gone"))
+	inUse(s, sha)
+	if err := s.CachePage(sha, 1, "", []byte("jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if l := leftovers(t, s.root); len(l) != 0 {
+		t.Errorf("left on disk: %v", l)
+	}
+}
+
+// A file the store did not write itself shows whether a call walked the cache.
+func TestTheCacheIsWalkedOnlyWhenItsRunningTotalPassesTheBudget(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	s.CacheBudget = 25
+	doc, gone := sumOf([]byte("doc")), sumOf([]byte("gone"))
+	write := func(sha string, page int) {
+		t.Helper()
+		if err := s.CachePage(sha, page, "", bytes.Repeat([]byte("x"), 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(gone, 1)
+	stray := filepath.Join(s.root, "cache", "stray")
+	if err := os.WriteFile(stray, bytes.Repeat([]byte("x"), 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	age(t, stray, time.Hour)
+	write(doc, 1)
+	write(doc, 1) // replaced, not added
+	inUse(s, gone)
+	if err := s.DropPictures(); err != nil {
+		t.Fatal(err)
+	}
+	write(doc, 2) // 20 again once the dropped one is off the total
+	if _, err := os.Stat(stray); err != nil {
+		t.Fatal("walked the cache while under budget")
+	}
+	write(doc, 3)
+	if _, err := os.Stat(stray); err == nil {
+		t.Error("over budget, yet nothing was pruned")
 	}
 }

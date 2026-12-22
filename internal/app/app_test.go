@@ -452,3 +452,19 @@ func TestRecoverGivesAnAdminFullAccessWhenNobodyHoldsIt(t *testing.T) {
 		t.Fatalf("principal = %+v %v", p, err)
 	}
 }
+
+func TestPicturesOfAFileNoDocumentHasAreNotKept(t *testing.T) {
+	a, err := New(context.Background(), Config{Data: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	sha := strings.Repeat("a", 64)
+	if err := a.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := a.Files.OpenCachedPage(sha, 1, ""); err == nil {
+		_ = f.Close()
+		t.Error("a picture of a file nothing has was cached")
+	}
+}

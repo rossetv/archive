@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 var noon = time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
@@ -40,6 +41,7 @@ func newEnv(t *testing.T) env {
 		Auth: &auth.Service{DB: d, Now: now},
 		Mail: &mail.Service{DB: d, Now: now},
 	}
+	s.Files.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), d.R, sha) }
 	exec(t, d, `INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 0)`)
 	exec(t, d, `INSERT INTO collections (id, name) VALUES (1, 'Household')`)
 	return env{s, dir}
@@ -233,6 +235,27 @@ func TestQuarantinedFilesAreDeletedOnlyAfterThirtyDays(t *testing.T) {
 	}
 	if exists(stale) || !exists(recent) {
 		t.Errorf("stale exists=%v (want false), recent exists=%v (want true)", exists(stale), exists(recent))
+	}
+}
+
+func TestNightlyRunDropsPicturesLeftByDeletedDocuments(t *testing.T) {
+	e := newEnv(t)
+	addDoc(t, e, 1, sha('a'), nil, 0)
+	for _, s := range []string{sha('a'), sha('b')} {
+		// Written without the check a running server makes, as an earlier version left them.
+		old := files.New(filepath.Join(e.dir, "files"))
+		if err := old.CachePage(s, 1, "view", []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(e.dir, "files", "cache", sha('b'))) {
+		t.Error("pictures of a document long gone remain")
+	}
+	if !exists(filepath.Join(e.dir, "files", "cache", sha('a'), "1-view.jpg")) {
+		t.Error("a document's own picture went")
 	}
 }
 

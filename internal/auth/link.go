@@ -94,14 +94,7 @@ func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (
 	if err := json.Unmarshal(l.Payload, &p); err != nil {
 		return Link{}, ErrInvalidLink
 	}
-	if p.By == 0 {
-		return l, nil
-	}
-	issuer, err := holdings(ctx, q, p.By)
-	if err != nil {
-		return Link{}, err
-	}
-	unseen, err := ownsUnseen(ctx, q, issuer, l.UserID)
+	unseen, err := issuerMissesDocuments(ctx, q, p.By, l.UserID)
 	if err == nil && unseen {
 		err = ErrInvalidLink
 	}
@@ -109,6 +102,30 @@ func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (
 		return Link{}, err
 	}
 	return l, nil
+}
+
+// issuerMissesDocuments reports whether a person owns a document the maker of
+// their link cannot see; a link nobody made (by 0) misses none.
+func issuerMissesDocuments(ctx context.Context, q reader, by, userID int64) (bool, error) {
+	if by == 0 {
+		return false, nil
+	}
+	issuer, err := holdings(ctx, q, by)
+	if err != nil {
+		return false, err
+	}
+	return ownsUnseen(ctx, q, issuer, userID)
+}
+
+// endIssuedLinks ends the unused passkey links a person made for others and the
+// sessions started from any they made.
+func (s *Service) endIssuedLinks(ctx context.Context, tx *sql.Tx, by int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = ? AND used_at IS NULL AND json_extract(payload, '$.by') = ?`,
+		s.now().Unix(), LinkPasskey, by); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE link = 1 AND link_by = ?`, by)
+	return err
 }
 
 // endUserLinks ends a person's unused passkey and password links and the

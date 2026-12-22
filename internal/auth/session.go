@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -28,7 +29,9 @@ type Session struct {
 	ExpiresAt  int64
 	FreshUntil int64 // zero when not fresh
 	// Link marks a session an admin's passkey link started.
-	Link      bool
+	Link bool
+	// LinkBy is who made that link, zero when nobody did.
+	LinkBy    int64
 	IP        string
 	UserAgent string
 	// Slid is set when this lookup moved the expiry, so the cookie needs a new Max-Age.
@@ -60,30 +63,60 @@ func (s *Service) SessionLifetime(ctx context.Context, kind string) (time.Durati
 // CreateSession makes a session and returns its plain token. fresh marks a
 // session created right after password and code.
 func (s *Service) CreateSession(ctx context.Context, userID int64, kind, ip, ua string, fresh bool) (string, error) {
-	return s.createSession(ctx, userID, kind, ip, ua, fresh, false)
-}
-
-// CreateLinkSession makes the short recovery session a passkey link starts.
-func (s *Service) CreateLinkSession(ctx context.Context, userID int64, ip, ua string) (string, error) {
-	return s.createSession(ctx, userID, KindRecovery, ip, ua, false, true)
-}
-
-func (s *Service) createSession(ctx context.Context, userID int64, kind, ip, ua string, fresh, link bool) (string, error) {
 	ttl, err := s.SessionLifetime(ctx, kind)
 	if err != nil {
 		return "", err
 	}
+	var plain string
+	err = s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		plain, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: kind, IP: ip, UserAgent: ua}, ttl, fresh)
+		return err
+	})
+	return plain, err
+}
+
+// UsePasskeyLink spends a passkey link and starts, in the same transaction, the
+// short recovery session it gives.
+func (s *Service) UsePasskeyLink(ctx context.Context, link, ip, ua string) (session string, userID int64, err error) {
+	ttl, err := s.SessionLifetime(ctx, KindRecovery)
+	if err != nil {
+		return "", 0, err
+	}
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		l, err := s.consumeTx(ctx, tx, LinkPasskey, link)
+		if err != nil {
+			return err
+		}
+		var disabled bool
+		if err := tx.QueryRowContext(ctx, `SELECT disabled FROM users WHERE id = ?`, l.UserID).Scan(&disabled); err != nil {
+			return mapNoRows(err)
+		}
+		if disabled {
+			return ErrInvalidLink
+		}
+		var p PasskeyIssuer
+		if err := json.Unmarshal(l.Payload, &p); err != nil {
+			return ErrInvalidLink
+		}
+		userID = l.UserID
+		session, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: KindRecovery, Link: true, LinkBy: p.By, IP: ip, UserAgent: ua}, ttl, false)
+		return err
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	return session, userID, nil
+}
+
+func (s *Service) insertSession(ctx context.Context, tx *sql.Tx, x Session, ttl time.Duration, fresh bool) (string, error) {
 	now := s.now()
 	var freshUntil any
 	if fresh {
 		freshUntil = now.Add(limits.FreshSignIn).Unix()
 	}
 	plain, hash := NewToken()
-	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, userID, kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, ip, truncate(ua, 300), link)
-		return err
-	})
+	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link, link_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, x.UserID, x.Kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, x.IP, truncate(x.UserAgent, 300), x.Link, x.LinkBy)
 	return plain, err
 }
 
@@ -94,11 +127,11 @@ func truncate(s string, n int) string {
 	return s
 }
 
-const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link`
+const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link, link_by`
 
 func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 	var x Session
-	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link)
+	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link, &x.LinkBy)
 	return x, err
 }
 
@@ -112,6 +145,16 @@ func (s *Service) LookupSession(ctx context.Context, plain string) (Session, err
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if x.Link {
+		// A link session must not outlive what made its link safe.
+		unseen, err := issuerMissesDocuments(ctx, s.DB.R, x.LinkBy, x.UserID)
+		if err != nil {
+			return Session{}, err
+		}
+		if unseen {
+			return Session{}, ErrNoSession
+		}
 	}
 	if x.Kind == KindNormal && now.Unix()-x.LastSeen >= int64(touchEvery/time.Second) {
 		// Slide by the session's own length, capped at the current setting so a shortened one bites.

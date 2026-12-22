@@ -136,26 +136,6 @@ func (s *Service) AddUser(ctx context.Context, email, name string, groupIDs []in
 	return id, err
 }
 
-// UpdateUser changes a user's name and disabled flag. Disabling the last
-// enabled admin is refused.
-func (s *Service) UpdateUser(ctx context.Context, id int64, name string, disabled bool) error {
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		return keepAccess(ctx, tx, func() error {
-			res, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, disabled = ? WHERE id = ?`, strings.TrimSpace(name), disabled, id)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return ErrNotFound
-			}
-			if disabled {
-				_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id)
-			}
-			return err
-		})
-	})
-}
-
 // EditUser changes a user's name and groups together.
 func (s *Service) EditUser(ctx context.Context, id int64, name string, groupIDs []int64, guards ...Guard) error {
 	return s.write(ctx, guards, func(tx *sql.Tx) error {
@@ -184,6 +164,9 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 	return s.write(ctx, guards, func(tx *sql.Tx) error {
 		var owned int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM documents WHERE owner_id = ?`, id).Scan(&owned); err != nil {
+			return err
+		}
+		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
 		return keepAccess(ctx, tx, func() error {
@@ -226,18 +209,38 @@ func (s *Service) SetUserGroups(ctx context.Context, userID int64, groupIDs []in
 
 // changeGroups moves an existing user between groups.
 func (s *Service) changeGroups(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
-	before, err := holdings(ctx, tx, userID)
-	if err != nil {
+	return s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) })
+}
+
+// changeAccess runs a change to what users hold, under keepAccess.
+func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, change func() error) error {
+	before := make([]authz.Principal, len(users))
+	for i, id := range users {
+		var err error
+		if before[i], err = holdings(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if err := keepAccess(ctx, tx, change); err != nil {
 		return err
 	}
-	if err := keepAccess(ctx, tx, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) }); err != nil {
-		return err
+	for i, id := range users {
+		after, err := holdings(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if gains(before[i], after) {
+			if err := s.endUserLinks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if before[i].Has(authz.ManageUsers) && !after.Has(authz.ManageUsers) {
+			if err := s.endIssuedLinks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 	}
-	after, err := holdings(ctx, tx, userID)
-	if err != nil || !gains(before, after) {
-		return err
-	}
-	return s.endUserLinks(ctx, tx, userID)
+	return nil
 }
 
 func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {

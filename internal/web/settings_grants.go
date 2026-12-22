@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
@@ -89,11 +90,16 @@ func mayActAs(r *http.Request, userID int64) []auth.Guard {
 	return []auth.Guard{groups, owned}
 }
 
-// callerNow is what the caller holds inside the change's transaction.
+// callerNow is what the caller holds inside the change's transaction; they must
+// still be able to manage people.
 func callerNow(r *http.Request, v auth.View) (authz.Principal, error) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
 		return authz.Principal{}, errBeyondCaller
 	}
-	return v.Principal(p.UserID)
+	now, err := v.Principal(p.UserID)
+	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) || (err == nil && !now.Has(authz.ManageUsers)) {
+		return authz.Principal{}, &apiErr{http.StatusForbidden, "you can no longer manage people"}
+	}
+	return now, err
 }

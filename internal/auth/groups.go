@@ -47,11 +47,17 @@ func (v View) OwnsUnseen(caller authz.Principal, userID int64) (bool, error) {
 }
 
 func ownsUnseen(ctx context.Context, q rowQuerier, caller authz.Principal, owner int64) (bool, error) {
-	live, liveArgs := authz.Visible(caller, "d", authz.Live)
-	binned, binnedArgs := authz.Visible(caller, "d", authz.InTrash)
+	if caller.UserID == owner {
+		return false, nil
+	}
+	seen, args := "0", []any{owner}
+	if caller.Has(authz.View) {
+		live, liveArgs := authz.Visible(caller, "d", authz.Live)
+		binned, binnedArgs := authz.Visible(caller, "d", authz.InTrash)
+		seen, args = live+" OR "+binned, append(append(args, liveArgs...), binnedArgs...)
+	}
 	var unseen bool
-	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.owner_id = ? AND NOT (`+live+` OR `+binned+`))`, //nolint:gosec // Visible binds its values
-		append(append([]any{owner}, liveArgs...), binnedArgs...)...).Scan(&unseen)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.owner_id = ? AND NOT (`+seen+`))`, args...).Scan(&unseen) //nolint:gosec // Visible binds its values
 	return unseen, err
 }
 
@@ -142,7 +148,11 @@ func (s *Service) UpdateGroup(ctx context.Context, g Group, guards ...Guard) err
 			return ErrNotFound
 		}
 		old := groups[i]
-		err = keepAccess(ctx, tx, func() error {
+		members, err := groupMembers(ctx, tx, g.ID)
+		if err != nil {
+			return err
+		}
+		err = s.changeAccess(ctx, tx, members, func() error {
 			if _, err := tx.ExecContext(ctx, `UPDATE groups SET name = ?, perms = ?, all_collections = ? WHERE id = ?`, name, int64(g.Perms), g.AllCollections, g.ID); err != nil {
 				return err
 			}
@@ -151,17 +161,12 @@ func (s *Service) UpdateGroup(ctx context.Context, g Group, guards ...Guard) err
 		if err != nil || !gains(old.holds(), g.holds()) {
 			return err
 		}
-		members, err := int64s(ctx, tx, `SELECT user_id FROM group_members WHERE group_id = ?`, g.ID)
-		if err != nil {
-			return err
-		}
-		for _, id := range members {
-			if err := s.endUserLinks(ctx, tx, id); err != nil {
-				return err
-			}
-		}
 		return s.endInvites(ctx, tx, g.ID)
 	})
+}
+
+func groupMembers(ctx context.Context, tx *sql.Tx, id int64) ([]int64, error) {
+	return int64s(ctx, tx, `SELECT user_id FROM group_members WHERE group_id = ?`, id)
 }
 
 func (g Group) holds() authz.Principal {
@@ -170,7 +175,11 @@ func (g Group) holds() authz.Principal {
 
 func (s *Service) DeleteGroup(ctx context.Context, id int64, guards ...Guard) error {
 	return s.write(ctx, guards, func(tx *sql.Tx) error {
-		return keepAccess(ctx, tx, func() error {
+		members, err := groupMembers(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return s.changeAccess(ctx, tx, members, func() error {
 			res, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id = ?`, id)
 			if err != nil {
 				return err

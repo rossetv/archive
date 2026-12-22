@@ -240,16 +240,8 @@ func (d *AuthDeps) linkFail(w http.ResponseWriter, err error) {
 // an admin made for them: it starts a short session like a recovery one, and
 // the link is used up as the session starts, and the session can do nothing else.
 func (d *AuthDeps) usePasskeyLink(w http.ResponseWriter, r *http.Request) {
-	l, err := d.livePasskeyLink(r)
-	if err == nil {
-		l, err = d.Auth.ConsumeLink(r.Context(), auth.LinkPasskey, r.PathValue("token"))
-	}
-	if err != nil {
+	if err := d.startLinkSession(w, r, r.PathValue("token")); err != nil {
 		d.linkFail(w, err)
-		return
-	}
-	if err := d.startLinkSession(w, r, l.UserID); err != nil {
-		Fail(w, err)
 		return
 	}
 	JSON(w, http.StatusOK, api.LoginResponse{Next: "done"})

@@ -362,8 +362,8 @@ func TestLastAdminGuard(t *testing.T) {
 	if err := s.DeleteUser(ctx, id); err != ErrFullAccess {
 		t.Fatalf("delete: %v", err)
 	}
-	if err := s.UpdateUser(ctx, id, "Alex", true); err != ErrFullAccess {
-		t.Fatalf("disable: %v", err)
+	if err := s.EditUser(ctx, id, "Alex", nil); err != ErrFullAccess {
+		t.Fatalf("edit: %v", err)
 	}
 	if err := s.SetUserGroups(ctx, id, nil); err != ErrFullAccess {
 		t.Fatalf("groups: %v", err)
@@ -387,8 +387,8 @@ func TestLastAdminGuard(t *testing.T) {
 	if err := s.DeleteUser(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateUser(ctx, sam, "Sam", true); err != ErrFullAccess {
-		t.Fatalf("disable last: %v", err)
+	if err := s.DeleteUser(ctx, sam); err != ErrFullAccess {
+		t.Fatalf("delete the last: %v", err)
 	}
 }
 
@@ -458,7 +458,7 @@ func TestPrincipalIsUnionOfGroups(t *testing.T) {
 	if p, _ = s.PrincipalFor(ctx, u); !p.AllCollections {
 		t.Fatal("all_collections not carried")
 	}
-	_ = s.UpdateUser(ctx, u, "Sam", true)
+	_, _ = s.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, u)
 	if _, err := s.PrincipalFor(ctx, u); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
 	}

@@ -480,7 +480,7 @@ func TestAPasskeyLinkLetsSomeoneNotSignedInAddAPasskey(t *testing.T) {
 	// A removed person's link opens nothing.
 	gone, _ := e.Auth.CreateUser(ctx, "gone@example.com", "Gone")
 	l2, _ := e.Auth.IssueLink(ctx, auth.LinkPasskey, &gone, nil, time.Hour)
-	if err := e.Auth.UpdateUser(ctx, gone, "Gone", true); err != nil {
+	if _, err := e.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, gone); err != nil {
 		t.Fatal(err)
 	}
 	authWantStatus(t, e.do("POST", "/api/passkey-link/"+l2, ""), http.StatusNotFound)

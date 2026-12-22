@@ -22,6 +22,7 @@ const (
 
 func (d *Docs) library(r *Registry) {
 	r.Handle("GET", "/api/documents", authz.View, d.list)
+	r.Handle("GET", "/api/documents/ids", authz.View, d.ids)
 	r.Handle("GET", "/api/facets", authz.View, d.facets)
 	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
 }
@@ -47,6 +48,26 @@ func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Which = authz.Live
 	out, err := d.Store.List(r.Context(), docsPrincipal(r), f, srt, v.Get("cursor"), limit)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) ids(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	f, err := query.Parse(v)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	srt, err := query.ParseSort(v.Get("sort"), f.Q != "")
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := d.Store.MatchingIDs(r.Context(), docsPrincipal(r), f, srt)
 	if err != nil {
 		docsFail(w, err)
 		return

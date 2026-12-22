@@ -12,12 +12,10 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"os"
-	"runtime"
 	"runtime/debug"
 	"time"
-
-	"github.com/gen2brain/heic"
 
 	"github.com/rossetv/archive/internal/limits"
 )
@@ -31,13 +29,23 @@ const (
 	HEIC Kind = "heic"
 )
 
-const jpegQuality = 80
+const (
+	jpegQuality  = 80
+	thumbQuality = 75
+)
 
 // ErrTooLarge is returned for an image over limits.MaxImagePixels.
 var ErrTooLarge = errors.New("imaging: image has too many pixels")
 
 // ErrUnsupported is returned for content that is not JPEG, PNG or HEIC.
 var ErrUnsupported = errors.New("imaging: unsupported image format")
+
+// ErrBroken is returned for a photo that cannot be decoded.
+var ErrBroken = errors.New("imaging: broken image")
+
+// ErrTooSlow is returned for a photo that ran past limits.PhotoDecodeTime, or
+// that rests because it did so lately.
+var ErrTooSlow = errors.New("imaging: the photo takes too long")
 
 // Detect recognises a photo format from the first bytes of a file (32 suffice,
 // and the callers read that many; brands past them are not seen).
@@ -62,6 +70,19 @@ func Detect(head []byte) (Kind, bool) {
 	return "", false
 }
 
+// KindOfMIME is the photo format of a stored file's type.
+func KindOfMIME(mime string) (Kind, bool) {
+	switch mime {
+	case "image/jpeg":
+		return JPEG, true
+	case "image/png":
+		return PNG, true
+	case "image/heic":
+		return HEIC, true
+	}
+	return "", false
+}
+
 func isHEICBrand(b []byte) bool {
 	switch string(b) {
 	case "heic", "heix", "hevc", "hevx", "heim", "heis":
@@ -80,28 +101,45 @@ var reclaim = time.AfterFunc(time.Hour, FreeMemory)
 
 func init() { reclaim.Stop() }
 
-// FreeMemory returns freed memory to the OS. It collects twice, because the
-// HEIC decoder pools its instance and a pool lets go only on a second
-// collection.
-func FreeMemory() {
-	runtime.GC()
-	debug.FreeOSMemory()
-}
+// FreeMemory returns freed memory to the OS.
+func FreeMemory() { debug.FreeOSMemory() }
 
 // Heavy limits memory-hungry decodes (images and PDF pages) to one at a time.
 // Share one value between everything that decodes; a nil Heavy does not limit.
-type Heavy chan struct{}
+type Heavy = *Slot
+
+// Slot is what a Heavy points to.
+type Slot struct {
+	taken       chan struct{}
+	beforePhoto func()
+	slow        map[string]Rest // of photos, by path; guarded by the slot
+}
 
 // NewHeavy returns a one-slot semaphore.
-func NewHeavy() Heavy { return make(Heavy, 1) }
+func NewHeavy() Heavy { return &Slot{taken: make(chan struct{}, 1)} }
+
+// BeforePhoto has f run, the slot held, before a photo is decoded: the PDF
+// engine then lets go of its memory, as there is no room for both. Call it
+// before the slot is used.
+func (h *Slot) BeforePhoto(f func()) { h.beforePhoto = f }
+
+// TryAcquire takes the slot if it is free.
+func (h *Slot) TryAcquire() bool {
+	select {
+	case h.taken <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
 
 // Acquire waits for the slot or for ctx to end.
-func (h Heavy) Acquire(ctx context.Context) error {
+func (h *Slot) Acquire(ctx context.Context) error {
 	if h == nil {
 		return ctx.Err()
 	}
 	select {
-	case h <- struct{}{}:
+	case h.taken <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -110,12 +148,51 @@ func (h Heavy) Acquire(ctx context.Context) error {
 
 // Release frees the slot taken by Acquire and, once no heavy work follows
 // for a while, returns the memory it used to the OS.
-func (h Heavy) Release() {
+func (h *Slot) Release() {
 	if h != nil {
-		<-h
+		<-h.taken
 		reclaim.Reset(reclaimIdle)
 	}
 }
+
+// rest has the photo at path refused for a while. The caller holds the slot.
+func (h *Slot) rest(path string) {
+	for k, r := range h.slow {
+		if r.Stale() {
+			delete(h.slow, k)
+		}
+	}
+	if h.slow == nil {
+		h.slow = map[string]Rest{}
+	}
+	h.slow[path] = h.slow[path].After(1)
+}
+
+// Rest is how work that ran out of time is refused for a while.
+type Rest struct {
+	slow  int // times it ran too long
+	until time.Time
+}
+
+// After is r once the work was slow again, resting at every nth time: briefly at
+// first, as the machine may only have been busy.
+func (r Rest) After(n int) Rest {
+	r.slow++
+	r.until = time.Now()
+	switch {
+	case r.slow == n:
+		r.until = r.until.Add(limits.SlowRest)
+	case r.slow%n == 0:
+		r.until = r.until.Add(limits.SlowAgainRest)
+	}
+	return r
+}
+
+// Resting reports whether the work is refused now.
+func (r Rest) Resting() bool { return time.Now().Before(r.until) }
+
+// Stale reports whether r is old enough to be forgotten.
+func (r Rest) Stale() bool { return time.Since(r.until) > limits.SlowAgainRest }
 
 // Dimensions reads the pixel size from the file header without decoding.
 func Dimensions(path string, kind Kind) (w, h int, err error) {
@@ -127,21 +204,21 @@ func Dimensions(path string, kind Kind) (w, h int, err error) {
 	return dimensions(f, kind)
 }
 
-func dimensions(r io.Reader, kind Kind) (int, int, error) {
+func dimensions(f *os.File, kind Kind) (int, int, error) {
 	var cfg image.Config
 	var err error
 	switch kind {
 	case JPEG:
-		cfg, err = jpeg.DecodeConfig(r)
+		cfg, err = jpeg.DecodeConfig(f)
 	case PNG:
-		cfg, err = png.DecodeConfig(r)
+		cfg, err = png.DecodeConfig(f)
 	case HEIC:
-		cfg, err = heic.DecodeConfig(r)
+		cfg, err = heicConfig(f)
 	default:
 		return 0, 0, ErrUnsupported
 	}
 	if err != nil {
-		return 0, 0, fmt.Errorf("imaging: read header: %w", err)
+		return 0, 0, fmt.Errorf("%w: read header: %w", ErrBroken, err)
 	}
 	return cfg.Width, cfg.Height, nil
 }
@@ -151,32 +228,93 @@ func dimensions(r io.Reader, kind Kind) (int, int, error) {
 // encoded image. EXIF orientation of JPEG files is applied; the HEIC decoder
 // applies its own.
 func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []byte, w, h int, err error) {
-	if err := heavy.Acquire(ctx); err != nil {
-		return nil, 0, 0, err
-	}
-	defer heavy.Release()
-	src, err := decode(ctx, path, kind)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	out := scale(src, limits.PageRenderLongSide)
-	data, err = encode(out)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	b := out.Bounds()
-	return data, b.Dx(), b.Dy(), nil
+	a, err := run(ctx, heavy, path, kind, jobPage)
+	return a.image(), a.Width, a.Height, err
 }
 
-// decode reads the photo upright. The caller holds the heavy slot.
-func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
-	f, err := os.Open(path) //nolint:gosec // caller-owned store path
-	if err != nil {
-		return nil, err
+// ViewSize is the size a page of w by h is shown at: large for a zoomed page,
+// and by width, to be scrolled, when it is too tall for its long side.
+func ViewSize(w, h float64, large bool) (int, int) {
+	var s float64
+	area := math.Sqrt(limits.PageLargePixels / (w * h))
+	switch {
+	case 5*w < 2*h: // Tall
+		width := limits.PageTallWidth
+		if large {
+			width = limits.PageTallLargeWidth
+		}
+		s = min(float64(width)/w, area)
+	case large:
+		s = area
+	default:
+		s = limits.PageRenderLongSide / max(w, h)
 	}
-	defer f.Close() //nolint:errcheck // read-only
-	// The header is read inside the slot too: a HEIC header read outside it
-	// would start a second decoder instance, which the pool then keeps.
+	return max(1, int(w*s)), max(1, int(h*s))
+}
+
+// ViewJPEG is ToJPEG for showing a photo on screen, sized by ViewSize and
+// never enlarged.
+func ViewJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, large bool) ([]byte, error) {
+	j := jobView
+	if large {
+		j = jobZoom
+	}
+	a, err := run(ctx, heavy, path, kind, j)
+	return a.image(), err
+}
+
+// Thumbnail is a small JPEG of the top of the photo, limits.ThumbWidth wide
+// and no taller than a sheet of that width.
+func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte, error) {
+	a, err := run(ctx, heavy, path, kind, jobThumb)
+	return a.image(), err
+}
+
+// ThumbHeight is the height of a sheet of paper w wide.
+func ThumbHeight(w int) int { return max(1, w*1414/1000) }
+
+// EncodeThumb encodes a thumbnail.
+func EncodeThumb(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: thumbQuality}); err != nil {
+		return nil, fmt.Errorf("imaging: encode: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// render does j on the photo f, in the child.
+func render(f *os.File, kind Kind, j job) (a answer, err error) {
+	src, err := decode(f, kind)
+	if err != nil {
+		return a, err
+	}
+	b := src.Bounds()
+	var data []byte
+	switch {
+	case j == jobThumb:
+		w := min(b.Dx(), limits.ThumbWidth)
+		h := max(1, int(int64(b.Dy())*int64(w)/int64(b.Dx())))
+		data, err = EncodeThumb(scaleRows(src, w, h, 0, min(h, ThumbHeight(w))))
+	case j == jobView || j == jobZoom:
+		w, h := ViewSize(float64(b.Dx()), float64(b.Dy()), j == jobZoom)
+		if w > b.Dx() {
+			w, h = b.Dx(), b.Dy()
+		}
+		data, err = encode(scaleRows(src, w, h, 0, h))
+	case j == jobRead && Tall(b.Dx(), b.Dy()):
+		a.Images, err = Slices(src, limits.PageRenderLongSide)
+		return a, err
+	default:
+		out := scale(src, limits.PageRenderLongSide)
+		a.Width, a.Height = out.Bounds().Dx(), out.Bounds().Dy()
+		data, err = encode(out)
+	}
+	a.Images = [][]byte{data}
+	return a, err
+}
+
+// decode reads the photo upright.
+func decode(f *os.File, kind Kind) (image.Image, error) {
 	sw, sh, err := dimensions(f, kind)
 	if err != nil {
 		return nil, err
@@ -194,11 +332,6 @@ func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
 	}
 	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limit {
 		return nil, ErrTooLarge
-	}
-	// The last big picture's pixels may not be collected yet, and two would
-	// pass the memory docs/running.md promises.
-	if int64(sw)*int64(sh) > limits.MaxImagePixels {
-		runtime.GC()
 	}
 	if err := rewind(); err != nil {
 		return nil, err
@@ -218,14 +351,14 @@ func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
 	case PNG:
 		src, err = png.Decode(f)
 	case HEIC:
-		src, err = heic.Decode(f)
+		src, err = heicDecode(f)
 	default:
 		return nil, ErrUnsupported
 	}
 	if err != nil {
-		return nil, fmt.Errorf("imaging: decode: %w", err)
+		return nil, fmt.Errorf("%w: decode: %w", ErrBroken, err)
 	}
-	return src, ctx.Err()
+	return src, nil
 }
 
 func encode(img image.Image) ([]byte, error) {

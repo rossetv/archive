@@ -23,8 +23,9 @@ let person = null;
 
 function setMe(me) {
   if (me && person && me.user.id !== person) {
-    // Stops an upload, whose leave-page question would otherwise keep the old page up.
+    // Stops an upload and empties the page: a leave-page question from either would keep the old page up.
     forgetPerson();
+    document.body.replaceChildren();
     if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
     location.reload();
     return new Promise(() => {});

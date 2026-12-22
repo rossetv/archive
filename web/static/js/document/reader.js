@@ -1,0 +1,196 @@
+// The pages or the text of the document.
+import { h, clear, mark } from '../dom.js';
+import { stepLabel, thumb } from '../common.js';
+import { draw } from '../document.js';
+import { replace } from '../router.js';
+import { icon } from '../icons.js';
+import { drawBar } from './bar.js';
+import { openViewer } from './viewer.js';
+import { st, url } from './state.js';
+
+// A trashed document is not being read any further: its pages are shown as they are.
+export const beingRead = (d) => d.status === 'processing' && !d.in_trash;
+
+export function reader() {
+  const d = st.doc;
+  if (beingRead(d)) {
+    return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
+  }
+  if (st.mode === 'text') return textReader();
+  const box = h('div');
+  const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
+  show(frame, box, d.photo ? 1 : st.page);
+  const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), onClose: turn });
+  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('search', 's')));
+  box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
+  if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
+  return frame;
+}
+
+const pageLabel = () => `Page ${st.page} of ${st.doc.pages}`;
+
+// frame is the page on screen, box the part of it the image goes in.
+function show(frame, box, n) {
+  const mine = st;
+  picture(frame, box, `/api/documents/${st.doc.id}/pages/${n}`, `Page ${n} of ${st.doc.pages}`, st.img, (img) => { mine.img = img; });
+}
+
+// Puts an image into box once it can be painted; what is there already stays until then. A redraw
+// passes the image it had, so that the same page does not blink.
+export function picture(frame, box, src, alt, had, loaded) {
+  box.dataset.want = src;
+  box.querySelector('.page-wait, .page-fail')?.remove();
+  const settle = (ok, node) => {
+    if (box.dataset.want !== src) return;
+    frame.removeAttribute('aria-busy');
+    frame.classList.toggle('ready', ok);
+    clear(box).append(node);
+    if (ok) {
+      // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
+      node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
+      loaded?.(node);
+    }
+  };
+  if (had?.getAttribute('src') === src) { settle(true, had); return; }
+  const img = h('img', { alt, decoding: 'async' });
+  frame.setAttribute('aria-busy', 'true');
+  box.append(h('div', { class: 'page-wait' }, h('span', { class: 'spinner big' })));
+  img.onload = () => {
+    // The image may be given a sharper source later, which is not a new page.
+    img.onload = img.onerror = null;
+    img.decode().catch(() => {}).then(() => settle(true, img));
+  };
+  img.onerror = () => settle(false, h('div', { class: 'page-fail', role: 'alert' },
+    h('p', null, 'This page couldn’t be shown.'),
+    h('button', { type: 'button', class: 'btn small', onclick: () => picture(frame, box, src, alt, null, loaded) }, 'Retry')));
+  img.src = src;
+}
+
+// A quick sideways flick of one finger: 1 for the next page, -1 for the one before.
+export function onSwipe(el, go) {
+  let from = null;
+  el.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (!from || e.touches.length) return;
+    const dx = e.changedTouches[0].clientX - from.clientX;
+    const dy = e.changedTouches[0].clientY - from.clientY;
+    from = null;
+    // On a page zoomed by the browser the same flick pans.
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy) && (window.visualViewport?.scale ?? 1) < 1.05) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+
+export function turn(n) {
+  if (!st?.doc) return;
+  const page = Math.min(Math.max(n, 1), Math.max(1, st.doc.pages));
+  if (page === st.page) return;
+  st.page = page;
+  keepPage();
+  const sheet = st.root.querySelector('.paper.scan');
+  if (!sheet) return;
+  sheet.setAttribute('aria-label', pageLabel());
+  show(sheet, sheet.firstElementChild, page);
+  st.root.querySelectorAll('.pager-strip button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
+  drawBar();
+  const column = st.root.querySelector('.reader');
+  if (column.getBoundingClientRect().top < parseFloat(getComputedStyle(column).scrollMarginTop)) column.scrollIntoView({ behavior: 'instant' });
+}
+
+// The page goes into the address, so that a reload comes back to it.
+function keepPage() {
+  // A phone's extra history entry is on top while something is open: wait until it has gone.
+  if (history.state?.overlay) { addEventListener('popstate', keepPage, { once: true }); return; }
+  if (!st) return;
+  const [path, query] = location.hash.split('?');
+  if (path !== '#/doc/' + encodeURIComponent(st.id)) return;
+  const q = new URLSearchParams(query);
+  if (st.page > 1) q.set('page', st.page);
+  else q.delete('page');
+  const rest = q.toString();
+  replace(rest ? `${path}?${rest}` : path);
+}
+
+const KEYS = { ArrowLeft: -1, k: -1, ArrowRight: 1, j: 1 };
+
+addEventListener('keydown', (e) => {
+  const by = KEYS[e.key];
+  if (!by || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (!st?.doc || st.mode !== 'page' || beingRead(st.doc)) return;
+  if (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.menu,.overlay')) return;
+  e.preventDefault();
+  turn(st.page + by);
+});
+
+// Each page's text is fetched when it scrolls into view.
+function textReader() {
+  const d = st.doc;
+  const blocks = Array.from({ length: Math.max(1, d.pages) }, (_, i) => {
+    const body = h('span', { class: 'text-body t2' }, 'Loading…');
+    return { n: i + 1, body, el: h('div', { class: 'text-page loading' }, h('span', { class: 'pb' }, `Page ${i + 1}`), body) };
+  });
+  const load = async (b) => {
+    const mine = st;
+    try {
+      const t = await st.ctx.api.get(url(`/text?page=${b.n}${st.q ? '&q=' + encodeURIComponent(st.q) : ''}`));
+      if (st !== mine) return;
+      b.body.className = 'text-body';
+      // Past what is kept of a long document, a page with text looks like one without.
+      clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, d.text_cut ? 'No text kept for this page' : 'No text on this page')]));
+    } catch (e) {
+      if (st === mine) {
+        const again = () => { b.body.textContent = 'Loading…'; load(b); };
+        b.body.className = 'text-body t2';
+        clear(b.body).append(e.message + ' ', h('button', { type: 'button', class: 'btn small', onclick: again }, 'Retry'));
+      }
+    }
+    b.el.classList.remove('loading');
+  };
+  const target = st.jump ? blocks[st.jump - 1] : null;
+  const later = target ? blocks.slice(st.jump) : blocks;
+  if ('IntersectionObserver' in window) {
+    st.observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        st.observer.unobserve(e.target);
+        load(blocks.find((b) => b.el === e.target));
+      }
+    }, { rootMargin: '400px' });
+  }
+  const whenSeen = (list) => list.forEach((b) => (st.observer ? st.observer.observe(b.el) : load(b)));
+  whenSeen(later);
+  if (target) jump(target, blocks.slice(0, st.jump), load, whenSeen);
+  return h('article', { class: 'paper text-mode', 'aria-label': 'Text of the document' }, blocks.map((b) => b.el));
+}
+
+// The pages above the wanted one have their full height only once they are loaded, so they are fetched in
+// order, a few at a time, before going there. Someone who scrolls meanwhile is left where they are.
+async function jump(target, above, load, whenSeen) {
+  const mine = st;
+  const moved = new AbortController();
+  for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) addEventListener(type, () => { mine.jump = 0; moved.abort(); }, { passive: true, signal: moved.signal });
+  let n = 0;
+  while (n < above.length && mine.jump) {
+    await Promise.all(above.slice(n, n += 4).map(load));
+    // Left, or drawn again: the new reader starts its own.
+    if (st !== mine || !target.el.isConnected) return moved.abort();
+  }
+  moved.abort();
+  if (!mine.jump) return whenSeen(above.slice(n));
+  mine.jump = 0;
+  // The first page is on screen as it is: only a match there is a reason to move.
+  const to = target.el.querySelector('mark') || (target.n > 1 && target.el);
+  if (!to) return;
+  const bars = parseFloat(getComputedStyle(to).scrollMarginTop) || 0;
+  const r = to.getBoundingClientRect();
+  if (r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+export function strip() {
+  const d = st.doc;
+  if (st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return null;
+  return h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
+    Array.from({ length: d.pages }, (_, i) => h('button', {
+      type: 'button', 'aria-current': String(st.page === i + 1), 'aria-label': `Page ${i + 1}`,
+      onclick: () => turn(i + 1),
+    }, thumb(d), h('div', { class: 'pn' }, i + 1))));
+}

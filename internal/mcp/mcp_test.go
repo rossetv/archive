@@ -171,7 +171,7 @@ func newFixture(t *testing.T) *fixture {
 	blobs := files.New(t.TempDir())
 	for _, sha := range []string{"a", "b"} {
 		for page := 1; page <= 3; page++ {
-			must(blobs.CachePage(strings.Repeat(sha, 64), page, []byte("jpeg "+sha)))
+			must(blobs.CachePage(strings.Repeat(sha, 64), page, "", []byte("jpeg "+sha)))
 		}
 	}
 	f.Deps.Pages = (&web.Docs{Store: s, DB: d, Files: blobs}).PageJPEG

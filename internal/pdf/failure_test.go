@@ -1,0 +1,384 @@
+package pdf
+
+import (
+	"bytes"
+	"context"
+	"encoding/gob"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
+
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/imaging"
+)
+
+var errTrap = errors.New("wasm error: unreachable\nwasm stack trace:\n\tsomewhere()")
+
+// failing is an instance whose opening or drawing ends in a given error.
+type failing struct {
+	pdfium.Pdfium
+	open, draw error
+}
+
+func (f failing) OpenDocument(r *requests.OpenDocument) (*responses.OpenDocument, error) {
+	if f.open != nil {
+		return nil, f.open
+	}
+	return f.Pdfium.OpenDocument(r)
+}
+
+func (f failing) RenderPageInPixels(r *requests.RenderPageInPixels) (*responses.RenderPageInPixels, error) {
+	if f.draw != nil {
+		return nil, f.draw
+	}
+	return f.Pdfium.RenderPageInPixels(r)
+}
+
+// fakeChild answers by reply; where that returns false it never does.
+func fakeChild(reply func(request) (answer, bool)) *child {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() {
+		dec, enc := gob.NewDecoder(inR), gob.NewEncoder(outW)
+		for {
+			var q request
+			if dec.Decode(&q) != nil {
+				return
+			}
+			if a, ok := reply(q); ok && enc.Encode(a) != nil {
+				return
+			}
+		}
+	}()
+	return &child{in: gob.NewEncoder(inW), out: gob.NewDecoder(outR), end: func() {
+		_ = errors.Join(inR.Close(), inW.Close(), outR.Close(), outW.Close())
+	}}
+}
+
+// brokenChild fails at whatever it is asked.
+func brokenChild() *child {
+	return fakeChild(func(request) (a answer, ok bool) {
+		a.setErr(ErrFailed)
+		return a, true
+	})
+}
+
+func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	path := write(t, textPDF("hello"))
+	hit, err := e.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beside, err := e.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.child.end()
+	e.child = brokenChild()
+
+	if _, _, _, err = hit.RenderPage(ctx, 1); !errors.Is(err, ErrFailed) {
+		t.Fatalf("err = %v, want ErrFailed", err)
+	}
+	if e.Running() {
+		t.Fatal("the failed process is still held")
+	}
+	for _, d := range []*Doc{beside, hit} {
+		if data, _, _, err := d.RenderPage(ctx, 1); err != nil || len(data) == 0 {
+			t.Fatalf("after the failure: %d bytes, %v", len(data), err)
+		}
+		if err := d.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := hit.PageText(ctx, 1); !errors.Is(err, ErrClosed) {
+		t.Errorf("a closed document: %v, want ErrClosed", err)
+	}
+}
+
+func TestAPageIsDrawnThoughTheIdleProcessWasEndedFromOutside(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	d, err := e.Open(ctx, write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.child.end()
+	if data, _, _, err := d.RenderPage(ctx, 1); err != nil || len(data) == 0 {
+		t.Errorf("%d bytes, %v", len(data), err)
+	}
+}
+
+func TestTheProcessEndsWithItsParent(t *testing.T) {
+	t.Parallel()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = []string{childEnv + "=" + New().cacheDir}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	var ready answer
+	if err := gob.NewDecoder(out).Decode(&ready); err != nil || ready.err() != nil {
+		t.Fatal(err, ready.err())
+	}
+	// The answer is too long for the pipe and nobody reads it, so the request is
+	// never done.
+	path := write(t, textPDF(longText(200_000)))
+	if err := gob.NewEncoder(in).Encode(request{Op: opText, Path: path, Page: 1}); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = cmd.Process.Wait(); close(ended) }()
+	select {
+	case <-ended:
+		t.Fatal("it ended with its parent there")
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = in.Close()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("still running with its parent gone")
+	}
+}
+
+// slowly runs f, under a fake clock, on an engine that never finishes the work
+// slow picks.
+func slowly(t *testing.T, slow func(request) bool, f func(t *testing.T, e *Engine, d *Doc)) {
+	t.Helper()
+	path := write(t, textPDF("hello"))
+	synctest.Test(t, func(t *testing.T) {
+		e := New()
+		defer func() { _ = e.Close() }()
+		e.start = func(string) (*child, error) {
+			return fakeChild(func(q request) (answer, bool) {
+				return answer{Pages: 9, Text: Text{Kept: "hello"}, Images: [][]byte{{1}}}, !slow(q)
+			}), nil
+		}
+		d, err := e.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f(t, e, d)
+	})
+}
+
+func TestAPageSlowOnceIsTriedAgainSoonAndOneSlowAgainRestsLong(t *testing.T) {
+	var busy atomic.Bool
+	slowly(t, func(q request) bool { return q.Op == opRead && busy.Load() }, func(t *testing.T, _ *Engine, d *Doc) {
+		read := func() error { _, err := d.PageJPEGs(t.Context(), 1); return err }
+		busy.Store(true)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("a busy moment: %v, want ErrTooSlow", err)
+		}
+		busy.Store(false)
+		time.Sleep(25 * time.Second)
+		if err := read(); err != nil {
+			t.Fatalf("25 s after the busy moment: %v", err)
+		}
+		busy.Store(true)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("slow again: %v, want ErrTooSlow", err)
+		}
+		busy.Store(false)
+		time.Sleep(50 * time.Minute)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("50 minutes after it was slow again: %v, want ErrTooSlow", err)
+		}
+		time.Sleep(15 * time.Minute)
+		if err := read(); err != nil {
+			t.Errorf("over an hour after: %v", err)
+		}
+	})
+}
+
+func TestSlowZoomedPagesLeaveTheNormalOnesAndTheirText(t *testing.T) {
+	slowly(t, func(q request) bool { return q.Op == opLarge }, func(t *testing.T, _ *Engine, d *Doc) {
+		for n := 1; n <= 3; n++ {
+			if _, err := d.ViewPage(t.Context(), n, true); !errors.Is(err, ErrTooSlow) {
+				t.Fatalf("zoomed page %d: %v, want ErrTooSlow", n, err)
+			}
+		}
+		for n := 1; n <= 4; n++ {
+			if _, err := d.ViewPage(t.Context(), n, false); err != nil {
+				t.Errorf("page %d: %v", n, err)
+			}
+			if _, err := d.PageText(t.Context(), n); err != nil {
+				t.Errorf("text of page %d: %v", n, err)
+			}
+		}
+	})
+}
+
+func TestAPhotoIsDecodedWithThePDFEngineUnloaded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	heavy := imaging.NewHeavy()
+	e := New(WithHeavy(heavy))
+	t.Cleanup(func() { _ = e.Close() })
+	d, err := e.Open(ctx, write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo, _, _, err := d.RenderPage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := imaging.Thumbnail(ctx, heavy, write(t, photo), imaging.JPEG); err != nil {
+		t.Fatal(err)
+	}
+	if e.Running() {
+		t.Error("the PDF engine kept its memory")
+	}
+}
+
+func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	if _, err := e.Open(ctx, write(t, textPDF("hello"))); err != nil {
+		t.Fatal(err)
+	}
+	first := e.child
+	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.child != first {
+		t.Fatalf("broken header: %v, engine kept: %t", err, e.child == first)
+	}
+}
+
+func TestATrapIsAFailureAndNotAnInvalidFile(t *testing.T) {
+	t.Parallel()
+	var w worker
+	if err := w.start(New().cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	sound, path := w.inst, write(t, textPDF("hello"))
+	for name, inst := range map[string]pdfium.Pdfium{
+		"opening": failing{Pdfium: sound, open: errTrap},
+		"drawing": failing{Pdfium: sound, draw: errTrap},
+	} {
+		w.inst = inst
+		_, err := w.do(request{Op: opRender, Path: path, Page: 1})
+		if !errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %v, want ErrFailed only, on one line", name, err)
+		}
+	}
+}
+
+// sabotaged hands out documents on an engine that then fails under them.
+type sabotaged struct {
+	e      *Engine
+	closed bool // Close the engine under the document instead
+	times  int  // how many opens to spoil
+	opens  int
+}
+
+func (s *sabotaged) Open(ctx context.Context, path string) (*Doc, error) {
+	s.opens++
+	d, err := s.e.Open(ctx, path)
+	if err == nil && s.opens <= s.times {
+		if s.closed {
+			_ = s.e.Close()
+		} else {
+			s.e.child.end()
+			s.e.child = brokenChild()
+		}
+	}
+	return d, err
+}
+
+func TestThumbnailOfAPageThatFailsToDraw(t *testing.T) {
+	t.Parallel()
+	noPage := build([]string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [9 0 R] /Count 1 >>"}, "")
+	for name, c := range map[string]struct {
+		file   []byte
+		opener sabotaged
+		opens  int
+		// stored is what is kept: a picture, the empty marker or nothing.
+		stored string
+	}{
+		"the engine failed once":     {textPDF("hello"), sabotaged{times: 1}, 2, "picture"},
+		"it fails on a new one too":  {textPDF("hello"), sabotaged{times: 9}, 2, "marker"},
+		"a page that will not draw":  {noPage, sabotaged{}, 1, "marker"},
+		"the engine was closed away": {textPDF("hello"), sabotaged{closed: true, times: 9}, 1, "nothing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := files.New(t.TempDir())
+			sha, _, err := store.Put(context.Background(), bytes.NewReader(c.file), 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := c.opener
+			s.e = newEngine(t, time.Minute)
+			SaveThumbnail(context.Background(), &s, imaging.NewHeavy(), store, sha, "application/pdf")
+			got := "nothing"
+			if f, err := store.OpenDerived(sha, ThumbVariant); err == nil {
+				data, _ := io.ReadAll(f)
+				_ = f.Close()
+				if got = "marker"; len(data) > 0 {
+					got = "picture"
+				}
+			}
+			if got != c.stored || s.opens != c.opens {
+				t.Errorf("stored %s after %d opens, want %s after %d", got, s.opens, c.stored, c.opens)
+			}
+		})
+	}
+}
+
+func TestAThumbnailIsTriedAgainAfterAFailedRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := files.New(t.TempDir())
+	sha, _, err := store.Put(ctx, bytes.NewReader(textPDF("hello")), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := store.Path(sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEngine(t, time.Minute)
+	// A folder opens as a file does, and then every read of it fails.
+	if err := errors.Join(os.Rename(path, path+".aside"), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	SaveThumbnail(ctx, e, imaging.NewHeavy(), store, sha, "application/pdf")
+	if f, err := store.OpenDerived(sha, ThumbVariant); err == nil {
+		_ = f.Close()
+		t.Error("a failed read left a thumbnail")
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(path+".aside", path)); err != nil {
+		t.Fatal(err)
+	}
+	SaveThumbnail(ctx, e, imaging.NewHeavy(), store, sha, "application/pdf")
+	f, err := store.OpenDerived(sha, ThumbVariant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if data, err := io.ReadAll(f); err != nil || len(data) == 0 {
+		t.Errorf("%d bytes, %v, want a picture once the file reads", len(data), err)
+	}
+}

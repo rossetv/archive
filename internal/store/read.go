@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -181,28 +182,9 @@ func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string,
 
 // bestPage pages the search order by offset, keeping only ids that pass scope and filter.
 func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
-	allowed := map[int64]bool{}
-	rs, err := s.db.R.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+where, args...) //nolint:gosec // where is built by query.Where, values travel as arguments
+	order, err := s.rankedMatches(ctx, where, args, ranked)
 	if err != nil {
 		return nil, "", err
-	}
-	defer func() { _ = rs.Close() }()
-	for rs.Next() {
-		var id int64
-		if err := rs.Scan(&id); err != nil {
-			return nil, "", err
-		}
-		allowed[id] = true
-	}
-	if err := rs.Err(); err != nil {
-		return nil, "", err
-	}
-	var order []int64
-	for _, id := range ranked {
-		if allowed[id] {
-			order = append(order, id)
-			delete(allowed, id)
-		}
 	}
 	off := 0
 	if cur != nil {
@@ -232,6 +214,26 @@ func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, a
 		next = query.Cursor{Offset: end}.Encode()
 	}
 	return rows, next, nil
+}
+
+// rankedMatches is the search order, keeping only ids that pass scope and filter.
+func (s *Store) rankedMatches(ctx context.Context, where string, args []any, ranked []int64) ([]int64, error) {
+	allowed := map[int64]bool{}
+	ids, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where, args)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	order := []int64{}
+	for _, id := range ranked {
+		if allowed[id] {
+			order = append(order, id)
+			delete(allowed, id)
+		}
+	}
+	return order, nil
 }
 
 var statusNames = map[string]string{"ready": "Ready", "processing": "Processing", "needs_look": "Needs a look"}
@@ -349,6 +351,7 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		File:        api.FileInfo{Name: r.File, Mime: r.mime, SizeBytes: r.SizeBytes},
 		InTrash:     inTrash,
 		Waiting:     r.waiting,
+		TextCut:     r.textCut,
 		Actions:     actions(p, inTrash, r.Status),
 	}
 	if resp.History, err = s.history(ctx, p, id); err != nil {
@@ -464,17 +467,20 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	}
 	if field == "tags" {
 		var parts []string
-		for _, t := range n {
-			if !slices.Contains(o, t) {
-				parts = append(parts, "Added tag "+t)
-			}
+		if added := without(n, o); len(added) > 0 {
+			parts = append(parts, "Added "+tagNames(added))
 		}
-		for _, t := range o {
-			if !slices.Contains(n, t) {
-				parts = append(parts, "Removed tag "+t)
+		if removed := without(o, n); len(removed) > 0 {
+			verb := "Removed "
+			if len(parts) > 0 {
+				verb = "removed "
 			}
+			parts = append(parts, verb+tagNames(removed))
 		}
 		return strings.Join(parts, ", ")
+	}
+	if field == "date" {
+		o, n = longDates(o), longDates(n)
 	}
 	on, nn := strings.Join(o, ", "), strings.Join(n, ", ")
 	switch {
@@ -485,7 +491,30 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	case nn == "":
 		return "Cleared " + field + " (was " + on + ")"
 	}
-	return field + " changed from " + on + " to " + nn
+	return "Changed " + field + " from " + on + " to " + nn
+}
+
+// longDates writes dates as the pages do; anything else is left as it is.
+func longDates(values []string) []string {
+	for i, v := range values {
+		if t, err := time.Parse(time.DateOnly, v); err == nil {
+			values[i] = t.Format("2 Jan 2006")
+		}
+	}
+	return values
+}
+
+func without(names, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
+}
+
+// tagNames is "tag a", or "tags a, b and c".
+func tagNames(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return "tag " + names[0]
+	}
+	return "tags " + strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

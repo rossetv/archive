@@ -42,7 +42,7 @@ function fmtExpiry(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const day = d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return `${day} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${day}${day === 'today' ? '' : ','} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 const MIN_PASSWORD = 12;

@@ -31,6 +31,10 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   }
   panel.addEventListener('input', (e) => { if (e.target.type !== 'search') typed = true; });
   panel.addEventListener('keydown', (e) => { onEnter(e, panel); trapTab(e, panel); });
+  // WebKit leaves what is tabbed to behind the sticky foot. Not for a pressed button: it would move from under the press.
+  panel.addEventListener('focusin', (e) => {
+    if (e.target.matches('.panel-body :is(input:not([type=checkbox],[type=radio]),select,textarea,.chip:focus-visible)')) e.target.scrollIntoView({ block: 'nearest' });
+  });
   draggable(panel, '.grabber,.panel-head', close, () => typed);
   // Redrawing a dialog can remove the control that has focus.
   new MutationObserver(() => {

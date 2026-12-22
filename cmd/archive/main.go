@@ -160,8 +160,10 @@ func memoryLimit(cgroup int64, ok bool) int64 {
 	return cgroup / 10 * 8
 }
 
-// shutdownTimeout stays under Docker's default 10 s stop grace.
-const shutdownTimeout = 8 * time.Second
+// shutdownTimeout is how long requests may take to finish. A PDF page still
+// being drawn then takes limits.PdfiumGoneTime more, and all of it must stay
+// well under Docker's default 10 s stop grace.
+const shutdownTimeout = 5 * time.Second
 
 // serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
 // get their own context, cancelled only after Shutdown returns, so in-flight

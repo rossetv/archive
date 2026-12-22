@@ -85,6 +85,8 @@ async function request(method, path, body, opts, again) {
     init.body = JSON.stringify(body);
   }
   const sentAt = signIns;
+  // Set here, so that a request sent again after signing in gets the whole time again.
+  if (opts?.timeout) init.signal = AbortSignal.timeout(opts.timeout);
   let res;
   try {
     res = await fetch(path, init);
@@ -111,7 +113,7 @@ async function request(method, path, body, opts, again) {
 }
 
 export const api = {
-  // The last argument may carry {headers}, e.g. the step-up token, or {ask: false} to leave a 401 alone.
+  // The last argument may carry {headers}, e.g. the step-up token, {timeout} in ms, or {ask: false} to leave a 401 alone.
   get: (path, opts) => request('GET', path, undefined, opts),
   post: (path, body, opts) => request('POST', path, body ?? {}, opts),
   patch: (path, body, opts) => request('PATCH', path, body ?? {}, opts),

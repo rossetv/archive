@@ -1,0 +1,674 @@
+const { test, expect } = require('./support/fixtures');
+const { addDocument } = require('./support/documents');
+const { noSidewaysScroll } = require('./support/helpers');
+
+const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+
+async function open(page, standin) {
+  const doc = await addDocument(page, standin);
+  await page.goto(`/#/doc/${doc.id}`);
+  return { ...doc, field: page.getByRole('textbox', { name: 'Title' }), note: page.getByRole('textbox', { name: 'Note' }) };
+}
+
+// Holds every request of one method back until release() is called.
+async function hold(page, method, url) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+test('typing carries on while an earlier field is still being saved', async ({ page, standin }) => {
+  const { id, field, note } = await open(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await field.fill('A slow title');
+  await field.press('Enter');
+  await note.click();
+  await page.keyboard.type('the quick ');
+  release();
+  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.keyboard.type('brown fox');
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue('the quick brown fox');
+});
+
+test('a failed save keeps the typed text, to retry or discard; Escape sends nothing', async ({ page, standin, expectError }) => {
+  const { id, title, field, note } = await open(page, standin);
+  let patches = 0;
+  let broken = true;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    patches++;
+    return broken ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.continue();
+  });
+  await field.fill('Never sent');
+  await field.press('Escape');
+  await expect(field).toHaveValue(title);
+  await note.click();
+  expect(patches).toBe(0);
+
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Keep me');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(note).toHaveValue('Keep me');
+
+  const asked = page.waitForEvent('dialog');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await (await asked).dismiss();
+  await expect(note).toHaveValue('Keep me');
+
+  broken = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Not saved', { exact: true })).toBeHidden();
+  expect((await saved(page, id)).note).toBe('Keep me');
+});
+
+test('a typed date is saved on Enter, and only with a full year', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const input = page.getByLabel('Date', { exact: true });
+  const type = async (date) => {
+    await page.getByRole('button', { name: /^Date:/ }).click();
+    await input.dispatchEvent('keydown', { key: '2' });
+    await input.fill(date);
+  };
+  await type('0002-04-01');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved: type the full year')).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+
+  await type('2021-04-01');
+  expect(patches).toBe(0);
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: 'Date: 1 Apr 2021. Change' })).toBeVisible();
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2021-04-01');
+  expect(patches).toBe(1);
+});
+
+test('a document waiting for its rules can be named into the collection it is in', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), waiting: true } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByText('Only people who see every collection')).toBeVisible();
+  const { collection } = await saved(page, id);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption(String(collection.id));
+  expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
+  await expect(page.getByText(`Filed in ${collection.name}`).first()).toBeVisible();
+});
+
+// Answers the document's GET with the given fields changed.
+const shownAs = (page, id, fields) => page.route(`**/api/documents/${id}`, async (route) => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json(), ...fields } });
+});
+
+test('a collection the reader may not see is named as such, not taken for the first', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { collection: { id: 0, name: 'another collection' } });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Collection' }).locator('option:checked')).toHaveText('another collection');
+});
+
+test('a document that needs a collection is kept in its own with one button', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { collection } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
+  await page.goto(`/#/doc/${id}`);
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await page.getByRole('button', { name: `Keep in ${collection.name}` }).click();
+  expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
+});
+
+test('an Undo that puts the document out of reach goes back to the Library', async ({ page, standin }) => {
+  const { field } = await open(page, standin);
+  await field.fill('Renamed');
+  await field.press('Enter');
+  await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 204 }));
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.getByText('Undone', { exact: true }).first()).toBeVisible();
+});
+
+test('a very long tag stays inside the page and can be removed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const name = 'x'.repeat(200);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { add_tags: [{ name }] } });
+  await page.goto(`/#/doc/${id}`);
+  const remove = page.getByRole('button', { name: `Remove tag ${name}` });
+  await expect(remove).toBeAttached();
+  await noSidewaysScroll(page);
+  // Phones have no remove buttons.
+  if (page.viewportSize().width >= 700) {
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+  }
+});
+
+test('coming back to the tab shows what changed meanwhile', async ({ page, standin }) => {
+  const { id, field } = await open(page, standin);
+  await expect(field).toBeVisible();
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Changed elsewhere' } });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(field).toHaveValue('Changed elsewhere');
+});
+
+test('leaving while a re-read is on its way leaves the next screen alone', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const release = await hold(page, 'POST', `**/api/documents/${id}/rerun`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Re-read text' }).click();
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  await expect(page.getByRole('searchbox').first()).toBeVisible();
+  const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
+  release();
+  await reply;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+});
+
+test('a document trashed while being filed says filing is paused and is not polled', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  let gets = 0;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    gets++;
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', step: 3, in_trash: true } });
+  });
+  await page.clock.install();
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByText('Filing paused while in the Trash.')).toBeVisible();
+  await page.clock.runFor(10_000);
+  expect(gets).toBe(1);
+});
+
+test('Set date sends the date in the box, however often the panel was redrawn since it was first typed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const doc = { ...await saved(page, id), status: 'needs', fix: 'date', date: '', reason: 'No date found' };
+  let sent;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+    return route.fulfill({ json: doc });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const input = page.getByLabel('Date of the document');
+  await input.fill('2021-04-01');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await input.fill('2022-05-02');
+  await page.getByRole('button', { name: 'Set date' }).click();
+  await expect.poll(() => sent).toEqual({ date: '2022-05-02' });
+});
+
+test('the tag being typed keeps its suggestions when the panel is redrawn', async ({ page, standin, expectError }) => {
+  const { id, note } = await open(page, standin);
+  await page.route('**/api/values/tag*', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'for-' + new URL(route.request().url()).searchParams.get('q') }] } }));
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await slow;
+    await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('A note');
+  await note.blur();
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('mine');
+  const options = page.locator('datalist#values-tag option');
+  await expect(options).toHaveAttribute('value', 'for-mine');
+  release();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(options).toHaveCount(1);
+  await input.fill('min');
+  await expect(options).toHaveAttribute('value', 'for-min');
+});
+
+test('a second tag starts empty while the first is still being saved', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('first-tag');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(input).toHaveValue('');
+  release();
+});
+
+test('a date and a tag left half way by a link are saved, not dropped', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id, title } = await open(page, standin);
+  const library = page.locator('.bar.doc a[href="#/library"]');
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  const input = page.getByLabel('Date', { exact: true });
+  await input.dispatchEvent('keydown', { key: '2' });
+  await input.fill('2021-04-01');
+  await library.click();
+  await expect(page).toHaveURL(/#\/library/);
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2021-04-01');
+
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).fill('left-behind');
+  await library.click();
+  await expect(page).toHaveURL(/#\/library/);
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
+});
+
+test('a date typed where one is asked for is saved on leaving without "Set date"', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByLabel('Date of the document').fill('2021-04-01');
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  expect((await sent).postDataJSON()).toEqual({ date: '2021-04-01' });
+});
+
+test('every tag that could not be saved or removed stays with its own Retry', async ({ page, standin, expectError }) => {
+  const { id } = await open(page, standin);
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  let fail = 1;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || !fail) return route.fallback();
+    fail--;
+    await slow;
+    await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  for (const name of ['alpha', 'beta']) {
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    await input.fill(name);
+    await input.press('Enter');
+  }
+  release();
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('beta');
+  const failed = page.getByRole('alert').filter({ hasText: '“alpha” not saved' });
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toEqual(expect.arrayContaining(['alpha', 'beta']));
+
+  // Phones have no remove buttons.
+  if (page.viewportSize().width < 700) return;
+  fail = 1;
+  expectError(500, `/api/documents/${id}`);
+  await page.getByRole('button', { name: 'Remove tag alpha' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '“alpha” not removed' })).toBeVisible();
+  const asked = page.waitForEvent('dialog', { timeout: 5000 });
+  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
+  await (await asked).dismiss();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+});
+
+// Whether a reload or closing the tab would be questioned.
+const asks = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('a reload is questioned only while something typed or picked is not saved', async ({ page, standin, expectError }) => {
+  const { id, field, note } = await open(page, standin);
+  await expect(note).toBeVisible();
+  expect(await asks(page)).toBe(false);
+  // A note written by another program may end its lines as Windows does, which a box shows its own way.
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { note: 'one\r\ntwo' } });
+  await page.reload();
+  await expect(note).toHaveValue('one\ntwo');
+  expect(await asks(page)).toBe(false);
+  await note.fill('half a note');
+  expect(await asks(page)).toBe(true);
+  await note.blur();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await asks(page)).toBe(false);
+
+  await page.getByRole('button', { name: /^Sender:/ }).click();
+  expect(await asks(page)).toBe(false);
+  await page.getByRole('combobox', { name: 'Sender' }).fill('Someone new');
+  expect(await asks(page)).toBe(true);
+  await page.getByRole('combobox', { name: 'Sender' }).press('Escape');
+  expect(await asks(page)).toBe(false);
+
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await field.fill('Slow to save');
+  await field.press('Enter');
+  expect(await asks(page)).toBe(true);
+  release();
+  await expect.poll(() => asks(page)).toBe(false);
+
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Not to be');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  expect(await asks(page)).toBe(true);
+  await page.getByRole('button', { name: 'Discard' }).click();
+  expect(await asks(page)).toBe(false);
+});
+
+test('a save that never answers neither traps the reader nor loses the text', async ({ page, standin, expectError }) => {
+  await page.clock.install();
+  // The browser's own time limit does not follow the test's clock.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  const { id, note } = await open(page, standin);
+  let hang = true;
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' && hang ? null : route.fallback()));
+  expectError(0, `/api/documents/${id}`);
+  await note.fill('Stuck');
+  await note.blur();
+  await expect(page.getByText('Saving', { exact: true })).toBeVisible();
+
+  const asked = [];
+  page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.clock.runFor(5000);
+  await expect.poll(() => asked).toEqual([expect.stringContaining('still being saved')]);
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await expect(note).toHaveValue('Stuck');
+
+  await page.clock.runFor(30_000);
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  hang = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(async () => (await saved(page, id)).note).toBe('Stuck');
+});
+
+test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { sender: { name: 'x'.repeat(200) } } });
+  expect(patched.ok()).toBe(true);
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
+  await noSidewaysScroll(page);
+  const over = await page.locator('.byline > span').first().evaluate((el) => el.getBoundingClientRect().right - el.closest('.doc-side').getBoundingClientRect().right);
+  expect(over).toBeLessThanOrEqual(0);
+  // Beside the page the panel scrolls by itself, and must not do so sideways.
+  if (page.viewportSize().width >= 1100) expect(await page.locator('.doc-side').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('the scrolled panel stays put when the question comes back above it', async ({ page }) => {
+  // Short enough for the panel to scroll on its own.
+  await page.setViewportSize({ width: 1440, height: 600 });
+  const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+  const { id } = documents.find((d) => d.reason.includes('two different dates'));
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Looks right' }).click();
+  await expect(page.locator('.doc-side .callout')).toBeHidden();
+  const panel = page.locator('.doc-side');
+  const heading = panel.getByRole('heading', { name: /^History/ });
+  await panel.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const undo = panel.getByRole('button', { name: 'Undo' }).first();
+  await undo.scrollIntoViewIfNeeded();
+  expect(await panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const before = (await heading.boundingBox()).y;
+  await undo.click();
+  await expect(panel.locator('.callout')).toContainText('Needs a look.');
+  await expect.poll(async () => Math.abs((await heading.boundingBox()).y - before)).toBeLessThan(2);
+});
+
+test('a date the server would refuse is said, kept and not offered to be sent again', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await input.dispatchEvent('keydown', { key: '1' });
+  await input.fill('1776-07-04');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved: use a date from 1900 to a year from now')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Date: 4 Jul 1776. Change' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  expect(await asks(page)).toBe(true);
+  expect(patches).toBe(0);
+});
+
+// Keys for 31 February. The order of a date box's parts is the machine's, so a box of our own is asked first.
+async function noSuchDay(page) {
+  await page.evaluate(() => {
+    const box = Object.assign(document.createElement('input'), { type: 'date', id: 'probe' });
+    document.body.append(box);
+    box.focus();
+  });
+  await page.keyboard.type('02032026');
+  const dayFirst = await page.evaluate(() => {
+    const box = document.getElementById('probe');
+    box.remove();
+    return box.value === '2026-03-02';
+  });
+  return dayFirst ? '31022026' : '02312026';
+}
+
+test('a day that does not exist stays in its box, said and asked about until discarded', async ({ page, standin, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const before = (await saved(page, id)).date;
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const keys = await noSuchDay(page);
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await page.keyboard.type(keys);
+  await input.press('Enter');
+  const problem = page.getByText('Not saved: not a real date');
+  await expect(problem).toBeVisible();
+  await input.blur();
+  // Longer than the moment a box the keyboard has left takes to hand its value over.
+  await page.waitForTimeout(400);
+  expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
+  expect(await asks(page)).toBe(true);
+  const asked = page.waitForEvent('dialog', { timeout: 5000 });
+  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
+  await (await asked).dismiss();
+  await expect(problem).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(problem).toHaveCount(0);
+  await expect(input).toHaveCount(0);
+  expect(await asks(page)).toBe(false);
+  expect(patches).toBe(0);
+  expect((await saved(page, id)).date).toBe(before);
+});
+
+test('a day that does not exist is said at the box that asks for a date', async ({ page, standin, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.goto(`/#/doc/${id}`);
+  const input = page.getByLabel('Date of the document');
+  await expect(input).toBeVisible();
+  const keys = await noSuchDay(page);
+  await input.focus();
+  await page.keyboard.type(keys);
+  await input.press('Enter');
+  await expect(page.locator('.doc-side .callout').getByText('Not saved: not a real date')).toBeVisible();
+  expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
+});
+
+// Every body sent to change a document, from now on.
+function changes(page) {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postDataJSON()); });
+  return sent;
+}
+
+const refuseChanges = (page, id) => page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+
+// Long enough for a box the keyboard has left to have handed its value over.
+const handedOver = (page) => page.waitForTimeout(400);
+
+for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender', 'Sender', 'Someone new'], ['type', 'Type', 'Some kind'], ['person', 'Person', 'Robin Example']]) {
+  test(`discarding a ${field} that was not saved, with its box open again, sends nothing`, async ({ page, standin, expectError, hasTouch }) => {
+    // A phone's calendar opens by itself and would take the keys.
+    await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+    const { id } = await open(page, standin);
+    const before = await saved(page, id);
+    await refuseChanges(page, id);
+    const sent = changes(page);
+    const edit = page.locator(`.drow[data-key="${field}"] button.edit`);
+    const box = page.locator(`.drow[data-key="${field}"] input`);
+    const notSaved = page.getByText('Not saved', { exact: true });
+    const discard = page.getByRole('button', { name: 'Discard' });
+    const ways = [
+      () => (hasTouch ? discard.tap() : discard.click()),
+      async () => { await discard.focus(); await discard.press('Enter'); },
+    ];
+    for (const discardIt of ways) {
+      expectError(500, `/api/documents/${id}`);
+      await edit.click();
+      await box.dispatchEvent('keydown', { key: '2' });
+      await box.fill(typedIn);
+      await box.press('Enter');
+      await expect(notSaved).toBeVisible();
+      await edit.click();
+      await expect(box, `${label} shows what was not saved`).toHaveValue(typedIn);
+      sent.length = 0;
+      await discardIt();
+      await expect(notSaved).toHaveCount(0);
+      await handedOver(page);
+      expect(sent).toEqual([]);
+    }
+    await page.reload();
+    await expect(edit).toBeVisible();
+    expect((await saved(page, id))[field]).toEqual(before[field]);
+  });
+}
+
+test('discarding a note that was not saved sends nothing typed since either', async ({ page, standin, expectError, hasTouch }) => {
+  const { id, note } = await open(page, standin);
+  await refuseChanges(page, id);
+  const sent = changes(page);
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Not to be');
+  await note.blur();
+  const discard = page.getByRole('button', { name: 'Discard' });
+  await expect(discard).toBeVisible();
+  await note.press('End');
+  await page.keyboard.type(' nor this');
+  sent.length = 0;
+  await (hasTouch ? discard.tap() : discard.click());
+  await expect(discard).toHaveCount(0);
+  await note.blur();
+  await expect(note).toHaveValue('');
+  expect(sent).toEqual([]);
+});
+
+test('discarding a day that does not exist sends nothing and keeps the saved date', async ({ page, standin, browserName, hasTouch }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const before = (await saved(page, id)).date;
+  const sent = changes(page);
+  const keys = await noSuchDay(page);
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await page.keyboard.type(keys);
+  await page.getByLabel('Date', { exact: true }).press('Enter');
+  const discard = page.getByRole('button', { name: 'Discard' });
+  await (hasTouch ? discard.tap() : discard.click());
+  await expect(discard).toHaveCount(0);
+  await handedOver(page);
+  expect(sent).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Date:/ })).toBeVisible();
+  expect((await saved(page, id)).date).toBe(before);
+});
+
+test('a reload is not questioned after a save that finished with the cursor back in the box', async ({ page, standin }) => {
+  const { id, field, note } = await open(page, standin);
+  for (const box of [note, field]) {
+    const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+    await box.fill('Saved under the cursor');
+    await box.blur();
+    await box.focus();
+    release();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(box).toBeFocused();
+    expect(await asks(page)).toBe(false);
+    await box.blur();
+  }
+});
+
+test('"Set date" with the date already saved leaves nothing to ask about', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { date } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'date', reason: 'Is this the date?' });
+  await page.goto(`/#/doc/${id}`);
+  const sent = changes(page);
+  await page.getByLabel('Date of the document').fill(date);
+  await page.getByRole('button', { name: 'Set date' }).click();
+  expect(await asks(page)).toBe(false);
+  expect(sent).toEqual([]);
+});
+
+test('a year typed with two digits is this century\'s, as in the filters', async ({ page, standin }) => {
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await input.dispatchEvent('keydown', { key: '2' });
+  await input.fill('0026-04-01');
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: 'Date: 1 Apr 2026. Change' })).toBeVisible();
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2026-04-01');
+
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.reload();
+  await page.getByLabel('Date of the document').fill('0025-05-02');
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
+  await page.getByRole('button', { name: 'Set date' }).click();
+  expect((await sent).postDataJSON()).toEqual({ date: '2025-05-02' });
+});
+
+test('a year half typed is said and kept, never finished for the person', async ({ page, standin }) => {
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { note } = await open(page, standin);
+  const sent = changes(page);
+  const input = page.getByLabel('Date', { exact: true });
+  const problem = page.getByText('Not saved: type the full year');
+  const discard = page.getByRole('button', { name: 'Discard' });
+  const type = async (date) => {
+    await page.getByRole('button', { name: /^Date:/ }).click();
+    await input.dispatchEvent('keydown', { key: '2' });
+    await input.fill(date);
+  };
+  // 2 and 20 are both on the way to 2026, and 19 to 1999.
+  await type('0002-12-20');
+  await note.click();
+  await expect(problem).toBeVisible();
+  await discard.click();
+  for (const half of ['0019-12-20', '0020-12-20']) {
+    await type(half);
+    const asked = page.waitForEvent('dialog', { timeout: 5000 });
+    const left = page.locator('.bar.doc a[href="#/library"]').click();
+    await (await asked).dismiss();
+    await left;
+    await expect(problem).toBeVisible();
+    await discard.click();
+  }
+  expect(sent).toEqual([]);
+});

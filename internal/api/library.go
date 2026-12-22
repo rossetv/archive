@@ -61,6 +61,14 @@ type DocumentsResponse struct {
 	NextCursor string        `json:"next_cursor"`
 }
 
+// IDsResponse answers GET /api/documents/ids (perm view), which takes the
+// document list's query and sort: the ids of the matches the caller may see, in
+// the list's order and at most 500, and how many match in all.
+type IDsResponse struct {
+	IDs   []int64 `json:"ids"`
+	Total int     `json:"total"`
+}
+
 // FacetValue is one choice in a filter facet. Value is what to send in the
 // query (an id, a year or a status); Count ignores the facet's own selection.
 type FacetValue struct {

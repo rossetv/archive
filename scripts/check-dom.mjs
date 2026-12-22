@@ -37,6 +37,15 @@ const scan = (file, patterns) => {
 for (const f of walk(join(staticDir, 'js'), '.js')) scan(f, BANNED);
 scan(join(staticDir, 'index.html'), [[/\sstyle\s*=/i, 'style= attribute'], [/<script(?![^>]*\bsrc=)/i, 'inline script'], [/\son[a-z]+\s*=/i, 'inline event handler']]);
 
+// A variable nothing sets leaves its declaration without effect, silently; one with a fallback has a value anyway.
+const styles = [...walk(staticDir, '.css'), ...walk(staticDir, '.js')].map((f) => [f, readFileSync(f, 'utf8')]);
+const defined = new Set(styles.flatMap(([, text]) => [...text.matchAll(/(--[\w-]+)(?=\s*:|')/g)].map((m) => m[1])));
+for (const [f, text] of styles) {
+  for (const [, name] of text.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+    if (!defined.has(name)) problems.push(`${relative(root, f)}: var(${name}) is never set`);
+  }
+}
+
 // A recovery link opened while signed out must stay on its page when an API call answers 401.
 async function recoverStaysPut() {
   const at = {};
@@ -50,6 +59,14 @@ async function recoverStaysPut() {
   }
 }
 await recoverStaysPut();
+
+// Linking the screens catches a mistyped import between their modules; the frame needs these globals to load.
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.addEventListener = () => {};
+globalThis.history = { state: null, replaceState() {}, pushState() {} };
+for (const name of ['library', 'document', 'activity', 'trash']) {
+  await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
+}
 
 if (problems.length) {
   console.error(problems.join('\n'));

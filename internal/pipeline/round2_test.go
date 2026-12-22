@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -366,4 +368,116 @@ func TestStaleRereadMarkerDoesNotMakeALaterRetryReadByAI(t *testing.T) {
 			}
 		})
 	}
+}
+
+type failingEngine struct{}
+
+func (failingEngine) Open(context.Context, string) (*pdf.Doc, error) {
+	return nil, pdf.ErrFailed
+}
+
+// Unlike an engine that will not start, one that breaks down on a file is the
+// file's doing, so reading and OCR give up after a few tries.
+func TestEngineFailingOnAFileIsGivenUpByReadingAndOCR(t *testing.T) {
+	e := newEnvWith(t, 0, failingEngine{})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	if _, err := e.p.Queue.Enqueue(context.Background(), nil, id, KindOCR, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{KindExtract, KindOCR} {
+		q := `SELECT state || ':' || attempts FROM jobs WHERE kind = ?`
+		var got string
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != "failed:3"; time.Sleep(10 * time.Millisecond) {
+			e.wake(t)
+			got = e.str(t, q, kind)
+		}
+		if got != "failed:3" {
+			t.Errorf("%s job: %s, want it given up after three tries", kind, got)
+		}
+	}
+}
+
+type engineWithout struct{ err error }
+
+func (e engineWithout) Open(context.Context, string) (*pdf.Doc, error) { return nil, e.err }
+
+func TestAMissingFileIsReportedAtOnce(t *testing.T) {
+	e := newEnvWith(t, 0, engineWithout{&fs.PathError{Op: "stat", Path: "scan", Err: fs.ErrNotExist}})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.until(t, `SELECT status || ':' || reason FROM documents WHERE id = ?`, []any{id}, "needs_look:This file could not be read")
+	if got := e.str(t, `SELECT group_concat(attempts) FROM jobs WHERE document_id = ?`, id); got != "1" {
+		t.Errorf("tries: %s, want one", got)
+	}
+}
+
+// slowFirst fails with ErrTooSlow the first time page is asked for.
+func slowFirst[T any](page int, ask func(*pdf.Doc, context.Context, int) (T, error)) func(*pdf.Doc, context.Context, int) (T, error) {
+	var once sync.Once
+	return func(d *pdf.Doc, ctx context.Context, n int) (out T, err error) {
+		if n == page {
+			once.Do(func() { err = pdf.ErrTooSlow })
+		}
+		if err != nil {
+			return out, err
+		}
+		return ask(d, ctx, n)
+	}
+}
+
+func TestAPageSlowAtABusyMomentIsFiledByTheNextTry(t *testing.T) {
+	for name, c := range map[string]struct {
+		pages []string
+		busy  func(p *Pipeline)
+		reads int
+	}{
+		"its text":               {[]string{billText, billText}, func(p *Pipeline) { p.pageText = slowFirst(2, p.pageText) }, 0},
+		"the look for a scan":    {[]string{billText, ""}, func(p *Pipeline) { p.hasImage = slowFirst(2, p.hasImage) }, 0},
+		"its picture to be read": {[]string{scanPage, scanPage, scanPage}, func(p *Pipeline) { p.pageImages = slowFirst(2, p.pageImages) }, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 0)
+			c.busy(e.p)
+			id := e.upload(t, "scan.pdf", mixedPDF(c.pages...))
+			var got string
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != "ready" && got != "needs_look"; time.Sleep(10 * time.Millisecond) {
+				e.wake(t)
+				got = e.str(t, `SELECT status FROM documents WHERE id = ?`, id)
+			}
+			if missed := e.str(t, `SELECT missed_pages FROM documents WHERE id = ?`, id); got != "ready" || missed != "[]" {
+				t.Errorf("%s with pages %s missed, want it ready with none", got, missed)
+			}
+			if n := e.ocrImages(); n != c.reads {
+				t.Errorf("%d page images read by AI, want %d", n, c.reads)
+			}
+		})
+	}
+}
+
+func TestTriesLostToAnOutageDoNotUseUpThoseOfASlowPage(t *testing.T) {
+	e := newEnv(t, 0)
+	images, slow := e.p.pageImages, new(atomic.Bool)
+	e.p.pageImages = func(d *pdf.Doc, ctx context.Context, n int) ([][]byte, error) {
+		if n == 2 && slow.CompareAndSwap(true, false) {
+			return nil, pdf.ErrTooSlow
+		}
+		return images(d, ctx, n)
+	}
+	e.setProviderStatus(http.StatusServiceUnavailable)
+	id := e.upload(t, "scan.pdf", mixedPDF(scanPage, scanPage))
+	reach := func(q, want string) {
+		t.Helper()
+		var got string
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != want; time.Sleep(10 * time.Millisecond) {
+			e.wake(t)
+			got = e.str(t, q, id)
+		}
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	reach(`SELECT COALESCE(MAX(attempts >= 4), 0) FROM jobs WHERE document_id = ? AND kind = 'ocr'`, "1")
+	slow.Store(true)
+	e.setProviderStatus(0)
+	reach(`SELECT status || ' ' || missed_pages FROM documents WHERE id = ?`, "ready []")
 }

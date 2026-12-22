@@ -14,7 +14,7 @@ textarea.field.mono { min-height: 72px; }
 .self-start { align-self: flex-start; }
 .after { margin-top: var(--space-28); }
 .toolbar { margin-bottom: var(--space-12); }
-.find { max-width: 280px; }
+.field.find { max-width: 280px; }
 .more { display: flex; justify-content: center; margin-top: var(--space-16); }
 .perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
 .badge.off { opacity: 0.55; text-decoration: line-through; }
@@ -25,6 +25,7 @@ textarea.field.mono { min-height: 72px; }
 .setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
 .impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); }
 .samples { margin: 0; padding-left: var(--space-20); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.tax td { min-width: 0; overflow-wrap: anywhere; }
 .badge.client { gap: var(--space-4); padding-right: var(--space-4); }
 .badge.client .x { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: inherit; }
 .badge.client .x:hover { background-color: var(--colour-fill-pressed); }

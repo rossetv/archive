@@ -210,20 +210,27 @@ func writeAtomic(p string, data []byte) error {
 	return err
 }
 
-func (s *Store) cachePath(docSHA string, page int) (string, error) {
+func (s *Store) cachePath(docSHA string, page int, variant string) (string, error) {
 	if err := checkSHA(docSHA); err != nil {
 		return "", err
 	}
 	if page < 0 {
 		return "", fmt.Errorf("%w: page", ErrInvalid)
 	}
-	return filepath.Join(s.root, "cache", docSHA, fmt.Sprintf("%d.jpg", page)), nil
+	if variant == "" {
+		// Not <page>.jpg: a cache may still hold pages drawn blank under that name.
+		variant = "plain"
+	}
+	if !variantRe.MatchString(variant) {
+		return "", fmt.Errorf("%w: variant", ErrInvalid)
+	}
+	return filepath.Join(s.root, "cache", docSHA, fmt.Sprintf("%d-%s.jpg", page, variant)), nil
 }
 
 // CachePage stores a rendered page image and prunes the cache to its budget,
-// oldest first.
-func (s *Store) CachePage(docSHA string, page int, data []byte) error {
-	p, err := s.cachePath(docSHA, page)
+// oldest first. A variant keeps another rendering of the page beside the plain one.
+func (s *Store) CachePage(docSHA string, page int, variant string, data []byte) error {
+	p, err := s.cachePath(docSHA, page, variant)
 	if err != nil {
 		return err
 	}
@@ -235,8 +242,8 @@ func (s *Store) CachePage(docSHA string, page int, data []byte) error {
 }
 
 // OpenCachedPage opens a cached page image and marks it recently used.
-func (s *Store) OpenCachedPage(docSHA string, page int) (*os.File, error) {
-	p, err := s.cachePath(docSHA, page)
+func (s *Store) OpenCachedPage(docSHA string, page int, variant string) (*os.File, error) {
+	p, err := s.cachePath(docSHA, page, variant)
 	if err != nil {
 		return nil, err
 	}

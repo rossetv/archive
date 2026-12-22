@@ -722,6 +722,11 @@ func (s *settingsAPI) claudeRecent(ctx context.Context) ([]api.ConnectorRecent, 
 	return out, rows.Err()
 }
 
+func mayAddSenders(ctx context.Context) bool {
+	p, _ := PrincipalFrom(ctx)
+	return p.AllCollections && p.Has(authz.ManageUsers)
+}
+
 // health answers the settings overview: one card for each settings page.
 func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -849,7 +854,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case mailCfg.Host == "":
 		add("mail", "Set up the email inbox, to send documents in by email", "email")
-	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0:
+	// Adding a sender takes the list of people, and sight of every collection.
+	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0 && mayAddSenders(ctx):
 		add("mail_sender", "Say whose email is let in", "email")
 	}
 	if claudeCard.State == "info" {

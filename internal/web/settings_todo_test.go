@@ -3,9 +3,12 @@ package web
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/oauth"
 )
@@ -71,6 +74,28 @@ func TestOverviewNamesTheFaultOfTheAIProvider(t *testing.T) {
 	for _, p := range e.overview(t).Parts {
 		if p.Key == "ai" && p.Summary != "OpenAI is out of credit" {
 			t.Errorf("ai card: %q", p.Summary)
+		}
+	}
+}
+
+func TestOverviewAsksForEmailSendersOnlyOfThoseWhoMayAddThem(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO settings (key, value) VALUES ('mail', '{"host":"imap.example.com"}')`); err != nil {
+		t.Fatal(err)
+	}
+	// Sam sees every collection and runs the settings, but manages no people.
+	id, err := e.f.Auth.CreateGroup(t.Context(), auth.Group{Name: "Settings", Perms: authz.View | authz.ManageSettings, AllCollections: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.SetUserGroups(t.Context(), e.f.Sam, []int64{id}); err != nil {
+		t.Fatal(err)
+	}
+	// Alex manages the settings without seeing every collection.
+	for name, user := range map[string]int64{"no people": e.f.Sam, "not every collection": e.f.Alex} {
+		rec := e.do(user, "GET", "/api/health", "")
+		if rec.Code != 200 || strings.Contains(rec.Body.String(), "mail_sender") {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
 		}
 	}
 }

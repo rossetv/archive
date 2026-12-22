@@ -195,10 +195,11 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 		return nil
 	}
-	// readSliced reads one tall page, a few slices a call.
+	// readSliced reads one tall page, a few slices a call. What it can read is
+	// kept, and the page stays missed while any slice is left out.
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
-		most, newPage := limits.OCRPagesPerCall, true
+		most, newPage, partly := limits.OCRPagesPerCall, true, false
 		for len(imgs) > 0 && !giveUp {
 			k, size := 0, 0
 			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
@@ -212,8 +213,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				if err := probe(n); err != nil {
 					return err
 				}
-				if k == 1 || giveUp {
-					return nil
+				if k == 1 {
+					imgs, partly = imgs[1:], true
 				}
 				// Refused or cut off with several slices: one at a time may get through.
 				most = 1
@@ -224,7 +225,15 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			}
 			parts, imgs = append(parts, texts...), imgs[k:]
 		}
-		return store([]int{n}, []string{strings.TrimSpace(strings.Join(parts, "\n"))})
+		text := strings.TrimSpace(strings.Join(parts, "\n"))
+		if !partly && len(imgs) == 0 {
+			return store([]int{n}, []string{text})
+		}
+		// A re-read keeps the old text of a page it could not read whole.
+		if text == "" || pl.Replace {
+			return nil
+		}
+		return p.DB.Write(ctx, func(tx *sql.Tx) error { return storePartial(ctx, tx, d.id, n, text) })
 	}
 	var batch [][]byte
 	var nums []int
@@ -375,6 +384,26 @@ func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []str
 	return nil
 }
 
+// storePartial writes what was read of a page that stays missed, ahead of any
+// typed text it has.
+func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text string) error {
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(missed, n) {
+		missed = append(missed, n)
+		slices.Sort(missed)
+	}
+	if err := setMissedPages(ctx, tx, id, missed); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
+		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE pages.source
+			WHEN 'layer' THEN excluded.text || char(10) || pages.text ELSE excluded.text END`, id, n, text)
+	return err
+}
+
 // stopped reports whether a failed AI call already sent the document to
 // needs-a-look, so the job must not go on. A failed read is an error, so the
 // job is retried and never ends with the document still processing.
@@ -387,10 +416,11 @@ func (p *Pipeline) stopped(ctx context.Context, id int64) (bool, error) {
 	return status != "processing", nil
 }
 
-// readPages returns the pages already read: those the model stored, or on a
-// re-read those staged so far.
+// readPages returns the pages already read: those the model stored whole, or on
+// a re-read those staged so far.
 func (p *Pipeline) readPages(ctx context.Context, id int64, staged bool) (map[int]bool, error) {
-	q := `SELECT page FROM pages WHERE document_id = ? AND source = 'ai'`
+	q := `SELECT g.page FROM pages g JOIN documents d ON d.id = g.document_id WHERE d.id = ? AND g.source = 'ai'
+		AND g.page NOT IN (SELECT value FROM json_each(d.missed_pages))`
 	if staged {
 		q = `SELECT page FROM reread_pages WHERE document_id = ?`
 	}

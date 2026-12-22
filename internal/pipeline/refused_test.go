@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"image"
 	"image/png"
 	"net/http"
@@ -45,15 +47,15 @@ func TestATallPageRefusedInOneCallIsReadASliceAtATime(t *testing.T) {
 	}
 }
 
-func TestATallPageWithEverySliceRefusedIsAskedOnlyOnceMore(t *testing.T) {
+func TestATallPageWithEverySliceRefusedIsAskedOnceForEach(t *testing.T) {
 	e := newEnv(t, 0)
 	calls := 0
 	refuseCalls(e, t, func(call, _ int) bool { calls = call + 1; return true })
 	id := e.upload(t, "receipt.png", tallPNG(t, 5000))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if n := e.counted(&calls); n != 2 {
-		t.Errorf("%d reading calls, want the whole page and then one slice", n)
+	if n := e.counted(&calls); n != 5 {
+		t.Errorf("%d reading calls, want the whole page and then each slice", n)
 	}
 }
 
@@ -94,5 +96,39 @@ func TestAModelThatRefusesEveryCallIsNotAskedForEveryPageOfAScan(t *testing.T) {
 	}
 	if n := e.counted(&calls); n != 4 {
 		t.Errorf("%d reading calls, want the first pages and then one further on", n)
+	}
+}
+
+func TestARefusedSliceKeepsTheOthersAndRetryReadsThePageAgain(t *testing.T) {
+	e := newEnv(t, 0)
+	refuseCalls(e, t, func(call, _ int) bool { return call == 0 || call == 2 }) // the whole page, then its second slice
+	id := e.upload(t, "receipt.png", tallPNG(t, 5000))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "Page 1 could not be read" {
+		t.Errorf("reason %q", got)
+	}
+	if got, n := e.pageNumbers(t, id), e.ocrImages(); got != "1" || n != 3 {
+		t.Errorf("pages with text %q from %d slices, want the page kept from the other 3", got, n)
+	}
+	e.rerun(t, id, "retry")
+	e.status(t, id, "ready")
+	if n := e.ocrImages(); n != 7 {
+		t.Errorf("%d slices read in all, want all 4 again", n)
+	}
+}
+
+func TestAPartlyReadPageKeepsItsTypedFooter(t *testing.T) {
+	e := newEnv(t, 0)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	if err := e.db.Write(context.Background(), func(tx *sql.Tx) error {
+		return storePartial(context.Background(), tx, id, 1, "Top of the receipt")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(t, `SELECT text FROM pages`); got != "Top of the receipt\n"+billText {
+		t.Errorf("text %q", got)
 	}
 }

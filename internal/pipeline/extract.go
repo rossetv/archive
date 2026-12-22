@@ -142,8 +142,12 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 }
 
 // missUnread records the pages still to be read: those in unread, and any with
-// no text stored, that the model has not read before.
+// no text stored, that the model has not read before, and those it read in part.
 func missUnread(ctx context.Context, tx *sql.Tx, id int64, pages int, unread []int) error {
+	before, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT page, source = 'ai' FROM pages WHERE document_id = ?`, id)
 	if err != nil {
 		return err
@@ -164,7 +168,8 @@ func missUnread(ctx context.Context, tx *sql.Tx, id int64, pages int, unread []i
 	var missed []int
 	for n := 1; n <= pages; n++ {
 		ai, stored := read[n]
-		if !ai && (!stored || slices.Contains(unread, n)) {
+		partly := ai && slices.Contains(before, n)
+		if partly || !ai && (!stored || slices.Contains(unread, n)) {
 			missed = append(missed, n)
 		}
 	}

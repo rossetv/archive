@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -160,4 +161,54 @@ func TestASaveFromAnEarlierReadDropsNoSenderAddedSince(t *testing.T) {
 	}
 	e.ok(t, 200, "PUT", "/api/settings/mail", body("", first, second))
 	e.ok(t, 200, "PUT", "/api/settings/mail", body(version(), second))
+}
+
+func personVersionNow(t *testing.T, e *settingsEnv, id int64) string {
+	t.Helper()
+	for _, u := range readAs[api.UsersResponse](t, e, "/api/users").Users {
+		if u.ID == id {
+			return u.Version
+		}
+	}
+	t.Fatalf("no person %d", id)
+	return ""
+}
+
+func TestASaveFromAnEarlierReadOfAPersonUndoesNoGroupGivenOrTakenSince(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	one, two := inviteGroup(t, e, "One"), inviteGroup(t, e, "Two")
+	id, err := e.f.Auth.AddUser(context.Background(), "robin@example.com", "Robin", []int64{one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() api.ManagedUser {
+		for _, u := range readAs[api.UsersResponse](t, e, "/api/users").Users {
+			if u.ID == id {
+				return u
+			}
+		}
+		t.Fatal("Robin is not listed")
+		return api.ManagedUser{}
+	}
+	patch := func(want int, version, name string, groups ...int64) {
+		t.Helper()
+		var list []string
+		for _, g := range groups {
+			list = append(list, itoa(g))
+		}
+		e.ok(t, want, "PATCH", "/api/users/"+itoa(id), `{"version":"`+version+`","name":"`+name+`","group_ids":[`+strings.Join(list, ",")+`]}`)
+	}
+	opened := now().Version
+	patch(200, opened, "Robin", one, two)
+	patch(409, opened, "Robyn", one)
+	given := now().Version
+	patch(200, given, "Robin", one)
+	patch(409, given, "Robin", one, two) // would give back what was taken away
+	patch(409, "", "Robin")
+	if u := now(); u.Name != "Robin" || len(u.Groups) != 1 || u.Groups[0].ID != one {
+		t.Fatalf("Robin after the refusals: %+v", u)
+	}
+	// Without a version a client may still rename and add.
+	patch(200, "", "Robyn", one, two)
 }

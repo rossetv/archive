@@ -91,7 +91,7 @@ test.describe('for someone who may manage people and nothing else', () => {
       const group = await made.json();
       const { users } = await (await api.get('/api/users')).json();
       const robin = users.find((u) => u.email.startsWith('robin'));
-      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [group.id] } })).status()).toBe(200);
+      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [group.id], version: robin.version } })).status()).toBe(200);
     });
 
     await page.goto('/#/settings/users');
@@ -113,7 +113,7 @@ test.describe('for someone who may manage people and nothing else', () => {
       const made = await api.post('/api/groups', { data: { name: 'Invite managers', perms: ['manage_users'], all_collections: false, collection_ids: [] } });
       const { users } = await (await api.get('/api/users')).json();
       const robin = users.find((u) => u.email.startsWith('robin'));
-      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [(await made.json()).id] } })).status()).toBe(200);
+      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [(await made.json()).id], version: robin.version } })).status()).toBe(200);
     });
     await page.goto('/#/settings/users');
     await expect(page.locator('.invite-row', { hasText: 'dana@example.com' })).toContainText('only someone who has as much');
@@ -149,6 +149,27 @@ test('removing a person says first which mail addresses and invites go with them
   await expect(confirm).toContainText('robin.work@example.com');
   await expect(confirm).toContainText('Casey');
   await expect(confirm).toContainText('Shared with them');
+});
+
+test('a person saved from a dialog opened before their groups changed is refused, and can be reloaded', async ({ page, expectError }) => {
+  await page.goto('/#/settings/users');
+  const headers = { 'X-Archive': '1', Origin: new URL(page.url()).origin };
+  const made = await page.request.post('/api/users', { headers, data: { name: 'Sasha', email: 'sasha@example.com', group_ids: [] } });
+  const sasha = await made.json();
+  expectError(409, `/api/users/${sasha.id}`);
+  await page.reload();
+  await page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sasha' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Sasha Renamed');
+  const group = (await (await page.request.get('/api/groups')).json()).groups[0];
+  const given = await page.request.patch(`/api/users/${sasha.id}`, { headers, data: { name: 'Sasha', group_ids: [group.id], version: sasha.version } });
+  expect(given.status()).toBe(200);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('changed since you opened it');
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Sasha Renamed');
+  await dialog.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' })).toContainText(group.name);
 });
 
 test('a group change that ends invites says how many', async ({ page }) => {

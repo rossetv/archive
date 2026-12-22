@@ -72,7 +72,7 @@ func TestAGroupWithPeopleInItIsNotDeleted(t *testing.T) {
 	if err != nil || !slices.Equal(u.GroupIDs, []int64{g}) {
 		t.Fatalf("robin left the group: %v %v", u.GroupIDs, err)
 	}
-	e.ok(t, 200, "PATCH", "/api/users/"+itoa(id), `{"name":"Robin","group_ids":[]}`)
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(id), `{"version":"`+personVersion("Robin", u.GroupIDs)+`","name":"Robin","group_ids":[]}`)
 	e.ok(t, 204, "DELETE", "/api/groups/"+itoa(g), "")
 }
 

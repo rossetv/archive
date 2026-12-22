@@ -109,6 +109,7 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 			m.Signin = "needs_setup"
 		}
 	}
+	m.Version = personVersion(u.Name, u.GroupIDs)
 	m.Invited = m.Signin == "none"
 	if m.Invited {
 		cfg, err := s.Store.SignIn(ctx)
@@ -154,6 +155,29 @@ func (s *settingsAPI) senderAddresses(ctx context.Context, userID int64) ([]stri
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// personVersion stands for what an edit of a person replaces.
+func personVersion(name string, groups []int64) string {
+	ids := slices.Clone(groups)
+	slices.Sort(ids)
+	return versionOf([]any{name, ids})
+}
+
+// personUnchanged refuses an edit of a person who is not as the caller read
+// them, and one that names no version but would take a group away.
+func personUnchanged(id int64, next []int64, version string) auth.Guard {
+	return func(v auth.View) error {
+		name, err := v.UserName(id)
+		if err != nil {
+			return err
+		}
+		old, err := v.UserGroups(id)
+		if err == nil && (version == "" && len(without(old, next)) > 0 || version != "" && version != personVersion(name, old)) {
+			return errStale
+		}
+		return err
+	}
 }
 
 func (s *settingsAPI) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +303,7 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		}), s.keepsAnOwnersPassword(r, func(v auth.View, uid int64) (bool, error) {
 			groups, err := v.Groups()
 			return uid != id || holdsEverything(groups, gids), err
-		}))
+		}), personUnchanged(id, gids, req.Version))
 	})
 	if err != nil {
 		settingsFail(w, err)

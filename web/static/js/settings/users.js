@@ -161,12 +161,12 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
     const email = h('input', { class: 'field', type: 'email', value: p.email, 'aria-label': 'Email', readonly: true });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), p.groups.map((g) => g.id));
     const { note, btn } = submitter('Save', async () => {
-      sayEnded(ctx, await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes) }));
+      sayEnded(ctx, await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes), version: p.version }));
       // Your own name and permissions show all over the app.
       if (p.id === ctx.me().user.id) await ctx.refreshMe();
       close();
       await draw();
-    });
+    }, { reload: () => { close(); draw(); } });
     const link = h('button', { type: 'button', class: 'btn small' }, 'Recovery link');
     link.addEventListener('click', () => busy(link, async () => {
       try {
@@ -236,7 +236,7 @@ function groupDialog(ctx, g, everything) {
       sayEnded(ctx, g ? await api.patch('/api/groups/' + g.id, { ...body, version: g.version }) : await api.post('/api/groups', body));
       close();
       await draw();
-    });
+    }, { reload: () => { close(); draw(); } });
     const del = g && h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => { close(); deleteGroup(ctx, g, everything); } }, 'Delete');
     return {
       body: [field('Name', name),

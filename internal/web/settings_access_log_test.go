@@ -21,8 +21,11 @@ func TestSecurityLogSaysWhichGroupsAPersonGainedAndLost(t *testing.T) {
 	}
 	readers, writers := group("Readers"), group("Writers")
 	path := "/api/users/" + itoa(e.f.Sam)
-	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"name":"Sam","group_ids":[%d]}`, readers))
-	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"name":"Sam","group_ids":[%d]}`, writers))
+	move := func(to int64) {
+		e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"version":%q,"name":"Sam","group_ids":[%d]}`, personVersionNow(t, e, e.f.Sam), to))
+	}
+	move(readers)
+	move(writers)
 	want := "Sam: added to Writers; removed from Readers"
 	if got := e.latest(t, 1)[0].Subject; got != want {
 		t.Errorf("subject %q, want %q", got, want)

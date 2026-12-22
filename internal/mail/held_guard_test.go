@@ -91,3 +91,54 @@ func TestForgedMailThatKeepsFailingIsHeldAsForged(t *testing.T) {
 		t.Fatalf("held = %+v, %v", held, err)
 	}
 }
+
+// whileFiling runs do once, while a message with a file that cannot be taken is being filed.
+func (e *env) whileFiling(do func()) {
+	at := e.svc.Now()
+	done := false
+	e.svc.Now = func() time.Time {
+		if !done {
+			done = true
+			do()
+		}
+		return at
+	}
+}
+
+func TestAMailBeingFiledCannotBeDropped(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g7@example.net", netAuth, zipAtt("a.zip"), pdfAtt("b.pdf", "b")))
+	var dropped error
+	e.whileFiling(func() { dropped = e.svc.DropHeld(ctx, held[0].ID, 1) })
+	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
+		t.Fatalf("accept = %d, %v", n, err)
+	}
+	if !errors.Is(dropped, ErrFiling) {
+		t.Errorf("drop while filing: %v", dropped)
+	}
+}
+
+func TestHeldMailSaysWhyByTheSenderCheckInForce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	requireCheck := func(on bool) {
+		cfg, err := e.svc.Settings.Mail(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.RequireAuthenticated = on
+		if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireCheck(false)
+	if held := e.holdAll(msg("robin@example.net", acceptAddr, "g8@example.net", "", pdfAtt("a.pdf", "a"))); held[0].Reason != reasonUnknown || !held[0].CanAllow {
+		t.Fatalf("with the check off: %+v", held[0])
+	}
+	requireCheck(true)
+	held, err := e.svc.ListHeld(ctx)
+	if err != nil || held[0].Reason != reasonAuth || held[0].CanAllow {
+		t.Errorf("with the check on: %+v, %v", held, err)
+	}
+}

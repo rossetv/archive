@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/png"
 	"path/filepath"
@@ -48,6 +49,30 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	}
 	if rec := e.json(e.Sam, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 403 {
 		t.Errorf("allow by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestAManagerWhoSeesSomeCollectionsGetsNoHeldListOrCount(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at)
+		VALUES ('bills@example.com', 'Statement', 1, printf('%064d', 1), 1, '[]', 9999999999)`)
+	// Alex may manage settings here, but sees only one collection until given them all.
+	held := func() (listed, counted int) {
+		var arrivals struct {
+			ActivityCount int `json:"activity_count"`
+		}
+		rec := e.call(e.Alex, "GET", "/api/arrivals", nil)
+		if err := json.Unmarshal(rec.Body.Bytes(), &arrivals); err != nil {
+			t.Fatal(err)
+		}
+		return len(decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held), arrivals.ActivityCount
+	}
+	if listed, counted := held(); listed != 0 || counted != 0 {
+		t.Errorf("some collections: listed %d, counted %d", listed, counted)
+	}
+	seesEverything(t, e.sweepFixture, e.Alex)
+	if listed, counted := held(); listed != 1 || counted != 1 {
+		t.Errorf("every collection: listed %d, counted %d", listed, counted)
 	}
 }
 

@@ -77,9 +77,10 @@ async function go() {
   let entry = history.state?.n;
   if (entry === undefined) {
     entry = shown + 1;
-    history.replaceState({ ...history.state, n: entry }, '');
+    history.replaceState({ ...history.state, n: entry, unseen: true }, '');
   }
   if (!allow(next)) return;
+  if (history.state?.unseen) history.replaceState({ ...history.state, unseen: false }, '');
   // Signed out, nothing can be saved, so there is nothing to ask.
   if (active?.mod.canLeave && ctx.me()) {
     const move = steps.deciding(entry - shown);

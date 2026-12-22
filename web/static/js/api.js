@@ -34,10 +34,17 @@ export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 // The id of whom this tab's pages belong to, kept past a reload with an ended session.
 export const PERSON = 'archive-person';
 
+// Set by signing out on purpose, until somebody is in again: a page gone Back to meanwhile is kept for nobody.
+// An address newly opened has no number from the router yet, or has one and has not been shown.
+const LEFT = 'archive-left';
+addEventListener('archive:signout', () => { session.drop('archive-return'); session.set(LEFT, '1'); });
+export const signedIn = () => session.drop(LEFT);
+
 // Goes to sign-in, remembering the page (and whose it was) to come back to.
 export function toSignIn(user = Number(session.get(PERSON)) || undefined) {
   if (ENTRY.test(location.hash)) return;
-  session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
+  const opened = history.state?.n === undefined || history.state.unseen;
+  if (!session.get(LEFT) || opened) session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
   location.hash = '#/login';
 }
 
@@ -102,6 +109,8 @@ export const updatedTo = () => (serving === BUILD ? '' : serving);
 // Changes on their way, which a reload would cut off.
 let changing = 0;
 export const saving = () => changing > 0;
+// A save not answered in this time is given up on, so that it cannot hold its page for ever.
+export const SAVE_LIMIT = 60_000;
 
 // A refusal not in Archive's words is from a proxy or a gateway on the way to it.
 function inFront(status) {
@@ -146,7 +155,7 @@ async function request(method, path, body, opts, again) {
     res = await fetch(path, init);
   } catch {
     if (method === 'GET') losses++;
-    throw new ApiError(0, UNREACHABLE);
+    throw Object.assign(new ApiError(0, UNREACHABLE), { timedOut: Boolean(init.signal?.aborted) });
   } finally {
     changing -= change;
   }
@@ -180,7 +189,7 @@ export const api = {
   get: (path, opts) => request('GET', path, undefined, opts),
   post: (path, body, opts) => request('POST', path, body ?? {}, opts),
   patch: (path, body, opts) => request('PATCH', path, body ?? {}, opts),
-  put: (path, body, opts) => request('PUT', path, body ?? {}, opts),
+  put: (path, body, opts) => request('PUT', path, body ?? {}, { timeout: SAVE_LIMIT, ...opts }),
   del: (path, body, opts) => request('DELETE', path, body, opts),
 
   // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1, and aborting signal rejects

@@ -258,6 +258,8 @@ addEventListener('archive:signout', destroy);
 // The visit to the page with a save bar up. Its save and the question about leaving it are its own, so that
 // a save that lands late says and answers nothing on another page.
 let unsaved = null;
+// The addresses with a save on its way.
+const onTheWay = new Set();
 const warn = (e) => { if (unsaved?.dirty()) e.preventDefault(); };
 // Asked before a session that has ended is left.
 addEventListener('archive:unsaved', warn);
@@ -267,18 +269,27 @@ export function canLeave() {
   const visit = unsaved;
   if (!visit?.dirty()) return true;
   const desc = visit.sending ? 'Your changes are still being saved. If that fails, they are lost.' : 'What you changed on this page is not saved.';
-  visit.question = new Promise((resolve) => {
-    let leave = false;
-    dialog(visit.ctx, { title: 'Leave without saving?', desc, onClose: () => { visit.question = visit.leave = null; resolve(leave); } }, (close) => {
-      visit.leave = () => { leave = true; close(); };
+  const question = askLeave(visit.ctx, desc, () => { visit.question = visit.leave = null; });
+  visit.leave = question.leave;
+  visit.question = question.answer;
+  return visit.question;
+}
+
+// Asks before what is not saved is left behind. answer resolves to whether to go; leave() answers yes.
+export function askLeave(ctx, desc, onClose) {
+  let go = false;
+  let leave;
+  const answer = new Promise((resolve) => {
+    dialog(ctx, { title: 'Leave without saving?', desc, onClose: () => { onClose?.(); resolve(go); } }, (close) => {
+      leave = () => { go = true; close(); };
       return {
         body: [],
         foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
-          h('button', { type: 'button', class: 'btn danger', onclick: visit.leave }, 'Leave')],
+          h('button', { type: 'button', class: 'btn danger', onclick: leave }, 'Leave')],
       };
     });
   });
-  return visit.question;
+  return { answer, leave };
 }
 
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the
@@ -318,6 +329,12 @@ export function savebar(ctx, onSave, onDiscard, state) {
     watch('removeEventListener');
   };
   cleanup.push(() => { gone = true; remove(); });
+  // Come back to while its save runs, the page may show what was there before: it takes nothing until the save ends.
+  if (onTheWay.has(location.hash)) {
+    const stale = document.querySelector('.spage');
+    stale.inert = true;
+    stale.before(h('p', { class: 'hint', role: 'status' }, 'Your earlier changes are still being saved.'));
+  }
   return {
     mark() {
       changed = placeOf(document.activeElement) || changed;
@@ -357,6 +374,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
         const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
         const page = document.querySelector('.spage');
         const at = location.hash;
+        const title = page.querySelector('h1').textContent;
+        onTheWay.add(at);
         // What is changed or discarded now would not be in what is sent, and the save lands all the same.
         page.inert = discard.disabled = true;
         let slow;
@@ -387,30 +406,41 @@ export function savebar(ctx, onSave, onDiscard, state) {
           remove();
           // A question still open is moot, and its answer draws the next page.
           if (visit.leave) visit.leave();
-          // Left and come back to while it ran, the page was read before the save landed.
-          else if (!left || location.hash === at) {
+          else if (!left) {
             reload(ctx);
-            if (!left) hold(back);
+            hold(back);
           }
-          ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
+          // Told on another page, or as this one is left, it has to say which page it is of.
+          ctx.toast(`Saved${left || visit.leave ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
         } catch (e) {
           sending(false);
           tried = true;
           // An open question stays in front: the refusal is told once it is answered.
           const leaving = await visit.question;
-          // A refusal as out of date is nothing to say on a page that has since been left.
-          if (gone || leaving) {
-            if (!e.stale) ctx.toast(sentence(e.message), { kind: 'bad' });
+          const tellAway = (text) => ctx.toast(text, { kind: 'bad', sticky: true, dismiss: () => {} });
+          // A save made of two may have stored the first: saved names that, rest what did not follow.
+          const not = (why) => (e.saved ? `${e.saved}, ${e.rest} were not: ${why}` : sentence(why));
+          if (e.timedOut || e.name === 'TimeoutError') {
+            tellAway(`No answer: ${title}. ${e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : 'It may or may not have been saved.'}`);
+            // What the server holds now is not known here: the page is read again.
+            remove();
+            if (!gone && !leaving) reload(ctx);
+          } else if (gone || leaving) {
+            const why = e.stale ? (e.saved ? 'someone else changed them while you were here, so yours were dropped.' : 'someone else changed it while you were here, so yours was dropped.') : e.message;
+            tellAway(`${e.saved ? 'Partly saved' : 'Not saved'}: ${title}. ${not(why)}`);
           } else if (e.stale) {
             stale = true;
             refused(true);
           } else {
             problem = e;
-            tell(sentence(e.message));
+            tell(not(e.message));
           }
         } finally {
           sending(false);
           page.inert = discard.disabled = false;
+          onTheWay.delete(at);
+          // Left and come back to while it ran: read again, whatever became of the save.
+          if (gone && location.hash === at) reload(ctx);
           // The page was out of reach while it ran, which took the keyboard's place with it.
           // The field to put right: the one the refusal names, else the one last typed in.
           const field = problem && (problem.field || (changed?.el.isConnected && changed.el.matches('input, textarea') && changed.el));

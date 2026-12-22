@@ -6,7 +6,7 @@
 //   gives the next ones; total counts every match. Whoever fetches more calls setList again with all ids.
 // getList(): the same object, or null when there is none for whoever is signed in.
 // clearList(): forgets it.
-import { session, PERSON } from '../api.js';
+import { session, signedIn, PERSON } from '../api.js';
 import { me } from '../shell.js';
 
 const LIST = 'archive-list';
@@ -33,14 +33,29 @@ export const clearList = () => session.drop(LIST);
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 
+// The last answer the Library showed, for coming back without a wait. In memory only, for one person with the
+// access they had then. A recovery session has no list.
+let answer = null;
+const holder = () => (me() && !me().recovery ? JSON.stringify([me().user.id, me().perms, me().all_collections, me().collections?.map((c) => c.id)]) : null);
+
+export const setAnswer = (query, value) => { answer = value && holder() ? { holder: holder(), query, value } : null; };
+export function getAnswer(query) {
+  if (answer && answer.holder !== holder()) answer = null;
+  return answer?.query === query ? answer.value : null;
+}
+
 export function forget() {
+  answer = null;
   clearList();
   session.drop(PLACE);
   session.drop(PERSON);
+  // What one recovery finished says nothing of the next.
+  session.drop('archive-secured');
 }
 
 // Notes whose this tab is now, and says whether it was someone else's, whose search is then forgotten.
 export function nowFor(person) {
+  signedIn();
   const before = session.get(PERSON);
   const other = before !== '' && Number(before) !== person;
   if (other) forget();

@@ -291,7 +291,7 @@ export function mount(app) {
   const scrolled = () => document.documentElement.classList.toggle('scrolled', scrollY > 6);
   addEventListener('scroll', scrolled, { passive: true });
   scrolled();
-  listenForUploads(() => state.route.name);
+  listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };
 }

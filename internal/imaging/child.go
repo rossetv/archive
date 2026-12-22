@@ -11,6 +11,7 @@ import (
 	"os/exec"
 
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/sandbox"
 )
 
 // Photos are decoded by a copy of this program, one for each, which is ended
@@ -85,6 +86,7 @@ func init() {
 
 // work is the child's side: it does one job on the photo it is handed as file 3.
 func work(spec string) {
+	sandbox.Enter()
 	// The parent holds this open for as long as it lives.
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)

@@ -1,7 +1,7 @@
 // What can be done to the open document.
-import { sendStepup, confirmStepUp } from '../stepup.js';
+import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
-import { restoring, RESTORING } from '../trash.js';
+import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
 import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
@@ -20,7 +20,10 @@ export async function moveToTrash() {
   const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   try {
     await api.post(url('/trash'));
-  } catch (e) { return problem(e); }
+  } catch (e) {
+    problem(e);
+    return reloadRefused(mine, e);
+  }
   if (st === mine) {
     // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
     mine.drafts = {};
@@ -52,26 +55,48 @@ export async function restore() {
     mine.ctx.toast('Restored', { kind: 'ok' });
     mine.ctx.refreshMe();
     if (st === mine) await load();
-  } catch (e) { mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' }); }
+  } catch (e) {
+    mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+    return reloadRefused(mine, e);
+  }
+}
+
+// Refused rather than lost on the way: the document may no longer be as the page shows it.
+function reloadRefused(mine, e) {
+  if (st === mine && e.status >= 400 && e.status < 500) return load();
 }
 
 export async function deleteForever() {
-  const { ctx } = st;
-  const d = st.doc;
+  const mine = st;
+  const { ctx } = mine;
+  const d = mine.doc;
   const path = url();
+  if (deletePending()) return ctx.toast(DELETING);
+  let failed = false;
+  let lost = false;
+  let already = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
     what: `“${d.title || d.file}” and its history will be gone.`,
-    run: (token) => {
+    run: async (token) => {
       if (restoring(d.id)) throw new Error(RESTORING);
-      return sendStepup('DELETE', path, token);
+      try {
+        await sendDelete(token, (opts) => ctx.api.del(path, undefined, opts));
+      } catch (e) {
+        already = lost && e.status === 404 && await isGone(ctx.api, d.id);
+        if (already) return;
+        lost ||= e.lost;
+        failed = true;
+        throw e;
+      }
     },
   });
   if (done) {
-    ctx.navigate('#/trash');
-    ctx.toast('Deleted for good', { kind: 'ok' });
-  }
+    // The person may have gone elsewhere while it ran.
+    if (st === mine) ctx.navigate('#/trash');
+    ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+  } else if (failed && st === mine) await load();
 }
 
 export async function noDate() {

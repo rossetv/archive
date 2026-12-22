@@ -100,6 +100,11 @@ func column(ctx context.Context, q querier, query string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// reordered says whether the entries both lists hold come in another order.
+func reordered[T comparable](old, next []T) bool {
+	return !slices.Equal(without(old, without(old, next)), without(next, without(next, old)))
+}
+
 // filingChanges adds to a log entry how the filing rules differ from the stored
 // ones once builtin and own are saved. It runs before they are replaced.
 func filingChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, builtin []api.BuiltinToggle, own []string) error {
@@ -132,6 +137,7 @@ func filingChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, built
 		}
 	}
 	detail["filing_added"], detail["filing_removed"] = words(without(own, old)), words(without(old, own))
+	detail["rules_reordered"] = reordered(old, own)
 	detail["switched_on"], detail["switched_off"] = words(on), words(switchedOff)
 	return nil
 }
@@ -189,6 +195,7 @@ func collectionRuleChanges(ctx context.Context, tx *sql.Tx, detail map[string]an
 		return err
 	}
 	detail["rules_added"], detail["rules_removed"] = added, removed
+	detail["rules_reordered"] = reordered(old, next)
 	return nil
 }
 
@@ -274,13 +281,16 @@ func logChanges(e seclog.Entry, p authz.Principal) string {
 	rules("removed", "rules_removed")
 	say("added rule", logList[string](e, "filing_added"))
 	say("removed rule", logList[string](e, "filing_removed"))
+	if moved, _ := e.Detail["rules_reordered"].(bool); moved {
+		parts = append(parts, "changed the order of the rules")
+	}
 	say("switched on", logList[string](e, "switched_on"))
 	say("switched off", logList[string](e, "switched_off"))
 	say("default is now", names("default_collection"))
 	say("added", logList[string](e, "addresses_added"))
 	say("removed", logList[string](e, "addresses_removed"))
 	if h, _ := e.Detail["header"].(string); h != "" {
-		say("client address header", []string{h})
+		say("client address header", []string{headerName(h)})
 	}
 	return strings.Join(parts, "; ")
 }

@@ -78,3 +78,6 @@
 .lib .cards .entry { contain-intrinsic-size: auto var(--size-thumb) auto var(--tile-height, 360px); }
 .lib .entry[data-end] { content-visibility: visible; }
 .lib .entry:has(.match) { contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio) + var(--space-20)); }
+
+/* A link on a line of its own on the first-run cards is pressed with a finger. */
+@media (pointer: coarse) { .welcome a.cl { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--size-touch); } }

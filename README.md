@@ -32,7 +32,7 @@ Lost your passkey or password? Ask an admin for a recovery link. If you are the 
 docker exec archive /archive recover --base https://archive.example.com
 ```
 
-It prints a one-time admin link, valid for one hour. Open it and fix your sign-in. If a screen quotes the command as `archive recover …`, this is what to type. [More](docs/running.md#first-run-and-recovery).
+It prints a one-time admin link, valid for one hour. Open it and fix your sign-in. [More](docs/running.md#first-run-and-recovery).
 
 ## Update
 

@@ -37,6 +37,7 @@ export async function collections(c, ctx) {
   let colsDirty = false;
   let rulesDirty = false;
   const bar = savebar(ctx, async () => {
+    let part;
     if (colsDirty) {
       const blank = rows.findIndex((r) => !r.name.trim());
       if (blank >= 0) throw Object.assign(new Error('Every collection needs a name.'), { field: nameFields()[blank] });
@@ -50,11 +51,14 @@ export async function collections(c, ctx) {
         r.id = id;
       }
       colsDirty = false;
+      part = { saved: 'The collections were saved', rest: 'the rules' };
     }
     if (rulesDirty) {
-      await api.put('/api/collection-rules', { version: read.rules, rules: rules.filter((r) => !r.removed).map((r) => ({
-        kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
-      })) });
+      try {
+        await api.put('/api/collection-rules', { version: read.rules, rules: rules.filter((r) => !r.removed).map((r) => ({
+          kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
+        })) });
+      } catch (e) { throw Object.assign(e, part); }
     }
   }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
   const nameFields = () => c.querySelectorAll('input[aria-label="Collection name"]');

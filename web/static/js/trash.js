@@ -1,14 +1,41 @@
 // Documents moved to the Trash: find and restore them, delete one for good, or empty the lot (both deletes need a passkey).
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, fmtDate, thumb } from './common.js';
-import { confirmStepUp, sendStepup } from './stepup.js';
+import { addStylesheet, fmtDate, fold, thumb } from './common.js';
+import { confirmStepUp } from './stepup.js';
+import { navigate } from './router.js';
 
 let st = null;
 // Restores on their way. They outlive the screen, so that coming back cannot delete what is being restored.
 const busy = new Set();
 export const RESTORING = 'Restoring…, one moment';
 export const restoring = (id) => busy.has(id);
+// A delete on its way, which outlives its dialog and the screen.
+let deleting = false;
+export const DELETING = 'Deleting…, one moment';
+export const deletePending = () => deleting;
+// One not answered in this time is given up on, so that it cannot hold up every other.
+const DELETE_TIMEOUT = 60_000;
+const UNSURE = 'No answer came back, so it may or may not have been deleted.';
+export const ALREADY = 'Already deleted: the first try went through.';
+// What a gateway answers when it lost Archive's own answer, or gave up waiting for it.
+const GATEWAY = [502, 503, 504];
+// Asked after a lost answer and a "not found": a document restored meanwhile is refused like that too.
+export const isGone = (api, id) => api.get(`/api/documents/${id}`).then(() => false, (e) => e.status === 404);
+
+// Sends one delete, once. send(opts) hands opts to its request.
+export async function sendDelete(token, send) {
+  deleting = true;
+  try {
+    return await send({ headers: { 'X-Archive-Stepup': token }, timeout: DELETE_TIMEOUT });
+  } catch (e) {
+    // The answer was lost on the way, and the server may have done it all the same.
+    if (!e.status || GATEWAY.includes(e.status)) throw Object.assign(new Error(UNSURE), { lost: true });
+    throw e;
+  } finally {
+    deleting = false;
+  }
+}
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
@@ -102,7 +129,8 @@ async function restore(rows) {
   } else if (left) {
     mine.ctx.toast(done.length ? `Restored ${plural(done.length)}. ${left}.` : `${left}.`, { kind: done.length ? 'ok' : '' });
   } else {
-    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
+    const open = todo.length === 1 && mine.ctx.can('view') && { label: 'Open', fn: () => navigate(`#/doc/${todo[0].id}`) };
+    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok', ...(open && { action: open }) });
   }
   if (!st) return;
   // The rows may have been drawn again meanwhile, marked as busy.
@@ -122,28 +150,44 @@ async function restore(rows) {
 async function deleteForever(row) {
   const mine = st;
   const ctx = mine.ctx;
+  if (deleting) return ctx.toast(DELETING);
   if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
+  let lost = false;
+  let already = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
     what: `“${row.title}” and its history will be gone.`,
-    run: (token) => {
+    run: async (token) => {
       if (busy.has(row.id)) throw new Error(RESTORING);
-      return sendStepup('DELETE', `/api/documents/${row.id}`, token);
+      try {
+        await sendDelete(token, (opts) => ctx.api.del(`/api/documents/${row.id}`, undefined, opts));
+      } catch (e) {
+        already = lost && e.status === 404 && await isGone(ctx.api, row.id);
+        if (already) return;
+        lost ||= e.lost;
+        // The list may no longer be as it shows.
+        if (st) load();
+        throw e;
+      }
     },
   });
   mine.asking = false;
-  if (done && st === mine) {
-    ctx.toast('Deleted for good', { kind: 'ok' });
-    await leave([row.id]);
-  }
+  if (!done) return;
+  ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+  if (st === mine) await leave([row.id]);
+  // Another visit to the Trash may still list it.
+  else if (st) await load();
 }
 
+// The line under the heading: what will be deleted by itself and what is kept until the person says.
 export function trashSummary(n, waiting) {
-  if (!n) return 'Empty';
-  return [`${n} ${n === 1 ? 'document' : 'documents'}`, n > waiting && `${n - waiting} deleted automatically after 30 days`,
-    waiting > 0 && `${waiting} waiting for you`].filter(Boolean).join(' · ');
+  const moved = n - waiting;
+  const stay = waiting === 1 ? 'stays' : 'stay';
+  if (!waiting) return `${plural(n)} ${n === 1 ? 'is' : 'are'} deleted for good 30 days after ${n === 1 ? 'it was' : 'they were'} moved here.`;
+  if (!moved) return `${plural(n)} ${n === 1 ? 'was' : 'were'} moved by Claude and ${stay} until you decide.`;
+  return `${plural(n)}. ${moved} ${moved === 1 ? 'is' : 'are'} deleted for good 30 days after moving here; ${waiting} moved by Claude ${stay} until you decide.`;
 }
 
 // shown is how many rows the list holds; past that the two kinds cannot be counted.
@@ -155,43 +199,52 @@ export function emptyWords(total, shown, waiting) {
 }
 
 const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';
+const NOTHING_MORE = 'The Trash has changed, so nothing more was deleted.';
 
 // since says why the question is being asked a second time.
 async function emptyTrash(since) {
   const mine = st;
   const ctx = mine.ctx;
+  if (deleting) return ctx.toast(DELETING);
   if (mine.asking || busy.size) return;
   mine.asking = true;
   const { total: n, seen } = mine;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
   let deleted = n;
   let changed = false;
-  let closed = false;
+  let dismissed = false;
+  let lost = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
     what: [since, emptyWords(n, mine.rows.length, waiting)].filter(Boolean).join(' '),
-    run: async (token) => {
+    run: async (token, shut) => {
       if (busy.size) throw new Error(RESTORING);
       try {
-        deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
+        deleted = (await sendDelete(token, (opts) => ctx.api.post('/api/trash/empty', { seen }, opts))).count;
       } catch (e) {
-        if (!e.stale) throw e;
+        if (!e.stale) {
+          lost ||= e.lost;
+          if (st) load();
+          throw e;
+        }
         changed = true;
-        // Nobody is left to ask again once the dialog has been closed.
-        if (closed) ctx.toast(NOTHING_DELETED, { kind: 'bad' });
+        // Nobody who has closed the dialog is asked again.
+        dismissed = shut();
       }
     },
   });
-  closed = true;
   mine.asking = false;
   if (done && changed) {
-    if (st === mine && await load() && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
-    else ctx.toast(NOTHING_DELETED, { kind: 'bad' });
-  } else if (done && st === mine) {
-    ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
+    const listed = st && await load();
+    // A try whose answer was lost may have deleted what was there then.
+    const told = lost ? NOTHING_MORE : NOTHING_DELETED;
+    if (listed && !dismissed && st === mine && mine.total && !busy.size) await emptyTrash(told);
+    else ctx.toast(told, { kind: 'bad' });
+  } else if (done) {
+    ctx.toast(lost && !deleted ? ALREADY : `${plural(deleted)} deleted for good`, { kind: 'ok' });
     ctx.refreshMe();
-    await load();
+    if (st) await load();
   }
 }
 
@@ -237,8 +290,6 @@ async function leave(ids) {
   await load();
 }
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
 function shown() {
   const words = fold(st.query).split(/\s+/).filter(Boolean);
   return st.rows.filter((r) => {
@@ -253,7 +304,7 @@ function update() {
   const { ui, rows, total, picked } = st;
   if (ui.empty) ui.empty.disabled = busy.size > 0;
   const waiting = rows.filter((r) => r.days_left == null).length;
-  ui.sub.textContent = trashSummary(rows.length, waiting) + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
+  ui.sub.textContent = trashSummary(rows.length, waiting) + (total > rows.length ? ` Showing ${rows.length} of ${total}.` : '');
   const visible = shown();
   const wanted = visible.map((r) => st.els.get(r.id));
   [...ui.list.children].forEach((el) => { if (!wanted.includes(el)) el.remove(); });
@@ -326,8 +377,6 @@ function draw() {
     h('div', { class: 'page-head' },
       h('div', null, head, ui.sub),
       ui.empty),
-    h('div', { class: 'callout neutral trash-note' }, icon('info'), h('div', null,
-      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash.', ctx.can('empty_trash') && ' Emptying asks for your passkey.')),
     filter,
     h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));
@@ -346,5 +395,5 @@ function row(r) {
       h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
-      st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete forever…')));
+      st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete for good…')));
 }

@@ -43,6 +43,7 @@
 .panel-head h2 { font-size: var(--font-size-title-2); line-height: var(--line-height-title); letter-spacing: var(--letter-spacing-title-2); text-wrap: balance; }
 .panel-head .icon-btn { margin: -6px -10px 0 0; }
 .panel .desc { margin-top: var(--space-6); color: var(--colour-text-secondary); }
+.step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
 .panel-body { display: flex; flex-direction: column; gap: var(--space-14); margin-top: var(--space-20); }
 .panel-foot { position: sticky; bottom: calc(var(--pad) * -1); display: flex; justify-content: flex-end; gap: var(--space-8); margin: var(--space-24) calc(var(--pad) * -1) calc(var(--pad) * -1); padding: var(--space-16) var(--pad) var(--pad); background: linear-gradient(transparent, var(--glass-tint-solid) 30%); }
 @media (width < 700px) {

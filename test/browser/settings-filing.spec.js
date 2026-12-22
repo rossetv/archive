@@ -216,18 +216,20 @@ test('a delete says how many of the documents are in Trash', async ({ page }) =>
 });
 
 test('finding a value does not need its accents', async ({ page }) => {
-  const values = ['Müller', 'Crèche', 'Søren', 'Acme'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  const values = ['Müller', 'Crèche', 'Søren', 'Robin’s Bakery', 'Acme'].map((name, i) => ({ id: i + 1, name, count: 1 }));
   await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 4, name: 'Acme', documents: 1, samples: [] } }));
   await open(page, 'taxonomy', 'Tags, types and senders');
   const find = page.getByRole('searchbox', { name: 'Find', exact: true });
   await find.fill('creche');
   await expect(page.getByRole('cell', { name: 'Crèche', exact: true })).toBeVisible();
+  await find.fill("robin's");
+  await expect(page.getByRole('cell', { name: 'Robin’s Bakery', exact: true })).toBeVisible();
   await find.fill('');
   await page.getByRole('button', { name: 'Actions for Acme' }).click();
   await page.getByRole('menuitem', { name: 'Merge into…' }).click();
   const picker = page.getByRole('dialog').getByRole('radiogroup');
-  for (const [typed, found] of [['muller', 'Müller'], ['soren', 'Søren']]) {
+  for (const [typed, found] of [['muller', 'Müller'], ['soren', 'Søren'], ["robin's", 'Robin’s']]) {
     await page.getByRole('searchbox', { name: 'Find the one to keep' }).fill(typed);
     await expect(picker.getByRole('radio')).toHaveCount(1);
     await expect(picker.getByRole('radio', { name: new RegExp(found) })).toBeVisible();
@@ -385,4 +387,28 @@ test('someone who cannot manage people is told why a rule by uploader is not off
   await open(page, 'collections', 'Collections');
   await page.getByRole('button', { name: 'Add rule' }).click();
   await expect(page.getByRole('option', { name: 'Added by (needs someone who manages people)' })).toBeDisabled();
+});
+
+test('rules refused after the page was left say that the collections were saved', async ({ page, expectError }) => {
+  expectError(500, '/api/collection-rules');
+  // Answered here, so that the other tests find the collections as they were.
+  await page.route('**/api/collections', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ json: { version: 99, collections: route.request().postDataJSON().collections } }) : route.fallback()));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/collection-rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await held;
+    return route.fulfill({ status: 500, json: { error: 'no room left' } });
+  });
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('textbox', { name: 'Collection name' }).first().fill('Renamed');
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/collection-rules'));
+  await addSenderRule(page, '@example.org');
+  await sent;
+  await page.evaluate(() => { location.hash = '#/settings/email'; });
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Email inbox' })).toBeVisible();
+  release();
+  await expect(page.locator('.toasts .msg')).toHaveText('Partly saved: Collections. The collections were saved, the rules were not: No room left');
 });

@@ -9,17 +9,12 @@ async function passkeyGrant(action) {
   return (await api.post('/api/stepup/finish', { ceremony: begin.ceremony, credential })).token;
 }
 
-// The delete calls carry the step-up token in X-Archive-Stepup.
-export const sendStepup = (method, path, token) => {
-  const opts = { headers: { 'X-Archive-Stepup': token } };
-  return method === 'DELETE' ? api.del(path, undefined, opts) : api.post(path, undefined, opts);
-};
-
-// Asks for a passkey, then runs run(token). Resolves true once run has finished, false if the person gave up.
+// Asks for a passkey, then runs run(token, dismissed), where dismissed() says whether the sheet has been closed.
+// Resolves true once run has finished, false if it failed or the person gave up first.
 export function confirmStepUp(ctx, { action, title, what, run }) {
   return new Promise((resolve) => {
-    let ok = false;
     let shut = false;
+    let running = false;
     let sheet;
     const desc = h('p', { class: 'desc' }, 'This can’t be undone, and Claude can’t do it for you. Archive asks for your passkey to be sure it’s you.');
     const body = h('div', { class: 'panel-body' });
@@ -57,12 +52,17 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       if (shut) return;
       waiting(true, 'Confirmed', 'Deleting…');
       clear(foot);
+      // From here the answer is run's own, whether or not the sheet stays open.
+      running = true;
       try {
-        await run(token);
+        await run(token, () => shut);
       } catch (e) {
-        return ask(e.message);
+        running = false;
+        if (!shut) return ask(e.message);
+        ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+        return resolve(false);
       }
-      ok = true;
+      resolve(true);
       sheet.close();
     }
     const content = document.createDocumentFragment();
@@ -70,7 +70,7 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       h('div', { class: 'panel-head' }, h('h2', null, title),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => sheet.close() }, icon('close'))),
       desc, body, foot);
-    sheet = ctx.sheet(content, { label: title, onClose: () => { shut = true; resolve(ok); } });
+    sheet = ctx.sheet(content, { label: title, onClose: () => { shut = true; if (!running) resolve(false); } });
     ask();
   });
 }

@@ -361,7 +361,7 @@ body > .wait > .spinner { background-color: var(--glass-tint-solid); box-shadow:
 .entry .meta > span:not(:first-child, .coll), .entry .meta > .sep { flex-shrink: 0; }
 .entry .match { margin-top: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); }
 .entry .match b { font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); font-size: var(--font-size-caption); margin-right: var(--space-4); }
-mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }
+mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }
 .entry .ttl mark { background-color: var(--colour-accent-wash-strong); }
 .entry .side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-4); }
 .entry .date { min-width: var(--space-64); font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -474,6 +474,8 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .tags-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .callout { display: flex; gap: var(--space-10); padding: var(--space-14) var(--space-16); border-radius: var(--radius-card); background-color: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .callout > .i { color: var(--colour-accent); margin-top: 1px; }
+/* It can name a document, and a name may have nowhere to break. */
+.callout > div { min-width: 0; overflow-wrap: anywhere; }
 .callout.bad { background-color: var(--colour-bad-wash); }
 .callout.bad > .i { color: var(--colour-bad); }
 .callout.neutral { background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }
@@ -546,8 +548,13 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .sect > .section-h { margin-bottom: var(--space-10); }
 .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-8); padding: var(--space-32) var(--space-20); border-radius: var(--radius-card); border: 1.5px dashed var(--colour-line-strong); text-align: center; color: var(--colour-text-secondary); transition: background-color var(--duration-quick) var(--easing-out), border-color var(--duration-quick) var(--easing-out); }
 .dropzone.over { border-color: var(--colour-accent); background: var(--colour-accent-wash); color: var(--colour-text-primary); }
+/* On a low screen the words above keep no space of their own under them. */
+@media (height < 500px) { .dropzone { margin-top: var(--space-16); } }
 .drop-veil { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: color-mix(in srgb, var(--colour-bg) 70%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); pointer-events: none; animation: fade-in var(--duration-quick) var(--easing-out) both; }
-.drop-veil .card { padding: var(--space-40) var(--space-56); text-align: center; border: 1.5px dashed var(--colour-accent); }
+.drop-veil .card { display: grid; justify-items: center; gap: var(--space-4); padding: var(--space-40) var(--space-56); text-align: center; border: 1.5px dashed var(--colour-accent); }
+.drop-veil h2 { margin-top: var(--space-8); }
+.drop-veil.leaving { animation: fade-out var(--duration-exit) var(--easing-in) forwards; }
+@media (prefers-reduced-motion: reduce) { .drop-veil.leaving { display: none; } }
 
 /* ---------- Empty / error states ---------- */
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); max-width: var(--width-empty); padding: var(--space-56) 0; }
@@ -609,6 +616,8 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 @media (width < 700px) { .srow { row-gap: var(--space-4); } .srow .control:not(:has(button, input, select, textarea, .seg)) { min-height: 0; } }
 /* Without a hint there is no third row to keep apart. */
 .srow:not(:has(> .hint)) { row-gap: 0; }
+/* Stacked, the label is above its control and needs the gap that the missing hint took with it. */
+@media (width < 700px) { .srow:not(.inline, :has(> .hint)) { grid-template: 'head' 'control' / minmax(0, 1fr); row-gap: var(--space-4); } }
 .how summary { min-height: var(--size-touch); padding: var(--space-12) var(--space-16); color: var(--colour-accent); cursor: pointer; }
 .how summary + .rule { border-top: 1px solid var(--colour-line); }
 .status { display: flex; align-items: flex-start; gap: var(--space-10); min-width: 0; color: var(--colour-text-secondary); line-height: var(--line-height-snug); }
@@ -714,9 +723,12 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
   .title-1 { font-size: var(--font-size-title-1-phone); }
   .on-doc .nav { opacity: 0; visibility: hidden; transform: translateY(10px); }
   /* While choosing, the bars take the navigation's place. */
-  .app .nav { transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
+  @media (prefers-reduced-motion: no-preference) {
+    .app .nav { transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
+    .app #barhost .bar.in-list:not(.selection) { transition: translate var(--duration-standard) var(--easing-spring), box-shadow var(--duration-standard) var(--easing-out); }
+  }
   .app.choosing .nav { opacity: 0; visibility: hidden; transform: translateY(var(--motion-rise)); }
-  .app.choosing #barhost .bar.in-list:not(.selection) { bottom: calc(var(--safe-bottom) + var(--space-10)); }
+  .app.choosing #barhost .bar.in-list:not(.selection) { translate: -50% calc(var(--size-touch) + var(--space-16) + var(--space-10)); }
   /* The fade ends behind the search bar, so that nothing shows between it and the navigation. */
   body:has(#barhost .bar.in-list) .fade-bottom { height: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-16) + var(--space-10) + var(--size-bar-phone)); background: linear-gradient(transparent, var(--colour-bg) calc(var(--size-bar-phone) / 2)); }
   body:has(#barhost .bar.in-list) .app.choosing .fade-bottom { height: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-8) + var(--size-bar-phone) / 2); }

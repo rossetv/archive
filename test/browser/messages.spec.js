@@ -452,6 +452,36 @@ test('a document moved to Trash while watched is no longer called still being re
   await comesTo(page, '2 not confirmed yet');
 });
 
+test('the message saying files were added becomes the one saying they were filed', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let id = 400;
+  await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
+  await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
+    json: { documents: [401, 402].map((d) => ({ id: d, status: 'ready' })) },
+  }));
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(message(page)).toHaveText('2 files added');
+  const box = await page.locator('.toast:not(.leaving)').elementHandle();
+  await page.clock.runFor(2000);
+  await expect(message(page)).toHaveText('2 documents filed');
+  expect(await box.evaluate((el) => el.textContent)).toContain('2 documents filed');
+  // One with a button stays longer than the plain one it took over.
+  await page.clock.runFor(5000);
+  await expect(page.getByRole('button', { name: 'Show', exact: true })).toBeVisible();
+});
+
+test('the results say how many were left out once, and which were never sent', async ({ page, expectError }) => {
+  await library(page);
+  await uploads(page, (route) => route.fulfill({ status: 500, json: { error: 'disk full' } }));
+  expectError(500, '/api/documents');
+  await pick(page, ['a.pdf', 'b.pdf']);
+  const sheet = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(sheet.getByRole('heading')).toHaveText('2 files weren’t added');
+  await expect(sheet.locator('.upload-report .fn')).toHaveText(['Disk full', 'Not sent yet']);
+  await expect(sheet).not.toContainText('not added');
+});
+
 test('undoing a move to Trash says which document, in the message that offered it', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);

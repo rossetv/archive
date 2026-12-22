@@ -654,6 +654,7 @@ async function invite(root, token, ctx) {
 // A passkey link from the settings screen lets a person add a passkey without a step-up check;
 // when nobody is signed in it first starts a short recovery session.
 async function passkeyLink(root, link, ctx) {
+  session.drop('archive-secured');
   let info = null;
   try {
     info = await api.get('/api/passkey-link/' + encodeURIComponent(link));

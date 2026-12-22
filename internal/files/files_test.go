@@ -264,6 +264,31 @@ func TestCachePrunesOldestOverBudget(t *testing.T) {
 	}
 }
 
+// Versions that could draw a page blank kept it as <page>.jpg.
+func TestAPageKeptUnderItsOldNameIsNotServedAndIsPruned(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	s.CacheBudget = 25
+	doc := sumOf([]byte("doc"))
+	old := filepath.Join(s.root, "cache", doc, "1.jpg")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(old), 0o750), os.WriteFile(old, []byte("blank page"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	age(t, old, time.Hour)
+	if f, err := s.OpenCachedPage(doc, 1, ""); err == nil {
+		f.Close()
+		t.Error("the old page is still served")
+	}
+	for n := range 2 {
+		if err := s.CachePage(doc, n+1, "", bytes.Repeat([]byte("x"), 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old page is still on disk: %v", err)
+	}
+}
+
 func TestPutOfExistingOldBlobSurvivesSweep(t *testing.T) {
 	t.Parallel()
 	s := New(t.TempDir())

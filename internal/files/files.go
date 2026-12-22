@@ -217,14 +217,14 @@ func (s *Store) cachePath(docSHA string, page int, variant string) (string, erro
 	if page < 0 {
 		return "", fmt.Errorf("%w: page", ErrInvalid)
 	}
-	name := fmt.Sprintf("%d.jpg", page)
-	if variant != "" {
-		if !variantRe.MatchString(variant) {
-			return "", fmt.Errorf("%w: variant", ErrInvalid)
-		}
-		name = fmt.Sprintf("%d-%s.jpg", page, variant)
+	if variant == "" {
+		// Not <page>.jpg: a cache may still hold pages drawn blank under that name.
+		variant = "plain"
 	}
-	return filepath.Join(s.root, "cache", docSHA, name), nil
+	if !variantRe.MatchString(variant) {
+		return "", fmt.Errorf("%w: variant", ErrInvalid)
+	}
+	return filepath.Join(s.root, "cache", docSHA, fmt.Sprintf("%d-%s.jpg", page, variant)), nil
 }
 
 // CachePage stores a rendered page image and prunes the cache to its budget,

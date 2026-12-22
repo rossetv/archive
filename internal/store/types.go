@@ -166,7 +166,7 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 	}
 	//nolint:gosec // only placeholders are spliced in
 	q := `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name, t.id`
+		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name COLLATE ` + db.Natural + `, t.id`
 	rs, err := s.db.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err

@@ -8,7 +8,8 @@ import { st } from './state.js';
 
 const STEP = 1.5;
 // A window too low to read a whole page in, such as a phone's on its side.
-const low = matchMedia('(orientation: landscape) and (height < 500px)');
+// Asked anew each time: WebKit brings a kept query up to date only after telling of the resize.
+const low = () => matchMedia('(orientation: landscape) and (height < 500px)').matches;
 const span = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
 
@@ -36,7 +37,7 @@ export function openViewer({ page, pages, shown, onClose }) {
   // any page in a low window: those are shown by a comfortable reading width and scrolled.
   const widest = (ratio, own) => {
     if (2 * ratio > 5) return Math.min(stage.clientWidth, own, 640);
-    return Math.min(stage.clientWidth, low.matches ? 700 : ratio ? stage.clientHeight / ratio : Infinity);
+    return Math.min(stage.clientWidth, low() ? 700 : ratio ? stage.clientHeight / ratio : Infinity);
   };
   const whole = () => widest(img.naturalHeight / img.naturalWidth, img.naturalWidth);
   const most = () => Math.max(4, 2 * stage.clientWidth / whole());

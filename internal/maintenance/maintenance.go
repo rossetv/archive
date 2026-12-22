@@ -51,7 +51,6 @@ var ErrBusy = errors.New("maintenance: already running")
 // Mail is what maintenance needs from the mail service.
 type Mail interface {
 	PruneHeld(ctx context.Context) error
-	PruneSeen(ctx context.Context, olderThan time.Duration) (int64, error)
 }
 
 // OAuth is what maintenance needs from the OAuth server.
@@ -367,9 +366,6 @@ func (s *Service) prune(ctx context.Context) (string, error) {
 	// A used link may still be mid-upload: a failed ingest clears used_at, so only expiry decides.
 	do("upload links", exec(`DELETE FROM upload_links WHERE expires_at <= ?`, now.Add(-24*time.Hour).Unix()))
 	do("abandoned re-reads", func() (int64, error) { return s.pruneRereads(ctx, now.Add(-rereadRetention)) })
-	if s.Mail != nil {
-		do("seen mail", func() (int64, error) { return s.Mail.PruneSeen(ctx, limits.MailSeenRetention) })
-	}
 	if s.OAuth != nil {
 		do("oauth", func() (int64, error) { return 0, s.OAuth.Prune(ctx) })
 	}

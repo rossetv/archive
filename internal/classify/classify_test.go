@@ -22,7 +22,8 @@ func fake(t *testing.T, answer string, body *string) *ai.Client {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		*body = string(b)
-		_, _ = io.WriteString(w, `{"stop_reason":"tool_use","content":[{"type":"tool_use","input":`+answer+`}]}`)
+		text, _ := json.Marshal(answer)
+		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(s.Close)
 	return ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))

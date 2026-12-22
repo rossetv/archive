@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // Classify runs one structured call: the answer is JSON matching schema.
@@ -26,23 +27,35 @@ func (c *Client) Classify(ctx context.Context, model, system, rules, user string
 }
 
 func (c *Client) anthropicStructured(ctx context.Context, model string, system, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
+	// Output that broke the schema is thrown away; asking once more usually works.
+	raw, u, broken, err := c.anthropicCall(ctx, model, system, content, schema)
+	if broken {
+		var again Usage
+		raw, again, _, err = c.anthropicCall(ctx, model, system, content, schema)
+		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
+	}
+	return raw, u, err
+}
+
+// anthropicCall makes one request. broken reports that the provider gave up
+// matching the schema, so the same request may be sent again.
+func (c *Client) anthropicCall(ctx context.Context, model string, system, content []any, schema json.RawMessage) (raw json.RawMessage, u Usage, broken bool, err error) {
+	// Not a forced tool call: current models refuse those with a 400.
 	body, err := c.do(ctx, "POST", "/v1/messages", map[string]any{
-		"model":      model,
-		"max_tokens": 16000,
-		"system":     system,
-		"messages":   []any{map[string]any{"role": "user", "content": content}},
-		"tools": []any{map[string]any{"name": "answer", "description": "Return the answer.",
-			"input_schema": schema}},
-		"tool_choice": map[string]any{"type": "tool", "name": "answer"},
+		"model":         model,
+		"max_tokens":    16000,
+		"system":        system,
+		"messages":      []any{map[string]any{"role": "user", "content": content}},
+		"output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": schema}},
 	})
 	if err != nil {
-		return nil, Usage{}, err
+		return nil, Usage{}, false, err
 	}
 	var r struct {
 		StopReason string `json:"stop_reason"`
 		Content    []struct {
-			Type  string          `json:"type"`
-			Input json.RawMessage `json:"input"`
+			Type string `json:"type"`
+			Text string `json:"text"`
 		} `json:"content"`
 		Usage struct {
 			In    int `json:"input_tokens"`
@@ -51,21 +64,27 @@ func (c *Client) anthropicStructured(ctx context.Context, model string, system, 
 		} `json:"usage"`
 	}
 	if json.Unmarshal(body, &r) != nil {
-		return nil, Usage{}, malformed()
+		return nil, Usage{}, false, malformed()
 	}
-	u := Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Cache}
-	if r.StopReason == "refusal" {
-		return nil, u, refused()
+	u = Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Cache}
+	switch r.StopReason {
+	case "refusal":
+		return nil, u, false, refused()
+	case "schema_enforcement_failed":
+		return nil, u, true, malformed()
+	case "max_tokens":
+		return nil, u, false, malformed()
 	}
-	if r.StopReason == "max_tokens" {
-		return nil, u, malformed()
-	}
+	var text strings.Builder
 	for _, b := range r.Content {
-		if b.Type == "tool_use" && len(b.Input) > 0 {
-			return b.Input, u, nil
+		if b.Type == "text" {
+			text.WriteString(b.Text)
 		}
 	}
-	return nil, u, malformed()
+	if !json.Valid([]byte(text.String())) {
+		return nil, u, false, malformed()
+	}
+	return json.RawMessage(text.String()), u, false, nil
 }
 
 func (c *Client) openAIStructured(ctx context.Context, model, instructions string, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {

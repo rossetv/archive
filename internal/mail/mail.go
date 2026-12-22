@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -235,10 +236,7 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 		closeAll()
 		return nil, cfg, 0, nil, &stepError{"login", err}
 	}
-	folder := cfg.ReadFolder
-	if folder == "" {
-		folder = "INBOX"
-	}
+	folder := readFolder(cfg)
 	sel, err := c.Select(folder, nil).Wait()
 	if err != nil {
 		closeAll()
@@ -334,9 +332,6 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}()
 
 	if err := s.PruneHeld(ctx); err != nil {
-		return err
-	}
-	if _, err := s.PruneSeen(ctx, limits.MailSeenRetention); err != nil {
 		return err
 	}
 	if err := s.pruneSkipped(ctx); err != nil {
@@ -445,15 +440,17 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 	return s.handle(ctx, c, cfg, uv, uid)
 }
 
-// pruneGone forgets pending messages and not-addressed skips that the search
-// no longer returns, and any left from an earlier UIDVALIDITY.
+// pruneGone forgets messages the search no longer returns: pending ones and
+// not-addressed skips at once, finished ones after the retention. A finished
+// message still in the read folder is never forgotten, or it would be read again.
 func (s *Service) pruneGone(ctx context.Context, uv uint32, found []imap.UID) error {
 	have := make(map[imap.UID]bool, len(found))
 	for _, u := range found {
 		have[u] = true
 	}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT uidvalidity, uid FROM mail_seen
-		WHERE state = 'pending' OR outcome LIKE 'skipped: not addressed%'`)
+	const prunable = `(state = 'pending' OR outcome LIKE 'skipped: not addressed%' OR at < ?)`
+	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT uidvalidity, uid FROM mail_seen WHERE `+prunable, cutoff)
 	if err != nil {
 		return err
 	}
@@ -477,25 +474,12 @@ func (s *Service) pruneGone(ctx context.Context, uv uint32, found []imap.UID) er
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, k := range gone {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE uidvalidity = ? AND uid = ?
-				AND (state = 'pending' OR outcome LIKE 'skipped: not addressed%')`, k.uv, k.uid); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE uidvalidity = ? AND uid = ? AND `+prunable, k.uv, k.uid, cutoff); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-}
-
-// PruneSeen forgets finished messages older than olderThan that were moved
-// out of the read folder. Messages left in place are kept, or they would be
-// fetched again. It returns how many records were removed.
-func (s *Service) PruneSeen(ctx context.Context, olderThan time.Duration) (int64, error) {
-	r, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE state = 'done' AND outcome NOT LIKE 'skipped: not addressed%' AND at < ?`,
-		s.Now().Add(-olderThan).Unix())
-	if err != nil {
-		return 0, err
-	}
-	return r.RowsAffected()
 }
 
 // search finds candidates server-side; handle confirms them by parsing.
@@ -542,8 +526,11 @@ func (s *Service) handle(ctx context.Context, c *imapclient.Client, cfg settings
 			return err
 		}
 	}
-	if err := s.move(c, uid, cfg.ProcessedFolder); err != nil {
-		return err
+	// Moving a message into the folder it is in would give it a new UID, and it would be read again.
+	if cfg.ProcessedFolder != "" && !sameFolder(cfg.ProcessedFolder, readFolder(cfg)) {
+		if err := s.move(c, uid, cfg.ProcessedFolder); err != nil {
+			return err
+		}
 	}
 	_, err = s.DB.W.ExecContext(ctx, `UPDATE mail_seen SET state = 'done' WHERE uidvalidity = ? AND uid = ?`, uv, uid)
 	return err
@@ -612,12 +599,10 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		return "skipped: unreadable message", nil
 	}
 	from := fromAddress(e.Header)
-	var owner int64
-	err = s.DB.R.QueryRowContext(ctx, `SELECT s.user_id FROM mail_senders s JOIN users u ON u.id = s.user_id WHERE s.address = ? AND u.disabled = 0`, from).Scan(&owner)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	owner, known, err := s.owner(ctx, from)
+	if err != nil {
 		return "", err
 	}
-	known := err == nil
 	if known && (!cfg.RequireAuthenticated || authenticated(e.Header, cfg.TrustedAuthservID, from)) {
 		p, err := s.principal(ctx, owner)
 		switch {
@@ -635,10 +620,34 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 	return s.hold(ctx, raw, from, e, uv, uid)
 }
 
-func (s *Service) move(c *imapclient.Client, uid imap.UID, dest string) error {
-	if dest == "" {
-		dest = "Archive processed"
+func readFolder(cfg settings.Mail) string {
+	if cfg.ReadFolder == "" {
+		return "INBOX"
 	}
+	return cfg.ReadFolder
+}
+
+// sameFolder compares mailbox names; only INBOX ignores case.
+func sameFolder(a, b string) bool {
+	return a == b || strings.EqualFold(a, "INBOX") && strings.EqualFold(b, "INBOX")
+}
+
+// owner is the user mail from an address is filed for. An address listed by
+// itself wins over its domain's "*@domain" row, even when its user is disabled.
+func (s *Service) owner(ctx context.Context, from string) (id int64, known bool, err error) {
+	at := strings.LastIndex(from, "@")
+	if at < 1 {
+		return 0, false, nil
+	}
+	err = s.DB.R.QueryRowContext(ctx, `SELECT s.user_id, u.disabled = 0 FROM mail_senders s JOIN users u ON u.id = s.user_id
+		WHERE s.address IN (?1, '*' || ?2) ORDER BY s.address = ?1 DESC LIMIT 1`, from, from[at:]).Scan(&id, &known)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return id, known, err
+}
+
+func (s *Service) move(c *imapclient.Client, uid imap.UID, dest string) error {
 	list, err := c.List("", dest, nil).Collect()
 	if err != nil {
 		return fmt.Errorf("list: %w", err)

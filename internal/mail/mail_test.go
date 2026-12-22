@@ -524,26 +524,99 @@ func TestRejectedSearchMatchIsRecordedAndLeftInPlace(t *testing.T) {
 	}
 }
 
-func TestPruneSeenKeepsWhatCouldBeReprocessed(t *testing.T) {
+func TestOldRecordsOfMovedMessagesAreForgotten(t *testing.T) {
 	e := newEnv(t)
-	day := int64(24 * 3600)
-	now := e.svc.Now().Unix()
-	for i, r := range []struct {
-		state, outcome string
-		at             int64
-	}{
-		{"done", "imported 1", now - 100*day},
-		{"done", "imported 1", now - day},
-		{"pending", "", now - 100*day},
-		{"done", "skipped: not addressed to the mailbox", now - 100*day},
-	} {
-		if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES (1, ?, ?, ?, ?)`, i+1, r.state, r.outcome, r.at); err != nil {
-			t.Fatal(err)
-		}
+	now := e.svc.Now()
+	old, recent := now.Add(-limits.MailSeenRetention-time.Hour).Unix(), now.Add(-time.Hour).Unix()
+	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES
+		(1, 900, 'done', 'imported 1', ?), (1, 901, 'done', 'imported 1', ?)`, old, recent); err != nil {
+		t.Fatal(err)
 	}
-	n, err := e.svc.PruneSeen(context.Background(), 90*24*time.Hour)
-	if err != nil || n != 1 || e.n(`SELECT count(*) FROM mail_seen`) != 3 {
-		t.Fatalf("pruned %d, %v", n, err)
+	e.poll()
+	if e.n(`SELECT count(*) FROM mail_seen WHERE uid = 900`) != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE uid = 901`) != 1 {
+		t.Fatal("want only the old record forgotten")
+	}
+}
+
+// folders changes where the mailbox is read and processed mail goes.
+func (e *env) folders(read, processed string) {
+	e.t.Helper()
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.Mail(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	cfg.ReadFolder, cfg.ProcessedFolder = read, processed
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestProcessedMailIsLeftInTheReadFolderAndReadOnce(t *testing.T) {
+	for name, f := range map[string][2]string{
+		"no folder":               {"INBOX", ""},
+		"the read folder":         {"INBOX", "inbox"},
+		"the default read folder": {"", "INBOX"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.folders(f[0], f[1])
+			e.deliver(msg("alex@example.org", acceptAddr, "k1@example.org", goodAuth, att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+			e.deliver(msg("stranger@example.net", acceptAddr, "k2@example.net", goodAuth, att{name: "b.pdf", mime: "application/pdf", body: pdf("b")}))
+			e.poll()
+			if e.count("INBOX") != 2 || e.n(`SELECT count(*) FROM documents`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 1 {
+				t.Fatalf("inbox %d, want both messages read and left there", e.count("INBOX"))
+			}
+			// Dropped by the admin, then polled long after the records would have been forgotten.
+			if _, err := e.d.W.Exec(`DELETE FROM held_mail`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.d.W.Exec(`UPDATE mail_seen SET at = 1`); err != nil {
+				t.Fatal(err)
+			}
+			e.poll()
+			e.poll()
+			if e.count("INBOX") != 2 || e.n(`SELECT count(*) FROM documents`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
+				t.Fatal("a message left in the folder was read again")
+			}
+		})
+	}
+}
+
+func TestADomainRowAllowsEveryoneThere(t *testing.T) {
+	const pass = "mx.example.com; dkim=pass header.d="
+	for name, tc := range map[string]struct {
+		from, auth string
+		disableSam bool
+		owner      int
+	}{
+		"anyone at the domain":          {from: "New.Person@example.com", auth: pass + "example.com", owner: 1},
+		"a listed address wins":         {from: "sam@example.com", auth: pass + "example.com", owner: 2},
+		"a disabled listed address":     {from: "sam@example.com", auth: pass + "example.com", disableSam: true},
+		"a subdomain":                   {from: "x@mail.example.com", auth: pass + "example.com"},
+		"a domain that only ends in it": {from: "x@badexample.com", auth: pass + "badexample.com"},
+		"not vouched for by the server": {from: "x@example.com", auth: "mx.example.com; dkim=fail header.d=example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			if _, err := e.d.W.Exec(`INSERT INTO mail_senders (address, user_id) VALUES ('*@example.com', 1), ('sam@example.com', 2)`); err != nil {
+				t.Fatal(err)
+			}
+			if tc.disableSam {
+				if _, err := e.d.W.Exec(`UPDATE users SET disabled = 1 WHERE id = 2`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.deliver(msg(tc.from, acceptAddr, "w1@example.com", tc.auth, att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+			e.poll()
+			held := 0
+			if tc.owner == 0 {
+				held = 1
+			}
+			if e.n(`SELECT count(*) FROM documents WHERE owner_id = ?`, tc.owner) != 1-held || e.n(`SELECT count(*) FROM documents`) != 1-held || e.n(`SELECT count(*) FROM held_mail`) != held {
+				t.Fatalf("documents %d, held %d", e.n(`SELECT count(*) FROM documents`), e.n(`SELECT count(*) FROM held_mail`))
+			}
+		})
 	}
 }
 

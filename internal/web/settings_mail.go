@@ -82,6 +82,15 @@ func (s *settingsAPI) getMail(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
+// validSender accepts an address, or "*@domain" for everyone at a domain.
+func validSender(a string) bool {
+	domain, all := strings.CutPrefix(a, "*@")
+	if all {
+		return domain != "" && !strings.ContainsAny(domain, "*@") && validEmail(a)
+	}
+	return !strings.Contains(a, "*") && validEmail(a)
+}
+
 // splitAddresses reads a list of addresses separated by commas, semicolons or spaces.
 func splitAddresses(s string) []string {
 	out := []string{}
@@ -120,8 +129,8 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	var senders []sender
 	for _, in := range req.Senders {
 		a := strings.ToLower(strings.TrimSpace(in.Address))
-		if !validEmail(a) {
-			settingsFail(w, settingsBad("a sender address is not valid"))
+		if !validSender(a) {
+			settingsFail(w, settingsBad("a sender address is not valid; use name@example.com, or *@example.com for a whole domain"))
 			return
 		}
 		if u, err := s.Auth.GetUser(ctx, in.UserID); err != nil || u.Disabled {

@@ -39,8 +39,8 @@ const (
 	// SecurityLogRetention is how long security log entries are kept before
 	// they are pruned, long enough to investigate a late-found incident.
 	SecurityLogRetention = 365 * 24 * time.Hour
-	// MailSeenRetention is how long seen-mail records are kept; older ones can
-	// no longer match a re-delivered message.
+	// MailSeenRetention is how long the record of a handled message is kept
+	// once the message has left the read folder.
 	MailSeenRetention = 180 * 24 * time.Hour
 	// SnapshotsKept is how many nightly database snapshots are kept.
 	SnapshotsKept = 3

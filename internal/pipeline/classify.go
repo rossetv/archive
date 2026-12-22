@@ -27,6 +27,8 @@ const namesPerKind = 200
 type ref struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on the old value of a collection entry when the document was still waiting for the rules.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func refJSON(id sql.NullInt64, name string) any {
@@ -170,9 +172,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date                     sql.NullString
 			sender, typ, person, col sql.NullInt64
 			bits                     int64
+			awaiting                 bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person, awaiting_rules
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.awaiting)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -251,8 +254,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		if classify.Field(cur.bits)&classify.FieldCollection == 0 {
 			target := set.Resolve(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}, res.MatchedRules)
-			if target != 0 && target != cur.col.Int64 && collectionExists(ctx, tx, target) {
-				if err := a.setCollection(cur.col, target); err != nil {
+			if target == 0 && cur.awaiting {
+				target = cur.col.Int64
+			}
+			if target != 0 && (target != cur.col.Int64 || cur.awaiting) && collectionExists(ctx, tx, target) {
+				if err := a.setCollection(cur.col, target, cur.awaiting); err != nil {
 					return err
 				}
 			}
@@ -410,7 +416,7 @@ func (a *applier) setRef(field, kind, table, col string, cur sql.NullInt64, name
 	return a.set(field, col, id, refJSON(cur, oldName), string(newJ))
 }
 
-func (a *applier) setCollection(cur sql.NullInt64, target int64) error {
+func (a *applier) setCollection(cur sql.NullInt64, target int64, waiting bool) error {
 	oldName, err := a.name("collections", cur)
 	if err != nil {
 		return err
@@ -420,7 +426,16 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64) error {
 		return err
 	}
 	newJ, _ := json.Marshal(ref{ID: target, Name: newName})
-	return a.set("collection", "collection_id", target, refJSON(cur, oldName), string(newJ))
+	var oldJ any
+	if cur.Valid {
+		// Unnamed when nothing moves, so the entry reads as setting the collection.
+		if cur.Int64 == target {
+			oldName = ""
+		}
+		b, _ := json.Marshal(ref{ID: cur.Int64, Name: oldName, Waiting: waiting})
+		oldJ = string(b)
+	}
+	return a.set("collection", "collection_id", target, oldJ, string(newJ))
 }
 
 func (a *applier) tags() ([]ref, error) {

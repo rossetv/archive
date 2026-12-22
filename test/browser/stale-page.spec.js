@@ -3,6 +3,48 @@ const { addDocument } = require('./support/documents');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 
+async function change(page, standin, id, data) {
+  const res = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
+test('a refused Undo shows the document as it is now and says why', async ({ page, standin, expectError }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toHaveValue(title);
+  const { history } = await (await page.request.get(`/api/documents/${id}`)).json();
+  await change(page, standin, id, { title: `${title}, theirs` });
+
+  expectError(400, `/api/history/${history.find((entry) => entry.can_undo).id}/undo`);
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+
+  await expect(field).toHaveValue(`${title}, theirs`);
+  await expect(page.locator('.toasts')).toContainText('changed elsewhere. It now shows the latest');
+});
+
+test('a refused save keeps what was typed beside the newer values, to send again', async ({ page, standin, expectError }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toHaveValue(title);
+  await change(page, standin, id, { note: 'written elsewhere' });
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 409, json: { error: 'a later change replaced this one' } }) : route.fallback()), { times: 1 });
+
+  expectError(409, `/api/documents/${id}`);
+  await field.fill(`${title}, mine`);
+  await field.press('Enter');
+
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('written elsewhere');
+  await expect(field).toHaveValue(`${title}, mine`);
+  await expect(page.locator('.toasts')).toContainText('What you typed is kept');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(field).toHaveValue(`${title}, mine`);
+});
+
 test('Empty Trash asks again when more has come into the Trash since it was listed', async ({ page, standin, expectError }) => {
   const trash = async () => {
     const doc = await addDocument(page, standin);

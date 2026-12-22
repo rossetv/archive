@@ -205,7 +205,7 @@ export function routeChanged(r) {
   closeMenu();
   closeSheetOnMove();
   renderChrome();
-  parts.page.focus({ preventScroll: true });
+  if (!document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 

@@ -234,7 +234,7 @@ test('a dialog waiting behind a menu is there after the menu has led elsewhere',
   });
   await page.getByRole('menuitem', { name: 'Your account' }).click();
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Report' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Report' })).toBeFocused();
 });
 
 test('a dialog closed while it is still arriving leaves from where it is', async ({ page }) => {

@@ -11,8 +11,6 @@ import (
 
 // hideCollections rewords a history entry that names a collection p may not
 // see, and withholds its Undo when that is the collection it would return to.
-//
-//nolint:unused // not called yet
 func hideCollections(p authz.Principal, field string, oldV, newV sql.NullString, e *api.HistoryEntry) {
 	if field != "collection" || p.AllCollections {
 		return

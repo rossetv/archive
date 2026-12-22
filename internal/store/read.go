@@ -567,6 +567,7 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 			e.CanUndo = p.Has(authz.Edit) && !replaced[field]
 			replaced[field] = true
 		}
+		hideCollections(p, field, oldV, newV, &e)
 		out = append(out, e)
 	}
 	return out, rs.Err()

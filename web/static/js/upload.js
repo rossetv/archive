@@ -40,12 +40,17 @@ const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.sta
 let era = 0;
 const running = new Map(); // abort controller to the rows it sends
 const lists = new Set();
+const kept = new Set(); // files not sent, still offered to be sent again
 
 let sending = 0;
 const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 
 // How many files are still on their way.
 export const uploading = () => [...running.values()].flat().filter((r) => !r.sent && !r.reason).length;
+// How many files failed or were cancelled and would be lost with the page.
+export const unsent = () => kept.size + [...running.values()].flat().filter((r) => r.retry).length;
+const keep = (files) => files.forEach((f) => kept.add(f));
+const letGo = (files) => files.forEach((f) => kept.delete(f));
 
 function holdPage(change) {
   sending += change;
@@ -56,6 +61,7 @@ function holdPage(change) {
 // Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
 export function forgetPerson() {
   era++;
+  kept.clear();
   for (const abort of running.keys()) abort.abort();
   holdPage(-sending);
   // Those still waiting first, or closing the open one would show the next.
@@ -75,6 +81,7 @@ function report(rows, user) {
   if (who() && who() !== user) return;
   const mine = era;
   const again = rows.filter((r) => r.retry).map((r) => r.file);
+  keep(again);
   const failed = rows.filter((r) => r.reason && !r.skipped);
   let box;
   let retried = false;
@@ -96,6 +103,7 @@ function report(rows, user) {
           if (!maySend(user)) return;
           retried = true;
           box.close();
+          letGo(again);
           uploadFiles(again);
         },
       }, again.length === 1 ? 'Retry' : `Retry ${again.length} files`)));
@@ -107,7 +115,7 @@ function report(rows, user) {
       // A tap outside or a change of screen must not lose a photo that exists nowhere else.
       if (retried || !again.length || mine !== era) return;
       toast(`${plural(again.length, 'file wasn’t', 'files weren’t')} sent`, {
-        kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Show', fn: () => report(rows, user) },
+        kind: 'bad', sticky: true, dismiss: () => letGo(again), action: { label: 'Show', fn: () => report(rows, user) },
       });
     },
   });
@@ -214,11 +222,12 @@ export async function uploadFiles(files, skipped = []) {
   let said;
   const all = rows.concat(skipped);
   if (abort.signal.aborted) {
-    const unsent = sendable.filter((r) => !r.sent && !r.reason).map((r) => r.file);
+    const rest = sendable.filter((r) => !r.sent && !r.reason).map((r) => r.file);
+    keep(rest);
     toast(sent.length ? `Upload cancelled. ${sent.length} of ${files.length} files were sent` : 'Upload cancelled', {
-      sticky: true, dismiss: () => {},
+      sticky: true, dismiss: () => letGo(rest),
       // A refusal is a bad message, which keeps this one and with it the files.
-      action: { label: 'Retry', fn: () => { if (maySend(user)) uploadFiles(unsent); } },
+      action: { label: 'Retry', fn: () => { if (maySend(user)) { letGo(rest); uploadFiles(rest); } } },
     });
   } else if (rows.some((r) => r.reason)) {
     report(all, user);

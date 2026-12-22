@@ -7,7 +7,7 @@ import { reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet } from './sheet.js';
 import { toast } from './toast.js';
-import { openPicker, uploadFiles, listenForUploads, uploading } from './upload.js';
+import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
 
@@ -59,26 +59,30 @@ export function loadStyles(name) {
 /* ---------- the frame ---------- */
 
 // Resolves true to go on; every other way of closing the question keeps the uploads.
-function askToStop(n) {
+function askToStop(going, lost) {
   return new Promise((resolve) => {
     let stop = false;
     let box;
     const close = () => box.close();
-    const title = `${n} ${n === 1 ? 'file is' : 'files are'} still uploading`;
+    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    const was = lost === 1 ? 'was' : 'were';
+    let title = `${files(lost)} ${was} not sent`;
+    if (going) title = `${files(going)} ${going === 1 ? 'is' : 'are'} still uploading${lost ? ` and ${lost} ${was} not sent` : ''}`;
     const content = document.createDocumentFragment();
     content.append(
       h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
-      h('p', { class: 'desc' }, 'Signing out stops the upload.'),
+      h('p', { class: 'desc' }, going ? 'Signing out stops the upload.' : 'Signing out means choosing them again to send them.'),
       h('div', { class: 'panel-foot' },
-        h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep uploading'),
-        h('button', { type: 'button', class: 'btn danger', onclick: () => { stop = true; close(); } }, 'Sign out and stop them')));
+        h('button', { type: 'button', class: 'btn', onclick: close }, going ? 'Keep uploading' : 'Stay signed in'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { stop = true; close(); } }, going ? 'Sign out and stop them' : 'Sign out anyway')));
     box = sheet(content, { label: title, onClose: () => resolve(stop) });
   });
 }
 
 export async function signOut(then = '#/login') {
-  const left = uploading();
-  if (left && !await askToStop(left)) return;
+  const going = uploading();
+  const lost = unsent();
+  if ((going || lost) && !await askToStop(going, lost)) return;
   // A session already over is signed out: no reason to ask to sign in again.
   try {
     await api.post('/api/logout', {}, { ask: false });

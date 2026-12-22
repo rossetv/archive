@@ -142,11 +142,13 @@ async function deleteForever(row) {
   }
 }
 
-// The lines under the heading: how long what is here lasts, and what is kept until the person says.
+// The line under the heading: what will be deleted by itself and what is kept until the person says.
 export function trashSummary(n, waiting) {
-  const lasts = n === 1 ? ', deleted' : ', each deleted';
-  return [plural(n) + (n > waiting ? `${lasts} for good 30 days after it was moved` : ''),
-    waiting ? `${waiting} ${waiting === 1 ? 'was moved by Claude and stays' : 'were moved by Claude and stay'} until you decide.` : ''];
+  const moved = n - waiting;
+  const stay = waiting === 1 ? 'stays' : 'stay';
+  if (!waiting) return `${plural(n)} ${n === 1 ? 'is' : 'are'} deleted for good 30 days after ${n === 1 ? 'it was' : 'they were'} moved here.`;
+  if (!moved) return `${plural(n)} ${n === 1 ? 'was' : 'were'} moved by Claude and ${stay} until you decide.`;
+  return `${plural(n)}. ${moved} ${moved === 1 ? 'is' : 'are'} deleted for good 30 days after moving here; ${waiting} moved by Claude ${stay} until you decide.`;
 }
 
 // shown is how many rows the list holds; past that the two kinds cannot be counted.
@@ -256,10 +258,7 @@ function update() {
   const { ui, rows, total, picked } = st;
   if (ui.empty) ui.empty.disabled = busy.size > 0;
   const waiting = rows.filter((r) => r.days_left == null).length;
-  const [lasts, kept] = trashSummary(rows.length, waiting);
-  ui.sub.textContent = lasts + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
-  ui.kept.textContent = kept;
-  ui.kept.hidden = !kept;
+  ui.sub.textContent = trashSummary(rows.length, waiting) + (total > rows.length ? ` Showing ${rows.length} of ${total}.` : '');
   const visible = shown();
   const wanted = visible.map((r) => st.els.get(r.id));
   [...ui.list.children].forEach((el) => { if (!wanted.includes(el)) el.remove(); });
@@ -317,7 +316,6 @@ function draw() {
   const label = h('span');
   const ui = st.ui = {
     sub: h('p', { class: 'sub' }),
-    kept: h('p', { class: 'sub' }),
     list: h('div', { class: 'card list-card trash-list' }),
     none: h('p', { class: 't2 trash-none', role: 'status' }, 'Nothing in the Trash matches.'),
     all: h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': 'Select all shown', onclick: toggleAll }, icon('check', 's')),
@@ -331,7 +329,7 @@ function draw() {
   filter.addEventListener('input', () => { st.query = filter.value; update(); });
   clear(st.root).append(h('div', { class: 'column wide' },
     h('div', { class: 'page-head' },
-      h('div', null, head, ui.sub, ui.kept),
+      h('div', null, head, ui.sub),
       ui.empty),
     filter,
     h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),

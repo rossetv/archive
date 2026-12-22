@@ -7,15 +7,18 @@ test('counts leave out what is zero and say one in the singular', async ({ page 
     const { trashSummary, emptyWords } = await import('/js/trash.js');
     return [
       arrivalsWords(0, 11), arrivalsWords(0, 1), arrivalsWords(2, 0), arrivalsWords(1, 3),
-      trashSummary(1, 0), trashSummary(1, 1), trashSummary(3, 1),
+      trashSummary(1, 0), trashSummary(2, 0), trashSummary(1, 1), trashSummary(3, 3), trashSummary(2, 1), trashSummary(5, 2),
       emptyWords(1, 1, 0), emptyWords(2, 2, 2), emptyWords(3, 3, 1), emptyWords(1200, 1000, 0),
     ];
   });
   expect(said).toEqual([
     '11 need a look', '1 needs a look', '2 arriving', '1 arriving · 3 need a look',
-    ['1 document, deleted for good 30 days after it was moved', ''],
-    ['1 document', '1 was moved by Claude and stays until you decide.'],
-    ['3 documents, each deleted for good 30 days after it was moved', '1 was moved by Claude and stays until you decide.'],
+    '1 document is deleted for good 30 days after it was moved here.',
+    '2 documents are deleted for good 30 days after they were moved here.',
+    '1 document was moved by Claude and stays until you decide.',
+    '3 documents were moved by Claude and stay until you decide.',
+    '2 documents. 1 is deleted for good 30 days after moving here; 1 moved by Claude stays until you decide.',
+    '5 documents. 3 are deleted for good 30 days after moving here; 2 moved by Claude stay until you decide.',
     '1 you or others moved here. It and its history will be gone.',
     '2 Claude moved here. All 2 and their history will be gone.',
     '2 you or others moved here, and 1 Claude moved here. All 3 and their history will be gone.',

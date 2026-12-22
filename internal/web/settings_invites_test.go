@@ -1,0 +1,160 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
+)
+
+func inviteGroup(t *testing.T, e *settingsEnv, name string) int64 {
+	t.Helper()
+	id, err := e.f.Auth.CreateGroup(context.Background(), auth.Group{Name: name, Perms: authz.View, Collections: []int64{e.f.AlexCol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// inviteToken sends an invite request and returns the token in the link it answers with.
+func inviteToken(t *testing.T, e *settingsEnv, path, body string) string {
+	t.Helper()
+	var l api.LinkResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 201, "POST", path, body)), &l); err != nil {
+		t.Fatal(err)
+	}
+	return l.URL[strings.LastIndex(l.URL, "/")+1:]
+}
+
+func pendingInvites(t *testing.T, e *settingsEnv) []api.Invite {
+	t.Helper()
+	var out api.InvitesResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/invites", "")), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Invites
+}
+
+func TestInvitesAreListedRenewedAndCancelled(t *testing.T) {
+	e := newSettingsEnv(t)
+	ctx := context.Background()
+	g := inviteGroup(t, e, "Helpers")
+	old := inviteToken(t, e, "/api/invites", `{"name":"Robin","email":"robin@example.com","group_ids":[`+itoa(g)+`]}`)
+
+	list := pendingInvites(t, e)
+	if len(list) != 1 || list[0].Name != "Robin" || list[0].Email != "robin@example.com" || list[0].ExpiresAt == "" ||
+		!slices.Equal(list[0].Groups, []api.Ref{{ID: g, Name: "Helpers"}}) {
+		t.Fatalf("list: %+v", list)
+	}
+
+	renewed := inviteToken(t, e, "/api/invites/"+itoa(list[0].ID)+"/renew", "")
+	if _, err := e.f.Auth.InviteEmail(ctx, old); err == nil {
+		t.Error("the renewed invite's old link still works")
+	}
+	if email, name, err := e.f.Auth.InviteWho(ctx, renewed); err != nil || email != "robin@example.com" || name != "Robin" {
+		t.Errorf("new link: %q %q %v", email, name, err)
+	}
+
+	list = pendingInvites(t, e)
+	if len(list) != 1 {
+		t.Fatalf("after renewing: %+v", list)
+	}
+	e.ok(t, 204, "DELETE", "/api/invites/"+itoa(list[0].ID), "")
+	if _, err := e.f.Auth.InviteEmail(ctx, renewed); err == nil {
+		t.Error("a cancelled invite still works")
+	}
+	if got := pendingInvites(t, e); len(got) != 0 {
+		t.Errorf("after cancelling: %+v", got)
+	}
+	e.ok(t, 404, "DELETE", "/api/invites/"+itoa(list[0].ID), "")
+	e.ok(t, 404, "POST", "/api/invites/"+itoa(list[0].ID)+"/renew", "")
+}
+
+func TestASecondInviteForAnAddressVoidsTheFirst(t *testing.T) {
+	e := newSettingsEnv(t)
+	first := inviteToken(t, e, "/api/invites", `{"email":"robin@example.com"}`)
+	second := inviteToken(t, e, "/api/invites", `{"email":"Robin@Example.com"}`)
+	if _, err := e.f.Auth.InviteEmail(context.Background(), first); err == nil {
+		t.Error("the first link still works")
+	}
+	if _, err := e.f.Auth.InviteEmail(context.Background(), second); err != nil {
+		t.Error(err)
+	}
+	if got := pendingInvites(t, e); len(got) != 1 {
+		t.Errorf("pending: %+v", got)
+	}
+}
+
+func TestAnInviteNamingAMissingGroupCanStillBeAccepted(t *testing.T) {
+	e := newSettingsEnv(t)
+	ctx := context.Background()
+	tok, err := e.f.Auth.IssueInvite(ctx, "robin@example.com", []int64{999}, inviteTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.Auth.AcceptInvite(ctx, tok, "Robin"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPeopleLogEntriesNameWhoAndWhatAtTheTime(t *testing.T) {
+	e := newSettingsEnv(t)
+	g := inviteGroup(t, e, "Helpers")
+	var u api.ManagedUser
+	if err := json.Unmarshal([]byte(e.ok(t, 201, "POST", "/api/users", `{"name":"Robin","email":"robin@example.com"}`)), &u); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(u.ID), `{"name":"Robyn","group_ids":[]}`)
+	e.ok(t, 201, "POST", "/api/users/"+itoa(u.ID)+"/passkey-link", "")
+	e.ok(t, 204, "DELETE", "/api/users/"+itoa(u.ID), "")
+	e.ok(t, 201, "POST", "/api/invites", `{"name":"Sasha","email":"sasha@example.com"}`)
+	e.ok(t, 204, "DELETE", "/api/invites/"+itoa(pendingInvites(t, e)[0].ID), "")
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Aides","perms":["view"],"collection_ids":[]}`)
+	e.ok(t, 204, "DELETE", "/api/groups/"+itoa(g), "")
+
+	entries, _, err := e.deps.Log.List(context.Background(), 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][3]any{}
+	for _, en := range entries {
+		a, _ := en.Detail["action"].(string)
+		got[a] = [3]any{en.Detail["name"], en.Detail["from"], en.Detail["email"]}
+	}
+	for action, want := range map[string][3]any{
+		"created":          {"Robin", nil, "robin@example.com"},
+		"updated":          {"Robyn", "Robin", "robin@example.com"},
+		"passkey_link":     {"Robyn", nil, "robin@example.com"},
+		"deleted":          {"Robyn", nil, "robin@example.com"},
+		"invited":          {"Sasha", nil, "sasha@example.com"},
+		"invite_cancelled": {"Sasha", nil, "sasha@example.com"},
+		"group_updated":    {"Aides", "Helpers", nil},
+		"group_deleted":    {"Aides", nil, nil},
+	} {
+		if got[action] != want {
+			t.Errorf("%s: %v, want %v", action, got[action], want)
+		}
+	}
+}
+
+// makeOwner gives Alex every permission and every collection.
+func makeOwner(t *testing.T, e *settingsEnv) {
+	t.Helper()
+	ctx := context.Background()
+	g, err := e.f.Auth.CreateGroup(ctx, auth.Group{Name: "Owners", Perms: everyPerm, AllCollections: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := e.f.Auth.GetUser(ctx, e.f.Alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.SetUserGroups(ctx, e.f.Alex, append(u.GroupIDs, g)); err != nil {
+		t.Fatal(err)
+	}
+}

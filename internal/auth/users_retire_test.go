@@ -54,8 +54,8 @@ func TestRetiringTheOnlyAdminWhoOwnsDocumentsIsRefused(t *testing.T) {
 	s, _ := newSvc(t)
 	admin := adminSetup(t, s)
 	giveDocument(t, s, admin)
-	if err := s.DeleteUser(ctx, admin); !errors.Is(err, ErrLastAdmin) {
-		t.Fatalf("got %v, want ErrLastAdmin", err)
+	if err := s.DeleteUser(ctx, admin); !errors.Is(err, ErrFullAccess) {
+		t.Fatalf("got %v, want ErrFullAccess", err)
 	}
 	if u, err := s.GetUser(ctx, admin); err != nil || u.Disabled {
 		t.Fatalf("the refusal was not rolled back: %+v %v", u, err)

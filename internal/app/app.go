@@ -495,40 +495,45 @@ func (a *App) SetupLink(ctx context.Context, cfg Config) (string, error) {
 	return linkBase(ctx, a.Settings, cfg.Addr) + "/#/setup/" + tok, nil
 }
 
-// Recover issues a fresh one-time admin link for the
-// install in cfg and returns its address. It opens its own connection, so it
-// works while the server runs against the same data folder.
-func Recover(ctx context.Context, cfg Config) (string, error) {
+// Recover issues a fresh one-time admin link for the install in cfg and returns
+// its address, and whether that admin had to be given full access because nobody
+// held it. It opens its own connection, so it works while the server runs
+// against the same data folder.
+func Recover(ctx context.Context, cfg Config) (link string, restored bool, err error) {
 	dbPath := filepath.Join(cfg.Data, "archive.db")
 	if _, err := os.Stat(dbPath); err != nil {
-		return "", fmt.Errorf("no archive in %s: %w", cfg.Data, err)
+		return "", false, fmt.Errorf("no archive in %s: %w", cfg.Data, err)
 	}
 	d, err := db.Open(ctx, dbPath)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { _ = d.Close() }()
 	base := ""
 	if cfg.Base != "" {
 		u, err := url.Parse(cfg.Base)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return "", fmt.Errorf("base %q is not an absolute http(s) URL", cfg.Base)
+			return "", false, fmt.Errorf("base %q is not an absolute http(s) URL", cfg.Base)
 		}
 		base = strings.TrimRight(cfg.Base, "/")
 	}
 	svc := &auth.Service{DB: d}
-	tok, err := svc.IssueRecovery(ctx)
+	restored, err = svc.RestoreFullAccess(ctx)
+	var tok string
+	if err == nil {
+		tok, err = svc.IssueRecovery(ctx)
+	}
 	if errors.Is(err, auth.ErrNotFound) {
-		return "", errors.New("no admin exists yet: open the setup link from the server log")
+		return "", false, errors.New("no admin exists yet: open the setup link from the server log")
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	_ = seclog.New(d).Write(ctx, seclog.RecoveryLink, nil, "", map[string]any{"actor": "system/CLI"})
 	if base == "" {
 		base = linkBase(ctx, settings.New(d), cfg.Addr)
 	}
-	return base + "/#/recover/" + tok, nil
+	return base + "/#/recover/" + tok, restored, nil
 }
 
 // linkBase is the public URL, else the local listen address.

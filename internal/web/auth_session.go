@@ -10,6 +10,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
@@ -115,8 +116,24 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 			Fail(w, err)
 			return
 		}
+		held, err := heldCount(ctx, d.Auth.DB, p)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.ActivityCount += held
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// heldCount counts the held mail Activity shows p: only an admin who can open
+// that screen learns of any.
+func heldCount(ctx context.Context, h *db.DB, p authz.Principal) (n int, err error) {
+	if !p.Has(authz.View) || !p.Admin() {
+		return 0, nil
+	}
+	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail`).Scan(&n)
+	return n, err
 }
 
 func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, error) {

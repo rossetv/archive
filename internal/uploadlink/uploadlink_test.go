@@ -282,3 +282,64 @@ func TestLinkOfADisabledCreatorAnswersNotFound(t *testing.T) {
 		t.Fatalf("the link was put back: used_at=%v err=%v", used, err)
 	}
 }
+
+type answer struct {
+	DocumentID int64  `json:"document_id"`
+	Duplicate  bool   `json:"duplicate"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	Error      string `json:"error"`
+}
+
+func (e *env) upload(t *testing.T, name string, body io.Reader) answer {
+	t.Helper()
+	l, err := e.s.Create(context.Background(), 1, Options{Filename: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out answer
+	if rec := e.post(l.Token, body); json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+	}
+	return out
+}
+
+func TestAnswerCarriesTitleAndStatusAlsoForADuplicate(t *testing.T) {
+	e := setup(t)
+	first := e.upload(t, "boiler.pdf", pdf("a"))
+	if first.Title != "boiler.pdf" || first.Status != "processing" {
+		t.Fatalf("new: %+v", first)
+	}
+	if _, err := e.d.W.Exec(`UPDATE documents SET status = 'needs_look', title = 'Boiler service' WHERE id = ?`, first.DocumentID); err != nil {
+		t.Fatal(err)
+	}
+	again := e.upload(t, "copy.pdf", pdf("a"))
+	if !again.Duplicate || again.Title != "Boiler service" || again.Status != "needs" {
+		t.Fatalf("duplicate: %+v", again)
+	}
+}
+
+func TestAnUploaderWhoCannotViewGetsNoTitle(t *testing.T) {
+	e := setup(t)
+	e.s.PrincipalFor = func(context.Context, int64) (authz.Principal, error) {
+		return authz.Principal{UserID: 1, Perms: authz.Upload, Collections: []int64{1}}, nil
+	}
+	if got := e.upload(t, "boiler.pdf", pdf("a")); got.DocumentID == 0 || got.Title != "" || got.Status != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRefusalsSayWhatToDoNext(t *testing.T) {
+	e := setup(t)
+	if got := e.upload(t, "a.txt", strings.NewReader("just text")); !strings.Contains(got.Error, "same link") {
+		t.Errorf("unsupported: %q", got.Error)
+	}
+	e.s.MaxBytes = 4
+	if got := e.upload(t, "a.pdf", pdf("a")); !strings.Contains(got.Error, "same link") {
+		t.Errorf("too large: %q", got.Error)
+	}
+	e.s.MaxBytes = 0
+	if rec := e.post("unknown", pdf("a")); !strings.Contains(rec.Body.String(), "new link") {
+		t.Errorf("unknown: %s", rec.Body)
+	}
+}

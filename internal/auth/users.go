@@ -28,10 +28,17 @@ func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	return u, err
 }
 
-func loadGroupIDs(ctx context.Context, q interface {
+// queryer is what the pool and a transaction both offer for reading rows.
+type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
-}, userID int64) ([]int64, error) {
-	rows, err := q.QueryContext(ctx, `SELECT group_id FROM group_members WHERE user_id = ? ORDER BY group_id`, userID)
+}
+
+func loadGroupIDs(ctx context.Context, q queryer, userID int64) ([]int64, error) {
+	return int64s(ctx, q, `SELECT group_id FROM group_members WHERE user_id = ? ORDER BY group_id`, userID)
+}
+
+func int64s(ctx context.Context, q queryer, query string, args ...any) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,23 +124,25 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	return out, nil
 }
 
-// UpdateUser changes a user's name and disabled flag. Disabling the last
-// enabled admin is refused.
-func (s *Service) UpdateUser(ctx context.Context, id int64, name string, disabled bool) error {
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, disabled = ? WHERE id = ?`, strings.TrimSpace(name), disabled, id)
-		if err != nil {
+// AddUser creates a user with no password, in the given groups.
+func (s *Service) AddUser(ctx context.Context, email, name string, groupIDs []int64, guards ...Guard) (int64, error) {
+	var id int64
+	err := s.write(ctx, guards, func(tx *sql.Tx) (err error) {
+		if id, err = createUserTx(ctx, tx, email, name, s.now().Unix()); err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
+		return s.changeGroups(ctx, tx, id, groupIDs)
+	})
+	return id, err
+}
+
+// EditUser changes a user's name and groups together.
+func (s *Service) EditUser(ctx context.Context, id int64, name string, groupIDs []int64, guards ...Guard) error {
+	return s.write(ctx, guards, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ? WHERE id = ?`, strings.TrimSpace(name), id); err != nil {
+			return err
 		}
-		if disabled {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
-				return err
-			}
-		}
-		return guardAdmin(ctx, tx)
+		return s.changeGroups(ctx, tx, id, groupIDs)
 	})
 }
 
@@ -151,23 +160,28 @@ var userOwnedRows = []string{
 // instead: disabled, their credentials, sessions, tokens and groups ended and
 // their email freed, with the documents and the name kept. Retiring an
 // already retired user is ErrNotFound.
-func (s *Service) DeleteUser(ctx context.Context, id int64) error {
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) error {
+	return s.write(ctx, guards, func(tx *sql.Tx) error {
 		var owned int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM documents WHERE owner_id = ?`, id).Scan(&owned); err != nil {
 			return err
 		}
-		if owned > 0 {
-			return retireUser(ctx, tx, id)
-		}
-		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
-		if err != nil {
+		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		return guardAdmin(ctx, tx)
+		return keepAccess(ctx, tx, func() error {
+			if owned > 0 {
+				return retireUser(ctx, tx, id)
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return ErrNotFound
+			}
+			return nil
+		})
 	})
 }
 
@@ -185,17 +199,48 @@ func retireUser(ctx context.Context, tx *sql.Tx, id int64) error {
 			return err
 		}
 	}
-	return guardAdmin(ctx, tx)
+	return nil
 }
 
 // SetUserGroups replaces the user's group memberships.
 func (s *Service) SetUserGroups(ctx context.Context, userID int64, groupIDs []int64) error {
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if err := setGroupsTx(ctx, tx, userID, groupIDs); err != nil {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.changeGroups(ctx, tx, userID, groupIDs) })
+}
+
+// changeGroups moves an existing user between groups.
+func (s *Service) changeGroups(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
+	return s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) })
+}
+
+// changeAccess runs a change to what users hold, under keepAccess.
+func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, change func() error) error {
+	before := make([]authz.Principal, len(users))
+	for i, id := range users {
+		var err error
+		if before[i], err = holdings(ctx, tx, id); err != nil {
 			return err
 		}
-		return guardAdmin(ctx, tx)
-	})
+	}
+	if err := keepAccess(ctx, tx, change); err != nil {
+		return err
+	}
+	for i, id := range users {
+		after, err := holdings(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if gains(before[i], after) {
+			if err := s.endUserLinks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if before[i].Has(authz.ManageUsers) && !after.Has(authz.ManageUsers) {
+			if err := s.endIssuedLinks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
@@ -212,6 +257,55 @@ func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64
 		}
 	}
 	return nil
+}
+
+// keepAccess runs change and rolls it back when it would leave nobody to run
+// Archive: no enabled admin, or nobody left holding everything where someone did.
+func keepAccess(ctx context.Context, tx *sql.Tx, change func() error) error {
+	had, err := someoneHoldsEverything(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := change(); err != nil {
+		return err
+	}
+	if had {
+		has, err := someoneHoldsEverything(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !has {
+			return ErrFullAccess
+		}
+	}
+	return guardAdmin(ctx, tx)
+}
+
+// someoneHoldsEverything reports whether an enabled user holds every permission
+// and all collections, possibly through different groups.
+func someoneHoldsEverything(ctx context.Context, tx *sql.Tx) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT m.user_id, g.perms, g.all_collections FROM users u
+		JOIN group_members m ON m.user_id = u.id JOIN groups g ON g.id = m.group_id WHERE u.disabled = 0`)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	perms, all := map[int64]authz.Perm{}, map[int64]bool{}
+	for rows.Next() {
+		var id, p int64
+		var a bool
+		if err := rows.Scan(&id, &p, &a); err != nil {
+			return false, err
+		}
+		perms[id] |= authz.Perm(p)
+		all[id] = all[id] || a
+	}
+	for id, p := range perms {
+		if all[id] && p&EveryPerm == EveryPerm {
+			return true, rows.Err()
+		}
+	}
+	return false, rows.Err()
 }
 
 // guardAdmin fails with ErrLastAdmin, rolling the change back, when no enabled
@@ -237,15 +331,30 @@ const adminCountSQL = `SELECT COUNT(*) FROM users u WHERE ` + holdsBoth
 
 // PrincipalFor builds the acting principal from the user's groups.
 func (s *Service) PrincipalFor(ctx context.Context, userID int64) (authz.Principal, error) {
+	return principalFor(ctx, s.DB.R, userID)
+}
+
+// reader is what both the pool and a transaction offer.
+type reader interface {
+	queryer
+	rowQuerier
+}
+
+func principalFor(ctx context.Context, q reader, userID int64) (authz.Principal, error) {
 	var disabled bool
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT disabled FROM users WHERE id = ?`, userID).Scan(&disabled); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT disabled FROM users WHERE id = ?`, userID).Scan(&disabled); err != nil {
 		return authz.Principal{}, mapNoRows(err)
 	}
 	if disabled {
 		return authz.Principal{}, ErrDisabled
 	}
+	return holdings(ctx, q, userID)
+}
+
+// holdings is what a user's groups give them, whether or not they can sign in.
+func holdings(ctx context.Context, q queryer, userID int64) (authz.Principal, error) {
 	p := authz.Principal{UserID: userID}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT g.id, g.perms, g.all_collections FROM groups g
+	rows, err := q.QueryContext(ctx, `SELECT g.id, g.perms, g.all_collections FROM groups g
 		JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ?`, userID)
 	if err != nil {
 		return p, err
@@ -263,7 +372,7 @@ func (s *Service) PrincipalFor(ctx context.Context, userID int64) (authz.Princip
 	if err := rows.Close(); err != nil {
 		return p, err
 	}
-	crows, err := s.DB.R.QueryContext(ctx, `SELECT DISTINCT gc.collection_id FROM group_collections gc
+	crows, err := q.QueryContext(ctx, `SELECT DISTINCT gc.collection_id FROM group_collections gc
 		JOIN group_members m ON m.group_id = gc.group_id WHERE m.user_id = ? ORDER BY 1`, userID)
 	if err != nil {
 		return p, err

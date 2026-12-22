@@ -64,6 +64,7 @@ var golden = map[string]func() any{
 	"user.json":                     func() any { return new(ManagedUser) },
 	"invite_request.json":           func() any { return new(InviteRequest) },
 	"link.json":                     func() any { return new(LinkResponse) },
+	"invites.json":                  func() any { return new(InvitesResponse) },
 	"ai_settings.json":              func() any { return new(AISettingsResponse) },
 	"ai_settings_request.json":      func() any { return new(AISettingsRequest) },
 	"ai_settings_keep_request.json": func() any { return new(AISettingsRequest) },

@@ -141,8 +141,7 @@ func (s *Server) refreshOnce(r *http.Request) (map[string]any, error) {
 	graceful := false
 	if revoked.Valid && now-revoked.Int64 <= int64(refreshGrace.Seconds()) {
 		// Retired by rotation, not by ending the family: a live refresh token remains.
-		err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM oauth_tokens WHERE family_id = ? AND kind = 'refresh'
-			AND revoked_at IS NULL AND expires_at > ?)`, family, now).Scan(&graceful)
+		err := s.DB.R.QueryRowContext(ctx, liveFamily, family, now).Scan(&graceful)
 		if err != nil {
 			return nil, err
 		}
@@ -173,13 +172,25 @@ func (s *Server) refreshOnce(r *http.Request) (map[string]any, error) {
 	return s.issue(r, family, clientID, userID, resource, id)
 }
 
+const liveFamily = `SELECT EXISTS (SELECT 1 FROM oauth_tokens WHERE family_id = ? AND kind = 'refresh'
+	AND revoked_at IS NULL AND expires_at > ?)`
+
 // issue makes an access and a refresh token in family. When old is not zero it
 // is retired in the same transaction, and fails the exchange if another call
-// retired it first.
+// retired it first; when it is zero the family must still be live there.
 func (s *Server) issue(r *http.Request, family, clientID string, userID int64, resource string, old int64) (map[string]any, error) {
 	ctx := r.Context()
 	var resp map[string]any
 	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		if old == 0 {
+			var live bool
+			if err := tx.QueryRowContext(ctx, liveFamily, family, s.now().Unix()).Scan(&live); err != nil {
+				return err
+			}
+			if !live {
+				return errGrant
+			}
+		}
 		resp, err = s.issueIn(ctx, tx, family, clientID, userID, resource, old)
 		return err
 	})

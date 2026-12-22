@@ -71,3 +71,21 @@ test.describe('at another address than the public one', () => {
     await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
   });
 });
+
+test.describe('an old sign-in with no password', () => {
+  test.use({ user: 'sam' });
+
+  test('is told what is missing after setting up only a code', async ({ page, standin }) => {
+    const url = await link(standin, 'passkey');
+    await page.route('**/api/totp/begin*', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+    await page.route('**/api/totp/confirm', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], has_code: true, no_way_in: true } }));
+    await page.goto(url);
+    await page.getByRole('button', { name: /authenticator/i }).click();
+    await page.getByLabel('Code', { exact: true }).fill('896748');
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('heading', { name: 'You still need a password' })).toBeVisible();
+    await expect(page.getByText('recovery link')).toBeVisible();
+    await expect(page.getByText('Sign-in updated')).toHaveCount(0);
+  });
+});

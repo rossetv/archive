@@ -590,6 +590,21 @@ async function passkeyLink(root, link, ctx) {
     ctx.toast('Sign-in updated', { kind: 'ok' });
     ctx.navigate(ctx.me()?.recovery ? '#/settings/account' : '#/library');
   };
+  // An old sign-in is not sent to set up what is missing, so a code alone must not pass for done.
+  const codeSaved = async () => {
+    await ctx.refreshMe();
+    const me = ctx.me();
+    if (me?.needs_method || me?.mode === 'sso') return finished();
+    const { has_password: hasPassword, no_way_in: noWayIn } = await api.get('/api/passkeys');
+    if (hasPassword) return finished();
+    clear(root);
+    notice(root, 'You still need a password', noWayIn
+      ? 'Your code is saved, but it only works together with a password, so you can’t sign in yet. Ask an admin for a new recovery link to set one; if you are the only admin, run “archive recover” on the server.'
+      : 'Your code is saved, but it only works together with a password. You can set one under Your account.',
+    h('a', { class: 'btn primary', href: '#/settings/account' }, 'Your account'));
+  };
+  // Someone with no way in must not be told to sign in again.
+  const why = async (e) => (e.status === 403 && (await api.get('/api/passkeys')).no_way_in ? TOO_LATE : e.message);
   const goPasskey = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Add a passkey');
   goPasskey.addEventListener('click', () => busy(goPasskey, async () => {
     note.replaceChildren();
@@ -602,7 +617,7 @@ async function passkeyLink(root, link, ctx) {
       await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: name.value.trim() });
       await finished();
     } catch (e) {
-      note.append(alertBox(e.message));
+      note.append(alertBox(await why(e)));
     }
   }));
   const goCode = h('button', { type: 'button', class: [allowed.passkeys ? 'btn' : 'btn primary', 'large wide'] }, 'Set up a new authenticator code');
@@ -614,9 +629,9 @@ async function passkeyLink(root, link, ctx) {
     try {
       await start();
       const reply = await api.post('/api/totp/begin?link=' + encodeURIComponent(link));
-      enrol(root, { totp: reply }, { done: finished, email: ctx.me()?.user.email });
+      enrol(root, { totp: reply }, { done: codeSaved, email: ctx.me()?.user.email });
     } catch (e) {
-      at.append(alertBox(e.status === 403 && ctx.me()?.needs_method ? TOO_LATE : e.message));
+      at.append(alertBox(await why(e)));
     }
   };
 
@@ -656,7 +671,7 @@ async function passkeyLink(root, link, ctx) {
           if ((await api.get('/api/passkeys')).has_code) saved(r?.claude_connections || 0);
           else await newCode(after);
         } catch (err) {
-          after.append(alertBox(err.message));
+          after.append(alertBox(await why(err)));
         }
       });
     });

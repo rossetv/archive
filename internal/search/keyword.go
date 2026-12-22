@@ -132,11 +132,11 @@ func forms(w string, typing bool) []form {
 	return out
 }
 
-// typedDate is the date q spells in numbers, day first, or "".
+// typedDate is the date q spells in numbers, day or year first, or "".
 func typedDate(q string) string {
 	for _, f := range strings.Fields(q) {
 		f = strings.NewReplacer(".", "/", "-", "/").Replace(strings.Trim(f, ".,;:()"))
-		for _, layout := range []string{"2/1/2006", "2/1/06"} {
+		for _, layout := range []string{"2/1/2006", "2/1/06", "2006/1/2"} {
 			if d, err := time.Parse(layout, f); err == nil {
 				return d.Format(time.DateOnly)
 			}

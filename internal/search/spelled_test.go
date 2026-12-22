@@ -92,7 +92,7 @@ func TestADateTypedInNumbersPutsTheDocumentOfThatDateFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	finds(t, d, map[string][]int64{"12/03/2024": {2, 1}, "12/03/24": {2, 1}, "12.3.2024": {2}})
+	finds(t, d, map[string][]int64{"2024-03-12": {2, 1}, "12/03/2024": {2, 1}, "12/03/24": {2, 1}, "12.3.2024": {2}})
 	finds(t, d, map[string][]int64{"12th March 2024 boiler": {2}, "12 March 2024 letter": {1}})
 }
 

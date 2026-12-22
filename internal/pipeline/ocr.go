@@ -122,11 +122,15 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			todo = append(todo, n)
 		}
 	}
-	read := func(imgs [][]byte) (texts []string, err error) {
+	// newPage is false for the later calls of a tall page: parking between them
+	// would lose what was read of it, to be paid for again.
+	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
 		err = p.withLimit(ctx, cfg.OCR.Provider, func() (err error) {
-			// Asked before every call: a long scan can be trashed half way.
-			if err := p.putOffTrashed(ctx, d.id); err != nil {
-				return err
+			// Asked before each page is begun: a long scan can be trashed half way.
+			if newPage {
+				if err := p.putOffTrashed(ctx, d.id); err != nil {
+					return err
+				}
 			}
 			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
 			return err
@@ -152,14 +156,15 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	// readSliced reads one tall page, a few slices a call.
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
-		most := limits.OCRPagesPerCall
+		most, newPage := limits.OCRPagesPerCall, true
 		for len(imgs) > 0 {
 			k, size := 0, 0
 			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
 				size += len(imgs[k])
 				k++
 			}
-			texts, err := read(imgs[:k])
+			texts, err := read(imgs[:k], newPage)
+			newPage = false
 			if refusedPage(err) {
 				refuse(err)
 				if k == 1 || noModel {
@@ -185,7 +190,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 		imgs, pages := batch, nums
 		batch, nums, size = nil, nil, 0
-		texts, err := read(imgs)
+		texts, err := read(imgs, true)
 		if err == nil {
 			return store(pages, texts)
 		}
@@ -195,7 +200,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		refuse(err)
 		// One page may be what was refused: ask for each on its own.
 		for i := 0; len(imgs) > 1 && !noModel && i < len(imgs); i++ {
-			texts, err := read(imgs[i : i+1])
+			texts, err := read(imgs[i:i+1], true)
 			switch {
 			case refusedPage(err):
 				refuse(err)

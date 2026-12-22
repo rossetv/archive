@@ -65,3 +65,19 @@ func tallPNG(t *testing.T, height int) []byte {
 	}
 	return b.Bytes()
 }
+
+func TestATallPageTrashedHalfWayIsFinishedBeforeItWaits(t *testing.T) {
+	e := newEnv(t, 0)
+	e.fake.duringOCR = func() { e.trashAll(t) }
+	id := e.upload(t, "receipt.png", tallPNG(t, 9000))
+	e.waiting(t, id, KindClassify)
+	e.fake.mu.Lock()
+	e.fake.duringOCR = nil
+	e.fake.mu.Unlock()
+	e.restore(t, id)
+	e.status(t, id, "ready")
+	ocr, _, _ := e.calls()
+	if len(ocr) < 2 || e.ocrImages() != 6 {
+		t.Errorf("images per call %v, want each of the 6 slices once over several calls", ocr)
+	}
+}

@@ -5,7 +5,7 @@ import { replace, waiting } from './router.js';
 import { settles } from './document/callout.js';
 import { barParts, chips, endScreen } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
-import { calm, doubtPage, fan, fetchAhead, frame, gestures, mark, pagesOf, swap } from './review/pages.js';
+import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey } from './review/pile.js';
 import { current, file, plural, read, said, shown, takeBack } from './review/step.js';
 
@@ -61,6 +61,9 @@ export async function render(root, params, ctx) {
     back: () => backward(),
     tap: (point) => { if (!cur().key) R.zoomed = frame(sheet(), doubt(), barHeight(), { smooth: true, point: R.zoomed ? false : point }); },
   });
+  $('.rv-stage').addEventListener('scroll', (e) => {
+    if (e.target.matches('.rv-sheet:not(.leaving)')) mine.place = placeOf(e.target);
+  }, true);
   // Their own scrolling; from then on only an answer or a button of theirs moves the page.
   for (const type of ['wheel', 'touchmove', 'pointerdown']) $('.rv-stage').addEventListener(type, () => { mine.scrolled = true; }, { passive: true });
   view.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') peek(e, true); });
@@ -410,7 +413,8 @@ async function offer(field, typed) {
 /* ---------- drawing ---------- */
 
 const sheet = () => $('.rv-sheet:not(.leaving)');
-const barHeight = () => $('.rv-bar').offsetHeight;
+// How much of the foot of the page the bar covers.
+const barHeight = () => (beside() ? 0 : $('.rv-bar').offsetHeight);
 const measure = () => document.body.style.setProperty('--rv-bar', barHeight() + 'px');
 
 function progress() {
@@ -583,13 +587,18 @@ function onKey(e) {
 }
 
 function onResize() {
-  if (!R || R.ended || R.pos < 0 || $('#rv-input')) return;
+  if (!R || R.ended || R.pos < 0) return;
   const turned = innerWidth !== R.width;
   R.width = innerWidth;
   measure();
-  // A phone resizes as its toolbar comes and goes, under a finger that is scrolling.
-  if (!R.scrolled) settle();
-  else if (turned) { sheet().querySelector('.rv-pages')?.removeAttribute('style'); R.zoomed = false; }
+  // A phone resizes as its toolbar or keyboard comes and goes, under a finger that is scrolling.
+  if (!R.scrolled && !$('#rv-input')) settle();
+  else if (turned) {
+    const place = R.place;
+    sheet().querySelector('.rv-pages')?.removeAttribute('style');
+    R.zoomed = false;
+    goTo(sheet(), place);
+  }
 }
 
 // The on-screen keyboard covers the foot of the page, so the bar rides on top of it.

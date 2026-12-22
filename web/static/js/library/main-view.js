@@ -5,7 +5,7 @@ import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
 import { clearFacet, clearAll, changed } from './filters.js';
-import { entry, groups } from './list.js';
+import { entry, groups, tilePictures } from './list.js';
 import { list, chipFor, activeChips } from './rail.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
@@ -39,12 +39,22 @@ function noMatch() {
 
 export function drawMain() {
   const main = T.main;
-  if (!main || !T.loaded) return;
+  // A reply can come after the session has ended, with the page still up.
+  if (!main || !T.loaded || !M.ctx.me()) return;
   const refocus = holdFocus(main);
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
+  drawTheEnd(main);
   if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
   refocus();
+}
+
+// The entries by the end are drawn wherever the reader is: a jump to "Show more" would otherwise draw them there,
+// and one that grew or shrank would move the button from under the press.
+const AT_END = 24;
+function drawTheEnd(main) {
+  const all = main.querySelectorAll('.entry');
+  all.forEach((el, i) => el.toggleAttribute('data-end', i >= all.length - AT_END));
 }
 
 // Drawing takes the focused control away: this finds the one that stands for it afterwards.
@@ -101,6 +111,7 @@ function paint(main) {
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
   put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  tilePictures(main);
   placeBar();
   drawBarCount();
 }
@@ -142,6 +153,7 @@ export function redrawMain(keep) {
     // A tick or the current mark may have moved since the old row was built.
     if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
   }
+  drawTheEnd(main);
   // An old row put back takes its focus again.
   if (at?.isConnected) at.focus({ preventScroll: true });
   const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);

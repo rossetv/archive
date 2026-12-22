@@ -49,7 +49,11 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		if !ok {
 			return nil, "This kind of image is not supported", nil
 		}
-		data, err := imaging.PageJPEGs(ctx, p.Heavy, path, kind)
+		var data [][]byte
+		err = pdf.Photo(p.Files, d.sha, func() (err error) {
+			data, err = imaging.PageJPEGs(ctx, p.Heavy, path, kind)
+			return err
+		})
 		switch {
 		case errors.Is(err, imaging.ErrTooLarge):
 			return nil, "This picture is too large. Save it under 25 megapixels and add it again.", nil

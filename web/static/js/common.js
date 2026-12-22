@@ -58,6 +58,28 @@ export function thumb(d, extra) {
   return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
 }
 
+// The widths the server draws a page at; the one that covers what is shown on this screen is asked for.
+const PAGE_WIDTHS = [480, 800, 1200, 1600, 2400];
+export const pageWidth = (css) => PAGE_WIDTHS.find((w) => w >= Math.round(css * Math.max(1, devicePixelRatio))) ?? 2400;
+export const pageSrc = (id, n, width) => `/api/documents/${id}/pages/${n}?w=${width}`;
+export const widthOf = (img) => Number(new URLSearchParams(img?.getAttribute('src')?.split('?')[1]).get('w'));
+
+// Gives a page's picture that is too coarse a sharper one, once that has arrived. then runs when it shows.
+export function sharpen(img, css, then, to = pageWidth(css)) {
+  const had = widthOf(img);
+  // Narrower than asked means there is no larger one.
+  if (img.dataset.sharpening || !img.naturalWidth || img.naturalWidth < had - 1 || to <= had || css * devicePixelRatio <= img.naturalWidth) return;
+  img.dataset.sharpening = 'yes';
+  const next = new Image();
+  next.src = img.getAttribute('src').replace(/w=\d+/, `w=${to}`);
+  const done = () => delete img.dataset.sharpening;
+  next.decode().then(() => {
+    if (!img.isConnected) return done();
+    img.addEventListener('load', () => { done(); then?.(); }, { once: true });
+    img.src = next.getAttribute('src');
+  }, done);
+}
+
 const shown = new Set(); // pictures this page load has had, which come back without a fade
 const none = new Set(); // documents whose file gives no picture
 
@@ -75,9 +97,12 @@ addEventListener('online', () => {
 });
 
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
-export function showFirstPage(el, d) {
-  const src = `/api/documents/${d.id}/thumb`;
-  if (!d.id || d.status === 'processing' || none.has(src)) return el;
+export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
+  const path = `/api/documents/${d.id}/thumb`;
+  // A locked file has no picture to give.
+  if (!d.id || d.status === 'processing' || d.cause === 'locked' || none.has(path)) return el;
+  const src = width === 240 ? path + '?w=240' : path;
+  el.dataset.width = width;
   const img = h('img', { alt: '', decoding: 'async', loading: shown.has(src) ? null : 'lazy', src });
   const reveal = () => {
     if (!shown.has(src)) img.classList.add('fresh');
@@ -87,7 +112,7 @@ export function showFirstPage(el, d) {
   };
   img.onload = reveal;
   img.onerror = () => {
-    if (noPicture(img.src)) none.add(src);
+    if (noPicture(img.src)) none.add(path);
     else el.dataset.lost = d.id;
     img.remove();
   };

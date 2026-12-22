@@ -17,7 +17,7 @@ async function longList(page) {
   const all = Array.from({ length: 130 }, (_, i) => (documents[i]
     || { ...documents[i % documents.length], id: 1000 + i, title: `Letter ${i}`, status: 'ready' }));
   // The made-up ones have no file: they are answered as a document with no picture is.
-  await page.route(/\/api\/documents\/1\d{3}\/thumb$/, (route) => route.fulfill({ status: 204 }));
+  await page.route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/documents\?/, (route) => {
     const q = new URL(route.request().url()).searchParams;
     const from = Number(q.get('cursor') || 0);
@@ -31,6 +31,17 @@ async function showAll(page, shown = 130) {
   await page.getByRole('button', { name: 'Show 60 more' }).click();
   await page.getByRole('button', { name: 'Show 10 more' }).click();
   await expect(rows(page)).toHaveCount(shown);
+}
+
+// The first row in view once those in view have their own heights. Rows out of sight stand at an estimate, so the
+// height scrolled to says nothing of which row is there.
+async function reading(page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+  const id = await rows(page).evaluateAll((els) => els.find((el) => el.getBoundingClientRect().bottom > 0).dataset.id);
+  const top = () => page.locator(`#results .entry[data-id="${id}"]`).evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  // Within the pixel a scroll position rounds to.
+  return () => expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
 }
 
 test('filters are in the address, and both it and the bare one bring them back', async ({ page }) => {
@@ -137,8 +148,8 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await page.goto('/#/library');
   await showAll(page);
   await row(page, 'Letter 100').scrollIntoViewIfNeeded();
-  const y = await page.evaluate(() => scrollY);
-  expect(y).toBeGreaterThan(1000);
+  const stillThere = await reading(page);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(1000);
   const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value);
   expect(list.ids).toEqual(await walked(page, all.map((d) => d.id)));
   expect(list).toMatchObject({ cursor: '', total: 130 });
@@ -147,11 +158,11 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await expect(rows(page)).toHaveCount(0);
   await page.goBack();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  await stillThere();
 
   await page.reload();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  await stillThere();
 });
 
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
@@ -376,11 +387,12 @@ test('Back and then Forward to the Library finds the place again', async ({ page
   await page.evaluate(() => { location.hash = '#/library'; });
   await showAll(page);
   await page.evaluate(() => scrollTo(0, 3000));
+  const stillThere = await reading(page);
   await page.goBack();
   await expect(rows(page)).toHaveCount(0);
   await page.goForward();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
+  await stillThere();
 });
 
 test('a refresh behind the open sort menu leaves the focus its way back', async ({ page }) => {
@@ -475,3 +487,39 @@ test('a very long sender leaves the collection readable in a row', async ({ page
   await expect(name).toBeVisible();
   expect((await name.boundingBox()).width).toBeGreaterThan(30);
 });
+
+for (const view of ['list', 'grid']) {
+  // A jump draws rows that have only stood at an estimate, and not every browser holds the view while they grow or shrink.
+  test(`Show more in the ${view} is still under a press aimed before the rows around it were drawn`, async ({ page }) => {
+    await longList(page);
+    await page.goto(`/#/library?view=${view}`);
+    await expect(rows(page)).toHaveCount(60);
+    const { x, y } = await page.locator('#results .more-row button').evaluate(async (button) => {
+      await new Promise((done) => setTimeout(done, 300));
+      button.scrollIntoView({ block: 'end' });
+      const box = button.getBoundingClientRect();
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))));
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await page.mouse.click(x, y);
+    await expect(rows(page)).toHaveCount(120);
+  });
+
+  test(`Show more in the ${view} leaves the rows being read where they are`, async ({ page }) => {
+    await longList(page);
+    await page.goto(`/#/library?view=${view}`);
+    await expect(rows(page)).toHaveCount(60);
+    // Read down to the button, so that the rows have been drawn.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+        scrollTo(0, y);
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 30)));
+      }
+    });
+    const stillThere = await reading(page);
+    // Not a click of the test's own, which scrolls to the button first.
+    await page.evaluate(() => document.querySelector('#results .more-row button').click());
+    await expect(rows(page)).toHaveCount(120);
+    await stillThere();
+  });
+}

@@ -69,3 +69,43 @@ func TestADocumentSaysWhenItHasMoreTextThanIsKept(t *testing.T) {
 		})
 	}
 }
+
+func TestAPageWithMoreTextThanIsKeptOfOneSaysSo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 0)
+	e.p.pageText = func(_ *pdf.Doc, _ context.Context, _ int) (pdf.Text, error) {
+		return pdf.Text{Kept: billText, Size: limits.MaxPageTextBytes + 1}, nil
+	}
+	id := e.upload(t, "long.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	if got := e.str(t, `SELECT text_cut FROM documents WHERE id = ?`, id); got != "1" {
+		t.Errorf("text_cut %s, want 1", got)
+	}
+}
+
+func TestThePageWhoseTextFindsNoRoomIsNotLeftToBeRead(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 0)
+	// The first two pages fill what is kept exactly, so the third has no room.
+	half := strings.Repeat("electricity ", limits.MaxDocumentTextBytes/24+1)[:limits.MaxDocumentTextBytes/2]
+	e.p.pageText = func(_ *pdf.Doc, _ context.Context, n int) (pdf.Text, error) {
+		s := half
+		if n > 2 {
+			s = billText
+		}
+		return pdf.Text{Kept: s, Size: len(s)}, nil
+	}
+	// The third is a scan that came with its text, so it has a picture too.
+	e.p.hasImage = func(_ *pdf.Doc, _ context.Context, n int) (bool, error) { return n == 3, nil }
+	id := e.upload(t, "book.pdf", mixedPDF(billText, billText, billText, billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT missed_pages FROM documents WHERE id = ?`, id); got != "[]" {
+		t.Errorf("pages left to be read: %s", got)
+	}
+	e.fake.mu.Lock()
+	defer e.fake.mu.Unlock()
+	if len(e.fake.ocrCalls) != 0 {
+		t.Errorf("pages were sent to be read: %v", e.fake.ocrCalls)
+	}
+}

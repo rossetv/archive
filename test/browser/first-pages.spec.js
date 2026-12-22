@@ -31,9 +31,12 @@ test('the grid shows first pages, and the drawing where a file gives none', asyn
   await page.getByRole('button', { name: 'Grid' }).click();
   const tile = (id) => page.locator(`#results .cards .entry[data-id="${id}"] .thumb`);
   const picture = tile(readable).locator('img');
-  await tile(readable).scrollIntoViewIfNeeded();
+  // Not Playwright's scroll, which in WebKit does not move to a tile left undrawn while out of sight.
+  await tile(readable).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect(tile(readable)).toHaveClass(/has-image/);
-  expect(await picture.evaluate((img) => img.naturalWidth)).toBe(480);
+  // The smaller picture where it covers the tile on this screen, the larger one where it would not.
+  const [shown, natural] = await picture.evaluate((img) => [img.clientWidth * devicePixelRatio, img.naturalWidth]);
+  expect(natural).toBe(shown > 240 ? 480 : 240);
   // Waiting for a person, it may show only in the card above the grid.
   const drawn = page.locator(`#results .entry[data-id="${locked}"] .thumb`).first();
   await drawn.scrollIntoViewIfNeeded();
@@ -51,9 +54,12 @@ test('a tall receipt is read by width and scrolled, on its page and full screen'
   const id = await add(page, standin, 'receipt.pdf', receipt());
   await page.goto(`/#/doc/${id}`);
   const sheet = page.getByRole('img', { name: 'Page 1 of 1' });
-  await expect.poll(() => sheet.evaluate((img) => img.naturalWidth)).toBeGreaterThan(1000);
+  // No softer than the screen it is on, and no larger than the next width the server draws.
+  const covering = (img) => img.naturalWidth === [480, 800, 1200, 1600, 2400].find((w) => w >= Math.round(img.clientWidth * devicePixelRatio));
+  await expect.poll(() => sheet.evaluate(covering)).toBe(true);
   await page.getByRole('button', { name: 'Full screen' }).click();
   const full = page.locator('.viewer-page img');
   await expect.poll(() => full.evaluate((img) => img.clientWidth / Math.min(innerWidth, 640))).toBeGreaterThan(0.9);
+  expect(await full.evaluate((img) => img.naturalWidth >= img.clientWidth * devicePixelRatio)).toBe(true);
   expect(await page.locator('.viewer-stage').evaluate((el) => el.scrollHeight > 3 * el.clientHeight)).toBe(true);
 });

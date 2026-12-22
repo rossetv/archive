@@ -16,7 +16,8 @@ const open = (page, kind) => page.evaluate(async (kind) => {
     h('button', { type: 'button', class: ['btn', kind === 'danger' ? 'danger' : 'primary'], onclick: () => { window.ran++; } }, 'Do it'));
   handle = sheet(h('div', null,
     h('div', { class: 'panel-head' }, h('h2', null, kind)),
-    h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' })),
+    h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' }),
+      kind === 'long' && Array.from({ length: 12 }, () => h('input', { class: 'field' }))),
     foot), { label: kind });
 }, kind);
 
@@ -238,4 +239,16 @@ test('turning a phone with a menu open keeps the menu on the screen', async ({ p
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+});
+
+test('every field of a dialog on a short screen can be scrolled clear of its buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await open(page, 'long');
+  const hidden = await page.locator('.panel input').evaluateAll((fields) => fields.filter((f) => {
+    f.scrollIntoView({ block: 'nearest' });
+    const r = f.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.bottom - 2) !== f;
+  }).length);
+  expect(hidden).toBe(0);
 });

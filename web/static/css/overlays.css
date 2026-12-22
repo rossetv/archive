@@ -38,6 +38,10 @@
   .panel-foot { flex-direction: column-reverse; bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); margin: var(--space-20) calc(var(--space-20) * -1) calc((var(--safe-bottom) + var(--space-24)) * -1); padding: var(--space-16) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); }
   .panel-foot > * { width: 100%; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
 }
+/* Too short to pin the buttons: they would cover the fields. */
+@media (height < 500px) {
+  .panel-foot { position: static; }
+}
 .drop .m-head .strong { font-weight: var(--font-weight-semibold); }
 
 /* ---------- Held still, dragged, leaving ---------- */

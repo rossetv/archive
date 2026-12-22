@@ -1,6 +1,6 @@
 // Sign-in: a passkey, or email and password followed by a 6-digit code. The same pieces ask again, over the
 // page, when a session ends.
-import { h } from './dom.js';
+import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, session, takeReturn } from './api.js';
 import { loadStyles } from './shell.js';
@@ -119,15 +119,7 @@ function passwordForm({ back, onCode, onDone }) {
 
 function codeForm({ back, onDone }) {
   const note = h('div', { class: 'form-note' });
-  const field = h('input', {
-    class: 'field code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code',
-    pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code',
-  });
-  // Codes are often copied with a space in the middle; a maxlength would cut the last digit off.
-  field.addEventListener('input', () => {
-    const digits = field.value.replace(/\D/g, '').slice(0, 6);
-    if (digits !== field.value) field.value = digits;
-  });
+  const field = codeField({ name: 'code', required: true });
   // Tells a password manager whose code to fill.
   const user = h('input', { class: 'vh', type: 'email', autocomplete: 'username', name: 'email', value: typed.email, readonly: true, tabindex: '-1', 'aria-hidden': 'true' });
   const submit = h('button', { class: 'btn primary end', type: 'submit' }, 'Sign in');

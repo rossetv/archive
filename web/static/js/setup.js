@@ -1,6 +1,6 @@
 // First-run setup (a one-time link creates the first admin) and invite acceptance. Both end with
 // the person enrolling a passkey or an authenticator code.
-import { h, clear } from './dom.js';
+import { h, clear, codeField } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey } from './api.js';
 import { loadStyles, signOut } from './shell.js';
@@ -111,7 +111,7 @@ function enrol(root, reply, { n, done }) {
     return;
   }
   const { secret, uri } = reply.totp;
-  const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code' });
+  const code = codeField({ required: true });
   const submit = h('button', { class: 'btn primary end', type: 'submit' }, 'Confirm');
   const form = h('form', { class: 'entry-form' },
     h('div', { class: 'entry-group' },

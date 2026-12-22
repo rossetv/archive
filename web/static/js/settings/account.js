@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, passkey } from '../api.js';
 import { signOut } from '../shell.js';
@@ -102,12 +102,7 @@ async function recently(action, call, gateway, gone) {
 
 function totpDialog(ctx, redraw, gateway) {
   recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
-    const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '••••••', 'aria-label': 'Code' });
-    // Codes are often copied with a space in the middle; a maxlength would cut the last digit off.
-    code.addEventListener('input', () => {
-      const digits = code.value.replace(/\D/g, '').slice(0, 6);
-      if (digits !== code.value) code.value = digits;
-    });
+    const code = codeField();
     const { note, btn } = submitter('Confirm', async () => {
       await api.post('/api/totp/confirm', { code: code.value });
       close();

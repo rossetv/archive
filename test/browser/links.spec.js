@@ -24,3 +24,12 @@ test('a passkey link offers a new authenticator code', async ({ page, standin, e
   await page.goto(await link(standin, 'passkey'));
   await expect(page.getByRole('button', { name: /authenticator/i })).toBeVisible();
 });
+
+test('a code pasted with a space keeps all six digits while setting up an authenticator', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(await link(standin, 'passkey'));
+  await page.getByRole('button', { name: /authenticator/i }).click();
+  const code = page.getByLabel('Code', { exact: true });
+  await code.fill('896 748');
+  await expect(code).toHaveValue('896748');
+});

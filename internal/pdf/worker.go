@@ -144,7 +144,9 @@ func (w *worker) initPool(cache wazero.CompilationCache) (pdfium.Pool, error) {
 	return webassembly.Init(webassembly.Config{
 		Context: experimental.WithMemoryAllocator(context.Background(), &w.mem),
 		Stdout:  io.Discard, // the child's own carries its answers
-		MinIdle: 1, MaxIdle: 1, MaxTotal: 1,
+		// pdfium is handed its document, so it needs no folder; the default is all.
+		FSConfig: wazero.NewFSConfig(),
+		MinIdle:  1, MaxIdle: 1, MaxTotal: 1,
 		RuntimeConfig: wazero.NewRuntimeConfig().
 			WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
 			WithCompilationCache(cache),

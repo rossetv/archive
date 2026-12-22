@@ -963,13 +963,13 @@ async function taxonomy(c, ctx) {
   let find = '';
   const draw = async () => {
     const { values } = await api.get('/api/taxonomy/' + taxKind);
-    const table = h('div', { class: 'card' });
+    const table = h('div', { class: 'card tax' });
     const paint = () => {
       const shown = values.filter((v) => v.name.toLowerCase().includes(find.toLowerCase()));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
         h('tbody', null, shown.length ? shown.map((v) => h('tr', null,
-          h('td', null, v.name), h('td', { class: 'num t2' }, v.count.toLocaleString('en-GB')),
+          h('td', null, v.name), h('td', { class: 'num t2 nowrap' }, v.count.toLocaleString('en-GB')),
           h('td', { class: 'num nowrap' }, h('button', {
             type: 'button', class: 'icon-btn small', 'aria-label': `Actions for ${v.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
             onclick: (e) => ctx.menu(e.currentTarget, [

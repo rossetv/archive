@@ -65,7 +65,7 @@ const statusNeeds = "needs"
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
 	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email, d.awaiting_rules,
-	d.ai_blocked, d.doubt, d.missed_pages <> '[]'`
+	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
@@ -82,6 +82,7 @@ type docRow struct {
 	mime      string
 	trashedAt sql.NullInt64
 	waiting   bool
+	textCut   bool
 	key       string
 }
 
@@ -112,7 +113,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
 		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email, &out.waiting,
-		&blocked, &doubt, &unread}
+		&blocked, &doubt, &unread, &out.textCut}
 	if withKey {
 		dst = append(dst, &out.key)
 	}

@@ -42,9 +42,22 @@ jobs:
       - run: go test -tags nodynamic,wasm2go -p 4 ./...
 
   browser:
-    name: browser
+    name: browser (${{ matrix.project }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium-laptop
+            browser: chromium
+          - project: chromium-phone
+            browser: chromium
+          - project: webkit-laptop
+            browser: webkit
+          - project: webkit-phone
+            browser: webkit
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -57,7 +70,8 @@ jobs:
           check-latest: true
 
       # The test job's tags leave out the stand-in, so its own tests run here.
-      - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+      - if: matrix.project == 'chromium-laptop'
+        run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
@@ -65,18 +79,39 @@ jobs:
           cache: npm
           cache-dependency-path: test/browser/package-lock.json
 
+      - name: Install the test packages
+        working-directory: test/browser
+        timeout-minutes: 4
+        run: timeout -k 10s 90s npm ci || timeout -k 10s 90s npm ci
+
+      # apt runs under a root timeout, which can stop it; a user's cannot.
+      - name: Install the browser
+        working-directory: test/browser
+        timeout-minutes: 13
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          install() {
+            sudo env "PATH=$PATH" timeout -k 10s 4m npx playwright install-deps "$BROWSER" &&
+              timeout -k 10s 2m npx playwright install "$BROWSER"
+          }
+          install || { sudo dpkg --configure -a && install; }
+
       - name: Browser tests
         working-directory: test/browser
+        env:
+          PROJECT: ${{ matrix.project }}
+          LEGS: ${{ strategy.job-total }}
         run: |
-          npm ci
-          npx playwright install --with-deps chromium webkit
-          npx playwright test
+          # Fails when the config has a project that no leg runs.
+          test "$(node -p "require('./playwright.config.js').projects.length")" = "$LEGS"
+          npx playwright test --project="$PROJECT"
 
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: browser-report
+          name: browser-report-${{ matrix.project }}
           path: |
             test/browser/playwright-report
             test/browser/test-results

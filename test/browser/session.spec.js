@@ -1,11 +1,13 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
+
+test.beforeEach(({ page }) => answerFirstPages(page));
 
 // Activity, with something half typed on it.
 async function halfTyped(page) {

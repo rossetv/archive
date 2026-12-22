@@ -35,6 +35,7 @@ type DocumentResponse struct {
 	File    FileInfo       `json:"file_info"`
 	InTrash bool           `json:"in_trash"`
 	Waiting bool           `json:"waiting,omitempty"`
+	TextCut bool           `json:"text_cut,omitempty"` // more text than is kept; the rest is not searchable
 	Actions []string       `json:"actions"`
 	History []HistoryEntry `json:"history"`
 }

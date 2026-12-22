@@ -507,3 +507,25 @@ func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
 		t.Errorf("answered with a document: %s", text)
 	}
 }
+
+func TestGetSaysWhenADocumentHasMoreTextThanIsKept(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	get := func() string {
+		t.Helper()
+		text, isErr := call(t, cs, "get_documents", m{"ids": []int64{f.SamDoc}})
+		if isErr {
+			t.Fatal(text)
+		}
+		return text
+	}
+	if got := get(); strings.Contains(got, "text_limit") || strings.Contains(got, "text_cut") {
+		t.Errorf("a document kept whole: %s", got)
+	}
+	if _, err := f.DB.W.Exec(`UPDATE documents SET text_cut = 1 WHERE id = ?`, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); !strings.Contains(got, "more text than Archive keeps") || !strings.Contains(got, `"text_cut":true`) {
+		t.Errorf("a document cut: %s", got)
+	}
+}

@@ -26,22 +26,8 @@ func SliceSize(w, h, width int) (int, int) {
 
 // PageJPEGs is ToJPEG for reading: a tall photo comes as slices, top to bottom.
 func PageJPEGs(ctx context.Context, heavy Heavy, path string, kind Kind) ([][]byte, error) {
-	if err := heavy.Acquire(ctx); err != nil {
-		return nil, err
-	}
-	defer heavy.Release()
-	src, err := decode(ctx, heavy, path, kind)
-	if err != nil {
-		return nil, err
-	}
-	if b := src.Bounds(); Tall(b.Dx(), b.Dy()) {
-		return Slices(src, limits.PageRenderLongSide)
-	}
-	data, err := encode(scale(src, limits.PageRenderLongSide))
-	if err != nil {
-		return nil, err
-	}
-	return [][]byte{data}, nil
+	a, err := run(ctx, heavy, path, kind, jobRead)
+	return a.Images, err
 }
 
 // Slices scales src to SliceSize and cuts it into JPEGs of at most

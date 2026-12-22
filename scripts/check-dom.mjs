@@ -51,6 +51,7 @@ async function recoverStaysPut() {
   // api.js listens for what a person does from the moment it loads.
   globalThis.addEventListener = () => {};
   globalThis.document = { addEventListener() {} };
+  globalThis.history = { state: null, replaceState() {}, pushState() {} };
   const at = {};
   for (const [hash, stays] of [['#/recover/abc', true], ['#/library', false]]) {
     globalThis.location = { hash };
@@ -65,7 +66,6 @@ await recoverStaysPut();
 
 // Linking the screens catches a mistyped import between their modules; the frame needs these globals to load.
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-globalThis.history = { state: null, replaceState() {}, pushState() {} };
 for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
   await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
 }

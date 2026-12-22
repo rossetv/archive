@@ -57,7 +57,17 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
   const left = Object.values(mine.drafts);
   if (st !== mine || !left.length) return true;
-  return askLeave(mine.ctx, lossOf(Object.entries(mine.drafts))).answer;
+  const words = h('span', null, lossOf(Object.entries(mine.drafts)));
+  const question = askLeave(mine.ctx, words);
+  let asking = true;
+  // The save may still end while the question is up: with nothing left to lose it goes, else it says what failed.
+  mine.queue.then(() => {
+    if (!asking) return;
+    const still = Object.entries(mine.drafts);
+    if (still.length) words.textContent = lossOf(still);
+    else question.leave();
+  });
+  return question.answer.finally(() => { asking = false; });
 }
 
 // The question, in words that name what would be lost.

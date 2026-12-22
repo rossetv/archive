@@ -179,7 +179,10 @@ async function bulk(body, message, undo = true) {
         undo: undo && r.undoable !== false ? async () => {
           try {
             const u = await M.ctx.api.post(`/api/bulk/${r.batch}/undo`);
-            M.ctx.toast(u.count ? `Undone for ${docs(u.count)}` : 'Nothing left to undo', { kind: u.count ? 'ok' : '' });
+            const left = u.skipped?.length;
+            const done = left ? `${u.count ? `${fmtN(u.count)} undone` : 'Nothing undone'}, ${fmtN(left)} had changed since`
+              : u.count ? `Undone for ${docs(u.count)}` : 'Nothing left to undo';
+            M.ctx.toast(done, { kind: u.count ? 'ok' : '' });
             T.matched = null;
             if (T.lib) load();
             M.ctx.refreshMe();
@@ -210,7 +213,7 @@ function tagMenu(e) {
   const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
   M.ctx.menu(e.currentTarget, [
-    { title: `Add a tag to ${n}` },
+    { title: `Add a tag to ${docs(n)}` },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
     { label: 'Find a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag) },
     { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },

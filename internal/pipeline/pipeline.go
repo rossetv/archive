@@ -334,6 +334,13 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
+		key := secrets.OpenAIKey
+		if part == health.AIAnthropic {
+			key = secrets.AnthropicKey
+		}
+		if merr := secrets.MarkUsed(ctx, p.DB, key); merr != nil {
+			slog.Warn("could not record that a key works", "err", merr)
+		}
 	case errors.As(err, &e) && (e.Kind != ai.Permanent || e.NoModel):
 		p.Health.SetFailed(part, e.Fault, e.Summary, e.Message)
 	}

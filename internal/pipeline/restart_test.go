@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -434,4 +435,13 @@ func TestADocumentRefusedForItselfIsNotAskedAgainByATest(t *testing.T) {
 		t.Errorf("%d more calls to the provider", n-before)
 	}
 	e.status(t, id, "needs_look")
+}
+
+func TestReadingADocumentProvesTheKey(t *testing.T) {
+	e := newEnv(t, 0)
+	e.exec(t, `INSERT INTO secrets (name, ciphertext, host, set_at, untried) VALUES (?, x'00', '', 1, 1)`, secrets.OpenAIKey)
+	e.status(t, e.upload(t, "bill.pdf", pdfOf(billText)), "ready")
+	if got := e.str(t, `SELECT untried FROM secrets WHERE name = ?`, secrets.OpenAIKey); got != "0" {
+		t.Errorf("untried %s", got)
+	}
 }

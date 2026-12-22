@@ -938,7 +938,7 @@ async function email(c, ctx) {
     sgroup('Trust', '', [
       srow('Require authenticated sender', toggle(f.require_authenticated_sender, 'Require authenticated sender', (v) => { f.require_authenticated_sender = v; bar.mark(); }),
         'Only accept mail your mail server vouches for (SPF, DKIM or DMARC pass). Turn off only if your server adds no such results.', 'inline'),
-      text('trusted_authserv_id', 'Trusted authserv-id', 'The server name in the Authentication-Results header that Archive believes. Usually your mail server’s host name.'),
+      text('trusted_authserv_id', 'Trusted authserv-id', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
     ]),
     sgroup('Recently skipped', 'Mail from the last 7 days that was held, dropped or skipped.', skipped.length ? skipped.map((x) => h('div', { class: 'rule' },
       h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),

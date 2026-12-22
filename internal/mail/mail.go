@@ -603,7 +603,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 	if err != nil {
 		return "", err
 	}
-	if known && (!cfg.RequireAuthenticated || authenticated(e.Header, cfg.TrustedAuthservID, from)) {
+	if known && (!cfg.RequireAuthenticated || authenticated(e.Header, trustedAuthserv(cfg), from)) {
 		p, err := s.principal(ctx, owner)
 		switch {
 		case err != nil && !errors.Is(err, ErrNoUser):

@@ -694,7 +694,8 @@ func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64)
 	if err != nil {
 		return auth.Group{}, err
 	}
-	if !ok {
+	p, _ := PrincipalFrom(r.Context())
+	if !ok || !p.AllCollections && len(without(req.CollectionIDs, p.Collections)) > 0 {
 		return auth.Group{}, settingsBad("unknown collection")
 	}
 	gs, err := s.Auth.ListGroups(r.Context())

@@ -22,8 +22,10 @@ let person = null;
 
 function setMe(me) {
   if (me && person && me.user.id !== person) {
-    // Stops uploads and drops unsaved changes, whose leave-page questions would otherwise keep the old page up.
+    // Stops uploads, drops unsaved changes and empties the page: a leave-page question from any of them would
+    // keep the old page up.
     dispatchEvent(new Event('archive:signout'));
+    document.body.replaceChildren();
     if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
     location.reload();
     return new Promise(() => {});

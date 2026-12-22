@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, busy, passkey, recoverCommand, session } from '../api.js';
 import { loadStyles, signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
+import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
 import { connectSteps } from './connect.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -16,7 +16,7 @@ function sessionRows(ctx, list, redraw) {
   return list.map((s) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small' }, icon('document', 's')),
     h('div', { class: 'body' }, s.device || 'Unknown device', s.current && [' ', h('span', { class: 'badge tiny accent' }, 'This device')],
-      h('div', { class: 's' }, [s.ip, `signed in ${when(s.created_at)}`, `last seen ${when(s.last_seen_at)}`].filter(Boolean).join(' · '))),
+      h('div', { class: 's' }, [s.ip, `signed in ${midSentence(s.created_at)}`, `last seen ${midSentence(s.last_seen_at)}`].filter(Boolean).join(' · '))),
     h('div', { class: 'acts' }, !s.current && h('button', {
       type: 'button', class: 'btn ghost small',
       onclick: (e) => busy(e.currentTarget, async () => {
@@ -31,7 +31,7 @@ function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
   const row = (x) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
     h('div', { class: 'body' }, `Connected since ${date(x.since)}`,
-      h('div', { class: 's' }, x.last_used_at ? `Last used ${when(x.last_used_at)}` : 'Not used yet')),
+      h('div', { class: 's' }, x.last_used_at ? `Last used ${midSentence(x.last_used_at)}` : 'Not used yet')),
     h('div', { class: 'acts' }, h('button', {
       type: 'button', class: 'btn ghost small',
       onclick: () => confirmDialog(ctx, {
@@ -255,7 +255,7 @@ export async function account(c, ctx) {
     keys.replaceChildren(...(passkeys.length ? passkeys.map((k) => h('div', { class: 'rule' },
       h('span', { class: 'avatar small' }, icon('passkey', 's')),
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, k.other_address && 'Made for another address, so it can’t be used here · ',
-        `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
+        `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${midSentence(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && !noWayIn && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
         onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: k.only_way

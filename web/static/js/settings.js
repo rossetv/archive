@@ -14,7 +14,7 @@ const NAV = [
     ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
     ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
     ['rules', 'Classification rules', 'rules', 'manage_settings'], ['email', 'Email inbox', 'mail', 'manage_settings'],
-    ['taxonomy', 'Tags and senders', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
+    ['taxonomy', 'Tags, types and senders', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
   ]],
   ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
 ];

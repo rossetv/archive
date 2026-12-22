@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { head, sgroup, when } from './ui.js';
+import { head, midSentence, sgroup } from './ui.js';
 
 const PART_ICONS = { email: 'mail', ai: 'sparkle', claude: 'plug', users: 'users', collections: 'folder', signin: 'key', rules: 'rules', taxonomy: 'tag', log: 'log' };
 const STATES = { ok: 'Working', warn: 'Warning', bad: 'Needs attention' };
@@ -15,7 +15,7 @@ export async function overview(c, ctx) {
       h('span', { class: 'top-line' }, icon(PART_ICONS[p.key] || 'info', 's'), h('span', { class: 'fn' }, p.title)),
       h('span', { class: ['headline', STATES[p.state] && 'status'] },
         STATES[p.state] && h('span', { class: ['dot', p.state], role: 'img', 'aria-label': STATES[p.state] }),
-        h('span', null, p.at ? `${p.summary}, ${when(p.at)}` : p.summary)))),
+        h('span', null, p.at ? `${p.summary}, ${midSentence(p.at)}` : p.summary)))),
       // A phone has no list of pages beside this one, and the account has no health to report.
       h('a', { class: 'card account', href: '#/settings/account' },
         h('span', { class: 'top-line' }, icon('user', 's'), h('span', { class: 'fn' }, 'Your account')),

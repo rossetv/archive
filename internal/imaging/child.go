@@ -1,0 +1,163 @@
+package imaging
+
+import (
+	"bytes"
+	"context"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+
+	"github.com/rossetv/archive/internal/limits"
+)
+
+// Photos are decoded by a copy of this program, one for each, which is ended
+// when it runs past limits.PhotoDecodeTime: a decoder cannot be stopped midway.
+
+// childEnv, when set, makes the program do one photo's work and nothing else.
+// It holds the job and the kind of the photo.
+const childEnv = "ARCHIVE_PHOTO_CHILD"
+
+// job is what a child is to make of its photo.
+type job string
+
+const (
+	jobPage  job = "page"  // one JPEG
+	jobRead  job = "read"  // pictures to read
+	jobView  job = "view"  // for the screen
+	jobZoom  job = "zoom"  // for the screen, zoomed
+	jobThumb job = "thumb" // the top, small
+)
+
+type answer struct {
+	Images        [][]byte // JPEGs
+	Width, Height int      // of an image that comes alone
+	Kind          int      // the place in kinds of the error's kind, from 1
+	Err           string
+}
+
+// kinds are the errors that keep their identity on the way out of the child,
+// each after the ones it wraps.
+var kinds = []error{ErrTooLarge, ErrUnsupported, ErrBroken, ErrHEIC}
+
+func (a answer) image() []byte {
+	if len(a.Images) == 0 {
+		return nil
+	}
+	return a.Images[0]
+}
+
+func (a answer) err() error {
+	switch {
+	case a.Kind > 0 && a.Kind <= len(kinds):
+		if k := kinds[a.Kind-1]; k.Error() == a.Err {
+			return k
+		}
+		return childError{a.Err, kinds[a.Kind-1]}
+	case a.Err != "":
+		return errors.New(a.Err)
+	}
+	return nil
+}
+
+// childError reads as it did in the child, and is of its kind here too.
+type childError struct {
+	text string
+	kind error
+}
+
+func (e childError) Error() string { return e.text }
+func (e childError) Unwrap() error { return e.kind }
+
+// An init, so that every program with this package can be its own child, the
+// test binaries among them.
+func init() {
+	if spec, ok := os.LookupEnv(childEnv); ok {
+		work(spec)
+		os.Exit(0)
+	}
+}
+
+// work is the child's side: it does one job on the photo it is handed as file 3.
+func work(spec string) {
+	// The parent holds this open for as long as it lives.
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(1)
+	}()
+	var j job
+	var kind Kind
+	_, _ = fmt.Sscan(spec, (*string)(&j), (*string)(&kind))
+	a, err := render(os.NewFile(3, "photo"), kind, j)
+	if err != nil {
+		a = answer{Err: err.Error()}
+		for i, k := range kinds {
+			if errors.Is(err, k) {
+				a.Kind = i + 1
+			}
+		}
+	}
+	// A parent that cannot be answered sees the process end without one.
+	_ = gob.NewEncoder(os.Stdout).Encode(a)
+}
+
+// ask has a child do j on the photo f.
+func ask(ctx context.Context, f *os.File, kind Kind, j job) (answer, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return answer{}, err
+	}
+	timed, cancel := context.WithTimeout(ctx, limits.PhotoDecodeTime)
+	defer cancel()
+	cmd := exec.CommandContext(timed, exe) // #nosec G204 -- this program itself
+	cmd.Env = []string{childEnv + "=" + string(j) + " " + string(kind)}
+	cmd.ExtraFiles = []*os.File{f}
+	cmd.Stderr = os.Stderr
+	// Never written to: its end tells the child that its parent is gone.
+	if _, err := cmd.StdinPipe(); err != nil {
+		return answer{}, err
+	}
+	out, err := cmd.Output()
+	var a answer
+	if err == nil {
+		err = gob.NewDecoder(bytes.NewReader(out)).Decode(&a)
+	}
+	switch {
+	case err == nil:
+		return a, a.err()
+	case ctx.Err() != nil:
+		return answer{}, ctx.Err()
+	case timed.Err() != nil:
+		return answer{}, ErrTooSlow
+	}
+	return answer{}, fmt.Errorf("imaging: the photo's process: %w", err)
+}
+
+// run holds the heavy slot while a child does j on the photo at path.
+func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answer, error) {
+	if err := heavy.Acquire(ctx); err != nil {
+		return answer{}, err
+	}
+	defer heavy.Release()
+	f, err := os.Open(path) //nolint:gosec // caller-owned store path
+	if err != nil {
+		return answer{}, err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	if heavy == nil {
+		return ask(ctx, f, kind, j)
+	}
+	if heavy.slow[path].Resting() {
+		return answer{}, ErrTooSlow
+	}
+	if heavy.beforePhoto != nil {
+		heavy.beforePhoto()
+	}
+	a, err := ask(ctx, f, kind, j)
+	if errors.Is(err, ErrTooSlow) {
+		heavy.rest(path)
+	}
+	return a, err
+}

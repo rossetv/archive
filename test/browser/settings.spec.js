@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
+const { addDocument } = require('./support/documents');
 
 const PAGES = {
   overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
@@ -32,6 +33,28 @@ test.describe('for someone who may only view', () => {
 
 test.describe('saving', () => {
   test.use({ ownStandin: true });
+
+  test('a name with nowhere to break stays inside the window', async ({ page, standin, isMobile }) => {
+    const name = 'x'.repeat(200);
+    const { id } = await addDocument(page, standin);
+    const patched = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { sender: { name }, add_tags: [{ name }] } });
+    expect(patched.ok(), await patched.text()).toBe(true);
+    for (const [path, heading] of Object.entries(PAGES)) {
+      // The people list and the mail page do not fit a phone whatever the names are.
+      if (isMobile && ['users', 'email'].includes(path)) continue;
+      await test.step(path, async () => {
+        await page.goto(`/#/settings/${path}`);
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+        if (path === 'taxonomy') {
+          await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+          await noSidewaysScroll(page);
+          await page.getByRole('tab', { name: /^Tags/ }).click();
+          await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+        }
+        await noSidewaysScroll(page);
+      });
+    }
+  });
 
   test('a rule of one’s own is still there after a reload', async ({ page }) => {
     await page.goto('/#/settings/rules');

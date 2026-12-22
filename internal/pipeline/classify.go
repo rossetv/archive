@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -94,7 +95,11 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 // must be resolved against: a rule saved while the model worked has no id in it.
 func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.Input, set collections.Set, err error) {
 	in = classify.Input{Filename: d.filename, SetByPerson: d.bits}
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, d.id)
+	// Only the pages the prompt shows.
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
+		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)
+		OR page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page DESC LIMIT ?3)) ORDER BY page`,
+		d.id, limits.ClassifyHeadPages, limits.ClassifyTailPages)
 	if err != nil {
 		return in, set, err
 	}

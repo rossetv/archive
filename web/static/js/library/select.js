@@ -1,0 +1,382 @@
+// Selecting documents and acting on all of them at once. An action only reaches the ticked documents
+// that are part of the current result; the other ticks are remembered and said so.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn } from './state.js';
+import { load } from './data.js';
+import { list } from './rail.js';
+import { filterParams, clearAll } from './filters.js';
+import { drawMain } from './main-view.js';
+import { drawBar, placeBar } from './bar.js';
+import { clearSearch } from './search.js';
+import { listen } from './drop.js';
+
+const docs = (n) => pageOf(n, 'document', 'documents');
+
+let anchor = null; // the last row ticked by itself, where a range starts
+let shift = false; // whether the click that is being handled held Shift
+let busy = false;
+let noIds = false; // the server cannot list every match
+let el = null;
+let parts = null;
+
+const rows = () => [...T.main.querySelectorAll('.entry[data-id]')];
+const shownIds = () => [...new Set(rows().map((r) => Number(r.dataset.id)))];
+// The ids of every match of one query, fetched for "select all matching".
+const matched = () => (T.matched && T.matched.lib === T.lib && T.matched.query === String(filterParams()) ? T.matched : null);
+
+// The ids held answer another query, or are from before a change: nothing is acted on until load() asks again.
+export const awaitingIds = () => Boolean(T.matched && (T.matched.old || !matched()));
+const waiting = () => busy || awaitingIds();
+
+function sendable() {
+  const here = new Set([...T.docs.map((d) => d.id), ...shownIds(), ...(matched()?.ids || [])]);
+  return [...T.picked].filter((id) => here.has(id));
+}
+
+export function startSelecting() {
+  T.selecting = true;
+  drawBar();
+  mark();
+}
+
+function tool(cls, ic, label, fn) {
+  const b = h('button', { type: 'button', class: ['tool', cls], 'aria-haspopup': ic === 'trash' ? null : 'menu',
+    onclick: (e) => { if (!waiting() && b.getAttribute('aria-disabled') !== 'true') fn(e); } }, icon(ic, 's'), h('span', { class: 'lbl' }, label));
+  parts.tools.push(b);
+  return b;
+}
+
+function build() {
+  parts = { tools: [] };
+  parts.count = h('span', { class: 'tabular' });
+  parts.hidden = h('span');
+  parts.show = h('button', { type: 'button', class: 'btn ghost small', onclick: showHidden }, 'Show');
+  parts.note = h('div', { class: 'sel-note' }, parts.hidden, parts.show,
+    h('button', { type: 'button', class: 'btn ghost small', onclick: dropHidden }, 'Drop'));
+  return h('div', { class: 'bar glass fit in-list selection', role: 'toolbar', 'aria-label': 'Selection' },
+    parts.note,
+    h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', onclick: selectMenu }, parts.count, icon('chevron-down', 's')),
+    h('span', { class: 'sep' }),
+    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Set', setMenu), tool('', 'refresh', 'Re-run', rerunMenu),
+    M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
+    h('span', { class: 'sep' }),
+    h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
+}
+
+// The bar is kept and updated, so that it neither blinks nor drops the focus.
+export function selectionBar() {
+  if (!el || !T.barHost.contains(el)) el = build();
+  const n = T.picked.size;
+  const can = sendable().length;
+  const touch = matchMedia('(pointer: coarse)').matches;
+  parts.count.textContent = n ? `${n} selected` : `${touch ? 'Tap' : 'Click'} documents`;
+  const filtered = Boolean(S.q || filterCount());
+  parts.note.hidden = n === can;
+  parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
+  parts.show.hidden = !filtered;
+  for (const b of parts.tools) {
+    b.setAttribute('aria-disabled', String(waiting() || !can));
+    b.setAttribute('aria-busy', String(busy));
+  }
+  return el;
+}
+
+// Ticks change on the rows as they are: drawing the list again would lose the focus and the place.
+function mark() {
+  T.lib.classList.toggle('selecting', selectionOn());
+  for (const r of rows()) {
+    const on = T.picked.has(Number(r.dataset.id));
+    r.classList.toggle('picked', on);
+    r.querySelector('.check')?.setAttribute('aria-checked', String(on));
+  }
+}
+
+function redraw() {
+  drawBar();
+  mark();
+  placeBar();
+}
+
+function add(ids) {
+  for (const id of ids) {
+    if (T.picked.has(id)) continue;
+    if (T.picked.size >= BULK_CAP) return M.ctx.toast(`Up to ${BULK_CAP} documents at a time`);
+    T.picked.add(id);
+  }
+}
+
+export function pick(id, range = shift) {
+  const ids = shownIds();
+  const from = ids.indexOf(anchor);
+  const to = ids.indexOf(id);
+  if (range && T.picked.size && from >= 0 && to >= 0) add(ids.slice(Math.min(from, to), Math.max(from, to) + 1));
+  else {
+    if (T.picked.has(id)) T.picked.delete(id);
+    else add([id]);
+    anchor = id;
+  }
+  if (!T.picked.size) T.selecting = false;
+  redraw();
+}
+
+export function endSelecting() {
+  const onRow = document.activeElement?.closest('.entry');
+  T.picked.clear();
+  T.selecting = false;
+  redraw();
+  // Not the search box: that would raise the phone's keyboard.
+  if (!onRow) T.searchEl.lastElementChild?.focus({ preventScroll: true });
+}
+
+function showHidden() {
+  // The button goes with the filters, and must not take the focus with it.
+  parts.count.parentElement.focus({ preventScroll: true });
+  clearAll();
+  if (S.q) clearSearch();
+}
+
+function dropHidden() {
+  T.picked = new Set(sendable());
+  if (!T.picked.size) T.selecting = false;
+  redraw();
+}
+
+// sort: the list's own order, so that "first 500" are the ones on top.
+async function fetchMatched(sort) {
+  const query = String(filterParams());
+  const lib = T.lib;
+  const params = filterParams();
+  if (sort) params.set('sort', sort);
+  const r = await M.ctx.api.get('/api/documents/ids?' + params);
+  return { lib, query, sort, ids: r.ids, total: r.total };
+}
+
+// For a list about to be drawn with these rows: asks again which documents match, if a tick is on none of them.
+export async function matchTicked(docs) {
+  const here = new Set(docs.map((d) => d.id));
+  if (noIds || [...T.picked].every((id) => here.has(id))) return null;
+  // The order the ticks were made under, so that a new sort does not change which are the first ones.
+  const sort = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
+  try {
+    const found = await fetchMatched(sort);
+    // Only the first ones are given: newer documents push ticks past them, and the other end still has those.
+    const other = { newest: 'oldest', oldest: 'newest' }[sort || (S.q ? '' : 'newest')];
+    if (other && found.total > found.ids.length && [...T.picked].some((id) => !here.has(id) && !found.ids.includes(id))) {
+      found.ids = found.ids.concat((await fetchMatched(other)).ids);
+    }
+    return found;
+  } catch (e) {
+    if (e.status === 404) noIds = true;
+    else M.ctx.toast(e.message, { kind: 'bad' });
+    return null;
+  }
+}
+
+// After a change the ids fetched before may name documents that have left.
+function forgetMatched() {
+  if (!T.matched) return;
+  T.matched.old = true;
+  drawBar();
+}
+
+async function selectMenu(e) {
+  const at = e.currentTarget;
+  let all = null;
+  const listed = T.docs;
+  if (T.next && !noIds) {
+    try {
+      all = await fetchMatched(S.sort);
+      // Ids for filters that have changed since would leave the actions waiting.
+      if (all.query === String(filterParams())) T.matched = all;
+      else all = null;
+    } catch (err) {
+      if (err.status === 404) noIds = true;
+      else M.ctx.toast(err.message, { kind: 'bad' });
+    }
+    if (!at.isConnected) return;
+  }
+  const n = Math.min(shownIds().length, BULK_CAP);
+  M.ctx.menu(at, [
+    { label: `Select all ${fmtN(n)} shown`, icon: 'check', fn: () => { add(shownIds()); redraw(); } },
+    all && { label: all.total > all.ids.length ? `Select first ${fmtN(all.ids.length)} of ${fmtN(all.total)} matching` : `Select all ${fmtN(all.total)} matching`,
+      icon: 'check', fn: () => {
+        T.picked = new Set(all.ids.slice(0, BULK_CAP));
+        T.matched = all;
+        // The list was loaded again under the menu, so the ids are asked again too.
+        if (T.docs !== listed) { forgetMatched(); load(); }
+        redraw();
+      } },
+    { label: 'Clear selection', icon: 'close', fn: endSelecting },
+  ].filter(Boolean));
+}
+
+// undo: whether the toast offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
+async function bulk(body, message, undo = true) {
+  const ids = sendable();
+  if (waiting() || !ids.length) return;
+  const lib = T.lib;
+  busy = true;
+  drawBar();
+  try {
+    const r = await M.ctx.api.post('/api/bulk', { ids, ...body });
+    if (!r.count) M.ctx.toast('Nothing to change');
+    else {
+      const rest = ids.length - r.count;
+      M.ctx.toast(message(r.count) + (rest > 0 ? ` (${fmtN(rest)} unchanged)` : ''), {
+        undo: undo && r.undoable !== false ? async () => {
+          try {
+            const u = await M.ctx.api.post(`/api/bulk/${r.batch}/undo`);
+            const left = u.skipped?.length;
+            const done = left ? `${u.count ? `${fmtN(u.count)} undone` : 'Nothing undone'}, ${fmtN(left)} had changed since`
+              : u.count ? `Undone for ${docs(u.count)}` : 'Nothing left to undo';
+            M.ctx.toast(done, { kind: u.count ? 'ok' : '' });
+            forgetMatched();
+            if (T.lib) load();
+            M.ctx.refreshMe();
+          } catch (e) { M.ctx.toast(e.message, { kind: 'bad' }); }
+        } : undefined,
+      });
+    }
+    M.ctx.refreshMe();
+    if (T.lib !== lib) return;
+    if (body.op === 'trash') for (const id of ids) T.picked.delete(id);
+    if (!T.picked.size) T.selecting = false;
+    forgetMatched();
+    await load();
+  } catch (e) {
+    M.ctx.toast(e.message, { kind: 'bad' });
+  } finally {
+    busy = false;
+    if (T.lib === lib) { drawBar(); mark(); }
+  }
+}
+
+// Marks a list that goes on below what shows of it.
+function markMore(el) {
+  const check = () => el.classList.toggle('more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+  el.onscroll = check;
+  check();
+}
+
+function tagMenu(e) {
+  const tags = list('tag').slice(0, 14);
+  const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
+  const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
+  const n = sendable().length;
+  const marker = h('span', { class: 'tag-list' });
+  M.ctx.menu(e.currentTarget, [
+    { title: `Add a tag to ${docs(n)}` },
+    ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
+    { label: 'Find a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag) },
+    { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },
+    { sep: true },
+    { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
+  ], marker);
+  markMore(marker.parentElement);
+}
+
+// A search box over every value of a kind, not only the ones the current view shows.
+// create: offers the typed name as a new value.
+function finder(kind, heading, choose, create) {
+  const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: `Find a ${kind}`, 'aria-label': `Find a ${kind}` });
+  const results = h('div', { class: 'value-results' }, h('p', { class: 't2' }, 'Loading…'));
+  let s;
+  let timer;
+  let latest = 0;
+  const hit = (ic, label, count, fn) => h('button', { type: 'button', class: 'value-hit', onclick: () => { s.close(); fn(); } },
+    icon(ic, 's'), h('span', { class: 'name' }, label), count != null && h('span', { class: 'c' }, fmtN(count)));
+  const fill = async () => {
+    const mine = ++latest;
+    const typed = input.value.trim();
+    let values = [];
+    try {
+      values = (await M.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(typed)}`)).values || [];
+    } catch (err) {
+      return put(results, h('p', { class: 't2' }, err.message));
+    }
+    if (mine !== latest) return;
+    const fresh = create && typed && !values.some((v) => v.name.toLowerCase() === typed.toLowerCase());
+    put(results, values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
+      fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
+      !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
+    markMore(results);
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
+  s = M.ctx.sheet(h('div', { class: 'finder' }, h('div', { class: 'panel-head' }, h('h2', null, heading)),
+    h('div', { class: 'panel-body' }, input, results),
+    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'))), { label: heading });
+  fill();
+}
+
+function setMenu(e) {
+  const n = sendable().length;
+  const items = [['type', 'Type'], ['sender', 'Sender'], ['person', 'Person']].map(([kind, label]) => ({ label: label + '…', fn: () => {
+    const set = (value, name) => bulk({ op: `set_${kind}`, value }, (c) => `${label} set to “${name}” for ${docs(c)}`);
+    finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name));
+  } }));
+  const cols = M.ctx.me().collections || [];
+  if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });
+  M.ctx.menu(e.currentTarget, items);
+}
+
+function sheetShell(heading, fields, goLabel, go) {
+  let s;
+  const btn = h('button', { type: 'button', class: 'btn primary', onclick: () => { const ok = go(); if (ok !== false) s.close(); } }, goLabel);
+  s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, heading)), h('div', { class: 'panel-body' }, fields),
+    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'), btn)), { label: heading });
+  return btn;
+}
+
+function collectionSheet(cols, n) {
+  const select = h('select', { class: 'field', 'aria-label': 'Collection' },
+    h('option', { value: '', disabled: true, selected: true }, 'Choose a collection'),
+    cols.map((c) => h('option', { value: String(c.id) }, c.name)));
+  const go = sheetShell(`Set collection for ${docs(n)}`, [select], 'Set collection', () => {
+    if (!select.value) return false;
+    const name = select.selectedOptions[0].textContent;
+    bulk({ op: 'set_collection', value: { id: Number(select.value) } }, (c) => `${docs(c)} moved to “${name}”`);
+  });
+  go.disabled = true;
+  select.addEventListener('change', () => { go.disabled = !select.value; });
+}
+
+function nameSheet(heading, label, fn) {
+  const input = h('input', { class: 'field', type: 'text', 'aria-label': label, placeholder: label });
+  sheetShell(heading, [input], 'Add', () => { const v = input.value.trim(); if (!v) return false; fn(v); });
+}
+
+function rerunMenu(e) {
+  const run = (what, text) => () => bulk({ op: 'rerun', what }, (n) => `${docs(n)} queued ${text}`, false);
+  M.ctx.menu(e.currentTarget, [
+    { label: 'Classify again', icon: 'sparkle', fn: run('classify', 'to classify again') },
+    { label: 'Re-read text', icon: 'paragraph', fn: run('text', 'to re-read') },
+  ]);
+}
+
+function trashSelected() {
+  bulk({ op: 'trash' }, (n) => `${docs(n)} moved to Trash`, M.ctx.can('restore'));
+}
+
+export function longPress(root) {
+  let timer;
+  let fired = false;
+  listen(root, 'pointerdown', (e) => {
+    const r = e.target.closest('.entry');
+    if (!r || e.pointerType !== 'touch' || !M.ctx.can('edit')) return;
+    fired = false;
+    timer = setTimeout(() => {
+      fired = true;
+      T.selecting = true;
+      add([Number(r.dataset.id)]);
+      anchor = Number(r.dataset.id);
+      redraw();
+      navigator.vibrate && navigator.vibrate(10);
+    }, 480);
+  });
+  const cancel = () => clearTimeout(timer);
+  listen(root, 'pointerup', cancel);
+  listen(root, 'pointercancel', cancel);
+  M.stops.push(cancel);
+  listen(root, 'click', (e) => { shift = e.shiftKey; if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+}

@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { when, plural, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
+import { when, midSentence, plural, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
 
@@ -87,7 +87,7 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
     } }, 'Cancel invite');
     return h('div', { class: 'invite-row' },
       h('div', { class: 'grow' }, h('div', null, who), i.name && h('div', { class: 'fn t3' }, i.email), badges(i.groups),
-        h('div', { class: 'fn t2' }, i.ended ? `Ended: a group in it now gives more than when it was sent.${locked ? '' : ' Renew it to send a new link.'}` : `Expires ${when(i.expires_at)}`),
+        h('div', { class: 'fn t2' }, i.ended ? `Ended: a group in it now gives more than when it was sent.${locked ? '' : ' Renew it to send a new link.'}` : `Expires ${midSentence(i.expires_at)}`),
         locked && h('div', { class: 'fn t2' }, 'It gives more than you have, so only someone who has as much can renew or cancel it.')),
       !locked && h('div', { class: 'row-flex' }, renew, cancel));
   }));

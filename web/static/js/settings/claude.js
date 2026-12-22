@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { date, when, srow, sgroup, head, confirmDialog } from './ui.js';
+import { date, midSentence, when, srow, sgroup, head, confirmDialog } from './ui.js';
 import { connectSteps } from './connect.js';
 
 export async function claude(c, ctx) {
@@ -16,7 +16,7 @@ export async function claude(c, ctx) {
   const row = (x) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
     h('div', { class: 'body' }, x.user.name,
-      h('div', { class: 's' }, `Connected since ${date(x.since)} · ${x.last_used_at ? `last used ${when(x.last_used_at)}` : 'not used yet'}`)),
+      h('div', { class: 's' }, `Connected since ${date(x.since)} · ${x.last_used_at ? `last used ${midSentence(x.last_used_at)}` : 'not used yet'}`)),
     h('div', { class: 'acts' }, h('button', {
       type: 'button', class: 'btn ghost small', 'aria-label': `Disconnect ${x.user.name}`,
       onclick: () => confirmDialog(ctx, {

@@ -51,6 +51,14 @@ export const navigate = (hash) => steps.navigate(hash);
 // What the screen on show says to being left for good, as by signing out.
 export const canLeave = () => active?.mod.canLeave?.() ?? true;
 
+// Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
+export function replace(hash) {
+  history.replaceState(history.state, '', hash);
+  // Or a link back to the address as it was before would look like no change.
+  steps.heard();
+  if (active?.name === parse(hash).name) active.hash = location.hash;
+}
+
 export const current = () => (active ? { name: active.name, params: active.params } : null);
 
 // A sign of life for a slow load; the stylesheet holds it back so that a quick one shows nothing.

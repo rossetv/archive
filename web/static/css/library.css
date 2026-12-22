@@ -1,16 +1,57 @@
-/* Library additions on top of app.css: the real page in the preview, the date range, sheet labels. */
+/* Library additions on top of app.css: the real page in the preview and the empty archive. */
 .paper.shot { padding: 0; overflow: hidden; }
-.paper.shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.paper.shot img.gone { visibility: hidden; }
-
-.facet .range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); padding: var(--space-8) var(--space-8) 0; }
-.facet .range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.facet .range-f .field { height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
-
+.paper.shot { position: relative; }
+.paper.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.paper.shot.wide-page img { object-fit: contain; object-position: center; }
+.paper.shot img:not(.ready) { opacity: 0; }
+.paper.shot.has-image img[alt=""] { opacity: 1; }
+.paper.shot img.fresh { animation: fade-in var(--duration-quick) var(--easing-out); }
+.shot-wait { position: absolute; inset: 0; margin: auto; border-color: color-mix(in srgb, var(--colour-ink) 15%, transparent); border-top-color: var(--colour-ink); animation: turn var(--duration-spin) linear infinite, fade-in var(--duration-quick) var(--easing-out) var(--delay-reveal) both; }
+.shot-failed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-16); text-align: center; color: var(--colour-ink); }
+.shot-failed .btn { color: var(--colour-ink); background-color: color-mix(in srgb, var(--colour-ink) 10%, transparent); }
 .dz-title { color: var(--colour-text-primary); }
-.sheet-label { display: flex; justify-content: space-between; }
-.sheet-label button { color: var(--colour-accent); }
-.facet .range .field { width: 100%; min-width: 0; }
 .paper.shot img { mix-blend-mode: multiply; }
-.arrivals-more { margin: var(--space-4) var(--space-12) var(--space-12); }
-.tag-results { display: grid; gap: 2px; margin-top: var(--space-8); max-height: 40vh; overflow-y: auto; }
+
+/* The first page, over the drawn thumbnail once it has loaded: its top on a portrait sheet, all of it
+   when it is wider than tall. White is the paper in the picture, dimmed where the screen is dark. */
+.thumb img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: top; background-color: #fff; opacity: 0; }
+.thumb.has-image img { opacity: 1; }
+.thumb.wide-page img { object-fit: contain; object-position: center; }
+:root[data-theme='dark'] .thumb img { filter: brightness(0.9); }
+@media (prefers-reduced-motion: no-preference) { .thumb img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
+/* Under a page, a few quiet lines, each cut to one; only the title may take two. */
+.lib .cards .entry .text > .meta, .lib .cards .entry .text > .side { display: block; max-width: 100%; overflow: hidden; font-size: var(--font-size-footnote); text-overflow: ellipsis; white-space: nowrap; }
+.lib .cards .entry .side .date { font-size: inherit; }
+.lib .cards .entry .sep { margin-inline: var(--space-4); color: var(--colour-text-tertiary); }
+.lib .cards .entry .check { top: -6px; left: -6px; }
+
+/* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
+@media (hover: none) {
+  .lib:not(.selecting) .entry:hover .check:not([aria-checked='true']) { opacity: 0; }
+  /* A box nobody can see takes no tap, so the tap opens the document. */
+  .lib:not(.selecting) .entry:not(:focus-visible) .check:not([aria-checked='true'], :focus-visible) { pointer-events: none; }
+}
+.lib .entry:focus-visible .check, .lib .entry .check:focus-visible { opacity: 1; transform: none; }
+
+/* The bars float over pages and their captions, which must not read through them. */
+#barhost .bar.in-list { --glass-tint: var(--glass-tint-dense); }
+
+/* "No date" is wider than a year. */
+.facet [data-key='date:none'] { grid-column: span 2; white-space: nowrap; }
+
+/* A grid search shows where the words were found, and a phone shows enough of a title to tell two apart. */
+.lib .cards .entry .match { display: -webkit-box; overflow-wrap: anywhere; }
+@media (width < 700px) {
+  .lib .entry .ttl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .lib .entry .meta .coll { display: none; }
+  .lib .cards .entry .side .kind { display: inline; }
+}
+
+/* Old rows are no answer to the new search. Held back like the dimming, so a quick answer shows nothing. */
+#results[data-stale] :is(.page-head .sub, .group-h .t3, .group-h.best, .more-row) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
+
+/* A search or filter can fail far down the old rows: its message follows, opaque over them. */
+#results .callout.stale { position: sticky; top: calc(var(--safe-top) + var(--space-64) + var(--space-8)); z-index: 3; background: linear-gradient(var(--colour-bad-wash), var(--colour-bad-wash)), var(--colour-bg); }
+
+/* A very long sender gives way before the collection is squeezed to nothing and leaves its dot behind. */
+.lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }

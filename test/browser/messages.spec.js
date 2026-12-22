@@ -1,7 +1,7 @@
 // The messages at the foot of the screen, and what uploading says and keeps.
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
-const { account, endsSession, signOutFromMenu } = require('./support/session');
+const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
 
@@ -220,7 +220,7 @@ test('files that could not be sent are kept, and only those are retried', async 
 
   // Closed by accident, the files are still there.
   await report.getByRole('button', { name: 'Close' }).last().click();
-  await page.getByRole('button', { name: 'Show' }).click();
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
   down = false;
   asked.length = 0;
   await report.getByRole('button', { name: 'Retry 2 files' }).click();
@@ -307,6 +307,7 @@ test('documents that are filed are reported while others are still being read', 
 });
 
 test('signing out asks first about files still uploading or not sent', async ({ page, expectError, isMobile }) => {
+  await answerFirstPages(page);
   await library(page);
   let fails = true;
   await uploads(page, (route) => (fails ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : undefined));

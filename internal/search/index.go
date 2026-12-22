@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,13 +84,27 @@ func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error 
 
 // IndexPages replaces all text rows (pages 1 and up) of a document.
 func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) error {
+	return IndexEach(ctx, tx, docID, func(yield func(PageText, error) bool) {
+		for _, p := range pages {
+			if !yield(p, nil) {
+				return
+			}
+		}
+	})
+}
+
+// IndexEach is IndexPages for pages that are read as they are indexed.
+func IndexEach(ctx context.Context, tx *sql.Tx, docID int64, pages iter.Seq2[PageText, error]) error {
 	base := docID * pageStride
 	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
 		if _, err := tx.ExecContext(ctx, q, base+1, base+pageStride-1); err != nil {
 			return fmt.Errorf("search: clear pages: %w", err)
 		}
 	}
-	for _, p := range pages {
+	for p, err := range pages {
+		if err != nil {
+			return err
+		}
 		if p.Page < 1 || p.Page >= pageStride {
 			return fmt.Errorf("search: page %d out of range", p.Page)
 		}
@@ -117,32 +132,23 @@ func CountPages(ctx context.Context, tx *sql.Tx, docID int64) (n int, err error)
 // their text.
 func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
-	rows, err := tx.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1)
-	if err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	extra := map[int64]string{}
-	for rows.Next() {
-		var rid int64
-		var text string
-		if err := rows.Scan(&rid, &text); err != nil {
-			return fmt.Errorf("search: read pages: %w", err)
-		}
-		extra[rid] = spellings(text)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
-	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
 		return fmt.Errorf("search: respell pages: %w", err)
 	}
-	for rid, x := range extra {
-		if err := writeExtra(ctx, tx, rid, x); err != nil {
+	// One page at a time, so that the text of a long document is never held whole.
+	for rid := base; ; {
+		var text string
+		err := tx.QueryRowContext(ctx, `SELECT rowid, text FROM fts WHERE rowid > ? AND rowid < ? ORDER BY rowid LIMIT 1`, rid, base+pageStride).Scan(&rid, &text)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("search: read pages: %w", err)
+		}
+		if err := writeExtra(ctx, tx, rid, spellings(text)); err != nil {
 			return err
 		}
 	}
-	return nil
 }
 
 // Remove deletes every FTS row and every embedding of a document.

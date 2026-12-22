@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { date, when, plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+import { date, midSentence, when, plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const PORTS = { tls: 993, starttls: 143, none: 143 };
 
@@ -36,7 +36,7 @@ export async function email(c, ctx) {
   // What the top line says of the saved mailbox, as last read.
   const stateOf = (now) => {
     const s = now.status;
-    const checked = now.last_check_at ? ` · last checked ${when(now.last_check_at)}` : '';
+    const checked = now.last_check_at ? ` · last checked ${midSentence(now.last_check_at)}` : '';
     if (now.password.needs_reentry) return status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
     if (!now.server) return status('', 'Not set up yet.');
     if (s.state === 'error') return status('bad', `${s.message || 'Can’t connect.'}${checked}`);

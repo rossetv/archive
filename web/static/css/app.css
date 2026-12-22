@@ -130,7 +130,7 @@ button.chip::after { content: ''; position: absolute; inset: min(0%, calc((100% 
 button.chip:hover { background-color: var(--colour-fill-pressed); }
 .chip.on { background-color: var(--colour-accent-wash); color: var(--colour-accent); }
 button.chip.on:hover { background-color: var(--colour-accent-wash-strong); }
-.chip .count { margin-left: var(--space-4); font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-tertiary); font-variant-numeric: tabular-nums; }
+.chip .count { flex: none; white-space: nowrap; margin-left: var(--space-4); font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-tertiary); font-variant-numeric: tabular-nums; }
 .chip.on .count { color: inherit; opacity: 0.8; }
 .chip.has-x { padding-right: var(--space-4); }
 .chip .x { position: relative; display: grid; place-items: center; width: var(--size-avatar-small); height: var(--size-avatar-small); margin-left: var(--space-2); border-radius: 50%; color: var(--colour-text-secondary); }
@@ -210,7 +210,7 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 
 /* ---------- Shell: top chrome + nav pill (AppShell, NavPill) ---------- */
 .fade-top { position: fixed; top: 0; right: 0; left: 0; z-index: var(--z-content); height: calc(var(--safe-top) + var(--space-96)); background: linear-gradient(var(--colour-bg) calc(var(--safe-top) + var(--space-64)), transparent); pointer-events: none; }
-.fade-bottom { position: fixed; right: 0; bottom: 0; left: 0; z-index: var(--z-content); height: calc(var(--safe-bottom) + var(--space-28)); background: linear-gradient(transparent, var(--colour-bg)); pointer-events: none; }
+.fade-bottom { position: fixed; right: 0; bottom: 0; left: 0; z-index: var(--z-content); height: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar)); background: linear-gradient(transparent, var(--colour-bg) calc(100% - var(--safe-bottom) - var(--space-12))); pointer-events: none; }
 .top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: var(--space-28); left: var(--space-28); z-index: var(--z-nav); display: flex; align-items: center; justify-content: space-between; height: var(--size-touch); pointer-events: none; }
 .top > * { pointer-events: auto; }
 .brand { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-touch); color: var(--colour-text-primary); font-family: var(--font-display); font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-headline); }
@@ -323,6 +323,9 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 .entry .meta { display: flex; align-items: center; gap: var(--space-6); min-width: 0; overflow: hidden; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); white-space: nowrap; }
 .entry .meta > span { overflow: hidden; text-overflow: ellipsis; }
 .entry .meta .sep { color: var(--colour-text-tertiary); }
+/* A long collection name gives way first, and whose document it is does not. */
+.entry .meta > .coll { flex-shrink: 1000; }
+.entry .meta > span:not(:first-child, .coll), .entry .meta > .sep { flex-shrink: 0; }
 .entry .match { margin-top: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); }
 .entry .match b { font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); font-size: var(--font-size-caption); margin-right: var(--space-4); }
 mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }
@@ -372,7 +375,7 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 /* ---------- Floating bars (LibraryBar / DocumentBar) ---------- */
 .bar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20)); left: 50%; z-index: var(--z-bar); display: flex; align-items: center; gap: var(--space-2); width: min(calc(var(--width-column) - var(--space-40)), calc(100% - var(--space-24) * 2)); height: var(--size-bar); padding: 0 var(--space-8) 0 var(--space-20); border-radius: var(--radius-pill); translate: -50% 0; transition: box-shadow var(--duration-standard) var(--easing-out); animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
 .bar:focus-within { box-shadow: var(--glass-edge), var(--elevation-lifted); }
-.bar.fit { width: auto; max-width: calc(100% - var(--space-24) * 2); padding: 0 var(--space-6); }
+.bar.fit { width: max-content; max-width: calc(100% - var(--space-24) * 2); padding: 0 var(--space-6); }
 .bar .find { display: flex; flex: 1; align-items: center; gap: var(--space-10); min-width: 0; height: 100%; color: var(--colour-text-tertiary); }
 .bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-size: var(--font-size-field-touch); color: var(--colour-text-primary); appearance: none; outline: none; }
 .bar input::placeholder { color: var(--colour-text-tertiary); }
@@ -388,6 +391,12 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .bar .count { padding: 0 var(--space-8) 0 var(--space-12); font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kbd-hint { flex: none; padding: 2px 7px; border-radius: 6px; box-shadow: var(--edge-outline); font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--colour-text-tertiary); }
 @media (pointer: coarse) { .kbd-hint { display: none; } }
+/* The search bar: the hint and the clear button fill the same slot, and the last button sits as far in as the magnifier. */
+.bar[role='search'] { gap: 0; padding-right: var(--space-6); }
+.bar[role='search'] .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+.bar[role='search'] .kbd-hint { width: 18px; margin: 0 13px; padding-inline: 0; text-align: center; }
+.bar[role='search'] .sep { margin: 0; }
+.bar[role='search']:has(input:focus) { box-shadow: var(--edge-field-focus), var(--elevation-lifted); }
 /* On a library with the rail, the bar centres on the list column (new). */
 /* When the column is too narrow for every label, the tools keep their icons only. */
 .bar.tight .tool .lbl, .bar.tight .count-q { display: none; }
@@ -623,6 +632,8 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
   .page { padding: calc(var(--safe-top) + var(--space-64)) var(--space-16) calc(var(--safe-bottom) + 170px); }
   .kinds { margin-inline: calc(var(--space-16) * -1); padding-inline: var(--space-16); }
   .bar { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-16) + var(--space-10)); width: calc(100% - var(--space-24)); height: var(--size-bar-phone); padding-left: var(--space-16); }
+  .bar[role='search'] { padding-right: var(--space-4); }
+  .fade-bottom { height: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-16) + var(--space-10) + var(--size-bar-phone) / 2); }
   .bar .tool .lbl { display: none; }
   .bar .tool { padding: 0 var(--space-12); }
   .bar.doc { bottom: calc(var(--safe-bottom) + var(--space-10)); justify-content: space-between; width: calc(100% - var(--space-24)); max-width: none; }

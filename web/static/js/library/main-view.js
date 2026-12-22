@@ -1,0 +1,158 @@
+// The middle column: heading, active filters, the list and its empty states.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { uploadFiles } from '../shell.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, plain, effectiveSort, selectionOn } from './state.js';
+import { load, writeAddress } from './data.js';
+import { clearFacet, clearAll, changed } from './filters.js';
+import { entry, groups } from './list.js';
+import { list, chipFor, activeChips } from './rail.js';
+import { arrivalsCard } from './arrivals.js';
+import { drawBarCount, clearSearch } from './search.js';
+import { placeBar } from './bar.js';
+
+export function emptyArchive() {
+  const input = h('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
+    onchange: () => { const files = [...input.files]; input.value = ''; if (files.length) uploadFiles(files); } });
+  return h('div', { class: 'column wide' },
+    h('div', { class: 'empty', style: 'max-width:560px' }, icon('library', 'xl'), h('h2', null, 'Your archive is empty'),
+      h('p', null, 'Add your first documents. Archive reads each one, gives it a title, date, sender, type and tags, and files it. Nobody has to sort anything by hand.')),
+    M.ctx.can('upload') && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
+    icon('upload', 'l'), h('strong', { class: 'dz-title' }, 'Drop PDFs or photos here'), h('span', { class: 'fn' }, 'or choose files'), input),
+    h('div', { class: 'welcome' },
+      h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
+      h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), h('p', { class: 'cl t2' }, 'Send attachments to the inbox address from a sender on the allow-list.')),
+      h('div', { class: 'card pad' }, icon('plug'), h('strong', null, 'Ask Claude'), h('p', { class: 'cl t2' }, 'Connect Claude and it can find, read and file documents for you.'),
+        h('a', { href: '#/settings/claude', class: 'cl' }, 'Connector address'))));
+}
+
+function noMatch() {
+  const filtered = filterCount() > 0;
+  return h('div', { class: 'empty' }, icon('search', 'xl'),
+    h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
+    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : 'Check the spelling, or try a sender’s name or a single word from the document.'),
+    h('div', { class: 'actions' },
+      filtered && h('button', { type: 'button', class: 'btn', onclick: clearAll }, 'Clear filters'),
+      S.q && h('button', { type: 'button', class: 'btn ghost', onclick: clearSearch }, 'Clear search')));
+}
+
+export function drawMain() {
+  const main = T.main;
+  if (!main || !T.loaded) return;
+  const refocus = holdFocus(main);
+  const chips = main.querySelector('.kinds')?.scrollLeft;
+  paint(main);
+  if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
+  refocus();
+}
+
+// Drawing takes the focused control away: this finds the one that stands for it afterwards.
+function holdFocus(main) {
+  const at = document.activeElement;
+  if (!main.contains(at)) return () => {};
+  const all = (selector) => [...main.querySelectorAll(selector)];
+  const name = (el) => el.getAttribute('data-key') || el.getAttribute('aria-label') || el.textContent;
+  const entryId = at.closest('.entry')?.dataset.id;
+  const onCheck = at.matches('.check');
+  const onMore = at.closest('.more-row');
+  const chip = all('.active-chips button').indexOf(at);
+  const count = all('.entry').length;
+  return () => {
+    // A control kept from before loses the focus too as it moves.
+    if (at.isConnected) return at.focus({ preventScroll: true });
+    let next;
+    if (entryId) next = main.querySelector(`.entry[data-id="${entryId}"]${onCheck ? ' .check' : ''}`);
+    // With nothing more to show, on to the first of the rows that came.
+    else if (onMore) next = main.querySelector('.more-row button') || all('.entry')[count];
+    else next = all(at.tagName).find((el) => name(el) === name(at)) || (chip >= 0 && all('.active-chips button')[chip]);
+    (next || main.querySelector('.lib-tools > .btn') || main.querySelector('button'))?.focus({ preventScroll: true });
+  };
+}
+
+function paint(main) {
+  if (T.error && !T.docs.length) {
+    if (T.noAccess) return put(main, h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, 'No documents to show yet'), h('p', null, T.error)));
+    // The chips stay, so that a filter the server refuses can still be taken off.
+    return put(main, activeChips(), h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
+      T.retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again'))));
+  }
+  const arrivals = plain() ? arrivalsCard() : null;
+  const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
+  const types = list('type');
+  const kinds = h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+    h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
+    types.map((v) => chipFor('type', v)));
+  const sort = effectiveSort();
+  const scope = M.ctx.me().all_collections === false ? ` · ${M.ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
+  const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
+  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${all}` : all;
+  const failed = T.error ? failure() : null;
+  const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
+    h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
+  const listing = !T.docs.length && !arrivals ? noMatch()
+    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
+  const head = h('div', { class: 'page-head' },
+    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
+    h('div', { class: 'lib-tools' },
+      sortButton(sort),
+      h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
+        h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
+        h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
+  T.lib.classList.toggle('selecting', selectionOn());
+  put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  placeBar();
+  drawBarCount();
+}
+
+// The same button through every redraw: an open menu gives the focus back to it.
+function sortButton(sort) {
+  T.sortButton ||= h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu });
+  return put(T.sortButton, icon('sort', 's'), SORT_LABEL[sort]);
+}
+
+function setView(view) {
+  S.view = view;
+  drawMain();
+  writeAddress();
+}
+
+function failure() {
+  return h('div', { class: ['callout bad', T.stale && 'stale'], role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
+    h('div', null, h('p', null, T.error, T.stale && ' What’s below is from before.'),
+      T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
+}
+
+// Draws the column again around rows that have not changed, keeping focus and the row under the eye in place.
+export function redrawMain(keep) {
+  const main = T.main;
+  const at = main.contains(document.activeElement) ? document.activeElement : null;
+  const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
+  // The row the keyboard is on, else the first in view; only one that is the same as it was, or a moved or refiled
+  // document would take the page with it.
+  const seen = scrollY > 0 ? listRows(main).filter((r) => {
+    const box = r.getBoundingClientRect();
+    return keep.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+  }) : [];
+  const read = seen.find((r) => r.contains(at)) || seen[0];
+  const top = read && read.getBoundingClientRect().top;
+  drawMain();
+  for (const fresh of main.querySelectorAll('.entry')) {
+    const was = old.get(fresh.dataset.id);
+    // A tick or the current mark may have moved since the old row was built.
+    if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
+  }
+  // An old row put back takes its focus again.
+  if (at?.isConnected) at.focus({ preventScroll: true });
+  const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);
+  if (now) scrollBy(0, now.getBoundingClientRect().top - top);
+}
+
+// The arrivals card's rows come and go on their own.
+const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
+
+function sortMenu(e) {
+  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; changed(); } }));
+  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => { S.sort = null; changed(); } });
+  M.ctx.menu(e.currentTarget, items);
+}

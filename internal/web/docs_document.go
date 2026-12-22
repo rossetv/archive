@@ -21,6 +21,7 @@ func (d *Docs) document(r *Registry) {
 	r.Handle("GET", "/api/documents/{id}/text", authz.View, d.text)
 	r.Handle("GET", "/api/documents/{id}/pages/{n}", authz.View, d.pageImage)
 	r.Handle("GET", "/api/documents/{id}/download", authz.Download, d.download)
+	r.Handle("GET", "/api/documents/{id}/thumb", authz.View, d.thumbImage)
 	r.Handle("PATCH", "/api/documents/{id}", authz.Edit, d.edit)
 	r.Handle("POST", "/api/documents/{id}/rerun", authz.Edit, d.rerun)
 	r.Handle("POST", "/api/documents/{id}/no-date", authz.Edit, d.noDate)

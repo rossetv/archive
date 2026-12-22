@@ -20,6 +20,7 @@ var golden = map[string]func() any{
 	"me.json":                       func() any { return new(MeResponse) },
 	"sessions.json":                 func() any { return new(SessionsResponse) },
 	"documents.json":                func() any { return new(DocumentsResponse) },
+	"ids.json":                      func() any { return new(IDsResponse) },
 	"facets.json":                   func() any { return new(FacetsResponse) },
 	"arrivals.json":                 func() any { return new(ArrivalsResponse) },
 	"upload.json":                   func() any { return new(UploadResponse) },

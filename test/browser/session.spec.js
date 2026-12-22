@@ -1,10 +1,13 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
 const { totp } = require('./support/totp');
+const { addDocument } = require('./support/documents');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
+
+test.beforeEach(({ page }) => answerFirstPages(page));
 
 // Activity, with something half typed on it.
 async function halfTyped(page) {
@@ -13,6 +16,49 @@ async function halfTyped(page) {
   await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));
   await page.locator('#probe').fill('half a note');
 }
+
+// A document with a note whose save has failed, so that leaving it would be questioned.
+async function unsaved(page, standin, expectError, answer = (d) => d.dismiss()) {
+  const { id } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${id}`);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Not saved');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true }).last()).toBeVisible();
+  const questions = [];
+  page.on('dialog', (d) => { questions.push(d.type()); answer(d); });
+  return questions;
+}
+
+test('someone else signing in over an unsaved document is not asked to keep it', async ({ page, standin, expectError }) => {
+  const questions = await unsaved(page, standin, expectError);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(reauth(page), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
+  expect(questions).toEqual([]);
+});
+
+test('signing out from a document with an unsaved change asks once', async ({ page, standin, expectError }) => {
+  const questions = await unsaved(page, standin, expectError, (d) => d.accept());
+  await endsSession(page);
+  expectError(401, '/api/me');
+  await signOutFromMenu(page);
+  await expect(signInHeading(page)).toBeVisible();
+  expect(questions).toEqual(['confirm']);
+});
+
+test('the sign-in question over an unsaved document says what leaving would lose', async ({ page, standin, expectError }) => {
+  await unsaved(page, standin, expectError);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page)).toContainText('what you have not saved is lost');
+});
 
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
   await halfTyped(page);

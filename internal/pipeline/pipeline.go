@@ -80,6 +80,12 @@ func fileProblem(err error) error {
 	return jobs.Limited(fmt.Errorf("%w: %w", errFile, err), fileAttempts)
 }
 
+// mayPass reports whether err, from a page of a PDF, is one that the job's next
+// try may not meet, and there is one: the machine or the disk had a bad moment.
+func mayPass(err error, job jobs.Job) bool {
+	return (errors.Is(err, pdf.ErrTooSlow) || errors.Is(err, pdf.ErrUnread)) && job.LimitedTries()+1 < fileAttempts
+}
+
 // ErrBusy answers a rerun of a document that is being processed.
 var ErrBusy = errors.New("pipeline: document is being processed")
 
@@ -118,8 +124,10 @@ type Pipeline struct {
 	seen *inUse // nil until first looked at
 	// refusals counts, by provider, the documents refused since a call last worked.
 	refusals map[string]int
-	// hasImage tells whether a page is a scan; a test replaces it to fail.
-	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
+	// What is asked of a PDF's page; a test replaces them to fail.
+	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
+	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
+	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
 }
 
 // New returns a pipeline over d.
@@ -130,9 +138,7 @@ func New(d Deps) *Pipeline {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Pipeline{Deps: d, hasImage: func(ctx context.Context, doc *pdf.Doc, page int) (bool, error) {
-		return doc.HasImage(ctx, page)
-	}}
+	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.
@@ -222,6 +228,8 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 		reason, fix = "This file stopped Archive while processing; it was set aside", ""
 	case errors.Is(err, errFile):
 		reason = "This file could not be read"
+	case errors.Is(err, imaging.ErrTooSlow):
+		reason, fix = "This picture took too long to read. Save it as a JPEG and add it again.", ""
 	}
 	if werr := p.needsLook(ctx, j.DocumentID, reason, fix); werr != nil {
 		slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)

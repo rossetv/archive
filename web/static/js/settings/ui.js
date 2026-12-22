@@ -20,10 +20,10 @@ export function when(iso) {
   const d = parse(iso);
   if (!d) return '';
   const now = new Date();
-  // Lower case: it mostly ends up in the middle of a sentence.
-  if (d.toDateString() === now.toDateString()) return `today ${CLOCK.format(d)}`;
+  if (d.toDateString() === now.toDateString()) return `Today ${CLOCK.format(d)}`;
   return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)}, ${CLOCK.format(d)}`;
 }
+export const midSentence = (iso) => when(iso).replace('Today', 'today');
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
@@ -194,7 +194,7 @@ export function confirmDialog(ctx, { title, desc, label, danger = true, extra, k
 
 export function showLink(ctx, title, desc, link) {
   dialog(ctx, { title, desc }, (close) => ({
-    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${when(link.expires_at)}.`)],
+    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${midSentence(link.expires_at)}.`)],
     foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
   }));
 }

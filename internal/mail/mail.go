@@ -226,14 +226,7 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 	if cfg.Security == "" {
 		cfg.Security = "tls"
 	}
-	port := cfg.Port
-	if port == 0 {
-		port = 143
-		if cfg.Security != "starttls" && cfg.Security != "none" {
-			port = 993
-		}
-	}
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg)))
 	opts := &imapclient.Options{Dialer: &net.Dialer{Timeout: dialTimeout}}
 	switch cfg.Security {
 	case "none":
@@ -259,6 +252,16 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 		return nil, cfg, 0, nil, &stepError{"select " + strconv.Quote(folder), err}
 	}
 	return c, cfg, sel.UIDValidity, func() { stopHook() }, nil
+}
+
+func mailPort(cfg settings.Mail) int {
+	switch {
+	case cfg.Port != 0:
+		return cfg.Port
+	case cfg.Security == "starttls" || cfg.Security == "none":
+		return 143
+	}
+	return 993
 }
 
 var errNotConfigured = errors.New("enter the server and the address to accept mail for")
@@ -554,12 +557,17 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 // not-addressed skips at once, finished ones after the retention. A finished
 // message still in the read folder is never forgotten, or it would be read again.
 func (s *Service) pruneGone(ctx context.Context, box string, uv uint32, found []imap.UID) error {
+	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
+	// A mailbox no longer read goes as a whole, once none of it is recent.
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox IN
+		(SELECT mailbox FROM mail_seen WHERE mailbox <> ? GROUP BY mailbox HAVING max(at) < ?)`, box, cutoff); err != nil {
+		return err
+	}
 	have := make(map[imap.UID]bool, len(found))
 	for _, u := range found {
 		have[u] = true
 	}
 	const prunable = `(state = 'pending' OR outcome LIKE 'skipped: not addressed%' OR at < ?)`
-	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT uidvalidity, uid FROM mail_seen WHERE mailbox = ? AND `+prunable, box, cutoff)
 	if err != nil {
 		return err
@@ -747,13 +755,13 @@ func readFolder(cfg settings.Mail) string {
 	return cfg.ReadFolder
 }
 
-// mailboxKey names the mailbox UIDs belong to: the server, the login and the folder.
+// mailboxKey names the mailbox UIDs belong to: the server, its port, the login and the folder.
 func mailboxKey(cfg settings.Mail) string {
 	folder := readFolder(cfg)
 	if strings.EqualFold(folder, "INBOX") {
 		folder = "INBOX"
 	}
-	return strings.ToLower(cfg.Host) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
+	return strings.ToLower(cfg.Host) + "\n" + strconv.Itoa(mailPort(cfg)) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
 }
 
 // messageRef names a message across mailboxes.

@@ -45,14 +45,16 @@ export function loadShot() {
 }
 
 function loadPage(el, src) {
+  const same = `[src^="${el.dataset.src}?"]`;
+  const shownPage = () => el.querySelector(`img.ready${same}`);
   // A page already on screen stays as it is while a sharper one comes, and if that fails.
-  const had = el.querySelector(`img.ready[src^="${el.dataset.src}?"]`);
+  const had = shownPage();
   const img = h('img', { alt: had ? '' : el.dataset.alt, src });
   const wait = !had && h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
-  // Only the latest asked for counts: an earlier, coarser one may arrive after it.
-  el.coming = img;
   img.onload = () => {
-    if (el.coming !== img) return img.remove();
+    // Pages arrive in any order: a coarser one never replaces a sharper one.
+    const shown = shownPage();
+    if (shown && widthOf(shown) > widthOf(img)) return img.remove();
     img.alt = el.dataset.alt;
     img.classList.add('ready', 'fresh');
     img.onanimationend = () => img.classList.remove('fresh');
@@ -60,11 +62,12 @@ function loadPage(el, src) {
     el.replaceChildren(img);
   };
   img.onerror = () => {
-    if (el.coming !== img) return img.remove();
-    if (had) {
-      // A later resize may ask again.
-      el.dataset.width = widthOf(had);
-      return img.remove();
+    img.remove();
+    // Shown, or still on its way: nothing to report, and a later resize may ask again.
+    const other = el.querySelector(`img${same}`);
+    if (other) {
+      el.dataset.width = widthOf(other);
+      return;
     }
     put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
       h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src); } }, 'Try again')));

@@ -192,6 +192,18 @@ test.describe('the preview as its window grows', () => {
     await expect(shot(page).locator('img')).toHaveAttribute('src', /w=1200$/);
   });
 
+  test('a page arriving after the sharper one failed is shown', async ({ page, expectError }) => {
+    const held = await heldPages(page);
+    await grow(page, held);
+    expectError(422, '/api/documents/1000/pages/1');
+    const failed = page.waitForEvent('requestfinished', (r) => r.url().endsWith('w=1200'));
+    await held['1200'].fulfill({ status: 422, body: '' });
+    await failed;
+    await held['800'].fulfill(picture);
+    await expect(shot(page).locator('img.ready')).toHaveAttribute('src', /w=800$/);
+    await expect(shot(page).getByRole('alert')).toHaveCount(0);
+  });
+
   test('the page shown stays, unmarked, while a sharper one comes and when that fails', async ({ page, expectError }) => {
     const held = await heldPages(page);
     await held['800'].fulfill(picture);

@@ -33,7 +33,19 @@ export const clearList = () => session.drop(LIST);
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 
+// The last answer the Library showed, for coming back without a wait. In memory only, for one person with the
+// access they had then.
+let answer = null;
+const holder = () => me() && JSON.stringify([me().user.id, me().perms, me().all_collections, me().collections?.map((c) => c.id)]);
+
+export const setAnswer = (query, value) => { answer = value && me() ? { holder: holder(), query, value } : null; };
+export function getAnswer(query) {
+  if (answer && answer.holder !== holder()) answer = null;
+  return answer?.query === query ? answer.value : null;
+}
+
 export function forget() {
+  answer = null;
   clearList();
   session.drop(PLACE);
   session.drop(PERSON);

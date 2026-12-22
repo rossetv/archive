@@ -6,7 +6,7 @@ import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
-import { setList, getPlace, setPlace } from './context.js';
+import { setList, getPlace, setPlace, setAnswer, getAnswer } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -92,6 +92,31 @@ export function onPopstate() {
   } else if (T.unwritten) setTimeout(writeAddress);
 }
 
+/* ---------- the kept answer ---------- */
+
+const KEPT = ['docs', 'matches', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query'];
+
+function apiQuery() {
+  const params = filterParams();
+  if (S.sort) params.set('sort', S.sort);
+  params.set('limit', String(PAGE));
+  return params.toString();
+}
+
+export function keepAnswer() {
+  const whole = T.lib && T.loaded && !T.error;
+  setAnswer(T.query, whole && Object.fromEntries(KEPT.map((k) => [k, T[k]])));
+}
+
+// Draws what was kept for the list now asked for, and says whether there was any. It has still to be checked.
+export function restore() {
+  const kept = getAnswer(apiQuery());
+  if (!kept) return false;
+  Object.assign(T, kept, { loaded: true, unchecked: true });
+  drawAll();
+  return true;
+}
+
 /* ---------- fetching ---------- */
 
 // A page can start on a document the one before ended with, when the list changed between them.
@@ -154,23 +179,22 @@ function setStale(on) {
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, marks, quiet = false } = {}) {
   if (!T.lib) return false;
-  // "Show more" asks for no ids, so while they are awaited it brings the whole list.
-  if (more && awaitingIds()) {
+  // "Show more" asks for no ids, and adds to what is there: while ids are awaited, or a kept list is unchecked,
+  // it brings the whole list.
+  if (more && (awaitingIds() || T.unchecked)) {
     more = false;
     count = T.docs.length + PAGE;
   }
   const mine = ++M.seq;
   clearTimeout(M.timers.poll);
   writeAddress();
-  const params = filterParams();
-  if (S.sort) params.set('sort', S.sort);
-  params.set('limit', String(PAGE));
-  const query = params.toString();
+  const query = apiQuery();
+  const params = new URLSearchParams(query);
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
   // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
-  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.matched, T.error]);
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error]);
   const was = quiet && answer();
   if (!quiet) T.seen = '';
   if (!quiet) dim(true);
@@ -191,7 +215,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
         fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
-        !isPlain && T.base == null ? get('/api/facets') : null,
+        !isPlain && (T.base == null || T.unchecked) ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
       const matched = await matchTicked(dr.documents);
@@ -213,18 +237,22 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       else if (base) T.base = base.total;
     }
     T.error = '';
+    T.unchecked = false;
     setStale(false);
     setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
-    if (quiet) {
+    // Refused: what was kept is no longer this person's to see.
+    const refused = e.status === 401 || e.status === 403;
+    if (refused) setAnswer('', null);
+    if (quiet && e.status !== 403) {
       schedule();
       return false;
     }
     if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
     T.error = T.noAccess ? NO_ACCESS : e.message;
-    if (T.noAccess) T.docs = [];
+    if (T.noAccess) Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
@@ -269,11 +297,13 @@ async function refresh() {
   let a;
   try {
     a = await M.ctx.api.get('/api/arrivals');
-  } catch {
+  } catch (e) {
+    // The list's own request says what is refused, and takes it off the screen.
+    if (e.status === 403) return load({ quiet: true });
     return schedule();
   }
   if (mine !== M.seq || !T.lib) return;
-  if (outdated(a)) return load({ quiet: true });
+  if (outdated(a) || T.unchecked) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
   if (T.arrivals) T.arrivals = a;

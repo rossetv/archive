@@ -685,6 +685,7 @@ func TestDocsActivity(t *testing.T) {
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
+	seesEverything(t, e.sweepFixture, e.Alex)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
 		t.Errorf("accept: %d", rec.Code)
 	}

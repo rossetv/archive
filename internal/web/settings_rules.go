@@ -267,6 +267,11 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] {
 			return settingsBad("the default must be one of the collections")
 		}
+		if !p.AllCollections {
+			if err := keepsFiling(ctx, tx, req.DefaultID, kept); err != nil {
+				return err
+			}
+		}
 		for id, docs := range existing {
 			if kept[id] {
 				continue
@@ -314,6 +319,33 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	s.getCollections(w, r)
 }
 
+// keepsFiling refuses a new default, or the removal of a collection that rules file into.
+func keepsFiling(ctx context.Context, tx *sql.Tx, defaultID int64, kept map[int64]bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM collections WHERE is_default = 1 UNION SELECT collection_id FROM collection_rules`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if !kept[id] {
+			return errNeedsAllCollections
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var same bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collections WHERE id = ? AND is_default = 1)`, defaultID).Scan(&same)
+	if err == nil && !same {
+		err = errNeedsAllCollections
+	}
+	return err
+}
+
 var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI}
 
 func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
@@ -353,6 +385,10 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
+	if p, _ := PrincipalFrom(r.Context()); !p.AllCollections {
+		settingsFail(w, errNeedsAllCollections)
+		return
+	}
 	var req api.CollectionRulesRequest
 	if !settingsDecode(w, r, &req) {
 		return

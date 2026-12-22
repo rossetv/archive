@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 			out.Status.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
 			out.LastCheckAt = out.Status.CheckedAt
 		}
+		out.RecentSkippedMore = st.SkippedMore
 		for _, k := range st.RecentSkipped {
 			out.RecentSkipped = append(out.RecentSkipped, api.SkippedMail{At: k.At.UTC().Format(time.RFC3339), From: k.From, Subject: k.Subject, Outcome: k.Outcome})
 		}
@@ -178,7 +180,21 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 		ReadFolder: strings.TrimSpace(req.ReadFolder), ProcessedFolder: strings.TrimSpace(req.ProcessedFolder),
 		IntervalMinutes: interval, RequireAuthenticated: req.RequireAuthenticatedSender, TrustedAuthservID: strings.TrimSpace(req.TrustedAuthservID),
 	}
+	me, _ := PrincipalFrom(ctx)
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if !me.AllCollections {
+			owners := map[string]int64{}
+			for _, sd := range senders {
+				owners[sd.addr] = sd.user
+			}
+			stored, err := senderOwners(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(owners, stored) {
+				return errNeedsAllCollections
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_senders`); err != nil {
 			return err
 		}
@@ -214,6 +230,24 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "mail", "security": security})
 	s.getMail(w, r)
+}
+
+func senderOwners(ctx context.Context, tx *sql.Tx) (map[string]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT address, user_id FROM mail_senders`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	owners := map[string]int64{}
+	for rows.Next() {
+		var addr string
+		var user int64
+		if err := rows.Scan(&addr, &user); err != nil {
+			return nil, err
+		}
+		owners[addr] = user
+	}
+	return owners, rows.Err()
 }
 
 // pollMail asks the mail service to check the mailbox now; it does not wait.

@@ -1,7 +1,14 @@
-/* The date range in the rail and the labels of the filter sheet. */
-.facet .range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); padding: var(--space-8) var(--space-8) 0; }
-.facet .range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.facet .range-f .field { height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
+/* The date range, the left edge the rail shares, and the groups of the filter sheet. */
+.range { display: grid; gap: var(--space-6); padding-top: var(--space-8); }
+.range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.range-f .field { width: 100%; min-width: 0; height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
+.facet .range, .facet .years, .facet .facet-chips { padding-inline: var(--space-12); }
+.facet .find { margin-inline: var(--space-12); }
+.facet .no-match { padding-inline: var(--space-12); }
+.facet-group .find { margin-bottom: var(--space-8); }
+.facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .sheet-label { display: flex; justify-content: space-between; }
 .sheet-label button { color: var(--colour-accent); }
-.facet .range .field { width: 100%; min-width: 0; }
+@media (pointer: coarse) {
+  .range-f .field, .facet-group .find .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
+}

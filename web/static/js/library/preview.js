@@ -9,6 +9,38 @@ function previewDoc() {
   return known.find((d) => d.id === T.current) || T.docs.find((d) => d.status === 'ready');
 }
 
+// The previewed page. A redraw of the same page keeps it as it is; another page replaces it once loaded.
+function sheet(box, src, alt) {
+  const old = box.querySelector('.paper.shot');
+  if (old?.dataset.src === src) {
+    const img = old.querySelector('img:not([alt=""])');
+    if (img) img.alt = alt;
+    return old;
+  }
+  const el = h('div', { class: 'paper shot', 'data-src': src });
+  const before = old?.querySelector('img.ready');
+  if (before) {
+    before.alt = '';
+    el.append(before);
+  }
+  loadPage(el, src, alt);
+  return el;
+}
+
+function loadPage(el, src, alt) {
+  const wait = h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
+  // Lazy, so a window too narrow to show the preview never asks for the page.
+  const img = h('img', { alt, loading: 'lazy', src });
+  img.onload = () => {
+    img.classList.add('ready', 'fresh');
+    img.onanimationend = () => img.classList.remove('fresh');
+    el.replaceChildren(img);
+  };
+  img.onerror = () => put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
+    h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src, alt); } }, 'Try again')));
+  el.append(img, wait);
+}
+
 export function drawPreview() {
   const box = T.preview;
   if (!box) return;
@@ -16,10 +48,8 @@ export function drawPreview() {
   if (!d) return clear(box);
   const page = d.match && d.match.page ? d.match.page : 1;
   const sub = [d.sender && d.sender.name, d.date && fmtDate(d.date), d.type && d.type.name].filter(Boolean).join(' · ');
-  const shot = h('img', { src: `/api/documents/${d.id}/pages/${page}`, alt: 'Page ' + page + ' of ' + title(d), loading: 'lazy',
-    onerror: () => shot.classList.add('gone') });
   put(box, h('div', { class: 'reader', style: 'gap:var(--space-16)' },
-    d.status === 'processing' ? h('div', { class: 'thumb processing big' }) : h('div', { class: 'paper shot' }, shot),
+    d.status === 'processing' ? h('div', { class: 'thumb processing big' }) : sheet(box, `/api/documents/${d.id}/pages/${page}`, 'Page ' + page + ' of ' + title(d)),
     h('div', null, h('h2', { class: 'title-2', style: 'font-size:var(--font-size-title-3)' }, title(d)), h('p', { class: 'sub' }, sub)),
     d.tags.length > 0 && h('div', { class: 'row-flex' }, d.tags.map((t) => h('span', { class: 'badge' }, t.name))),
     h('div', { class: 'row-flex' },

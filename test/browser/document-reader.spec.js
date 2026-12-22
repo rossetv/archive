@@ -1,0 +1,208 @@
+const { test, expect } = require('./support/fixtures');
+
+// The seeded document with twelve pages.
+async function longDocument(page) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  return documents.find((d) => d.pages === 12 && !d.photo);
+}
+
+const pageImage = (page, n) => page.getByRole('img', { name: `Page ${n} of 12` });
+const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
+
+test('a search match deep in a long document is scrolled to, clear of the bars', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}?q=the&page=9`);
+  const match = page.locator('.text-page').nth(8).locator('mark').first();
+  await expect.poll(() => match.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  }), { message: 'the match is on screen and uncovered' }).toBe(true);
+});
+
+test('a page that cannot be loaded says so and can be tried again', async ({ page, expectError }) => {
+  const { id } = await longDocument(page);
+  const path = `/api/documents/${id}/pages/1`;
+  await page.route(`**${path}`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  expectError(500, path);
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('alert')).toContainText('couldn’t be shown');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(pageImage(page, 1)).toBeVisible();
+});
+
+test('the next page replaces the one shown only once it has arrived, and starts at its top', async ({ page }) => {
+  const { id } = await longDocument(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/pages/2`, async (route) => { await held; await route.continue(); });
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
+  await bar(page).getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByRole('article', { name: 'Page 2 of 12' })).toHaveAttribute('aria-busy', 'true');
+  await expect(pageImage(page, 1)).toBeVisible();
+  release();
+  await expect(pageImage(page, 2)).toBeVisible();
+  await expect.poll(() => page.locator('.reader').evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
+});
+
+test('keys turn the pages and the address keeps the page', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('j');
+  await page.keyboard.press('k');
+  await expect(pageImage(page, 2)).toBeVisible();
+  await page.reload();
+  await expect(pageImage(page, 2)).toBeVisible();
+});
+
+test('a swipe turns the page', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  await pageImage(page, 1).evaluate((el) => {
+    const send = (type, x, down) => {
+      const at = { clientX: x, clientY: 200 };
+      const e = new Event(type, { bubbles: true });
+      Object.defineProperties(e, { touches: { value: down ? [at] : [] }, changedTouches: { value: [at] } });
+      el.dispatchEvent(e);
+    };
+    send('touchstart', 300, true);
+    send('touchend', 100, false);
+  });
+  await expect(pageImage(page, 2)).toBeVisible();
+});
+
+test('the bar stays in place as pages turn, with every control named and on screen', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
+  await expect(bar(page).getByRole('link', { name: 'Download' })).toBeVisible();
+  await bar(page).evaluate((el) => { el.dataset.first = 'yes'; });
+  const next = bar(page).getByRole('button', { name: 'Next page' });
+  await next.focus();
+  await next.press('Enter');
+  await expect(bar(page)).toContainText('2 of 12');
+  await expect(bar(page)).toHaveAttribute('data-first', 'yes');
+  await expect(next).toBeFocused();
+  const { width } = page.viewportSize();
+  for (const control of await bar(page).locator('a, button').all()) {
+    const box = await control.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+});
+
+test('a document trashed while still being read shows its pages', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', in_trash: true } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeVisible();
+});
+
+test('previous and next follow the list the document was opened from', async ({ page }) => {
+  await page.goto('/#/library');
+  const row = page.locator('.entry[data-id]').nth(1);
+  await expect(row).toBeVisible();
+  const id = Number(await row.getAttribute('data-id'));
+  const ids = await page.evaluate(async () => (await window.appModule('library/context.js')).getList().ids);
+  const at = ids.indexOf(id);
+  await page.goto(`/#/doc/${id}`);
+  await expect(bar(page)).toContainText(`${at + 1} of `);
+  await bar(page).getByRole('button', { name: 'Next document' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${ids[at + 1]}$`));
+  await bar(page).getByRole('button', { name: 'Previous document' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+});
+
+test('next fetches more of the list at its end, and there are no arrows without a list', async ({ page }) => {
+  const api = async (query) => (await page.request.get(`/api/documents?${query}`)).json();
+  const first = await api('limit=2');
+  const then = await api(`limit=2&cursor=${encodeURIComponent(first.next_cursor)}`);
+  await page.goto(`/#/doc/${first.documents[1].id}`);
+  await expect(bar(page)).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: 'Next document' })).toHaveCount(0);
+  await page.evaluate(async (list) => (await window.appModule('library/context.js')).setList(list),
+    { ids: first.documents.map((d) => d.id), query: 'limit=2', cursor: first.next_cursor, total: first.total });
+  await page.reload();
+  await bar(page).getByRole('button', { name: 'Next document' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${then.documents[0].id}$`));
+});
+
+const viewer = (page) => page.getByRole('dialog', { name: 'Full screen' });
+
+// Touch events as a browser would send them, which no test driver can make in every engine.
+function touch(locator, type, down, lifted = []) {
+  return locator.evaluate((el, [type, down, lifted]) => {
+    const at = (list) => ({ value: list.map(([clientX, clientY]) => ({ clientX, clientY })) });
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { touches: at(down), changedTouches: at(lifted.length ? lifted : down) });
+    el.dispatchEvent(e);
+  }, [type, down, lifted]);
+}
+
+test('a page opens full screen, pages there by button and swipe, and closing returns to that page', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await pageImage(page, 1).click();
+  await viewer(page).getByRole('button', { name: 'Next page' }).click();
+  const shown = viewer(page).getByRole('img');
+  await expect(shown).toHaveAccessibleName('Page 2 of 12');
+  await touch(shown, 'touchstart', [[300, 300]]);
+  await touch(shown, 'touchend', [], [[100, 300]]);
+  await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(page.locator('.reader').getByRole('img', { name: 'Page 3 of 12' })).toBeVisible();
+  await expect(page).toHaveURL(/page=3$/);
+});
+
+test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
+  const { id } = await longDocument(page);
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('size=large')) asked.push(r.url()); });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const shown = viewer(page).getByRole('img');
+  await expect(shown).toBeVisible();
+  const width = () => shown.evaluate((img) => img.offsetWidth);
+  const fitted = await width();
+  expect(asked).toEqual([]);
+  await touch(shown, 'touchstart', [[150, 300], [200, 300]]);
+  await touch(shown, 'touchmove', [[50, 300], [300, 300]]);
+  await expect.poll(width).toBeGreaterThan(fitted * 2);
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('+');
+  await expect.poll(() => asked.length).toBe(1);
+  await page.keyboard.press('0');
+  await expect.poll(width).toBeCloseTo(fitted, 0);
+});
+
+test('a refused Back after turning pages asks only once', async ({ page, expectError }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const doc = documents.find((d) => d.pages > 1 && d.status === 'ready');
+  await page.route(`**/api/documents/${doc.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${doc.id}`);
+  let asked = 0;
+  page.on('dialog', (dialog) => { asked++; dialog.dismiss(); });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, doc.id);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Keep me');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/\?page=2$/);
+  await page.goBack();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/\?page=2$/);
+  // A second question would follow the way back at once.
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
+});

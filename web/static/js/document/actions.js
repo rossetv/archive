@@ -2,27 +2,31 @@
 import { sendStepup, confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING } from '../trash.js';
-import { st, url, fail, setPill } from './state.js';
+import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
-  try {
-    st.doc = await st.ctx.api.post(url('/rerun'), { what });
-    draw();
-    st.ctx.toast(message + '…');
-    clearTimeout(st.timer);
-    st.timer = setTimeout(load, 3000);
-  } catch (e) { fail(e); }
+  const mine = st;
+  const { api, toast } = mine.ctx;
+  const path = url('/rerun');
+  if (!await save(null, null, () => api.post(path, { what })) || st !== mine) return;
+  toast(message + '…');
+  load();
 }
 
 export async function moveToTrash() {
-  const { api, navigate, toast, refreshMe, can: allowed } = st.ctx;
-  const id = st.id;
+  const mine = st;
+  const { api, navigate, toast, refreshMe, can: allowed } = mine.ctx;
+  const id = mine.id;
+  const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   try {
     await api.post(url('/trash'));
-  } catch (e) { return fail(e); }
-  navigate('#/library');
+  } catch (e) { return problem(e); }
+  if (st === mine) {
+    // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
+    mine.drafts = {};
+    navigate('#/library');
+  }
   refreshMe();
-  const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   toast('Moved to Trash. Deleted for good in 30 days.', {
     undo: allowed('restore')
       ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`)
@@ -32,12 +36,13 @@ export async function moveToTrash() {
 }
 
 export async function restore() {
+  const mine = st;
   try {
-    await st.ctx.api.post(url('/restore'));
-    st.ctx.toast('Restored', { kind: 'ok' });
-    st.ctx.refreshMe();
-    await load();
-  } catch (e) { fail(e); }
+    await mine.ctx.api.post(url('/restore'));
+    mine.ctx.toast('Restored', { kind: 'ok' });
+    mine.ctx.refreshMe();
+    if (st === mine) await load();
+  } catch (e) { mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' }); }
 }
 
 export async function deleteForever() {
@@ -60,20 +65,59 @@ export async function deleteForever() {
 }
 
 export async function noDate() {
-  setPill('saving');
-  try {
-    await st.ctx.api.post(url('/no-date'));
-    st.ctx.refreshMe();
-    await load();
-    setPill('saved');
-  } catch (e) { fail(e); }
+  const { api, refreshMe } = st.ctx;
+  const doc = url();
+  const path = url('/no-date');
+  if (await save(null, null, async () => { await api.post(path); return api.get(doc); })) refreshMe();
 }
 
-export async function undo(entry) {
-  setPill('saving');
-  try {
-    st.doc = await st.ctx.api.post(`/api/history/${entry.id}/undo`);
+// Settles a document that needs a look as it is.
+export async function looksRight() {
+  const mine = st;
+  if (mine.confirming) return;
+  const { api, toast, refreshMe } = mine.ctx;
+  const path = url('/confirm');
+  const before = new Set(mine.doc.history.map((e) => e.id));
+  // The button is redrawn, which would drop the keyboard's place.
+  const redraw = () => {
+    if (st !== mine) return;
     draw();
-    setPill('saved');
-  } catch (e) { fail(e); }
+    if (document.activeElement === document.body) (mine.root.querySelector('.callout .confirm') || document.getElementById('page')).focus({ preventScroll: true });
+  };
+  mine.confirming = true;
+  redraw();
+  const ok = await save(null, null, () => api.post(path));
+  mine.confirming = false;
+  redraw();
+  if (!ok) return;
+  refreshMe();
+  const entry = mine.doc.history.find((e) => !before.has(e.id) && e.can_undo);
+  toast('Marked as looking right', {
+    undo: entry && (() => {
+      if (st === mine) return undo(entry);
+      // Another screen by now, or the same document opened again.
+      return api.post(`/api/history/${entry.id}/undo`).then(() => {
+        refreshMe();
+        toast('Undone');
+        if (st?.id === mine.id) return load();
+      }).catch((e) => toast(e.message || 'Something went wrong', { kind: 'bad' }));
+    }),
+  });
+}
+
+export function undo(entry) {
+  const mine = st;
+  const { api, toast, navigate, refreshMe } = mine.ctx;
+  return save(null, null, async () => {
+    const doc = await api.post(`/api/history/${entry.id}/undo`);
+    refreshMe();
+    if (doc) return doc;
+    // No document back: the undo applied and it is no longer ours to see.
+    toast('Undone');
+    if (st === mine) {
+      mine.drafts = {};
+      navigate('#/library');
+    }
+    return mine.doc;
+  });
 }

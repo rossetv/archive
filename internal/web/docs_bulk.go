@@ -71,10 +71,13 @@ func (d *Docs) bulkRerun(r *http.Request, p authz.Principal, req api.BulkRequest
 }
 
 func (d *Docs) bulkUndo(w http.ResponseWriter, r *http.Request) {
-	out, err := d.Store.UndoBatch(r.Context(), docsPrincipal(r), r.PathValue("batch"))
+	out, left, err := d.Store.UndoBatchSkips(r.Context(), docsPrincipal(r), r.PathValue("batch"))
 	if err != nil {
 		docsFail(w, err)
 		return
+	}
+	for _, l := range left {
+		out.Skipped = append(out.Skipped, api.SkippedDocument{ID: l.ID, Why: l.Why})
 	}
 	JSON(w, http.StatusOK, out)
 }

@@ -12,27 +12,63 @@ export function fail(e) {
   st.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
 }
 
-export async function patch(body) {
+// What a field shows: what was typed, until the server has it.
+export const value = (key, saved) => st.drafts[key]?.value ?? saved;
+
+export function discard(key) {
+  delete st.drafts[key];
+  draw();
+}
+
+// Saves go one at a time, so that an earlier one never lands on top of a later one. send() resolves to the
+// document as saved. With a key, the typed value stays in its field until then, and for good if it fails.
+export function save(key, typed, send) {
+  const mine = st;
+  const draft = key && (mine.drafts[key] = { value: typed, send });
+  mine.pending++;
   setPill('saving');
-  try {
-    st.doc = await st.ctx.api.patch(url(), body);
-    st.editing = null;
-    st.addingTag = false;
-    draw();
-    setPill('saved');
-    return true;
-  } catch (e) {
-    st.editing = null;
-    st.addingTag = false;
-    draw();
-    fail(e);
-    return false;
-  }
+  mine.queue = mine.queue.then(async () => {
+    try {
+      const doc = await send();
+      mine.pending--;
+      mine.writes++;
+      mine.doc = doc;
+      if (draft && mine.drafts[key] === draft) delete mine.drafts[key];
+      if (st !== mine) return true;
+      setPill(mine.pending ? 'saving' : 'saved');
+      draw();
+      return true;
+    } catch (e) {
+      mine.pending--;
+      if (draft && mine.drafts[key] === draft) draft.failed = e.message || 'Something went wrong';
+      if (st !== mine) {
+        mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
+        return false;
+      }
+      setPill(null);
+      draw();
+      fail(e);
+      return false;
+    }
+  });
+  return mine.queue;
+}
+
+export function patch(body, key, typed) {
+  const { api } = st.ctx;
+  const path = url();
+  return save(key, typed, () => api.patch(path, body));
+}
+
+export function pill() {
+  if (!st.pill) return null;
+  return h('span', { class: ['pill', st.pill] }, h('span', { class: 'dot' }), st.pill === 'saving' ? 'Saving' : 'Saved');
 }
 
 export function setPill(kind) {
-  if (!st.pill) return;
-  clear(st.pill).append(h('span', { class: ['pill', kind] }, h('span', { class: 'dot' }), kind === 'saving' ? 'Saving' : 'Saved'));
+  st.pill = kind;
+  const el = st.root.querySelector('#savepill');
+  if (el) clear(el).append(...[pill()].filter(Boolean));
 }
 
 export function canEdit() { return can('edit') && st.doc.status !== 'processing'; }

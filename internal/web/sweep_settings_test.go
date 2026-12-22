@@ -37,6 +37,9 @@ var sweepSettings = []sweepCase{
 	settingsRow("PATCH /api/groups/{id}", "PATCH", "/api/groups/1"),
 	settingsRow("DELETE /api/groups/{id}", "DELETE", "/api/groups/1"),
 	settingsRow("POST /api/invites", "POST", "/api/invites"),
+	settingsRow("GET /api/invites", "GET", "/api/invites"),
+	settingsRow("DELETE /api/invites/{id}", "DELETE", "/api/invites/1"),
+	settingsRow("POST /api/invites/{id}/renew", "POST", "/api/invites/1/renew"),
 	settingsRow("GET /api/settings/ai", "GET", "/api/settings/ai"),
 	settingsRow("PUT /api/settings/ai", "PUT", "/api/settings/ai"),
 	settingsRow("POST /api/settings/ai/test", "POST", "/api/settings/ai/test"),
@@ -61,6 +64,15 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/settings/maintenance", "GET", "/api/settings/maintenance"),
 	settingsRow("GET /api/connector", "GET", "/api/connector"),
 	settingsRow("DELETE /api/connector/clients/{id}", "DELETE", "/api/connector/clients/1"),
+	settingsRow("DELETE /api/connector/clients/{id}/users/{user}", "DELETE", "/api/connector/clients/1/users/1"),
+	{Route: "GET /api/me/claude", Allow: []int{http.StatusOK}, Leaks: []string{`"name":"Alex"`}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/me/claude", nil)
+	}},
+	{Route: "DELETE /api/me/claude/{id}", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", "/api/me/claude/1", nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", fmt.Sprintf("/api/me/claude/%d", missingID), nil)
+	}},
 	settingsRow("GET /api/security-log", "GET", "/api/security-log"),
 	settingsRow("GET /api/health", "GET", "/api/health"),
 }
@@ -133,5 +145,20 @@ func TestSecurityLogFilterPagesOnWhenTwentyPagesHoldNoMatch(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/security-log?kind=signin&cursor="+page.NextCursor, "")), &page); err != nil || len(page.Entries) != 1 {
 		t.Fatalf("next page: %+v %v", page, err)
+	}
+}
+
+func TestTheOnlyOwnerIsToldWhyTheyCannotGiveUpFullAccess(t *testing.T) {
+	t.Parallel()
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	u, err := e.f.Auth.GetUser(context.Background(), e.f.Alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := itoa(u.GroupIDs[len(u.GroupIDs)-1])
+	rec := e.do(e.f.Alex, "PATCH", "/api/groups/"+owners, `{"name":"Owners","perms":["view","manage_users"],"all_collections":true,"collection_ids":[]}`)
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "At least one person must keep full access") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }

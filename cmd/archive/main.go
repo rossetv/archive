@@ -72,10 +72,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "recover":
-		link, err := app.Recover(ctx, app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Base: base})
+		link, restored, err := app.Recover(ctx, app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Base: base})
 		if err != nil {
 			fmt.Fprintln(stderr, "archive:", err)
 			return 1
+		}
+		if restored {
+			fmt.Fprintln(stdout, "Nobody had full access, so this administrator has been given every permission and every collection.")
 		}
 		fmt.Fprintln(stdout, "One-time admin sign-in link (valid for one hour):")
 		fmt.Fprintln(stdout, link)

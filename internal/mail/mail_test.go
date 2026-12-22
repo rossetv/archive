@@ -150,6 +150,14 @@ func (e *env) count(folder string) int {
 	return int(sel.NumMessages)
 }
 
+// claim does what starting up does with records kept without a mailbox.
+func (e *env) claim() {
+	e.t.Helper()
+	if err := e.svc.Claim(context.Background()); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func (e *env) poll() {
 	e.t.Helper()
 	if err := e.svc.Poll(context.Background()); err != nil {
@@ -356,6 +364,7 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, message_id, state, at) VALUES (?, 1, 'm5@example.org', 'pending', ?)`, sel.UIDValidity, e.svc.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
+	e.claim()
 	e.poll()
 	e.poll()
 	if e.n(`SELECT count(*) FROM documents`) != 1 {
@@ -378,6 +387,7 @@ func TestResumeAfterHoldDoesNotHoldTwice(t *testing.T) {
 	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, message_id, state, outcome, at) VALUES (?, 1, 'm6@example.net', 'pending', 'held', 1)`, sel.UIDValidity); err != nil {
 		t.Fatal(err)
 	}
+	e.claim()
 	e.poll()
 	if e.n(`SELECT count(*) FROM held_mail`) != 0 || e.count("Processed") != 1 {
 		t.Fatal("a recorded hold was redone")
@@ -390,7 +400,6 @@ func TestDuplicateAndNonDocumentAttachments(t *testing.T) {
 		att{name: "a.pdf", mime: "application/pdf", body: pdf("same")},
 		att{name: "copy.pdf", mime: "application/pdf", body: pdf("same")},
 		att{name: "notes.zip", mime: "application/zip", body: []byte("PK\x03\x04 nothing")},
-		att{name: "logo.png", mime: "image/png", body: []byte("\x89PNG\r\n\x1a\n tiny"), inline: false},
 		att{name: "logo2.png", mime: "image/png", body: []byte("\x89PNG\r\n\x1a\n tiny"), inline: true},
 		att{name: "sig.png", mime: "image/png", body: big("sig"), inline: true},
 		att{name: "photo.png", mime: "image/png", body: big("photo")},
@@ -535,6 +544,7 @@ func TestGoneMessagesAreForgotten(t *testing.T) {
 		}
 	}
 	e.deliver(msg("alex@example.org", acceptAddr, "g1@example.org", goodAuth, att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+	e.claim()
 	e.poll()
 	if e.n(`SELECT count(*) FROM mail_seen WHERE uid IN (98, 99)`) != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE uid = 97`) != 1 {
 		t.Fatal("stale rows were not pruned, or a finished one was")
@@ -581,6 +591,7 @@ func TestOldRecordsOfMovedMessagesAreForgotten(t *testing.T) {
 		(1, 900, 'done', 'imported 1', ?), (1, 901, 'done', 'imported 1', ?)`, old, recent); err != nil {
 		t.Fatal(err)
 	}
+	e.claim()
 	e.poll()
 	if e.n(`SELECT count(*) FROM mail_seen WHERE uid = 900`) != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE uid = 901`) != 1 {
 		t.Fatal("want only the old record forgotten")

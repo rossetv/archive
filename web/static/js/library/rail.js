@@ -6,12 +6,8 @@ import { toggle, clearFacet, clearAll, changed } from './filters.js';
 
 function facetItem(k, v, dot) {
   const on = S.f[k].has(v.value);
-  return h('button', { type: 'button', class: ['facet-item', on && 'on'], 'aria-pressed': String(on), onclick: () => toggle(k, v.value) },
+  return h('button', { type: 'button', class: ['facet-item', on && 'on'], 'aria-pressed': String(on), 'data-key': k + ':' + v.value, onclick: () => toggle(k, v.value) },
     dot && h('span', { class: 'dot ' + dot }), h('span', { class: 'lbl' }, v.name), h('span', { class: 'c' }, fmtN(v.count)));
-}
-
-function facetHead(label, k) {
-  return h('h3', null, label, S.f[k].size > 0 && h('button', { type: 'button', onclick: () => clearFacet(k) }, 'Clear'));
 }
 
 export function list(k) {
@@ -25,77 +21,166 @@ function pendingStatus() {
     .sort((a, b) => (a.value === 'needs' ? -1 : 0) - (b.value === 'needs' ? -1 : 0));
 }
 
-function simpleFacet(label, k, values) {
-  if (!values.length) return null;
-  return h('section', { class: 'facet' }, facetHead(label, k), values.map((v) => facetItem(k, v)));
+// A redraw replaces the buttons, so the one that had the focus is found again by its key.
+function keepFocus(root, draw) {
+  const at = document.activeElement;
+  const key = root.contains(at) && at.dataset.key;
+  const group = key && at.closest('[data-group]');
+  draw();
+  if (!key || at.isConnected) return;
+  const next = root.querySelector(`[data-key="${CSS.escape(key)}"]`) || (group && !group.hidden && group.querySelector('button'))
+    || root.querySelector('[data-key="show"], [data-group]:not([hidden]) button');
+  if (next) next.focus({ preventScroll: true });
 }
 
-function drawSenders() {
-  if (!T.sendersBox) return;
-  const all = list('sender');
-  const find = S.senderFind.toLowerCase();
-  let shown = find ? all.filter((v) => v.name.toLowerCase().includes(find)) : all;
-  const total = shown.length;
-  if (!S.moreSenders && !find) shown = shown.slice(0, 7);
-  put(T.sendersBox, 
-    shown.map((v) => facetItem('sender', v)),
-    !find && total > 7 && h('button', { type: 'button', class: 'more', onclick: () => { S.moreSenders = !S.moreSenders; drawSenders(); } },
-      S.moreSenders ? 'Fewer' : `All ${total} senders`));
-}
-
+// The inputs live as long as the filters do: taking one out of the page would drop what is being typed.
 function dateRange() {
-  const input = (key, label) => h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label),
-    h('input', { class: 'field', type: 'date', value: S[key], 'aria-label': label + ' date', onchange: (e) => { S[key] = e.target.value; changed(); } }));
-  return h('div', { class: 'range' }, input('from', 'From'), input('to', 'To'));
+  const inputs = [['from', 'From'], ['to', 'To']].map(([key, label]) => {
+    // Every digit of a typed year is a whole date to the browser, so typing waits for Enter or leaving.
+    let typing = false;
+    const commit = () => {
+      const v = input.value;
+      if (!T.lib || input.validity.badInput || (v && v < '1000')) return;
+      typing = false;
+      if (v === S[key]) return;
+      S[key] = v;
+      changed();
+    };
+    const input = h('input', {
+      class: 'field', type: 'date', max: '9999-12-31', 'aria-label': label + ' date',
+      onpointerdown: () => { typing = false; },
+      onkeydown: (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key !== 'Tab') typing = true;
+      },
+      // Not typed text: a tap outside the sheet may still close it.
+      oninput: (e) => e.stopPropagation(),
+      onchange: () => { if (!typing) commit(); },
+      onblur: () => {
+        commit();
+        typing = false;
+        if (document.activeElement !== input) input.value = S[key];
+      },
+    });
+    return { key, input, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input) };
+  });
+  return {
+    el: h('div', { class: 'range' }, inputs.map((i) => i.el)),
+    sync: () => inputs.forEach(({ key, input }) => { if (document.activeElement !== input) input.value = S[key]; }),
+  };
 }
+
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+// The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
+function facetGroups(root, inSheet) {
+  const group = (label, k, bodyClass, before, after) => {
+    const head = h('div');
+    const body = h('div', { class: inSheet ? 'row-flex' : bodyClass });
+    const el = h(inSheet ? 'div' : 'section', { class: inSheet ? 'facet-group' : 'facet', 'data-group': k }, head, before, body, after);
+    const fill = (items, visible = items.length > 0) => {
+      el.hidden = !visible;
+      const clearBtn = label && S.f[k].size > 0 && h('button', { type: 'button', class: inSheet && 'fn', 'data-key': k + ':clear', onclick: () => clearFacet(k) }, 'Clear');
+      put(head, label && h(inSheet ? 'span' : 'h3', { class: inSheet && 'label sheet-label' }, label, clearBtn));
+      put(body, items);
+    };
+    return { el, fill };
+  };
+  const item = (k, v, dot) => (inSheet ? chipFor(k, v) : facetItem(k, v, dot));
+  const more = (flag, label, total, redraw) => h('button', {
+    type: 'button', class: 'more', 'data-key': 'more:' + flag, onclick: () => { S[flag] = !S[flag]; keepFocus(root, redraw); },
+  }, S[flag] ? 'Fewer' : `All ${total} ${label}`);
+
+  const dates = dateRange();
+  const find = h('input', {
+    class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
+    oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
+    onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); },
+  });
+  const added = group('', 'added');
+  const status = group('Status', 'status');
+  const year = group('Year', 'year', 'years', null, dates.el);
+  const type = group('Type', 'type');
+  const person = group('Person', 'person');
+  const collection = group('Collection', 'collection');
+  const sender = group('Sender', 'sender', null, h('div', { class: 'find' }, find));
+  const tag = group('Tags', 'tag', 'facet-chips');
+  put(root, [added, status, year, type, person, collection, sender, tag].map((g) => g.el));
+
+  function drawSenders() {
+    const all = list('sender');
+    const wanted = fold(S.senderFind);
+    const found = wanted ? all.filter((v) => fold(v.name).includes(wanted)) : all;
+    const cap = inSheet ? 16 : 7;
+    const shown = wanted || S.moreSenders ? found : found.slice(0, cap);
+    sender.fill([
+      ...shown.map((v) => item('sender', v)),
+      !found.length && h('p', { class: 'hint no-match' }, 'No sender matches'),
+      !wanted && found.length > cap && more('moreSenders', 'senders', found.length, drawSenders),
+    ].filter(Boolean), all.length > 0);
+  }
+
+  return function draw() {
+    const week = T.facets?.added_week;
+    const on = S.f.added.has('7d');
+    added.fill(week != null && (week > 0 || on) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
+    status.fill(pendingStatus().map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
+
+    const noDate = T.facets?.no_date || 0;
+    const years = list('year').map((y) => {
+      if (inSheet) return chipFor('year', y);
+      const picked = S.f.year.has(y.value);
+      return h('button', { type: 'button', class: picked && 'on', 'aria-pressed': String(picked), 'data-key': 'year:' + y.value, title: pageOf(y.count, 'document', 'documents'), onclick: () => toggle('year', y.value) }, y.name);
+    });
+    if (noDate > 0 || S.noDate) {
+      years.push(h('button', {
+        type: 'button', class: [inSheet && 'chip small', S.noDate && 'on'], 'aria-pressed': String(S.noDate), 'data-key': 'date:none', title: pageOf(noDate, 'document', 'documents'),
+        onclick: () => { S.noDate = !S.noDate; changed(); },
+      }, 'No date'));
+    }
+    year.fill(years, true);
+    dates.sync();
+
+    type.fill(list('type').map((v) => item('type', v)));
+    person.fill(list('person').map((v) => item('person', v)));
+    const collections = list('collection');
+    collection.fill(collections.length > 1 ? collections.map((v) => item('collection', v)) : []);
+    drawSenders();
+
+    const tags = list('tag');
+    const cap = inSheet ? 24 : 12;
+    tag.fill([
+      ...(S.moreTags ? tags : tags.slice(0, cap)).map((v) => chipFor('tag', v)),
+      tags.length > cap && more('moreTags', 'tags', tags.length, draw),
+    ].filter(Boolean));
+  };
+}
+
+let drawnRail = null; // {root, draw}
 
 export function drawRail() {
   const rail = T.rail;
-  if (!T.facets) return clear(rail);
-  const years = list('year');
-  const status = pendingStatus();
-  const tags = list('tag');
-  const tagShown = S.moreTags ? tags : tags.slice(0, 12);
-  const collections = list('collection');
-  T.sendersBox = h('div');
-  const find = h('div', { class: 'find' }, h('input', {
-    class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
-    oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
-  }));
-  put(rail, 
-    status.length > 0 && h('section', { class: 'facet' }, facetHead('Status', 'status'),
-      status.map((v) => facetItem('status', v, v.value === 'needs' ? 'warn' : 'busy'))),
-    h('section', { class: 'facet' }, facetHead('Year', 'year'),
-      h('div', { class: 'years' }, years.map((y) => {
-        const on = S.f.year.has(y.value);
-        return h('button', { type: 'button', class: on && 'on', 'aria-pressed': String(on), title: pageOf(y.count, 'document', 'documents'), onclick: () => toggle('year', y.value) }, y.name);
-      }), (T.facets.no_date > 0 || S.noDate) && h('button', {
-        type: 'button', class: S.noDate && 'on', 'aria-pressed': String(S.noDate), title: pageOf(T.facets.no_date, 'document', 'documents'),
-        onclick: () => { S.noDate = !S.noDate; changed(); },
-      }, 'No date')),
-      dateRange()),
-    simpleFacet('Type', 'type', list('type')),
-    simpleFacet('Person', 'person', list('person')),
-    collections.length > 1 && simpleFacet('Collection', 'collection', collections),
-    list('sender').length > 0 && h('section', { class: 'facet' }, facetHead('Sender', 'sender'), find, T.sendersBox),
-    tags.length > 0 && h('section', { class: 'facet' }, facetHead('Tags', 'tag'),
-      h('div', { class: 'facet-chips' }, tagShown.map((v) => chipFor('tag', v))),
-      tags.length > 12 && h('button', { type: 'button', class: 'more', onclick: () => { S.moreTags = !S.moreTags; drawRail(); } }, S.moreTags ? 'Fewer' : `All ${tags.length} tags`)));
-  drawSenders();
+  if (!T.facets) {
+    drawnRail = null;
+    return clear(rail);
+  }
+  keepFocus(rail, () => {
+    if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
+    drawnRail.draw();
+  });
 }
 
 export function chipFor(k, v) {
   const on = S.f[k].has(v.value);
-  return h('button', { type: 'button', class: ['chip small', on && 'on'], 'aria-pressed': String(on), onclick: () => toggle(k, v.value) },
+  return h('button', { type: 'button', class: ['chip small', on && 'on'], 'aria-pressed': String(on), 'data-key': k + ':' + v.value, onclick: () => toggle(k, v.value) },
     v.name, h('span', { class: 'count' }, fmtN(v.count)));
 }
 
-// Shown when the facet list doesn't carry the status, e.g. before it loads.
-const STATUS_NAMES = { processing: 'Processing', needs: 'Needs a look', ready: 'Ready' };
+// Shown when the facet list doesn't carry the value, e.g. before it loads.
+const VALUE_NAMES = { status: { processing: 'Processing', needs: 'Needs a look', ready: 'Ready' }, added: { '7d': 'Added this week' } };
 
 function nameOf(k, value) {
   const v = list(k).find((x) => x.value === value);
-  return v ? v.name : (k === 'status' && STATUS_NAMES[value]) || value;
+  return v ? v.name : VALUE_NAMES[k]?.[value] || value;
 }
 
 export function activeChips() {
@@ -114,24 +199,17 @@ export function activeChips() {
 export function openFilters() {
   const body = h('div', { class: 'panel-body' });
   const foot = h('div', { class: 'panel-foot' });
-  const group = (label, k, values, nameFn) => values.length > 0 && h('div', null,
-    h('span', { class: 'label sheet-label' }, label, S.f[k].size > 0 && h('button', { type: 'button', class: 'fn', onclick: () => clearFacet(k) }, 'Clear')),
-    h('div', { class: 'row-flex' }, values.map((v) => chipFor(k, nameFn ? { ...v, name: nameFn(v) } : v))));
-  const fill = () => {
-    const status = pendingStatus();
-    put(body, 
-      group('Status', 'status', status),
-      group('Year', 'year', list('year')),
-      group('Type', 'type', list('type')),
-      group('Person', 'person', list('person')),
-      list('collection').length > 1 && group('Collection', 'collection', list('collection')),
-      group('Sender', 'sender', list('sender').slice(0, 16)),
-      group('Tags', 'tag', list('tag').slice(0, 24)));
-    put(foot, 
-      filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => s.close() }, `Show ${fmtN(T.matches)} documents`));
-  };
-  const s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot), { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
+  const content = h('div', null, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
+  const draw = facetGroups(body, true);
+  const fill = () => keepFocus(content, () => {
+    draw();
+    put(foot,
+      filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
+      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+  });
+  const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
   T.onFilters = fill;
   fill();
+  // Or the sheet goes on to focus the first date field, which opens a phone's picker.
+  foot.querySelector('.btn.primary').focus({ preventScroll: true });
 }

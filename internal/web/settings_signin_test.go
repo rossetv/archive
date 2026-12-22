@@ -37,6 +37,7 @@ func TestSigninMethodsAndSessionDaysAreSavedAndReturned(t *testing.T) {
 func TestDeletingAPersonWhoOwnsDocumentsDisablesThemAndKeepsTheDocuments(t *testing.T) {
 	e := newSettingsEnv(t)
 	sam := "/api/users/" + itoa(e.f.Sam)
+	makeOwner(t, e) // removing someone needs everything they hold
 	e.ok(t, 204, "DELETE", sam, "")
 	if got := e.do(e.f.Sam, "GET", "/api/collections", "").Code; got != 401 {
 		t.Errorf("the removed person's session: %d, want 401", got)
@@ -55,6 +56,7 @@ func TestDeletingAPersonWhoOwnsDocumentsDisablesThemAndKeepsTheDocuments(t *test
 
 func TestSigninPublicAddressRoundTripsAndRefusesBadOnes(t *testing.T) {
 	e := newSettingsEnv(t)
+	makeOwner(t, e)
 	out := e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"public_url":"https://docs.example.com/"}`)
 	if !strings.Contains(out, `"public_url":"https://docs.example.com"`) {
 		t.Fatalf("saved: %s", out)

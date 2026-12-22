@@ -51,15 +51,18 @@ type MeaningFunc func(ctx context.Context, p authz.Principal, text string, f que
 // Deps is what the server needs. Meaning may be nil while no embedding model is
 // set up; meaning searches then answer that they are unavailable.
 type Deps struct {
-	Verifier  Verifier
-	DB        *db.DB
-	Store     *store.Store
-	Taxonomy  *taxonomy.Service
-	Uploads   *uploadlink.Service
-	Health    *health.Registry
-	SecLog    *seclog.Log
-	Rerun     Rerunner
-	Meaning   MeaningFunc
+	Verifier Verifier
+	DB       *db.DB
+	Store    *store.Store
+	Taxonomy *taxonomy.Service
+	Uploads  *uploadlink.Service
+	Health   *health.Registry
+	SecLog   *seclog.Log
+	Rerun    Rerunner
+	Meaning  MeaningFunc
+	// Pages returns a page of a document p may see as a JPEG, and
+	// store.ErrNotFound for any other.
+	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)
 	PublicURL func(ctx context.Context) (string, error)
 	// ClientIP names the caller's address for the security log; nil leaves it blank.
 	ClientIP func(*http.Request) string

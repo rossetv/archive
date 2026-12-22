@@ -23,7 +23,7 @@ func init() {
 			return err
 		}
 		fmt.Fprintln(stdout, "Demo library ready. Sign in as", out.Email)
-		link, err := app.Recover(ctx, cfg)
+		link, _, err := app.Recover(ctx, cfg)
 		if err != nil {
 			return err
 		}

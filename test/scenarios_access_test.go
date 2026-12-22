@@ -177,6 +177,12 @@ func confirmWithPasskey(t *testing.T, c *client, au *authenticator, action strin
 
 func (r *rig) maintenanceAt(now time.Time) *maintenance.Service {
 	a := r.app
+	// The app's own start-up run clears every unfinished snapshot in the folder, this one's too.
+	poll(r.t, "the app's start-up maintenance run has finished", func() bool {
+		_, ran, err := a.Maintenance.Last(r.t.Context())
+		must(r.t, err)
+		return ran
+	})
 	return &maintenance.Service{DB: a.DB, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclog.New(a.DB), DataDir: r.data, Now: func() time.Time { return now }}
 }

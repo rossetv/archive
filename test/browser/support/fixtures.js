@@ -3,18 +3,30 @@
 const base = require('@playwright/test');
 const { startStandin } = require('./standin');
 
+const start = (flags) => startStandin(['-docs', '12', ...flags]);
+
 const test = base.test.extend({
   // Flags the stand-in starts with, e.g. test.use({ standinFlags: ['-empty'] }).
+  // test.use({ ownStandin: true }) gives each test a stand-in of its own, for one that changes shared settings.
   standinFlags: [[], { option: true, scope: 'worker' }],
 
   // Who the page is signed in as: 'alex' (admin), 'sam' (limited), 'robin' (view only) or null.
   user: ['alex', { option: true }],
 
-  standin: [async ({ standinFlags }, use) => {
-    const standin = await startStandin(['-docs', '12', ...standinFlags]);
+  ownStandin: [false, { option: true }],
+
+  // The worker's stand-in, started by the first test that asks, so that a test with its own starts no other.
+  sharedStandin: [async ({ standinFlags }, use) => {
+    let shared;
+    await use(() => (shared ??= start(standinFlags)));
+    if (shared) await (await shared).stop();
+  }, { scope: 'worker' }],
+
+  standin: [async ({ ownStandin, standinFlags, sharedStandin }, use) => {
+    const standin = await (ownStandin ? start(standinFlags) : sharedStandin());
     await use(standin);
-    await standin.stop();
-  }, { scope: 'worker', timeout: 60_000 }],
+    if (ownStandin) await standin.stop();
+  }, { timeout: 60_000 }],
 
   baseURL: async ({ standin }, use) => use(standin.url),
   ignoreHTTPSErrors: true,
@@ -39,6 +51,8 @@ const test = base.test.extend({
     }
     await context.exposeBinding('reportViolation', (_, text) => problems.push({ text }));
     await context.addInitScript(() => {
+      // The app's scripts live under a hash of the release; any other address would load a second copy.
+      window.appModule = (name) => import(new URL(name, document.querySelector('script[type=module]').src).href);
       addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
     });
     context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));
@@ -53,6 +67,8 @@ const test = base.test.extend({
     await use(context);
 
     const unexpected = problems.filter((p) => {
+      // A server without thumbnails answers 404, and the page draws its own.
+      if (p.url && /\/api\/documents\/\d+\/thumb$/.test(p.url) && p.text.includes('status of 404')) return false;
       const at = expectedErrors.findIndex((x) => p.url && new URL(p.url).pathname === x.path
         && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`));
       if (at < 0) return true;

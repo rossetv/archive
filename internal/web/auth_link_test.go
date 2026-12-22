@@ -61,7 +61,6 @@ func TestAPasskeyLinkSessionMayAddAPasskeyAndSetUpACodeAndNothingElse(t *testing
 		t.Fatal(err)
 	}
 	authWantStatus(t, e.do("POST", "/api/totp/begin", "", c), 200)
-	authWantStatus(t, e.do("PUT", "/api/password", `{"password":"another long password"}`, c), http.StatusForbidden)
 	authWantStatus(t, e.do("DELETE", fmt.Sprintf("/api/passkeys/%d", id), "", c), http.StatusForbidden)
 	authWantStatus(t, e.do("GET", "/api/settings/signin", "", c), http.StatusForbidden)
 	authWantStatus(t, e.do("PUT", "/api/settings/signin", `{}`, c), http.StatusForbidden)

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -25,6 +26,9 @@ const (
 	// letters, which is how scrambled glyph order shows up.
 	minTokensForSpread = 20
 	maxSingleCharRatio = 0.5
+	// maxStampChars: a page under a picture with fewer characters than this may
+	// be a scan that carries only a stamp or a typed footer.
+	maxStampChars = 300
 )
 
 // A semicolon between two lowercase letters does not occur in prose; it is how
@@ -44,8 +48,10 @@ const reasonShort = "almost no text"
 // a bad layer is read. A page with almost no text ("Page 3 of 3", a blank
 // sheet) is read when the document is not born-digital, that is when fewer
 // than half its pages have a good layer, as in a scan, or when scanned says
-// the page holds a picture: a scan stapled to a typed letter. scanned is asked
-// only about such pages, and may be nil.
+// the page holds a picture: a scan stapled to a typed letter. A page with a
+// good but very short layer is read when it holds a picture, since the layer
+// may be only a stamp on a scan. scanned is asked only about these two kinds
+// of page, and may be nil.
 func NeedsReading(pages []string, scanned func(i int) bool) []bool {
 	good, short := make([]bool, len(pages)), make([]bool, len(pages))
 	nGood := 0
@@ -58,10 +64,22 @@ func NeedsReading(pages []string, scanned func(i int) bool) []bool {
 	}
 	born := nGood*2 >= len(pages)
 	need := make([]bool, len(pages))
-	for i := range pages {
-		need[i] = !good[i] && (!short[i] || !born || (scanned != nil && scanned(i)))
+	picture := func(i int) bool { return scanned != nil && scanned(i) }
+	for i, p := range pages {
+		if good[i] {
+			need[i] = utf8.RuneCountInString(strings.Join(strings.Fields(p), "")) < maxStampChars && picture(i)
+		} else {
+			need[i] = !short[i] || !born || picture(i)
+		}
 	}
 	return need
+}
+
+// Typed reports whether the page holds typed text worth keeping: any that is
+// not garbled, however short.
+func Typed(page string) bool {
+	ok, reason := Usable([]string{page})
+	return strings.TrimSpace(page) != "" && (ok || reason == reasonShort)
 }
 
 // Usable reports whether the page texts can stand as the document's text.

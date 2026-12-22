@@ -1,0 +1,250 @@
+const { test, expect } = require('./support/fixtures');
+const { addDocument } = require('./support/documents');
+const { noSidewaysScroll } = require('./support/helpers');
+
+const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+
+async function open(page, standin) {
+  const doc = await addDocument(page, standin);
+  await page.goto(`/#/doc/${doc.id}`);
+  return { ...doc, field: page.getByRole('textbox', { name: 'Title' }), note: page.getByRole('textbox', { name: 'Note' }) };
+}
+
+// Holds every request of one method back until release() is called.
+async function hold(page, method, url) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+test('typing carries on while an earlier field is still being saved', async ({ page, standin }) => {
+  const { id, field, note } = await open(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await field.fill('A slow title');
+  await field.press('Enter');
+  await note.click();
+  await page.keyboard.type('the quick ');
+  release();
+  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.keyboard.type('brown fox');
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue('the quick brown fox');
+});
+
+test('a failed save keeps the typed text, to retry or discard; Escape sends nothing', async ({ page, standin, expectError }) => {
+  const { id, title, field, note } = await open(page, standin);
+  let patches = 0;
+  let broken = true;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    patches++;
+    return broken ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.continue();
+  });
+  await field.fill('Never sent');
+  await field.press('Escape');
+  await expect(field).toHaveValue(title);
+  await note.click();
+  expect(patches).toBe(0);
+
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Keep me');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(note).toHaveValue('Keep me');
+
+  const asked = page.waitForEvent('dialog');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await (await asked).dismiss();
+  await expect(note).toHaveValue('Keep me');
+
+  broken = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Not saved', { exact: true })).toBeHidden();
+  expect((await saved(page, id)).note).toBe('Keep me');
+});
+
+test('a typed date is saved on Enter, and only with a full year', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const input = page.getByLabel('Date', { exact: true });
+  const type = async (date) => {
+    await page.getByRole('button', { name: /^Date:/ }).click();
+    await input.dispatchEvent('keydown', { key: '2' });
+    await input.fill(date);
+  };
+  await type('0002-04-01');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved: type the full year')).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+
+  await type('2021-04-01');
+  expect(patches).toBe(0);
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: 'Date: 1 Apr 2021. Change' })).toBeVisible();
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2021-04-01');
+  expect(patches).toBe(1);
+});
+
+test('a document waiting for its rules can be named into the collection it is in', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), waiting: true } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByText('Only people who see every collection')).toBeVisible();
+  const { collection } = await saved(page, id);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption(String(collection.id));
+  expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
+  await expect(page.getByText(`Filed in ${collection.name}`).first()).toBeVisible();
+});
+
+// Answers the document's GET with the given fields changed.
+const shownAs = (page, id, fields) => page.route(`**/api/documents/${id}`, async (route) => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json(), ...fields } });
+});
+
+test('a collection the reader may not see is named as such, not taken for the first', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { collection: { id: 0, name: 'another collection' } });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Collection' }).locator('option:checked')).toHaveText('another collection');
+});
+
+test('a document that needs a collection is kept in its own with one button', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { collection } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
+  await page.goto(`/#/doc/${id}`);
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await page.getByRole('button', { name: `Keep in ${collection.name}` }).click();
+  expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
+});
+
+test('an Undo that puts the document out of reach goes back to the Library', async ({ page, standin }) => {
+  const { field } = await open(page, standin);
+  await field.fill('Renamed');
+  await field.press('Enter');
+  await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 204 }));
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.getByText('Undone', { exact: true }).first()).toBeVisible();
+});
+
+test('a very long tag stays inside the page and can be removed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const name = 'x'.repeat(200);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { add_tags: [{ name }] } });
+  await page.goto(`/#/doc/${id}`);
+  const remove = page.getByRole('button', { name: `Remove tag ${name}` });
+  await expect(remove).toBeAttached();
+  await noSidewaysScroll(page);
+  // Phones have no remove buttons.
+  if (page.viewportSize().width >= 700) {
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+  }
+});
+
+test('coming back to the tab shows what changed meanwhile', async ({ page, standin }) => {
+  const { id, field } = await open(page, standin);
+  await expect(field).toBeVisible();
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Changed elsewhere' } });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(field).toHaveValue('Changed elsewhere');
+});
+
+test('leaving while a re-read is on its way leaves the next screen alone', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const release = await hold(page, 'POST', `**/api/documents/${id}/rerun`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Re-read text' }).click();
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  await expect(page.getByRole('searchbox').first()).toBeVisible();
+  const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
+  release();
+  await reply;
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+});
+
+test('a document trashed while being filed says filing is paused and is not polled', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  let gets = 0;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    gets++;
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', step: 3, in_trash: true } });
+  });
+  await page.clock.install();
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByText('Filing paused while in the Trash.')).toBeVisible();
+  await page.clock.runFor(10_000);
+  expect(gets).toBe(1);
+});
+
+test('Set date sends the date in the box, however often the panel was redrawn since it was first typed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const doc = { ...await saved(page, id), status: 'needs', fix: 'date', date: '', reason: 'No date found' };
+  let sent;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+    return route.fulfill({ json: doc });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const input = page.getByLabel('Date of the document');
+  await input.fill('2021-04-01');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await input.fill('2022-05-02');
+  await page.getByRole('button', { name: 'Set date' }).click();
+  await expect.poll(() => sent).toEqual({ date: '2022-05-02' });
+});
+
+test('a tag that failed to save keeps its suggestions when the panel is redrawn', async ({ page, standin, expectError }) => {
+  const { id, note } = await open(page, standin);
+  await page.route('**/api/values/tag*', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'for-' + new URL(route.request().url()).searchParams.get('q') }] } }));
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  // Twice: the tag, then the note.
+  expectError(500, `/api/documents/${id}`);
+  expectError(500, `/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('mine');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved', { exact: true }).first()).toBeVisible();
+  const options = page.locator('datalist#values-tag option');
+  await expect(options).toHaveCount(1);
+  await note.fill('A note');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toHaveCount(2);
+  await input.fill('min');
+  await expect(options).toHaveAttribute('value', 'for-min');
+});
+
+test('a second tag starts empty while the first is still being saved', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('first-tag');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(input).toHaveValue('');
+  release();
+});

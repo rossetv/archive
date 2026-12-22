@@ -43,3 +43,17 @@ test('the list turns into a grid and back', async ({ page }) => {
   await expect(grid).toHaveCount(0);
   await expect(entry(docs[0].title)).toBeVisible();
 });
+
+test('the Activity badge follows the count that comes with the arrivals', async ({ page }) => {
+  let count = 7;
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), activity_count: count } });
+  });
+  await page.reload();
+  await expect(page.getByLabel('7 waiting').first()).toBeVisible();
+  count = 0;
+  await page.reload();
+  await expect(entry(docs[0].title)).toBeVisible();
+  await expect(page.getByLabel(/\d+ waiting/)).toHaveCount(0);
+});

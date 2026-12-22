@@ -880,7 +880,7 @@ async function email(c, ctx) {
   if (m.password.needs_reentry) state = status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
   else if (!m.server) state = status('', 'Not set up yet.');
   else if (s.state === 'error') state = status('bad', `${s.message || 'Can’t connect.'}${checked}`);
-  else if (s.state === 'ok' && m.last_check_at) state = status('ok', `Connected${checked} · ${plural(s.messages_today, 'message', 'messages')} read today`);
+  else if (s.state === 'ok' && m.last_check_at) state = status('ok', `Connected${checked} · ${s.message || `${plural(s.messages_today, 'message', 'messages')} read today`}`);
   else state = status('', 'Not checked yet.');
   const result = h('span', { role: 'status' });
   const passwordRow = h('div', { class: 'srow' });
@@ -941,7 +941,7 @@ async function email(c, ctx) {
       text('trusted_authserv_id', 'Trusted authserv-id', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
     ]),
     sgroup('Recently skipped', 'Mail from the last 7 days that was held, dropped or skipped.', skipped.length ? skipped.map((x) => h('div', { class: 'rule' },
-      h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),
+      h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`)))).concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : []) : h('div', { class: 'rule t2' }, 'Nothing skipped.')),
     sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.', wrap,
       h('button', { type: 'button', class: 'btn small', disabled: !people.length && !senders.length, onclick: () => {
         senders.push({ address: '', user_id: (people[0] || { id: 0 }).id, name: '' });

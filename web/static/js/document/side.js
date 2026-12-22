@@ -3,108 +3,231 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, fmtSize, when, viaText } from '../common.js';
 import { draw } from '../document.js';
-import { st, can, patch, canEdit } from './state.js';
+import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo } from './actions.js';
 
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
+// Under a field whose save failed; its value is still in the field.
+function unsaved(key) {
+  const d = st.drafts[key];
+  if (!d?.failed) return null;
+  const retry = () => {
+    const { value: typed, send } = st.drafts[key];
+    save(key, typed, send);
+    draw();
+  };
+  return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
+    h('span', null, d.send ? 'Not saved' : `Not saved: ${d.failed}`),
+    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
+    h('button', { type: 'button', class: 'btn ghost small', onclick: () => discard(key) }, 'Discard'));
+}
+
+// Title and note: saved on leaving the field, put back by Escape.
+function textField(key, el) {
+  const saved = () => st.doc[key] || '';
+  el.value = value(key, saved());
+  el.addEventListener('change', () => {
+    const v = key === 'title' ? el.value.trim() : el.value;
+    if (key === 'title' && !v) {
+      st.ctx.toast('A document needs a title', { kind: 'bad' });
+      el.value = saved();
+      discard(key);
+    } else if (st.drafts[key]?.failed && v === saved()) discard(key);
+    else if (v !== value(key, saved())) patch({ [key]: v }, key, v);
+  });
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (st.drafts[key]?.failed) delete st.drafts[key];
+    el.value = value(key, saved());
+    el.blur();
+    draw();
+  });
+  return el;
+}
+
 export function head() {
   const d = st.doc;
   let title;
   if (canEdit()) {
-    title = h('textarea', { class: 'doc-title', rows: '1', 'aria-label': 'Title' }, d.title || '');
+    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'aria-label': 'Title' }));
     const fit = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
     title.addEventListener('input', fit);
+    title.addEventListener('focus', fit);
+    title.addEventListener('blur', () => { title.scrollTop = 0; });
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
-    title.addEventListener('change', () => { const v = title.value.trim(); if (v !== (d.title || '')) patch({ title: v }); });
     queueMicrotask(fit);
     requestAnimationFrame(fit);
   } else {
-    title = h('h1', { class: 'doc-title readonly' }, d.title || d.file);
+    title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
-  return h('div', { class: 'doc-head' }, title,
-    h('div', { class: 'byline' }, h('span', null, (d.sender && d.sender.name) || 'Sender not known yet'), st.pill));
+  return h('div', { class: 'doc-head', 'data-key': 'head' }, title, unsaved('title'),
+    h('div', { class: 'byline' }, h('span', null, (d.sender && d.sender.name) || 'Sender not known yet'), h('span', { id: 'savepill' }, pill())));
 }
+
+const collections = () => (st.ctx.me() || {}).collections || [];
 
 function shown(f) {
   const d = st.doc;
-  if (f === 'date') return fmtDate(d.date);
-  return (d[f] && d[f].name) || '';
+  if (f === 'date') return fmtDate(value(f, d.date));
+  if (f === 'collection') {
+    const to = st.drafts[f] && collections().find((c) => String(c.id) === st.drafts[f].value);
+    return (to || d.collection || {}).name || '';
+  }
+  return value(f, d[f]?.name) || '';
 }
 
 function drow(f) {
-  const editable = canEdit() && (f !== 'collection' || ((st.ctx.me() || {}).collections || []).length > 1);
+  const editable = canEdit() && (f !== 'collection' || collections().length > 1);
   const v = shown(f);
   const label = FIELD_LABEL[f];
   let slot;
   if (editable && st.editing === f) slot = editor(f);
   else if (editable) {
-    slot = h('button', { type: 'button', class: 'edit', 'aria-label': `${label}: ${v || 'unknown'}. Change`, onclick: () => { st.editing = f; draw(); focusEditor(); } },
-      v || h('span', { class: 'none' }, 'Unknown'));
-  } else slot = h('span', { class: 'ro' }, v || h('span', { class: 'none' }, 'Unknown'));
-  return h('div', { class: 'drow' }, h('span', { class: 'k' }, label), h('span', { class: 'v' }, slot));
+    slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: () => { st.editing = f; draw(); focusEditor(f); } },
+      v || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
+  } else slot = h('span', { class: !canEdit() && 'ro' }, v || h('span', { class: 'none' }, 'Not set'));
+  return h('div', { class: 'drow', 'data-key': f }, h('span', { class: 'k' }, label), h('span', { class: 'v', 'data-key': 'v' }, slot));
 }
 
-function focusEditor() {
-  const el = st.root.querySelector('.drow .v input, .drow .v select');
-  if (el) { el.focus(); if (el.showPicker && el.type === 'date') try { el.showPicker(); } catch { /* needs a gesture */ } }
+const row = (f) => st.root.querySelector(`.drow[data-key="${f}"]`);
+
+function focusEditor(f) {
+  const el = row(f)?.querySelector('input, select');
+  if (!el) return;
+  el.focus();
+  // An open calendar takes the keys, so it opens by itself only where there is no keyboard to type with.
+  if (el.showPicker && el.type === 'date' && matchMedia('(pointer: coarse)').matches) try { el.showPicker(); } catch { /* needs a gesture */ }
+}
+
+// Closes f's editor, unless another has been opened since.
+function close(f) {
+  if (st.editing === f) st.editing = null;
+  draw();
+}
+
+// After Enter or Escape the keyboard stays on the row it was in.
+function backTo(f) {
+  close(f);
+  row(f)?.querySelector('.edit')?.focus();
+}
+
+export function setDate(v) {
+  const saved = st.doc.date || '';
+  if (st.drafts.date?.failed && v === saved) delete st.drafts.date;
+  if (v === value('date', saved)) return Promise.resolve(false);
+  if (v && Number(v.split('-')[0]) < 1000) {
+    st.drafts.date = { value: v, failed: 'type the full year' };
+    return Promise.resolve(false);
+  }
+  return patch({ date: v }, 'date', v);
+}
+
+function dateEditor() {
+  const mine = st;
+  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'aria-label': 'Date' });
+  // A date being typed passes through years such as 0002, so only one picked from the calendar saves at once.
+  let typed = false;
+  const commit = () => {
+    if (st !== mine || input.dataset.done) return;
+    // A blur that the date picker or a half-typed date leaves behind has nothing to send.
+    if (!input.validity.badInput) {
+      input.dataset.done = 'true';
+      setDate(input.value);
+    }
+    close('date');
+  };
+  input.commit = commit;
+  input.addEventListener('change', () => {
+    if (!typed && Number(input.value.split('-')[0]) >= 1000) { input.dataset.done = 'true'; st.editing = null; setDate(input.value); }
+  });
+  input.addEventListener('blur', () => setTimeout(commit, 200));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); row('date')?.querySelector('.edit')?.focus(); }
+    else if (e.key === 'Escape') {
+      input.dataset.done = 'true';
+      if (st.drafts.date?.failed) delete st.drafts.date;
+      backTo('date');
+    } else if (e.key !== 'Tab') typed = true;
+  });
+  return input;
+}
+
+function collectionEditor() {
+  const mine = st;
+  const d = st.doc;
+  const current = value('collection', String(d.collection?.id));
+  const list = collections();
+  const sel = h('select', { class: 'field compact', 'aria-label': 'Collection' },
+    // Nothing is chosen yet, so that picking the collection it is already in counts as a choice.
+    d.waiting && h('option', { value: '', disabled: true, selected: true, hidden: true }, 'Choose…'),
+    // Or it is in one this reader may not see, which must not read as the first they may.
+    !d.waiting && !list.some((c) => String(c.id) === current) && h('option', { value: '', disabled: true, selected: true }, d.collection?.name),
+    list.map((c) => h('option', { value: c.id, selected: !d.waiting && String(c.id) === current }, c.name)));
+  sel.addEventListener('change', () => {
+    const to = list.find((c) => String(c.id) === sel.value);
+    const moved = to.id !== d.collection?.id;
+    sel.dataset.done = 'true';
+    st.editing = null;
+    patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' }));
+  });
+  sel.addEventListener('blur', () => setTimeout(() => { if (st === mine) close('collection'); }, 200));
+  sel.addEventListener('keydown', (e) => { if (e.key === 'Escape') backTo('collection'); });
+  return sel;
 }
 
 function editor(f) {
-  const d = st.doc;
-  const cancel = () => { if (st.editing === f) { st.editing = null; draw(); } };
-  if (f === 'date') {
-    const input = h('input', { class: 'field compact', type: 'date', value: d.date || '', 'aria-label': 'Date' });
-    input.addEventListener('change', () => patch({ date: input.value }));
-    input.addEventListener('blur', () => setTimeout(cancel, 200));
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(); });
-    return input;
-  }
-  if (f === 'collection') {
-    const list = (st.ctx.me() || {}).collections || [];
-    const sel = h('select', { class: 'field compact', 'aria-label': 'Collection' },
-      list.map((c) => h('option', { value: c.id, selected: c.id === (d.collection && d.collection.id) }, c.name)));
-    sel.addEventListener('change', () => {
-      const to = list.find((c) => String(c.id) === sel.value);
-      patch({ collection: Number(sel.value) }).then((ok) => ok && to && st.ctx.toast(`Moved to ${to.name}. Who can see it changed.`, { kind: 'ok' }));
-    });
-    sel.addEventListener('blur', () => setTimeout(cancel, 200));
-    sel.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(); });
-    return sel;
-  }
-  return namePicker(f, shown(f), (ref) => patch({ [f]: ref }), cancel, FIELD_LABEL[f]);
+  if (f === 'date') return dateEditor();
+  if (f === 'collection') return collectionEditor();
+  return namePicker(f, value(f, st.doc[f]?.name || ''), FIELD_LABEL[f], {
+    pick: (name, ref) => {
+      const saved = st.doc[f]?.name || '';
+      if (st.editing === f) st.editing = null;
+      if (st.drafts[f]?.failed && name === saved) discard(f);
+      else if (name === value(f, saved)) draw();
+      else patch({ [f]: ref }, f, name);
+    },
+    cancel: () => {
+      if (st.drafts[f]?.failed) delete st.drafts[f];
+      backTo(f);
+    },
+    entered: () => { draw(); row(f)?.querySelector('.edit')?.focus(); },
+  });
 }
 
-// A text field that offers existing values of one kind as you type. onPick gets {id}, {name}, or {} to clear.
-function namePicker(kind, current, onPick, onCancel, label) {
+// A text field that offers existing values of one kind as you type. pick gets the name and {id}, {name},
+// or {} to clear.
+function namePicker(kind, current, label, { pick, cancel, entered }) {
+  const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
-  const input = h('input', { class: 'field compact', list: listId, value: current, autocomplete: 'off', placeholder: 'Name', 'aria-label': label });
+  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'aria-label': label });
   let known = [];
   let timer;
-  let done = false;
   const fill = async () => {
+    if (st !== mine) return;
     try {
-      const r = await st.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(input.value.trim())}`);
+      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(input.value.trim())}`);
       known = r.values || [];
-      clear(list).append(...known.map((v) => h('option', { value: v.name })));
+      // The redraw may keep this field and swap the list beside it.
+      clear(input.nextSibling).append(...known.map((v) => h('option', { value: v.name })));
     } catch { /* suggestions are optional */ }
   };
   fill();
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
+  input.addEventListener('input', () => { delete input.dataset.done; clearTimeout(timer); timer = setTimeout(fill, 150); });
   const commit = () => {
-    if (done) return;
-    done = true;
+    if (st !== mine || input.dataset.done) return;
+    input.dataset.done = 'true';
     const name = input.value.trim();
-    if (name === current) return onCancel();
-    if (!name) return onPick({});
     const hit = known.find((v) => v.name.toLowerCase() === name.toLowerCase());
-    onPick(hit ? { id: hit.id } : { name });
+    pick(name, !name ? {} : hit ? { id: hit.id } : { name });
   };
+  input.commit = commit;
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    if (e.key === 'Escape') { done = true; onCancel(); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(); entered(); }
+    if (e.key === 'Escape') { input.dataset.done = 'true'; cancel(); }
   });
   input.addEventListener('change', commit);
   input.addEventListener('blur', () => setTimeout(commit, 200));
@@ -113,52 +236,67 @@ function namePicker(kind, current, onPick, onCancel, label) {
 
 export function details() {
   const d = st.doc;
-  return h('section', { 'aria-label': 'Details' }, h('div', null,
-    drow('date'), drow('sender'), drow('type'), drow('person'), drow('collection'),
+  return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
+    drow('date'), unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
+    drow('collection'), unsaved('collection'),
+    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro' }, `${d.file} · ${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`)),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
+}
+
+function tagPicker() {
+  const stop = () => {
+    delete st.drafts.tag;
+    st.addingTag = false;
+    draw();
+  };
+  // Only a failed name comes back; one still on its way is not typed again.
+  const picker = namePicker('tag', st.drafts.tag?.failed ? st.drafts.tag.value : '', 'New tag', {
+    pick: (name, ref) => {
+      // Left open after a failure, and left again as it was.
+      if (st.drafts.tag?.failed && name === st.drafts.tag.value) return;
+      const dup = st.doc.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === name.toLowerCase());
+      if (!name || dup) { stop(); return; }
+      st.addingTag = false;
+      patch({ add_tags: [ref] }, 'tag', name);
+    },
+    cancel: stop,
+    entered: () => draw(),
+  });
+  return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }
 
 export function tags() {
   const d = st.doc;
   const edit = canEdit();
-  const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'] }, t.name,
+  const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
     edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }) }, icon('close', 's'))));
   let add = null;
-  if (edit && st.addingTag) {
-    const stop = () => { st.addingTag = false; draw(); };
-    const picker = namePicker('tag', '', (ref) => {
-      const dup = d.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === (ref.name || '').toLowerCase());
-      if ((!ref.id && !ref.name) || dup) stop();
-      else patch({ add_tags: [ref] });
-    }, stop, 'New tag');
-    add = h('span', { class: 'tag-add' }, picker);
-    queueMicrotask(() => picker.querySelector('input').focus());
-  } else if (edit) {
-    add = h('button', { type: 'button', class: 'chip outline', onclick: () => { st.addingTag = true; draw(); } }, icon('plus', 's'), 'Add tag');
+  if (edit && (st.addingTag || st.drafts.tag?.failed)) add = tagPicker();
+  else if (edit) {
+    add = h('button', { type: 'button', class: 'chip outline', onclick: () => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); } }, icon('plus', 's'), 'Add tag');
   }
-  return h('section', null, h('h2', { class: 'section-h' }, 'Tags'),
-    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')));
+  return h('section', { 'data-key': 'tags' }, h('h2', { class: 'section-h' }, 'Tags'),
+    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), unsaved('tag'));
 }
 
 export function note() {
   const d = st.doc;
-  if (!canEdit()) return h('section', null, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
-  const area = h('textarea', { class: 'field', rows: '2', placeholder: 'Add a note for the household', 'aria-label': 'Note' }, d.note || '');
-  area.addEventListener('change', () => { if (area.value !== (d.note || '')) patch({ note: area.value }); });
-  return h('section', null, h('h2', { class: 'section-h' }, 'Note'), area);
+  if (!canEdit()) return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
+  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'aria-label': 'Note' }));
+  return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), area, unsaved('note'));
 }
 
 export function historyList() {
   const d = st.doc;
-  const rows = d.history.map((e) => h('div', { class: ['ev', e.undone && 'undone'] },
+  const rows = d.history.map((e) => h('div', { class: ['ev', e.undone && 'undone'], 'data-key': e.id },
     h('span', { class: ['mk', e.by_claude && 'claude'] }, icon(KIND_ICON[e.kind] || 'edit')),
     h('div', null, h('div', { class: 'what' }, e.what),
       h('div', { class: 'who' }, `${e.by_claude ? 'Claude for ' : ''}${e.who} · ${when(e.at)}`)),
     e.can_undo && !e.undone && can('edit')
       ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => undo(e) }, icon('undo', 's'), 'Undo')
       : h('span')));
-  return h('section', null,
+  return h('section', { 'data-key': 'history' },
     h('h2', { class: 'section-h' }, 'History ', h('span', { class: 'fn t3 count-note' }, `${d.history.length} ${d.history.length === 1 ? 'event' : 'events'}`)),
     h('div', { class: 'history' }, rows));
 }

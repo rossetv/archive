@@ -8,6 +8,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -21,6 +22,7 @@ const (
 
 func (d *Docs) library(r *Registry) {
 	r.Handle("GET", "/api/documents", authz.View, d.list)
+	r.Handle("GET", "/api/documents/ids", authz.View, d.ids)
 	r.Handle("GET", "/api/facets", authz.View, d.facets)
 	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
 }
@@ -53,6 +55,26 @@ func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
+func (d *Docs) ids(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	f, err := query.Parse(v)
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	srt, err := query.ParseSort(v.Get("sort"), f.Q != "")
+	if err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := d.Store.MatchingIDs(r.Context(), docsPrincipal(r), f, srt)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
 func (d *Docs) facets(w http.ResponseWriter, r *http.Request) {
 	f, err := query.Parse(r.URL.Query())
 	if err != nil {
@@ -74,10 +96,15 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		out.ProcessingTotal, out.NeedsLookTotal, err = d.Store.ArrivalCounts(r.Context(), p)
 	}
+	held := 0
+	if err == nil {
+		held, err = heldCount(r.Context(), d.DB, p)
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
+	out.ActivityCount = out.ProcessingTotal + out.NeedsLookTotal + held
 	JSON(w, http.StatusOK, out)
 }
 
@@ -96,7 +123,7 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, c := range fc.Collection {
 			id, _ := strconv.ParseInt(c.Value, 10, 64)
-			if strings.Contains(strings.ToLower(c.Name), strings.ToLower(q)) {
+			if strings.Contains(db.Fold(c.Name), db.Fold(q)) {
 				out.Values = append(out.Values, api.Value{ID: id, Name: c.Name, Count: c.Count})
 			}
 		}

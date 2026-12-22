@@ -22,7 +22,12 @@ func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	out := api.PasskeysResponse{Passkeys: []api.Passkey{}}
+	u, err := d.Auth.GetUser(r.Context(), id.Principal.UserID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	out := api.PasskeysResponse{Passkeys: []api.Passkey{}, HasPassword: u.HasPassword, HasCode: u.HasTOTP}
 	for _, p := range list {
 		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt)}
 		if p.LastUsed > 0 {

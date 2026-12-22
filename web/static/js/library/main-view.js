@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, plain, effectiveSort, selectionOn } from './state.js';
-import { load } from './data.js';
+import { load, writeAddress } from './data.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups } from './list.js';
 import { list, chipFor, activeChips } from './rail.js';
@@ -42,8 +42,9 @@ export function drawMain() {
   if (!main || !T.loaded) return;
   if (T.error && !T.docs.length) {
     if (T.noAccess) return put(main, h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, 'No documents to show yet'), h('p', null, T.error)));
-    return put(main, h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => load() }, 'Try again'))));
+    // The chips stay, so that a filter the server refuses can still be taken off.
+    return put(main, activeChips(), h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
+      T.retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again'))));
   }
   const arrivals = plain() ? arrivalsCard() : null;
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
@@ -53,22 +54,62 @@ export function drawMain() {
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
   const scope = M.ctx.me().all_collections === false ? ` · ${M.ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
-  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${fmtN(T.base)} documents` : `${fmtN(T.base)} documents`;
-  const more = T.next && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
+  const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
+  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${all}` : all;
+  const failed = T.error ? failure() : null;
+  const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
-    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d))) : T.docs.length > 0 && groups(shown), more];
+    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
     h('div', { class: 'lib-tools' },
       h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu }, icon('sort', 's'), SORT_LABEL[sort]),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
-        h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => { S.view = 'list'; drawMain(); } }, icon('list-lines', 's')),
-        h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => { S.view = 'grid'; drawMain(); } }, icon('grid', 's')))));
+        h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
+        h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
-  put(main, head, kinds, activeChips(), listing);
+  put(main, head, kinds, activeChips(), T.stale && failed, listing);
   placeBar();
   drawBarCount();
+}
+
+function setView(view) {
+  S.view = view;
+  drawMain();
+  writeAddress();
+}
+
+function failure() {
+  return h('div', { class: 'callout bad', role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
+    h('div', null, h('p', null, T.error, T.stale && ' What’s below is from before.'),
+      T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
+}
+
+// Draws the column again around rows that have not changed, keeping focus and the row under the eye in place.
+export function redrawMain(keep) {
+  const main = T.main;
+  const at = main.contains(document.activeElement) ? document.activeElement : null;
+  const atRow = at?.closest('.entry');
+  const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
+  const anchor = scrollY > 0 && [...old.values()].find((r) => r.getBoundingClientRect().bottom > 0);
+  const top = anchor && anchor.getBoundingClientRect().top;
+  drawMain();
+  const row = (id) => main.querySelector(`.entry[data-id="${id}"]`);
+  for (const fresh of main.querySelectorAll('.entry')) {
+    const was = old.get(fresh.dataset.id);
+    // A tick or the current mark may have moved since the old row was built.
+    if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
+  }
+  if (at) {
+    const name = (el) => el.getAttribute('aria-label') || el.textContent;
+    let next = at;
+    if (!at.isConnected && atRow) next = at === atRow ? row(atRow.dataset.id) : row(atRow.dataset.id)?.querySelector('.check');
+    else if (!at.isConnected) next = [...main.querySelectorAll(at.tagName)].find((el) => name(el) === name(at));
+    next?.focus({ preventScroll: true });
+  }
+  const moved = anchor && row(anchor.dataset.id);
+  if (moved) scrollBy(0, moved.getBoundingClientRect().top - top);
 }
 
 function sortMenu(e) {

@@ -1,5 +1,6 @@
 // One document as a row or card, and the rows grouped by month.
 import { h, svg, mark } from '../dom.js';
+import { showFirstPage } from '../common.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
@@ -12,7 +13,7 @@ function thumb(d, cls = '') {
       : ['Bill', 'Statement', 'Payslip'].includes(d.type && d.type.name) ? 't-bill'
         : ['ID', 'Certificate'].includes(d.type && d.type.name) ? 't-cert' : '';
   const colour = PAPER[(d.sender ? d.sender.id : d.id) % PAPER.length];
-  return h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' });
+  return showFirstPage(h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' }), d);
 }
 
 function checkBox(on, label, fn) {
@@ -31,8 +32,8 @@ export function entry(d) {
     : [
       d.sender && h('span', null, d.sender.name),
       d.person && d.person.name !== 'Household' && h('span', null, d.person.name),
-      M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', null, d.collection.name),
-    ].filter(Boolean).flatMap((x, i) => (i ? [h('span', { class: 'sep' }, '·'), x] : [x]));
+      M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', { class: 'coll' }, d.collection.name),
+    ].filter(Boolean).flatMap((x, i) => (i ? [h('span', { class: ['sep', x.className] }, '·'), x] : [x]));
   const side = d.status === 'processing'
     ? h('span', { class: 'state' }, h('span', { class: 'dot busy' }), h('span', { class: 'st-l' }, stepLabel(d)))
     : d.status === 'needs'
@@ -51,6 +52,17 @@ export function entry(d) {
     m && h('p', { class: 'match' }, h('b', null, m.page ? `text, page ${m.page}` : 'details'), mark(m.text, m.ranges))),
   h('span', { class: 'side' }, side));
   return el;
+}
+
+// Redraws one document's rows in place, leaving the rest of the list, the scroll and the focus alone.
+export function patchRow(d) {
+  for (const old of T.main?.querySelectorAll(`.entry[data-id="${d.id}"]`) || []) {
+    const fresh = entry(d);
+    const at = document.activeElement;
+    const focus = at === old ? fresh : old.contains(at) ? fresh.querySelector('.check') : null;
+    old.replaceWith(fresh);
+    focus?.focus({ preventScroll: true });
+  }
 }
 
 // Opening a search result carries the search words, so the document opens with the match marked.

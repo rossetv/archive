@@ -1,0 +1,109 @@
+const { test, expect } = require('./support/fixtures');
+
+// The server's counts, with extra senders and whatever else a test needs.
+async function facets(page, change) {
+  await page.route(/\/api\/facets\b/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    change(json);
+    await route.fulfill({ response, json });
+  });
+}
+
+// The rail on a wide window, the sheet on a phone.
+async function openFilters(page) {
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  if (page.viewportSize().width >= 1100) return page.getByRole('complementary', { name: 'Filters' });
+  await page.locator('.bar button[aria-haspopup="dialog"]').click();
+  return page.getByRole('dialog', { name: 'Filters' });
+}
+
+const listRequest = (page, part) => page.waitForRequest((r) => r.url().includes('/api/documents?') && r.url().includes(part));
+
+test('a date can be typed, and is applied once it is complete', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const filters = await openFilters(page);
+  const asked = [];
+  page.on('request', (r) => {
+    const from = new URL(r.url()).searchParams.get('from');
+    if (from) asked.push(from);
+  });
+  const from = filters.getByLabel('From date');
+  await from.focus();
+  await page.keyboard.type('01012025');
+  const applied = listRequest(page, 'from=2025-01-01');
+  await page.keyboard.press('Enter');
+  await applied;
+  await expect(page.getByRole('button', { name: 'Remove From 1 Jan 2025' })).toBeAttached();
+  await expect(from).toBeFocused();
+  await expect(from).toHaveValue('2025-01-01');
+  expect(asked.filter((d) => d !== '2025-01-01')).toEqual([]);
+});
+
+test('a date chosen without typing is applied at once', async ({ page }) => {
+  const filters = await openFilters(page);
+  const applied = listRequest(page, 'to=2025-03-01');
+  await filters.getByLabel('To date').fill('2025-03-01');
+  await applied;
+});
+
+test('a filter picked from the keyboard keeps the focus and the place', async ({ page }) => {
+  const filters = await openFilters(page);
+  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
+  await bill.focus();
+  const scrolled = () => bill.evaluate((el) => {
+    let box = el;
+    while (box && !box.scrollTop) box = box.parentElement;
+    return box ? box.scrollTop : 0;
+  });
+  const before = await scrolled();
+  await page.keyboard.press('Enter');
+  await expect(bill).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
+  await expect(bill).toBeFocused();
+  expect(await scrolled()).toBe(before);
+});
+
+test('a sender is found without its accents, and none found is said', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '999', name: 'Müller Énergie', count: 1 }));
+  const filters = await openFilters(page);
+  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
+  await find.fill('muller ene');
+  await expect(filters.getByRole('button', { name: /^Müller Énergie/ })).toBeVisible();
+  await find.fill('zzz');
+  await expect(filters.getByText('No sender matches')).toBeVisible();
+});
+
+test('documents added this week are offered once the server counts them', async ({ page }) => {
+  let counted = false;
+  await facets(page, (f) => {
+    if (counted) f.added_week = 3;
+    else delete f.added_week;
+  });
+  const filters = await openFilters(page);
+  await expect(filters.getByRole('button', { name: /^Bill\s*\d+$/ })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /^Added this week/ })).toHaveCount(0);
+
+  // The next change of filters asks for the counts again.
+  counted = true;
+  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  const added = filters.getByRole('button', { name: /^Added this week\s*3$/ });
+  const asked = listRequest(page, 'added=7d');
+  await added.click();
+  await asked;
+  await expect(added).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Remove Added this week' })).toBeAttached();
+});
+
+test('a filter taken off after its search failed no longer looks pressed', async ({ page, expectError }) => {
+  const filters = await openFilters(page);
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  expectError(500, '/api/documents');
+  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
+  await bill.click();
+  await expect(page.getByText('The disk is full').first()).toBeVisible();
+  await bill.click();
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
+  await expect(bill).toHaveAttribute('aria-pressed', 'false');
+});

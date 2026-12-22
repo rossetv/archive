@@ -1,0 +1,164 @@
+const { test, expect } = require('./support/fixtures');
+
+const rows = (page) => page.locator('#results .entry');
+const row = (page, title) => page.locator('#results').getByRole('link', { name: title, exact: true });
+const billChip = (page) => page.getByRole('button', { name: /^Bill\s*\d+$/ });
+
+// Makes the list 130 documents long, so that there are pages to keep.
+async function longList(page) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const all = Array.from({ length: 130 }, (_, i) => (documents[i]
+    || { ...documents[i % documents.length], id: 1000 + i, title: `Letter ${i}`, status: 'ready' }));
+  await page.route(/\/api\/documents\?/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const from = Number(q.get('cursor') || 0);
+    const to = from + Number(q.get('limit'));
+    return route.fulfill({ json: { documents: all.slice(from, to), total: all.length, sort: 'newest', next_cursor: to < all.length ? String(to) : '' } });
+  });
+  return all;
+}
+
+async function showAll(page, shown = 130) {
+  await page.getByRole('button', { name: 'Show 60 more' }).click();
+  await page.getByRole('button', { name: 'Show 10 more' }).click();
+  await expect(rows(page)).toHaveCount(shown);
+}
+
+test('filters are in the address, and both it and the bare one bring them back', async ({ page }) => {
+  await page.goto('/#/library');
+  await billChip(page).click();
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await expect(page).toHaveURL(/#\/library\?type=\d+&view=grid$/);
+  await expect(page.getByText(/\d+ of \d+ documents/)).toBeVisible();
+  const address = page.url();
+  const count = await rows(page).count();
+
+  await page.reload();
+  await expect(page.locator('#results .cards .entry')).toHaveCount(count);
+
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(rows(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page).toHaveURL(address);
+  await expect(page.locator('#results .cards .entry')).toHaveCount(count);
+});
+
+test('the next sign-in starts without the last search', async ({ page }) => {
+  await page.goto('/#/library');
+  await billChip(page).click();
+  await expect(page).toHaveURL(/type=/);
+  await page.evaluate(() => { location.hash = '#/login'; });
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page).not.toHaveURL(/type=/);
+});
+
+test('coming back finds the pages loaded and the place in them, also after a reload', async ({ page }) => {
+  const all = await longList(page);
+  await page.goto('/#/library');
+  await showAll(page);
+  await row(page, 'Letter 100').scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(1000);
+  const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value);
+  expect(list.ids).toEqual(all.map((d) => d.id));
+  expect(list).toMatchObject({ cursor: '', total: 130 });
+
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(rows(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(130);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+
+  await page.reload();
+  await expect(rows(page)).toHaveCount(130);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+});
+
+test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
+  const all = await longList(page);
+  const arriving = { ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 };
+  let processing = [arriving];
+  let asked = 0;
+  await page.route('**/api/arrivals', (route) => {
+    asked++;
+    return route.fulfill({ json: { processing, needs_look: [], processing_total: processing.length, needs_look_total: 0 } });
+  });
+  const hide = (hidden) => page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await page.clock.install();
+  await page.goto('/#/library');
+  // One more row than the list, for the document in the card above it.
+  await showAll(page, 131);
+  await row(page, 'Letter 100').focus();
+  await row(page, 'Letter 100').scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+
+  await hide(true);
+  const before = asked;
+  await page.clock.runFor(120_000);
+  expect(asked).toBe(before);
+
+  processing = [arriving, { ...arriving, id: 5001, title: 'Also on its way' }];
+  await hide(false);
+  await expect(row(page, 'Also on its way')).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(132);
+  await expect(row(page, 'Letter 100')).toBeFocused();
+  // The card above grew by a row, and the row being read stayed where it was.
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(y);
+});
+
+test('a search that fails says so, and the old rows are not passed off as its answer', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  const count = await rows(page).count();
+  expectError(500, '/api/documents');
+  let fail = true;
+  await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'The search broke.' } }) : route.continue()));
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await expect(search).toHaveAttribute('maxlength', '200');
+  await search.fill('water');
+  const alert = page.locator('#results').getByRole('alert');
+  await expect(alert).toContainText('The search broke. What’s below is from before.');
+  await expect(rows(page)).toHaveCount(count);
+  fail = false;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByText('Best matches')).toBeVisible();
+});
+
+test('dates the wrong way round are named', async ({ page }) => {
+  await page.goto('/#/library?from=2025-02-01&to=2024-01-01');
+  await expect(page.locator('#results')).toContainText('The From date is after the To date.');
+  await page.getByRole('button', { name: /^Remove From/ }).click();
+  await expect(rows(page).first()).toBeVisible();
+});
+
+test('the Library link on the Library shows the whole list, and with nothing to take off only goes to the top', async ({ page }) => {
+  await longList(page);
+  await page.goto('/#/library');
+  const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' });
+  const entries = () => page.evaluate(() => history.length);
+
+  await billChip(page).click();
+  await expect(page).toHaveURL(/type=/);
+  const filtered = await entries();
+  await link.click();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page).toHaveURL(/#\/library$/);
+  expect(await entries()).toBe(filtered + 1);
+  await page.goBack();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'true');
+  await link.click();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
+
+  await showAll(page);
+  await page.evaluate(() => scrollTo(0, 2000));
+  const before = await entries();
+  await link.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(rows(page)).toHaveCount(130);
+  expect(await entries()).toBe(before);
+});

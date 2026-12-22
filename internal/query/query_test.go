@@ -129,16 +129,6 @@ func TestScopeNeverLeaks(t *testing.T) {
 			t.Fatalf("trashed doc %d listed as live", id)
 		}
 	}
-	// The same scope applies to a filter on another collection: only owned docs stay.
-	got := docIDs(t, d, p, parse(t, "collection=2"), query.SortOldest, 100, nil)
-	for _, id := range got {
-		if (id-1)%2 != 0 || (id-1)%3 != 1 {
-			t.Fatalf("doc %d leaked through collection filter", id)
-		}
-	}
-	if len(got) == 0 {
-		t.Fatal("owner override gave nothing")
-	}
 }
 
 func TestTrashSplit(t *testing.T) {
@@ -281,8 +271,7 @@ func TestFacetsOnlyShowInScopeValuesWithDocuments(t *testing.T) {
 			total += r.Count
 		}
 		if facet == query.FacetCollection {
-			// owned docs in other collections still show: scope is collection OR owner.
-			if total != len(docIDs(t, d, p, query.Filter{}, query.SortOldest, 100, nil)) {
+			if total != len(docIDs(t, d, p, parse(t, "collection=1"), query.SortOldest, 100, nil)) {
 				t.Fatalf("collection total %d", total)
 			}
 		}

@@ -9,6 +9,7 @@
   "note": "Compare quotes before 20 Dec.",
   "file_info": {"name": "renewal.pdf", "mime": "application/pdf", "size_bytes": 421888},
   "in_trash": false,
+  "waiting": true,
   "actions": ["view", "download", "edit", "trash", "rerun"],
   "history": [
     {"id": 311, "kind": "edit", "field": "tags", "what": "Added tag 2026", "who": "Alex", "by_claude": true, "at": "2026-12-20T20:12:00Z", "undone": false, "can_undo": true},

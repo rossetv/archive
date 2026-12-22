@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -207,6 +210,45 @@ func TestMailStillArrivesAfterARestart(t *testing.T) {
 		t.Fatalf("documents after the restart = %d, want %d", got, before)
 	}
 	arrive(s)
+}
+
+func TestAMailServerSavedInTheFolderIsNotDialled(t *testing.T) {
+	// The path without macOS's sandbox, which would hide the dial.
+	t.Setenv("STANDIN_SANDBOXED", "1")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	dialled := make(chan struct{}, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_ = c.Close()
+			dialled <- struct{}{}
+		}
+	}()
+	// Not loopback by its address, though a dial to it lands on the listener.
+	const elsewhere = "0.0.0.0"
+	data := t.TempDir()
+	a, err := app.New(t.Context(), app.Config{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(
+		a.Settings.Put(t.Context(), settings.KeyMail, settings.Mail{Host: elsewhere, Port: ln.Addr().(*net.TCPAddr).Port, Security: "none", AcceptAddresses: []string{mailTo}}),
+		a.Secrets.Set(t.Context(), secrets.MailPassword, elsewhere, "made-up"),
+		a.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, data, "-empty")
+	s.send("POST", s.info.Control+"/mail", `{}`, nil) // asks for a check now, as well as the one at start
+	select {
+	case <-dialled:
+		t.Fatal("the saved mail server was dialled")
+	case <-time.After(time.Second):
+	}
+	s.stop()
 }
 
 func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {

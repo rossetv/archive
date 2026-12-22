@@ -55,7 +55,7 @@ func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
 	if im.Samples == nil {
 		im.Samples = []string{}
 	}
-	JSON(w, http.StatusOK, api.ImpactResponse{ID: im.ID, Name: im.Name, Documents: im.Documents, Samples: im.Samples})
+	JSON(w, http.StatusOK, api.ImpactResponse{ID: im.ID, Name: im.Name, Documents: im.Documents, InTrash: im.InTrash, Samples: im.Samples})
 }
 
 // valueName is the name the value with this id has in vs, or "".

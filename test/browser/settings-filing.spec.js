@@ -114,6 +114,15 @@ test('a save from a page opened before someone added a collection is refused and
   expect(now).not.toContain('Renamed here');
 });
 
+test('a delete says how many of the documents are in Trash', async ({ page }) => {
+  await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 9, in_trash: 3, samples: [] } }));
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('button', { name: /^Actions for / }).first().click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('12 documents, 3 of them in Trash, will lose this sender');
+});
+
 test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

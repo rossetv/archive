@@ -53,6 +53,7 @@ type Impact struct {
 	ID        int64
 	Name      string
 	Documents int
+	InTrash   int
 	Samples   []string
 }
 
@@ -216,8 +217,8 @@ func (s *Service) scanValues(ctx context.Context, query string, args []any) ([]V
 
 const impactSamples = 5
 
-// Impact reports how many live documents use the value, with a few titles, all
-// of them documents p can see. A missing id, or one used on a document p cannot
+// Impact reports how many live documents use the value, with a few titles, and
+// how many in the Trash do, all of them documents p can see. A missing id, or one used on a document p cannot
 // see, is store.ErrNotFound, as List hides it.
 func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id int64) (Impact, error) {
 	k, err := lookup(kind)
@@ -259,7 +260,12 @@ func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id
 			im.Samples = append(im.Samples, title)
 		}
 	}
-	return im, rows.Err()
+	if err := rows.Err(); err != nil {
+		return Impact{}, err
+	}
+	trash, targs := authz.Visible(p, "d", authz.InTrash)
+	err = s.DB.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, trash)+") WHERE vid = ?", append(targs, id)...).Scan(&im.InTrash) //nolint:gosec // table names come from a fixed map
+	return im, err
 }
 
 // Rename changes a value's name. When another value already has the name

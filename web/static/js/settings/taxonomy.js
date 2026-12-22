@@ -73,12 +73,17 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
+  // Those in Trash change too.
+  const affected = (i) => {
+    if (!i.in_trash) return docs(i.documents);
+    return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
+  };
   const cancel = (close) => h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
   const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); };
   if (op === 'rename') {
     dialog(ctx, { title: `Rename “${v.name}”` }, (close) => {
       const name = h('input', { class: 'field', value: v.name, 'aria-label': 'New name' });
-      if (counts) showImpact((i) => `${docs(i.documents)} will show the new name.`);
+      if (counts) showImpact((i) => `${affected(i)} will show the new name.`);
       const { note, btn } = submitter('Rename', async () => {
         if (!name.value.trim()) throw new Error('Enter a name.');
         await api.post(base + '/rename', { name: name.value.trim() });
@@ -99,7 +104,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
         btn.textContent = into ? `Merge into “${into.name}”` : 'Merge';
       };
       ready();
-      showImpact((i) => `${docs(i.documents)} will move.`, () => { seen = true; ready(); });
+      showImpact((i) => `${affected(i)} will move.`, () => { seen = true; ready(); });
       const others = values.filter((x) => x.id !== v.id);
       const choices = others.map((x) => h('label', { class: 'pick' },
         h('input', { type: 'radio', name: 'into', onchange: () => { into = x; ready(); } }),
@@ -123,7 +128,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {
       const { note, btn } = submitter('Delete', async () => { await api.del(base); await done(close, 'Deleted'); }, { danger: true });
       btn.disabled = true;
-      showImpact((i) => `${docs(i.documents)} will lose this ${kind}.`, () => { btn.disabled = false; });
+      showImpact((i) => `${affected(i)} will lose this ${kind}.`, () => { btn.disabled = false; });
       return { body: [impactBox, note], foot: [cancel(close), btn] };
     });
   }

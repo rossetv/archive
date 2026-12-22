@@ -297,6 +297,11 @@ type MailStatus struct {
 	Message       string `json:"message"`
 	CheckedAt     string `json:"checked_at,omitempty"`
 	MessagesToday int    `json:"messages_today"`
+	// ChecksBegun and ChecksDone number the latest check to begin and to finish,
+	// so that the end of one asked for can be told; Read counts what it handled.
+	ChecksBegun int `json:"checks_begun,omitempty"`
+	ChecksDone  int `json:"checks_done,omitempty"`
+	Read        int `json:"read,omitempty"`
 }
 
 // SkippedMail is mail the inbox saw and did not file: too large, an
@@ -386,6 +391,8 @@ type ImpactResponse struct {
 	Name      string   `json:"name"`
 	Documents int      `json:"documents"`
 	Samples   []string `json:"samples"`
+	// InTrash counts affected documents in the Trash, which Documents leaves out.
+	InTrash int `json:"in_trash,omitempty"`
 }
 
 // RenameRequest is the body of POST /api/taxonomy/{kind}/{id}/rename. It

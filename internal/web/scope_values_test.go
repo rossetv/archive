@@ -29,10 +29,23 @@ func TestScopedAdminCannotDeleteACollectionHoldingHiddenDocumentsAndLearnsLittle
 	if _, err := e.f.DB.W.Exec(`UPDATE collections SET is_default = 1 WHERE id = ?`, e.f.AlexCol); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"collections":[{"id":%d,"name":"Alex household"}],"default_id":%d}`, e.f.AlexCol, e.f.AlexCol)
-	rec := e.do(e.f.Alex, "PUT", "/api/collections", body)
-	if rec.Code != 409 || strings.Contains(rec.Body.String(), "documents") {
-		t.Errorf("%d %s", rec.Code, rec.Body)
+	res, err := e.f.DB.W.Exec(`INSERT INTO collections (name) VALUES ('Empty')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, _ := res.LastInsertId()
+	drop := func(keep int64, name string) (int, string) {
+		body := fmt.Sprintf(`{"collections":[{"id":%d,"name":"Alex household"},{"id":%d,"name":%q}],"default_id":%d}`, e.f.AlexCol, keep, name, e.f.AlexCol)
+		rec := e.do(e.f.Alex, "PUT", "/api/collections", body)
+		return rec.Code, rec.Body.String()
+	}
+	code, said := drop(empty, "Empty")
+	if code != 403 || strings.Contains(said, "documents") {
+		t.Errorf("%d %s", code, said)
+	}
+	// The same answer whether the collection holds a hidden document or nothing.
+	if c, s := drop(e.f.SamCol, "Sam household"); c != code || s != said {
+		t.Errorf("deleting an empty collection answers %d %s, one holding a hidden document %d %s", c, s, code, said)
 	}
 	var n int
 	if err := e.f.DB.R.QueryRow(`SELECT COUNT(*) FROM collections WHERE id = ?`, e.f.SamCol).Scan(&n); err != nil || n != 1 {

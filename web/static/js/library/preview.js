@@ -1,6 +1,6 @@
 // The pane that previews one document on very wide screens.
 import { h, clear } from '../dom.js';
-import { pageWidth } from '../common.js';
+import { pageWidth, widthOf } from '../common.js';
 import { icon } from '../icons.js';
 import { fmtDate, pageOf, put, title, T, M } from './state.js';
 import { docQuery } from './list.js';
@@ -41,24 +41,37 @@ export function loadShot() {
   const width = pageWidth(el.clientWidth);
   if (width <= Number(el.dataset.width || 0)) return;
   el.dataset.width = width;
-  const shown = el.querySelector('img.ready');
-  const { alt } = el.dataset;
-  if (shown) shown.alt = '';
-  loadPage(el, `${el.dataset.src}?w=${width}`, alt);
+  loadPage(el, `${el.dataset.src}?w=${width}`);
 }
 
-function loadPage(el, src, alt) {
-  const wait = h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
-  const img = h('img', { alt, src });
+function loadPage(el, src) {
+  // A page already on screen stays as it is while a sharper one comes, and if that fails.
+  const had = el.querySelector(`img.ready[src^="${el.dataset.src}?"]`);
+  const img = h('img', { alt: had ? '' : el.dataset.alt, src });
+  const wait = !had && h('span', { class: 'spinner big shot-wait', role: 'status', 'aria-label': 'Loading page' });
+  // Only the latest asked for counts: an earlier, coarser one may arrive after it.
+  el.coming = img;
   img.onload = () => {
+    if (el.coming !== img) return img.remove();
+    img.alt = el.dataset.alt;
     img.classList.add('ready', 'fresh');
     img.onanimationend = () => img.classList.remove('fresh');
     el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
     el.replaceChildren(img);
   };
-  img.onerror = () => put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
-    h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src, alt); } }, 'Try again')));
-  el.append(img, wait);
+  img.onerror = () => {
+    if (el.coming !== img) return img.remove();
+    if (had) {
+      // A later resize may ask again.
+      el.dataset.width = widthOf(had);
+      return img.remove();
+    }
+    put(el, h('div', { class: 'shot-failed', role: 'alert' }, h('p', null, 'This page didn’t load.'),
+      h('button', { type: 'button', class: 'btn small', onclick: () => { clear(el); loadPage(el, src); } }, 'Try again')));
+  };
+  el.querySelector('.shot-wait')?.remove();
+  el.append(img);
+  if (wait) el.append(wait);
 }
 
 export function drawPreview() {

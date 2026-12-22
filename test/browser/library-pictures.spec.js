@@ -158,3 +158,49 @@ test.describe('a grid that narrows before its pictures have all come', () => {
     expect(thumbs(asked).filter((u) => u.endsWith('/thumb')).length).toBeLessThan(60);
   });
 });
+
+test.describe('the preview as its window grows', () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } });
+  const shot = (page) => page.getByRole('complementary', { name: 'Preview' }).locator('.paper.shot');
+  const picture = { contentType: 'image/png', body: PNG };
+
+  // Holds every page asked for, by its width, until the test answers it.
+  async function heldPages(page) {
+    const held = {};
+    await madeUp(page, 1);
+    await page.route(/\/thumb/, (route) => route.fulfill({ status: 204 }));
+    await page.route(/\/pages\//, (route) => { held[new URL(route.request().url()).searchParams.get('w')] = route; });
+    await page.goto('/#/library');
+    await expect.poll(() => Object.keys(held)).toEqual(['800']);
+    return held;
+  }
+  const grow = async (page, held) => {
+    await page.setViewportSize({ width: 2560, height: 1440 });
+    await expect.poll(() => Boolean(held['1200'])).toBe(true);
+  };
+
+  test('a coarse page arriving late does not replace the sharp one', async ({ page }) => {
+    const held = await heldPages(page);
+    await grow(page, held);
+    await held['1200'].fulfill(picture);
+    await expect(shot(page).locator('img.ready')).toHaveAttribute('src', /w=1200$/);
+    const late = page.waitForEvent('requestfinished', (r) => r.url().endsWith('w=800'));
+    await held['800'].fulfill(picture).catch(() => {});
+    await late;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100))));
+    await expect(shot(page).locator('img')).toHaveAttribute('src', /w=1200$/);
+  });
+
+  test('the page shown stays, unmarked, while a sharper one comes and when that fails', async ({ page, expectError }) => {
+    const held = await heldPages(page);
+    await held['800'].fulfill(picture);
+    await expect(shot(page).locator('img.ready')).toHaveCount(1);
+    await grow(page, held);
+    await expect(shot(page).getByRole('status')).toHaveCount(0);
+    expectError(422, '/api/documents/1000/pages/1');
+    await held['1200'].fulfill({ status: 422, body: '' });
+    await expect(shot(page).locator('img')).toHaveCount(1);
+    await expect(shot(page).getByRole('img', { name: /^Page 1 of/ })).toHaveAttribute('src', /w=800$/);
+    await expect(shot(page).getByRole('alert')).toHaveCount(0);
+  });
+});

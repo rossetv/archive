@@ -28,7 +28,10 @@
   #barhost .bar.in-list .tool .lbl { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #barhost .bar.selection { min-height: var(--size-bar-phone); padding-inline: var(--space-16) var(--space-4); max-width: calc(100% - var(--space-24)); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-8)); }
   /* The narrowest phones need the inset for the last button. */
-  @media (width < 360px) { #barhost .bar.selection { padding-left: var(--space-4); } }
+  @media (width < 360px) {
+    #barhost .bar.selection { gap: 0; padding-inline: var(--space-8); }
+    #barhost .bar.selection .tool { min-width: 40px; padding-inline: 0; }
+  }
   /* A wider font takes a second line, never the count's room. */
   #barhost .bar.selection .tool { flex-direction: column; gap: 0; padding: 0 var(--space-2); white-space: normal; text-align: center; }
   /* The count takes what the icons leave, on two lines if need be, so that nothing drops to a second row. */

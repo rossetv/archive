@@ -109,3 +109,49 @@ test('saving from the bar with the keyboard leaves it on what was being changed'
   await expect(first).toHaveAttribute('aria-checked', 'true');
   await expect(first).toBeFocused();
 });
+
+const elsewhere = (page) => page.locator('.snav').getByRole('link', { name: 'Collections' }).click();
+const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+// A save of the rules that waits to be answered.
+const heldSave = async (page) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rules', async (route) => (route.request().method() === 'PUT' ? route.fulfill(await held) : route.fallback()));
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  return release;
+};
+
+test('a setting put back as it was leaves without a question', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  const first = page.getByRole('switch').first();
+  await first.click();
+  expect(await warnsOnClose(page)).toBe(true);
+  await first.click();
+  expect(await warnsOnClose(page)).toBe(false);
+  await elsewhere(page);
+  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('leaving while a save is under way asks, and a failed save keeps what was typed', async ({ page, expectError }) => {
+  expectError(500, '/api/rules');
+  const release = await heldSave(page);
+  expect(await warnsOnClose(page)).toBe(true);
+  await elsewhere(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
+  release({ status: 500, json: { error: 'no room left' } });
+  await expect(page.getByText('no room left').first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+});
+
+test('a save that succeeds answers the question about leaving', async ({ page }) => {
+  const release = await heldSave(page);
+  await elsewhere(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  release({ json: {} });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
+});

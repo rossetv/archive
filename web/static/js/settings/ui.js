@@ -205,34 +205,39 @@ export const addCleanup = (fn) => cleanup.push(fn);
 // Whoever signs out, or takes this page over, takes nothing unsaved with them.
 addEventListener('archive:signout', destroy);
 
-// The context of the page whose changes are not saved, while there is one.
+// The page with a save bar up: its context, and whether leaving it would lose something.
 let unsaved = null;
-let saving = false;
-const warn = (e) => { if (!saving) e.preventDefault(); };
+// The address of the page being saved, while a save is under way.
+let saving = null;
+// Answers the question about leaving, while it is open.
+let letGoOfPage = null;
+const warn = (e) => { if (unsaved?.dirty()) e.preventDefault(); };
 
 // Asked by the router before another page replaces this one.
 export function canLeave() {
-  if (!unsaved || saving) return true;
+  if (!unsaved?.dirty()) return true;
+  const desc = saving ? 'Your changes are still being saved. If that fails, they are lost.' : 'What you changed on this page is not saved.';
   return new Promise((resolve) => {
     let leave = false;
-    dialog(unsaved, { title: 'Leave without saving?', desc: 'What you changed on this page is not saved.', onClose: () => resolve(leave) }, (close) => ({
-      body: [],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
-        h('button', { type: 'button', class: 'btn danger', onclick: () => { leave = true; close(); } }, 'Leave')],
-    }));
+    dialog(unsaved.ctx, { title: 'Leave without saving?', desc, onClose: () => { letGoOfPage = null; resolve(leave); } }, (close) => {
+      letGoOfPage = () => { leave = true; close(); };
+      return {
+        body: [],
+        foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
+          h('button', { type: 'button', class: 'btn danger', onclick: letGoOfPage }, 'Leave')],
+      };
+    });
   });
 }
 
-// Nothing is being saved while the person has yet to answer.
-export async function ask(question) {
-  saving = false;
-  try { return await question(); } finally { saving = true; }
-}
-
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the
-// person changed their mind.
-export function savebar(ctx, onSave, onDiscard) {
+// person changed their mind; the page is then drawn afresh. state() is what a save would send, by which a
+// change that has been put back is told from one that would be lost.
+export function savebar(ctx, onSave, onDiscard, state) {
   let bar = null;
+  let gone = false;
+  const now = () => JSON.stringify(state());
+  const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
   let changed = null;
   const remove = () => {
@@ -242,9 +247,8 @@ export function savebar(ctx, onSave, onDiscard) {
     unsaved = null;
     removeEventListener('beforeunload', warn);
   };
-  cleanup.push(remove);
+  cleanup.push(() => { gone = true; remove(); });
   return {
-    remove,
     mark() {
       changed = placeOf(document.activeElement) || changed;
       if (bar) return;
@@ -252,16 +256,26 @@ export function savebar(ctx, onSave, onDiscard) {
       save.addEventListener('click', (e) => busy(save, async () => {
         // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
         const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
-        saving = true;
+        const page = document.querySelector('.spage');
+        saving = location.hash;
+        // What is typed now would not be in what is sent, and would go when the page is drawn afresh.
+        page.inert = true;
         try {
           if (await onSave() === false) return;
+          const left = gone;
           remove();
-          hold(back);
+          // A question still open is moot, and its answer draws the next page.
+          if (letGoOfPage) letGoOfPage();
+          else if (!left) {
+            reload(ctx);
+            hold(back);
+          }
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
           ctx.toast(e.message, { kind: 'bad' });
         } finally {
-          saving = false;
+          saving = null;
+          page.inert = false;
         }
       }));
       bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
@@ -269,7 +283,7 @@ export function savebar(ctx, onSave, onDiscard) {
         h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard'),
         save);
       ctx.barHost.append(bar);
-      unsaved = ctx;
+      unsaved = { ctx, dirty: () => now() !== before };
       addEventListener('beforeunload', warn);
     },
   };

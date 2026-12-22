@@ -10,8 +10,7 @@ export async function rules(c, ctx) {
   const own = [...r.own];
   const bar = savebar(ctx, async () => {
     await api.put('/api/rules', { builtin: builtin.map(({ id, enabled }) => ({ id, enabled })), own: own.map((x) => x.trim()).filter(Boolean) });
-    reload(ctx);
-  }, () => reload(ctx));
+  }, () => reload(ctx), () => [builtin, own.map((x) => x.trim()).filter(Boolean)]);
   const draw = () => {
     c.replaceChildren(head('Classification rules', 'How the AI files documents. Rules apply to new documents and to “Classify again”.'),
       sgroup('Built-in', 'What the AI is told. Switch a rule off to leave it out.', builtin.map((b) => {

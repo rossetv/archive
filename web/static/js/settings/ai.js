@@ -36,8 +36,7 @@ export async function ai(c, ctx) {
     if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for reading and for classifying.');
     if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
     s = await api.put('/api/settings/ai', { read: steps.read, classify: steps.classify, embed: steps.embed });
-    reload(ctx);
-  }, () => reload(ctx));
+  }, () => reload(ctx), () => steps);
 
   const keyRows = {};
   const redrawKeys = () => Object.values(keyRows).forEach((r) => r.draw());

@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
-import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, ask, reload } from './ui.js';
+import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
 
@@ -32,8 +32,8 @@ export async function signin(c, ctx) {
         if (!check.ok) throw new Error(check.message);
       }
       if (s.mode !== was) {
-        if (!(await ask(() => confirmed(ctx, 'Change the sign-in mode?', 'Everyone else is signed out and has to sign in the new way.', 'Change it')))) return false;
-      } else if (moved && !(await ask(() => confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move')))) return false;
+        if (!(await confirmed(ctx, 'Change the sign-in mode?', 'Everyone else is signed out and has to sign in the new way.', 'Change it'))) return false;
+      } else if (moved && !(await confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move'))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';
@@ -47,8 +47,7 @@ export async function signin(c, ctx) {
       // Signing out goes by who signs people in now; a refused read leaves what was known.
       if (s.mode !== was) await api.get('/api/me', { ask: false }).then(ctx.refreshMe, () => {});
     }
-    reload(ctx);
-  }, () => reload(ctx));
+  }, () => reload(ctx), () => [body(), proxies && [proxies.cidrs, proxies.header]]);
   const mark = () => { signinDirty = true; bar.mark(); };
 
   const text = (value, label, onInput, attrs) => {

@@ -23,8 +23,7 @@ export async function email(c, ctx) {
   let saved; // the form as it opened, to tell whether a test has anything new to try
   const bar = savebar(ctx, async () => {
     await api.put('/api/settings/mail', values());
-    reload(ctx);
-  }, () => reload(ctx));
+  }, () => reload(ctx), values);
   const text = (key, label, hint, attrs) => srow(label, input({ value: f[key], 'aria-label': label, oninput: (e) => { f[key] = e.target.value; bar.mark(); }, ...attrs }), hint);
 
   const s = m.status;

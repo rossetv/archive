@@ -45,8 +45,7 @@ export async function collections(c, ctx) {
         kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
       })) });
     }
-    reload(ctx);
-  }, () => reload(ctx));
+  }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
   const touchCols = () => { colsDirty = true; bar.mark(); };
   const touchRules = () => { rulesDirty = true; bar.mark(); };
 

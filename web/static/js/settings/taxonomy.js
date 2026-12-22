@@ -69,7 +69,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
   // ready() runs once the person can see what the change will do.
   const showImpact = (text, ready) => api.get(base + '/impact').then((i) => {
-    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length > 0 && h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))));
+    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length > 0 ? h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))) : '');
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');

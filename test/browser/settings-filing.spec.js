@@ -121,6 +121,7 @@ test('a delete says how many of the documents are in Trash', async ({ page }) =>
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('12 documents, 3 of them in Trash, will lose this sender');
+  await expect(dialog).not.toContainText('false');
 });
 
 test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {

@@ -54,6 +54,10 @@ await recoverStaysPut();
 // Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
 async function settingsModulesLoad() {
   const js = join(staticDir, 'js');
+  // The overlay modules ask the browser for these as soon as they load.
+  globalThis.matchMedia = () => ({ matches: false });
+  globalThis.addEventListener = () => {};
+  globalThis.history = {};
   for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {
     const name = basename(f, '.js');
     try {

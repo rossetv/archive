@@ -126,7 +126,7 @@ func TestADefaultPasskeyNameNamesBrowserAndSystem(t *testing.T) {
 	}
 }
 
-// The Account page (web/static/js/settings.js, account) reads these when it opens
+// The Account page (web/static/js/settings/account.js) reads these when it opens
 // in a passkey-link session; each must answer, or the page shows "didn't load".
 func TestTheAccountPageLoadsInALinkSession(t *testing.T) {
 	e := newFixEnv(t, nil, nil)

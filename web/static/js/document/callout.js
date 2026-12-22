@@ -6,9 +6,17 @@ import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
 import { setDate } from './side.js';
 import { rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
+import { needsKey, openReview } from '../review/pile.js';
 
 // The reason a document carries while its reading job waits to try the AI again.
 const PROVIDER_DOWN = 'AI provider unavailable, will retry';
+
+// Whether the server takes "Looks right" for a document that needs a look, and no other answer says the same.
+export const settles = (d) => !d.waiting && d.reason !== PROVIDER_DOWN && !(d.fix === 'date' && !d.date);
+
+export const looksRightButton = (onclick, { busy, small = true } = {}) => h('button', {
+  type: 'button', class: ['btn primary confirm', small && 'small'], 'aria-busy': busy && 'true', 'aria-disabled': busy && 'true', onclick,
+}, busy ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : small && icon('check', 's'), 'Looks right');
 
 // Whether no text has been read from it; asked once, and drawn when the answer comes.
 function textless() {
@@ -38,10 +46,7 @@ export function callout() {
     const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
     const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
-    // Only where the server takes it, and not where another button here already says the same.
-    const settles = can('edit') && !d.waiting && !keep && d.reason !== PROVIDER_DOWN && !(d.fix === 'date' && !d.date);
-    const accept = settles && h('button', { type: 'button', class: 'btn primary small confirm', 'aria-busy': st.confirming && 'true', 'aria-disabled': st.confirming && 'true', onclick: looksRight },
-      st.confirming ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('check', 's'), 'Looks right');
+    const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming });
     let fix;
     if (d.fix === 'date' && can('edit')) {
       // Kept in st, so that a redraw does not empty the field.
@@ -69,6 +74,9 @@ export function callout() {
       if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';
       if (d.fix === 'retry' && textless()) why += ' It has no text yet: if the AI stopped it, it is still read once the AI works again.';
+    }
+    if (can('edit') && (st.ctx.can('manage_settings') || !needsKey(d))) {
+      fix = [fix, h('button', { type: 'button', class: 'btn ghost small', onclick: () => openReview(st.ctx.navigate, d.id) }, 'Review')];
     }
     const any = [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,

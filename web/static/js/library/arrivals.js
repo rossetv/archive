@@ -1,6 +1,9 @@
 // The card of documents still arriving or needing a look.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
+import { navigate } from '../router.js';
+import { can } from '../shell.js';
+import { openReview, reviewable } from '../review/pile.js';
 import { fmtN, S, T } from './state.js';
 import { changed } from './filters.js';
 import { entry } from './list.js';
@@ -16,11 +19,14 @@ export function arrivalsCard() {
   const n = a.needs_look_total;
   const words = [arriving && `${fmtN(a.processing_total)} arriving`, n > 0 && `${fmtN(n)} ${n === 1 ? 'needs' : 'need'} a look`]
     .filter(Boolean).join(' · ');
+  const review = n > 0 ? reviewable(a.needs_look, n, can) : 0;
   return h('section', { class: 'card arrivals', 'aria-label': 'Arriving and needing a look' },
     h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : 'warn'] }),
       h('span', null, words),
       !arriving && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
-      h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
+      review > 0
+        ? h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(navigate) }, `Review ${review}`)
+        : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
     rows.map((d) => entry(d)),
     arriving && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
 }

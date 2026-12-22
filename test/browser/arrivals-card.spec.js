@@ -34,3 +34,12 @@ test('with nothing arriving the card is one line and the documents stay in the l
   await filtered;
   await expect(card).toHaveCount(0);
 });
+
+test('the card leads into going through the documents that need a look', async ({ page }) => {
+  const { card } = await showCard(page, { arriving: 0, needs: 2 });
+  await card.getByRole('button', { name: 'Review 2' }).click();
+  await expect(page).toHaveURL(/#\/review/);
+  await expect(page.getByRole('button', { name: 'Leave review' })).toBeVisible();
+  await page.getByRole('button', { name: 'Leave review' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+});

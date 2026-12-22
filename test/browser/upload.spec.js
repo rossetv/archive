@@ -55,7 +55,11 @@ test('Show on the filing message lists the new documents first, from a search an
 const paste = (target, kind) => target.evaluate((el, what) => {
   const data = new DataTransfer();
   if (what === 'file') data.items.add(new File(['%PDF pasted'], 'pasted.pdf', { type: 'application/pdf' }));
-  else data.setData('text/plain', 'some words');
+  else if (what === 'words') data.setData('text/plain', 'some words');
+  else {
+    data.items.add(new File(['%PDF pasted'], `${what.name}.pdf`, { type: 'application/pdf' }));
+    for (const [type, text] of Object.entries(what.text)) data.setData(type, text);
+  }
   el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
 }, kind);
 // The names of the files sent, the sending answered here.
@@ -78,6 +82,26 @@ test('a file pasted outside a text field is added, and words or a paste into a f
   await paste(page.locator('body'), 'file');
   await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('pasted.pdf');
   expect(sent).toEqual(['pasted.pdf']);
+});
+
+test('a picture that comes with copied words is left, and a copied picture or file is added', async ({ page }) => {
+  const sent = await posted(page);
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  const clips = {
+    cells: { 'text/plain': 'a\tb', 'text/html': '<table><tr><td>a</td><td>b</td></tr></table>' },
+    web: { 'text/html': '<img src="https://example.com/a.png">' },
+    safari: { 'text/plain': 'https://example.com/a.png', 'text/html': '<meta charset="utf-8"><img src="https://example.com/a.png">' },
+    finder: { 'text/plain': 'finder.pdf' },
+  };
+  for (const [name, text] of Object.entries(clips)) {
+    await paste(page.locator('body'), { name, text });
+    // The answer to one opens a dialog, and nothing is pasted under it.
+    if (name === 'cells') continue;
+    await page.getByRole('dialog', { name: 'Upload results' }).getByRole('button', { name: 'Close' }).first().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  expect(sent).toEqual(['web.pdf', 'safari.pdf', 'finder.pdf']);
 });
 
 test('a picture dragged from the page is not added again, and a drag from outside still is', async ({ page }) => {

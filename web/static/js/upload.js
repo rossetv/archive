@@ -362,6 +362,14 @@ const hasFiles = (e) => !dragging && e.dataTransfer && [...e.dataTransfer.types]
 
 const TEXT_FIELD = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="button"])';
 
+// Copied cells come as words and markup with a picture of them beside: the words are what was copied.
+function isText(data) {
+  if (!data.types.includes('text/plain') || !data.types.includes('text/html')) return false;
+  // Copying a picture in Safari says both too, its markup holding only the picture.
+  const { body } = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
+  return Boolean(body.textContent.trim()) || !body.querySelector('img');
+}
+
 // The sign that a drop will be taken, up while files are held over the window.
 function dropSign() {
   let depth = 0;
@@ -399,7 +407,7 @@ export function listenForUploads() {
   });
   addEventListener('paste', (e) => {
     const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length || e.target.closest?.(TEXT_FIELD)) return;
+    if (!files.length || e.target.closest?.(TEXT_FIELD) || isText(e.clipboardData)) return;
     e.preventDefault();
     uploadFiles(files);
   });

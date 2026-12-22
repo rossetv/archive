@@ -328,8 +328,9 @@ func TestDocsDeletingForGoodTakesThePagePictures(t *testing.T) {
 	if cached(single) || !cached(rest) {
 		t.Fatalf("after deleting one: its pictures %v, another's %v", cached(single), cached(rest))
 	}
-	if rec := e.call(e.Robin, "POST", "/api/trash/empty", nil, e.stepUp(e.Robin, "tok-all", "empty_trash")...); rec.Code != 200 {
-		t.Fatalf("empty: %d", rec.Code)
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil)).Seen
+	if rec := e.call(e.Robin, "POST", "/api/trash/empty", strings.NewReader(`{"seen":"`+seen+`"}`), e.stepUp(e.Robin, "tok-all", "empty_trash")...); rec.Code != 200 {
+		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
 	}
 	if cached(rest) || !cached(shared) {
 		t.Errorf("after emptying: deleted %v, shared %v", cached(rest), cached(shared))

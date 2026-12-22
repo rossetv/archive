@@ -268,12 +268,14 @@ async function setup(root, token, ctx) {
         const there = method === 'passkey' && new URL(url).origin;
         if (there && there !== window.location.origin) {
           // A passkey is made for the address of the page that makes it, so it has to be made there.
-          const link = h('a', { class: 'btn primary', href: `${there}/#/setup/${token}` }, `Open setup at ${there}`);
-          const instead = h('button', { type: 'button', class: 'btn ghost', onclick: () => form.querySelectorAll('[role=radio]')[1].click() }, 'Use a password');
+          const instead = h('button', { type: 'button', class: 'btn', onclick: () => form.querySelectorAll('[role=radio]')[1].click() }, 'Use a password');
           note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
-            h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}. Open setup there and carry on. If nothing answers there yet, use a password for now and add a passkey later.`),
-            h('div', { class: 'row-flex' }, link, instead)));
-          link.focus();
+            h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}.`),
+            h('p', null, 'To carry on there, click the address bar at the top of your browser. Replace everything before ', h('code', { class: 'mono' }, '/#/'),
+              ' with ', h('code', { class: 'mono' }, there), ', leave the rest as it is, and press Enter.'),
+            h('p', null, 'If nothing answers there yet, use a password for now and add a passkey later.'),
+            h('div', { class: 'row-flex' }, instead)));
+          instead.focus();
           return;
         }
         if (there && temporary(url) && accepted !== url) {

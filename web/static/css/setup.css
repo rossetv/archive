@@ -9,6 +9,8 @@ textarea.field.mono { min-height: 64px; }
 .field-row[hidden] { display: none; }
 .self-start { align-self: flex-start; }
 .address-ask { display: grid; gap: var(--space-12); }
+/* Addresses have nowhere to break of their own. */
+.address-ask p, .entry-form > .hint, .lede { overflow-wrap: anywhere; }
 .todo { list-style: none; gap: var(--space-4); }
 .todo a { display: flex; align-items: center; gap: var(--space-12); min-height: var(--size-touch); }
 .todo svg { flex: none; }

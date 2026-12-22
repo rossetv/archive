@@ -120,14 +120,16 @@ test('a refused AI key is not kept, and the last step lists what is left', async
 
 test('a passkey for another address is made there, or a password is set for now', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(standin.info.setup_link);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Alex');
   await page.getByLabel('Email').fill('alex@example.com');
-  await page.getByLabel('Public address').fill('https://archive.example.com');
+  const address = 'https://documents-of-everyone-in-this-house.archive.home.example.com';
+  await page.getByLabel('Public address').fill(address);
   await page.getByRole('button', { name: 'Create passkey' }).click();
-  const token = new URL(standin.info.setup_link).hash;
-  await expect(page.getByRole('link', { name: 'Open setup at https://archive.example.com' })).toHaveAttribute('href', `https://archive.example.com/${token}`);
+  await expect(page.getByRole('alert')).toContainText(address);
+  await noSidewaysScroll(page);
   await page.getByRole('button', { name: 'Use a password' }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();

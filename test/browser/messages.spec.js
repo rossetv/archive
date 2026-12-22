@@ -103,6 +103,14 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
   expect(await warns()).toBe(false);
 });
 
+test('an upload refused while the server restarts says the archive cannot be reached', async ({ page, expectError }) => {
+  await library(page);
+  await uploads(page, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+  expectError(502, '/api/documents');
+  await pick(page, ['a.pdf']);
+  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('Can’t reach the archive.');
+});
+
 test('files that could not be sent are kept, and only those are retried', async ({ page, expectError }) => {
   await library(page);
   const asked = [];

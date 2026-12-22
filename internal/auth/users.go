@@ -307,32 +307,32 @@ func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64
 // keepAccess runs change and rolls it back when it would leave nobody to run
 // Archive: no enabled admin, or nobody left holding everything where someone did.
 func keepAccess(ctx context.Context, tx *sql.Tx, change func() error) error {
-	had, err := someoneHoldsEverything(ctx, tx)
+	had, err := owners(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if err := change(); err != nil {
 		return err
 	}
-	if had {
-		has, err := someoneHoldsEverything(ctx, tx)
+	if len(had) > 0 {
+		has, err := owners(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if !has {
+		if len(has) == 0 {
 			return ErrFullAccess
 		}
 	}
 	return guardAdmin(ctx, tx)
 }
 
-// someoneHoldsEverything reports whether an enabled user holds every permission
-// and all collections, possibly through different groups.
-func someoneHoldsEverything(ctx context.Context, tx *sql.Tx) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT m.user_id, g.perms, g.all_collections FROM users u
+// owners lists the enabled users who hold every permission and all collections,
+// possibly through different groups.
+func owners(ctx context.Context, q queryer) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT m.user_id, g.perms, g.all_collections FROM users u
 		JOIN group_members m ON m.user_id = u.id JOIN groups g ON g.id = m.group_id WHERE u.disabled = 0`)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	perms, all := map[int64]authz.Perm{}, map[int64]bool{}
@@ -340,17 +340,18 @@ func someoneHoldsEverything(ctx context.Context, tx *sql.Tx) (bool, error) {
 		var id, p int64
 		var a bool
 		if err := rows.Scan(&id, &p, &a); err != nil {
-			return false, err
+			return nil, err
 		}
 		perms[id] |= authz.Perm(p)
 		all[id] = all[id] || a
 	}
+	var out []int64
 	for id, p := range perms {
 		if all[id] && p&EveryPerm == EveryPerm {
-			return true, rows.Err()
+			out = append(out, id)
 		}
 	}
-	return false, rows.Err()
+	return out, rows.Err()
 }
 
 // guardAdmin fails with ErrLastAdmin, rolling the change back, when no enabled

@@ -20,13 +20,18 @@ type Guard func(View) error
 // View reads the state a guarded change is about to alter.
 type View struct {
 	ctx   context.Context
-	tx    *sql.Tx
+	tx    reader
 	s     *Service
 	maker *int64
+	after *[]Guard
 }
 
 // MadeBy records who is making the change, for what goes on depending on them.
 func (v View) MadeBy(userID int64) { *v.maker = userID }
+
+// Afterwards judges the change once it is made, still inside its transaction. An
+// error abandons it.
+func (v View) Afterwards(g Guard) { *v.after = append(*v.after, g) }
 
 // Principal is what an enabled user holds.
 func (v View) Principal(userID int64) (authz.Principal, error) {
@@ -80,12 +85,22 @@ func (s *Service) write(ctx context.Context, guards []Guard, fn func(tx *sql.Tx)
 func (s *Service) writeBy(ctx context.Context, guards []Guard, fn func(tx *sql.Tx, maker int64) error) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var maker int64
+		var after []Guard
+		v := View{ctx, tx, s, &maker, &after}
 		for _, g := range guards {
-			if err := g(View{ctx, tx, s, &maker}); err != nil {
+			if err := g(v); err != nil {
 				return err
 			}
 		}
-		return fn(tx, maker)
+		if err := fn(tx, maker); err != nil {
+			return err
+		}
+		for _, g := range after {
+			if err := g(v); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

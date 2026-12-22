@@ -540,22 +540,44 @@ func TestAWrongPortSavedBehindTheGatewayDoesNotSurviveLeavingIt(t *testing.T) {
 	leave(200, wrong, ownSigninBody(false, wrong))
 }
 
-// Someone who has had a passkey checked at the address has shown that it is right, wherever they save from.
-func TestAnAddressThePersonHasUsedAPasskeyAtNeedsNoFurtherProof(t *testing.T) {
+// Archive may have moved since a passkey was last checked, so only being there shows that
+// the address is right. With no password to lose, nothing hangs on it.
+func TestPasswordsAreTurnedOffFromAnotherAddressOnlyWhenNobodyHasOne(t *testing.T) {
+	const public, elsewhere = "https://docs.example.com", "https://docs.example.com:8443"
+	for name, someone := range map[string]func(e *settingsEnv) int64{
+		"the person saving": func(e *settingsEnv) int64 { return e.f.Alex },
+		"somebody else":     func(e *settingsEnv) int64 { return e.f.Sam },
+	} {
+		e, _ := lockEnv(t)
+		ownerAt(t, e, public)
+		off, on := ownSigninBody(false, public), ownSigninBody(true, public)
+		wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", off)
+		wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", on)
+		givePassword(t, e, someone(e))
+		if _, err := e.f.DB.W.Exec(`UPDATE passkeys SET last_used = 1`); err != nil {
+			t.Fatal(err)
+		}
+		if out := wantAt(t, e, 400, elsewhere, "PUT", "/api/settings/signin", off); !strings.Contains(out, public) {
+			t.Errorf("%s: %s", name, out)
+		}
+		wantAt(t, e, 200, public, "PUT", "/api/settings/signin", off)
+	}
+}
+
+// The recover command's session may move Archive to where its passkeys are no use, but not
+// take the passwords of others away in the same save.
+func TestARecoverySessionThatMovesArchiveLeavesPasswordsOn(t *testing.T) {
 	e, _ := lockEnv(t)
-	const public, elsewhere = "https://docs.example.com", "http://192.168.1.20:8080"
-	ownerAt(t, e, public)
-	off := ownSigninBody(false, public)
-	wantAt(t, e, 400, elsewhere, "PUT", "/api/settings/signin", off)
-	if _, err := e.f.DB.W.Exec(`UPDATE passkeys SET origin = ? WHERE user_id = ?`, public, e.f.Alex); err != nil {
+	const old, moved = "https://old.example.com", "https://docs.example.com"
+	ownerAt(t, e, old)
+	givePassword(t, e, e.f.Alex)
+	tok, err := e.f.Auth.CreateSession(context.Background(), e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
 		t.Fatal(err)
 	}
-	wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", off)
-	// Saving what is saved asks for nothing.
-	if _, err := e.f.DB.W.Exec(`UPDATE passkeys SET origin = ''`); err != nil {
-		t.Fatal(err)
-	}
-	wantAt(t, e, 200, elsewhere, "PUT", "/api/settings/signin", off)
+	e.f.AlexCookie = &http.Cookie{Name: SessionCookie, Value: tok}
+	wantAt(t, e, 400, moved, "PUT", "/api/settings/signin", ownSigninBody(false, moved))
+	wantAt(t, e, 200, moved, "PUT", "/api/settings/signin", ownSigninBody(true, moved))
 }
 
 // The password of the last other owner is as much a way in as the password setting.
@@ -565,8 +587,8 @@ func TestTheLastPasswordIsNotTakenAwayWhileTheAddressIsUnproven(t *testing.T) {
 		"removing the person": func(_ *settingsEnv, robin, _ int64) (string, string, string) {
 			return "DELETE", "/api/users/" + itoa(robin), ""
 		},
-		"taking them out of the group": func(_ *settingsEnv, robin, _ int64) (string, string, string) {
-			return "PATCH", "/api/users/" + itoa(robin), `{"name":"Robin","group_ids":[]}`
+		"taking them out of the group": func(_ *settingsEnv, robin, owners int64) (string, string, string) {
+			return "PATCH", "/api/users/" + itoa(robin), `{"version":"` + personVersion("Robin", []int64{owners}) + `","name":"Robin","group_ids":[]}`
 		},
 		"narrowing their group": func(_ *settingsEnv, _, owners int64) (string, string, string) {
 			return "PATCH", "/api/groups/" + itoa(owners), `{"name":"Second owners","perms":["view"],"all_collections":true,"collection_ids":[]}`

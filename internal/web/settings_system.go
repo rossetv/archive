@@ -138,11 +138,7 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 	if newPub == "" {
 		newPub = curPub
 	}
-	from := settings.Origin(r.Header.Get("Origin"))
-	if err := s.ownLockout(ctx, cur, c.next, curPub, newPub, from); err != nil {
-		return c, err
-	}
-	return c, s.unprovenAddress(ctx, cur, c.next, curPub, newPub, from)
+	return c, s.ownLockout(ctx, cur, c.next, curPub, newPub, settings.Origin(r.Header.Get("Origin")))
 }
 
 // passwordFirst is how to get the second way in that a change of address can need.
@@ -151,44 +147,6 @@ func passwordFirst(passwordsOn bool) string {
 		return "set a password and 6-digit code under Your account"
 	}
 	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Your account"
-}
-
-// unprovenAddress refuses a save that takes something away and leaves passkeys as the only
-// way in, while nothing shows that the address they are checked against is right: a wrong
-// port or scheme keeps each passkey and has every one refused.
-func (s *settingsAPI) unprovenAddress(ctx context.Context, cur, next settings.SignIn, curPub, newPub, from string) error {
-	to := settings.Origin(newPub)
-	// With no address saved there was none for a passkey to have been made at.
-	moved := curPub != "" && settings.Origin(curPub) != to
-	if !next.Passkeys || !moved && cur.Mode == next.Mode && (next.PasswordCode || !cur.PasswordCode) {
-		return nil
-	}
-	id, _ := IdentityFrom(ctx)
-	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, "")
-	if err != nil || ok {
-		return err
-	}
-	proven, err := s.proven(ctx, id.Principal.UserID, to, from)
-	if err != nil || proven {
-		return err
-	}
-	msg := "passkeys would be your only way in, and from here Archive can’t tell that they will work at " + to +
-		": open Archive there and save from there. If nothing answers there, correct the Public address first"
-	if moved {
-		msg += ", or " + passwordFirst(cur.PasswordCode)
-	}
-	return settingsBad(msg)
-}
-
-// proven reports that passkeys are known to work at the origin: the page asking is there,
-// or the person has had a passkey checked there.
-func (s *settingsAPI) proven(ctx context.Context, userID int64, origin, from string) (bool, error) {
-	if from == origin {
-		return true, nil
-	}
-	var n int
-	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = ? AND origin = ?`, userID, origin).Scan(&n)
-	return n > 0, err
 }
 
 // gatewayLockout refuses a gateway that would not let this very request back
@@ -238,82 +196,96 @@ func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn,
 	return nil
 }
 
-// ownLockout refuses to take away ways of signing in from the person saving,
-// or from every owner. from is the origin of the page asking.
+// ownLockout refuses to take away ways of signing in from the person saving, or from every
+// owner, where Archive signs people in itself. from is the origin of the page asking.
 func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn, curPub, newPub, from string) error {
-	// A passkey only works at the host name it was made on.
-	movedHost := curPub != "" && hostname(curPub) != hostname(newPub)
+	id, _ := IdentityFrom(ctx)
+	saver := id.Principal.UserID
+	was, will := signInAt{cur, curPub}, signInAt{next, newPub}
+	// With no address saved there was none for a passkey to have been made at.
+	moved := curPub != "" && settings.Origin(curPub) != settings.Origin(newPub)
+	movedHost := moved && hostname(curPub) != hostname(newPub) // a passkey only works at the host name it was made on
+	switched := cur.Mode != next.Mode
+	passwordsOff := !switched && cur.PasswordCode && !next.PasswordCode
 	// The recover command's session, at the new address, adds a passkey there with nothing
 	// more, so it may move an Archive whose old passkeys are no use any longer.
-	if id, _ := IdentityFrom(ctx); movedHost && cur.Mode == next.Mode && next.Passkeys &&
+	if movedHost && !switched && !passwordsOff && next.Passkeys &&
 		id.Recovery && !id.Link && coversEverything(&id.Principal) && from == settings.Origin(newPub) && passkey.Works(newPub) {
 		return nil
 	}
-	if cur.Mode == next.Mode && (next.Passkeys || !cur.Passkeys) && (next.PasswordCode || !cur.PasswordCode) && !movedHost {
-		return nil
-	}
-	passkeyHost := ""
-	if next.Passkeys {
-		passkeyHost = hostname(newPub)
-	}
-	id, _ := IdentityFrom(ctx)
-	// The saver first, then every other owner when the saver is not one.
-	people := []int64{id.Principal.UserID}
-	if !coversEverything(&id.Principal) {
-		owners, err := s.owners(ctx)
+	v := s.Auth.Look(ctx)
+	judge := func(people []int64, before wayIn) (lockout, error) {
+		after, err := wayInOf(v, will, people, saver, 0)
 		if err != nil {
-			return err
+			return noLockout, err
 		}
-		people = append(people, owners...)
+		if movedHost && after.reach == untried {
+			after.reach = noWay
+		}
+		return lockoutOf(before, after, will, moved, from), nil
 	}
-	ok, err := s.canSignIn(ctx, people[0], next.PasswordCode, passkeyHost)
+	wayInNow := func(people []int64) (wayIn, error) {
+		if switched {
+			return wayIn{works, true}, nil // the gateway lets people in
+		}
+		before, err := wayInOf(v, was, people, saver, 0)
+		// Even with nobody able to sign in, a method or host goes only when somebody will be.
+		if passwordsOff || movedHost || cur.Passkeys && !next.Passkeys {
+			before.reach = max(before.reach, untried)
+		}
+		return before, err
+	}
+	before, err := wayInNow([]int64{saver})
 	if err != nil {
 		return err
 	}
-	ownerOK := len(people) == 1
-	for _, u := range people[1:] {
-		if ownerOK {
-			break
+	found, err := judge([]int64{saver}, before)
+	if err != nil {
+		return err
+	}
+	saverOK := found == noLockout
+	if saverOK {
+		owners, err := v.Owners()
+		if err != nil {
+			return err
 		}
-		if ownerOK, err = s.canSignIn(ctx, u, next.PasswordCode, passkeyHost); err != nil {
+		if before, err = wayInNow(owners); err != nil {
+			return err
+		}
+		if passwordsOff && !before.anywhere {
+			// Anybody's password is lost with the setting, not only an owner's.
+			everyone, err := v.Everyone()
+			if err != nil {
+				return err
+			}
+			all, err := wayInOf(v, was, everyone, saver, 0)
+			if err != nil {
+				return err
+			}
+			before.anywhere = all.anywhere
+		}
+		if found, err = judge(owners, before); err != nil {
 			return err
 		}
 	}
-	if ok && ownerOK {
-		return nil
-	}
-	// A passkey whose host is not yet known can still be shown to work here.
-	blocked := people[:1]
-	if ok {
-		blocked = people[1:]
-	}
-	unknown := false
-	for _, u := range blocked {
-		unknown = unknown || next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE host = '' AND user_id = "+strconv.FormatInt(u, 10)) > 0
-	}
-	if unknown && !movedHost {
-		loses := false
-		if cur.Mode == next.Mode && cur.PasswordCode && !next.PasswordCode && cur.Passkeys {
-			for _, u := range people {
-				has, err := s.canSignIn(ctx, u, true, "")
-				if err != nil {
-					return err
-				}
-				loses = loses || has
-			}
-			if !loses {
-				return nil
-			}
-		}
-		return settingsBad(showPasskeyWorks(cur, next, ok))
-	}
 	switch {
-	case ok:
-		return settingsBad("nobody with every permission and every collection would be able to sign in")
+	case found == noLockout:
+		return nil
+	case found == onlyUntried:
+		return settingsBad(showPasskeyWorks(cur, next, saverOK))
+	case found == unprovenAddress:
+		msg := "passkeys would be the only way in, and from here Archive can’t tell that they will work at " + settings.Origin(newPub) +
+			": open Archive there and save from there. If nothing answers there, correct the Public address first"
+		if moved {
+			msg += ", or " + passwordFirst(cur.PasswordCode)
+		}
+		return settingsBad(msg)
+	case saverOK:
+		return settingsBad("Give another owner a way to sign in first: nobody with every permission and every collection would be able to sign in")
 	case movedHost:
 		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
 			", and leave that method on. If Archive has already moved, run " + recoverAt(newPub) + " on the server and save the address from that link")
-	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0:
+	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(saver, 10)) > 0:
 		return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
 	}
 	return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
@@ -336,56 +308,12 @@ func showPasskeyWorks(cur, next settings.SignIn, saverOK bool) string {
 	return who + "sign in once with " + theirs + " passkey, then save again"
 }
 
-// owners lists the enabled accounts with every permission and every collection.
-func (s *settingsAPI) owners(ctx context.Context) ([]int64, error) {
-	users, err := s.Auth.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []int64
-	for _, u := range users {
-		if u.Disabled {
-			continue
-		}
-		p, err := s.Auth.PrincipalFor(ctx, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		if coversEverything(&p) {
-			out = append(out, u.ID)
-		}
-	}
-	return out, nil
-}
-
 func hostname(address string) string {
 	u, err := url.Parse(address)
 	if err != nil {
 		return ""
 	}
 	return strings.ToLower(u.Hostname())
-}
-
-// canSignIn says whether the person holds something one of the allowed methods
-// accepts. passkeyHost is where passkeys must work; "" counts none.
-func (s *settingsAPI) canSignIn(ctx context.Context, userID int64, passwordCode bool, passkeyHost string) (bool, error) {
-	if passwordCode {
-		u, err := s.Auth.GetUser(ctx, userID)
-		if err != nil {
-			return false, err
-		}
-		if u.HasPassword {
-			if ok, err := s.Auth.TOTPReadable(ctx, userID); ok || err != nil {
-				return ok, err
-			}
-		}
-	}
-	if passkeyHost == "" {
-		return false, nil
-	}
-	var n int
-	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = ? AND host = ?`, userID, passkeyHost).Scan(&n)
-	return n > 0, err
 }
 
 func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {

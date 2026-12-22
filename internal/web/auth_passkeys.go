@@ -86,49 +86,39 @@ func (d *AuthDeps) onlyPasskeyIn(ctx context.Context, uid int64) (int64, error) 
 	return usable[0], nil
 }
 
-// keepsAWayIn refuses to remove the only way in of someone nobody else could let back:
-// an owner, with no other owner able to sign in.
+// keepsAWayIn refuses to remove a passkey without which no owner could sign in. Anyone
+// else can be given a recovery link by an owner.
 func (d *AuthDeps) keepsAWayIn(ctx context.Context, uid, kid int64) error {
-	only, err := d.onlyPasskeyIn(ctx, uid)
-	if err != nil || only != kid {
-		return err
-	}
-	// Anyone else can be given a recovery link by an owner.
-	if p, err := d.Auth.PrincipalFor(ctx, uid); err != nil || !coversEverything(&p) {
-		return err
-	}
-	users, err := d.Auth.ListUsers(ctx)
-	if err != nil {
-		return err
-	}
 	cfg, err := d.Settings.SignIn(ctx)
 	if err != nil {
 		return err
 	}
-	for _, u := range users {
-		if u.ID == uid || u.Disabled {
-			continue
-		}
-		p, err := d.Auth.PrincipalFor(ctx, u.ID)
-		if err != nil {
-			return err
-		}
-		if !coversEverything(&p) {
-			continue
-		}
-		if needs, err := d.needsMethod(ctx, u.ID, cfg); err != nil || !needs {
-			return err
-		}
+	public, err := d.Settings.PublicURL(ctx)
+	if err != nil {
+		return err
 	}
-	return errOnlyWay{passwordFirst(cfg.PasswordCode)}
+	v, at := d.Auth.Look(ctx), signInAt{cfg, public}
+	before, err := ownersWayIn(v, at, uid, 0)
+	if err != nil {
+		return err
+	}
+	after, err := ownersWayIn(v, at, uid, kid)
+	if err != nil {
+		return err
+	}
+	switch lockoutOf(before, after, at, false, "") {
+	case onlyUntried:
+		return errOnlyWay{"this passkey is the only way in that is known to work here: sign in once with another first, or " + passwordFirst(cfg.PasswordCode)}
+	case nobodyLeft:
+		return errOnlyWay{"this passkey is your only way to sign in, and nobody else could let you back in: add another passkey first, or " + passwordFirst(cfg.PasswordCode)}
+	}
+	return nil
 }
 
 // errOnlyWay says how to make another way in before this one goes.
-type errOnlyWay struct{ otherwise string }
+type errOnlyWay struct{ msg string }
 
-func (e errOnlyWay) Error() string {
-	return "this passkey is your only way to sign in, and nobody else could let you back in: add another passkey first, or " + e.otherwise
-}
+func (e errOnlyWay) Error() string { return e.msg }
 
 // stranded reports that the person has no way to sign in again and that this
 // sign-in is too old to add one.

@@ -574,8 +574,8 @@ func recoveryUser(ctx context.Context, q reader) (int64, error) {
 // whether it did. It is for whoever holds the machine Archive runs on.
 func (s *Service) RestoreFullAccess(ctx context.Context) (restored bool, err error) {
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		held, err := someoneHoldsEverything(ctx, tx)
-		if err != nil || held {
+		held, err := owners(ctx, tx)
+		if err != nil || len(held) > 0 {
 			return err
 		}
 		id, err := recoveryUser(ctx, tx)

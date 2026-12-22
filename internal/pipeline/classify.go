@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/auth"
@@ -168,11 +169,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date                     sql.NullString
 			sender, typ, person, col sql.NullInt64
 			bits                     int64
-			unread                   bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person,
-				pages > (SELECT COUNT(*) FROM pages p WHERE p.document_id = documents.id)
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.unread)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -275,8 +274,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
-		if cur.unread {
-			status, step, reason = "needs_look", fixRetry, "Some pages could not be read"
+		unread, err := unreadPages(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		if len(unread) > 0 {
+			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
 			status, step, reason, a.now, d.id); err != nil {
@@ -288,6 +291,46 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// unreadPages lists the document's pages that have no stored text.
+func unreadPages(ctx context.Context, tx *sql.Tx, id int64) ([]int, error) {
+	var pages int
+	if err := tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+		return nil, err
+	}
+	stored, err := storedPages(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	have := map[int]bool{}
+	for _, p := range stored {
+		have[p.Page] = true
+	}
+	var out []int
+	for n := 1; n <= pages; n++ {
+		if !have[n] {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// unreadReason names the pages that could not be read.
+func unreadReason(pages []int) string {
+	const most = 8
+	names := make([]string, 0, most+1)
+	for _, n := range pages[:min(len(pages), most)] {
+		names = append(names, strconv.Itoa(n))
+	}
+	if more := len(pages) - most; more > 0 {
+		names = append(names, strconv.Itoa(more)+" more")
+	}
+	if len(names) == 1 {
+		return "Page " + names[0] + " could not be read"
+	}
+	last := len(names) - 1
+	return "Pages " + strings.Join(names[:last], ", ") + " and " + names[last] + " could not be read"
 }
 
 // collectionExists reports whether a collection chosen from the earlier rule

@@ -40,7 +40,7 @@ func TestADocumentWithAnUnreadPageIsFiledAndMarked(t *testing.T) {
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
 	got := e.str(t, `SELECT title || '|' || step || '|' || reason FROM documents WHERE id = ?`, id)
-	if want := "Electricity bill|retry|Some pages could not be read"; got != want {
+	if want := "Electricity bill|retry|Page 2 could not be read"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

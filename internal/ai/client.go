@@ -58,6 +58,8 @@ type Error struct {
 	Kind       Kind
 	Message    string
 	RetryAfter time.Duration // set for Temporary when the provider said how long
+	// NoModel says the model itself was refused, so no request to it can work.
+	NoModel bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -208,7 +210,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
 	default:
-		return said(Permanent, fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code))
+		e := said(Permanent, fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code))
+		var r providerError
+		_ = json.Unmarshal(body, &r)
+		e.NoModel = code == 404 || r.Error.Code == "model_not_found"
+		return e
 	}
 }
 
@@ -216,6 +222,7 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 type providerError struct {
 	Error struct {
 		Type    string `json:"type"`
+		Code    any    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }

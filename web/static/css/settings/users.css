@@ -10,7 +10,8 @@
 .people-tbl th:first-child { width: 42%; }
 .people-tbl th:nth-child(2) { width: 22%; }
 .people-tbl th:nth-child(3) { width: 20%; }
-@media (width < 700px) { .people-tbl th:first-child { width: 62%; } .people-tbl th:nth-child(2) { width: 38%; } }
+.people-tbl .phone-only { display: none; }
+@media (width < 700px) { .people-tbl th:first-child { width: 62%; } .people-tbl th:nth-child(2) { width: 38%; } .people-tbl .phone-only { display: block; margin-top: var(--space-4); } }
 .people-tbl td { vertical-align: top; }
 .people-tbl .nowrap { white-space: normal; }
 .invite-row .row-flex { margin: var(--space-4) 0; }

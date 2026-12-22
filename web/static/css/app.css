@@ -139,14 +139,14 @@ button.chip.on:hover { background-color: var(--colour-accent-wash-strong); }
 .chip.outline { background: none; box-shadow: var(--edge-outline); color: var(--colour-text-secondary); }
 .chip.outline:hover { color: var(--colour-text-primary); }
 .badge {
-  display: inline-flex; flex: none; align-items: center; gap: var(--space-6); max-width: 100%; height: var(--size-tag); padding: 0 var(--space-10);
+  display: inline-flex; flex: none; align-items: center; gap: var(--space-6); max-width: 100%; height: var(--size-tag); min-height: var(--size-tag); padding: 0 var(--space-10);
   border-radius: var(--radius-pill); background-color: var(--colour-fill); color: var(--colour-text-primary);
   font-size: var(--font-size-footnote); line-height: var(--line-height-none); white-space: nowrap;
 }
 .badge.accent { background-color: var(--colour-accent-wash); color: var(--colour-accent); }
 .badge.bad { background-color: var(--colour-bad-wash); color: var(--colour-bad); }
 .badge.ok { background-color: var(--colour-ok-wash); color: var(--colour-ok); }
-.badge.tiny { height: 20px; padding: 0 var(--space-8); font-size: var(--font-size-micro); font-weight: var(--font-weight-medium); }
+.badge.tiny { height: 20px; min-height: 20px; padding: 0 var(--space-8); font-size: var(--font-size-micro); font-weight: var(--font-weight-medium); }
 .dot { flex: none; width: var(--size-status-dot); height: var(--size-status-dot); border-radius: 50%; background-color: var(--colour-neutral-dot); }
 .dot.ok { background-color: var(--colour-ok); }
 .dot.bad { background-color: var(--colour-bad); }

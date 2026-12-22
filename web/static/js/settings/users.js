@@ -43,13 +43,16 @@ function peopleTable(ctx, all) {
   return h('div', { class: 'card' }, h('table', { class: 'tbl people-tbl' },
     h('thead', null, h('tr', null, h('th', null, 'Person'), h('th', null, 'Groups'), h('th', { class: 'hide-phone' }, 'Signs in with'), h('th', { class: 'hide-phone' }, 'Last seen'))),
     h('tbody', null, all.people.map((p) => {
+      const invited = () => h('span', { class: 'badge tiny accent' }, ctx.me().mode === 'sso' ? 'Not signed in yet' : 'Invited');
       const open = () => userDialog(ctx, p, all);
       return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (e) => { if (e.key === 'Enter') open(); } },
         h('td', null, h('div', { class: 'row-flex nowrap' }, h('span', { class: 'avatar small' }, p.initials),
           h('div', { class: 'grow' }, h('div', null, p.name), h('div', { class: 'fn t3' }, p.email),
+            // Phones hide the column that says so.
+            p.invited && h('div', { class: 'phone-only' }, invited()),
             p.signin === 'needs_setup' && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
         h('td', null, badges(p.groups)),
-        h('td', { class: 'hide-phone t2' }, p.invited ? h('span', { class: 'badge tiny accent' }, ctx.me().mode === 'sso' ? 'Not signed in yet' : 'Invited') : SIGNIN_LABELS[p.signin] || p.signin),
+        h('td', { class: 'hide-phone t2' }, p.invited ? invited() : SIGNIN_LABELS[p.signin] || p.signin),
         h('td', { class: 'hide-phone t2' }, p.last_seen_at ? when(p.last_seen_at) : '—'));
     }))));
 }

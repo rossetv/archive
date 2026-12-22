@@ -51,6 +51,35 @@ test('Show on the filing message lists the new documents first, from a search an
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
+// Pasting as the browser reports it, with a file or with words.
+const paste = (target, kind) => target.evaluate((el, what) => {
+  const data = new DataTransfer();
+  if (what === 'file') data.items.add(new File(['%PDF pasted'], 'pasted.pdf', { type: 'application/pdf' }));
+  else data.setData('text/plain', 'some words');
+  el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}, kind);
+// The names of the files sent, the sending answered here.
+async function posted(page) {
+  const sent = [];
+  await page.route('**/api/documents', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().postDataBuffer().toString().match(/filename="([^"]+)"/)[1]);
+    return route.fulfill({ json: { results: [{ error: 'refused' }] } });
+  });
+  return sent;
+}
+
+test('a file pasted outside a text field is added, and words or a paste into a field are not', async ({ page }) => {
+  const sent = await posted(page);
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await paste(page.locator('body'), 'words');
+  await paste(page.locator('#q'), 'file');
+  await paste(page.locator('body'), 'file');
+  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('pasted.pdf');
+  expect(sent).toEqual(['pasted.pdf']);
+});
+
 test('a file already in the archive is said to be', async ({ page, standin }) => {
   const file = newPDF(standin);
   await page.goto('/#/library');

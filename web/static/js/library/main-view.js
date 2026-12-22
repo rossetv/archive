@@ -25,7 +25,7 @@ export function emptyArchive() {
     upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
     icon('upload', 'l'), h('strong', { class: 'dz-title' }, touch ? 'Add your first document' : 'Drop PDFs or photos here'),
-    h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files'), input),
+    h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files, or paste one'), input),
     h('div', { class: 'welcome' },
       upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
       h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), M.ctx.can('manage_settings')

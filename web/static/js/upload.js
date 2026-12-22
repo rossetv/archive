@@ -348,6 +348,8 @@ export async function dropFiles(transfer) {
 
 const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
+const TEXT_FIELD = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="button"])';
+
 // The sign that a drop will be taken, up while files are held over the window.
 function dropSign() {
   let depth = 0;
@@ -381,5 +383,11 @@ export function listenForUploads() {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dropFiles(e.dataTransfer);
+  });
+  addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!files.length || e.target.closest?.(TEXT_FIELD)) return;
+    e.preventDefault();
+    uploadFiles(files);
   });
 }

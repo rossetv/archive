@@ -1,5 +1,6 @@
 // Coming back to the Library: the list it showed is there at once, and is then checked with the server.
 const { test, expect } = require('./support/fixtures');
+const { answerFirstPages, endsSession } = require('./support/session');
 
 const rows = (page) => page.locator('#results .entry');
 const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
@@ -40,17 +41,18 @@ test('going back shows the list at once, then takes out what has gone without mo
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
   await expect(page.locator('.wait')).toHaveCount(0);
 
-  // Ticked and focused while the answer is still on its way.
+  // Focused while the answer is still on its way, and not to be ticked before it.
   const kept = row(page, shown[4]);
   await kept.focus();
   await page.keyboard.press('x');
-  await expect(kept).toHaveClass(/picked/);
+  await expect(kept).not.toHaveClass(/picked/);
   const top = await kept.evaluate((el) => el.getBoundingClientRect().top);
   server.answer(without(shown[shown.length - 1]));
   await expect(row(page, shown[shown.length - 1])).toHaveCount(0);
-  await expect(kept).toHaveClass(/picked/);
   await expect(kept).toBeFocused();
   await expect.poll(async () => Math.abs(await kept.evaluate((el) => el.getBoundingClientRect().top) - top)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('x');
+  await expect(kept).toHaveClass(/picked/);
 });
 
 test('a kept list is not shown for another search', async ({ page }) => {
@@ -109,4 +111,73 @@ test('"Show more" before the kept list is checked brings the whole list afresh',
   await expect(row(page, gone)).toHaveCount(1);
   await page.getByRole('button', { name: /^Show \d+ more$/ }).click();
   await expect(row(page, gone)).toHaveCount(0);
+});
+
+const preview = (page) => page.getByRole('complementary', { name: 'Preview' });
+
+test('a session ended elsewhere takes the kept list away before asking to sign in', async ({ page, expectError }) => {
+  await answerFirstPages(page);
+  await endsSession(page);
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  await leave(page);
+  // As signing out in another tab does.
+  await page.context().clearCookies();
+  for (let i = 0; i < 2; i++) for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(401, path);
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Sign in again' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(preview(page).getByRole('heading')).toHaveCount(0);
+});
+
+test('a kept list that cannot be checked is taken away, with a way to try again', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  await leave(page);
+  const server = await holdList(page);
+  await page.goBack();
+  await expect(rows(page).first()).toBeVisible();
+  expectError(500, '/api/documents');
+  server.answer((route) => route.fulfill({ status: 500, json: { error: 'Something went wrong' } }));
+  await expect(page.getByRole('heading', { name: 'The library didn’t load' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(preview(page).getByRole('heading')).toHaveCount(0);
+  await page.unroute(LIST);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(rows(page).first()).toBeVisible();
+});
+
+test('a list refused as signed out is not kept for later', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  // Behind a gateway there is no signing in again here, and the page stays.
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { mode: 'sso' } }));
+  await page.route(LIST, (route) => route.fulfill({ status: 401, json: { error: 'signed out' } }));
+  expectError(401, '/api/documents');
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:filed', { detail: [] })));
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await leave(page);
+  await page.unroute(LIST);
+  await holdList(page);
+  await page.goBack();
+  await expect(page.getByRole('search')).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test('a recovery session is shown no kept list', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  await leave(page);
+  await holdList(page);
+  await page.evaluate(async () => {
+    const shell = await window.appModule('shell.js');
+    shell.setMe({ ...shell.me(), recovery: true });
+    window.drawn = 0;
+    new MutationObserver(() => { window.drawn += document.querySelectorAll('#results .entry').length; })
+      .observe(document.getElementById('page'), { childList: true, subtree: true });
+    location.hash = '#/library';
+  });
+  await expect(page).toHaveURL(/#\/settings\/account/);
+  expect(await page.evaluate(() => window.drawn)).toBe(0);
 });

@@ -1,11 +1,13 @@
 // Fetching the documents, keeping them up to date, and the address and place that bring this view back.
 import { parse, replace } from '../router.js';
+import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
+import { drawBarCount } from './search.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
@@ -117,6 +119,14 @@ export function restore() {
   return true;
 }
 
+// A kept list that could not be confirmed is not left up, nor kept for later.
+function dropKept() {
+  setAnswer('', null);
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null });
+  for (const el of [T.rail, T.main, T.preview]) clear(el);
+  drawBarCount();
+}
+
 /* ---------- fetching ---------- */
 
 // A page can start on a document the one before ended with, when the list changed between them.
@@ -127,12 +137,12 @@ function joined(have, more) {
 
 // marks: [rows before it, cursor] pairs kept from an earlier load of this list, which let its pages be asked for
 // side by side. The answer carries its own.
-async function fetchDocs(params, count, marks = []) {
+async function fetchDocs(get, params, count, marks = []) {
   const ask = (cursor, limit) => {
     const q = new URLSearchParams(params);
     q.set('limit', String(Math.min(limit, MOST)));
     if (cursor) q.set('cursor', cursor);
-    return M.ctx.api.get('/api/documents?' + q);
+    return get('/api/documents?' + q);
   };
   const starts = [[0, '']];
   for (let at = 0; count - at > MOST;) {
@@ -208,11 +218,12 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       T.next = dr.next_cursor;
       if (T.next) T.marks.push([T.docs.length, T.next]);
     } else {
-      const get = (path) => M.ctx.api.get(path);
+      // While a kept list is up, a refusal has to take it away before anyone is asked to sign in.
+      const get = (path) => M.ctx.api.get(path, T.unchecked ? { ask: false } : undefined);
       const isPlain = plain();
       const [dr, fr, ar, base] = await Promise.all([
         // Rows that are ticked stay loaded.
-        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
+        fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && (T.base == null || T.unchecked) ? get('/api/facets') : null,
@@ -242,10 +253,15 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
-    // Refused: what was kept is no longer this person's to see.
-    const refused = e.status === 401 || e.status === 403;
-    if (refused) setAnswer('', null);
+    if (T.unchecked) {
+      dropKept();
+      // Asked again, now over an empty list, the server's refusal brings the question of signing in.
+      if (e.status === 401) return load({ count, marks });
+      quiet = false;
+    }
     if (quiet && e.status !== 403) {
+      // What is on screen is not to be kept by someone signed out.
+      if (e.status === 401) T.loaded = false;
       schedule();
       return false;
     }
@@ -258,12 +274,12 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
   }
   dim(false);
+  T.loaded = true;
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
     schedule();
     return true;
   }
-  T.loaded = true;
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
   return !T.error;
@@ -293,6 +309,8 @@ function outdated(a) {
 
 async function refresh() {
   if (T.busy) return;
+  // The arrivals alone cannot confirm a kept list.
+  if (T.unchecked) return load({ quiet: true });
   const mine = M.seq;
   let a;
   try {
@@ -300,10 +318,12 @@ async function refresh() {
   } catch (e) {
     // The list's own request says what is refused, and takes it off the screen.
     if (e.status === 403) return load({ quiet: true });
+    if (e.status === 401) T.loaded = false;
     return schedule();
   }
   if (mine !== M.seq || !T.lib) return;
-  if (outdated(a) || T.unchecked) return load({ quiet: true });
+  T.loaded = true;
+  if (outdated(a)) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
   if (T.arrivals) T.arrivals = a;

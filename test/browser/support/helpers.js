@@ -12,4 +12,11 @@ async function settled(page) {
     .every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity));
 }
 
-module.exports = { noSidewaysScroll, settled };
+// A phone's bar has no room for the switch from the pages to their text: its menu holds it.
+async function showText(page) {
+  if (page.viewportSize().width >= 700) return page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  return page.getByRole('menuitem', { name: 'Show text' }).click();
+}
+
+module.exports = { noSidewaysScroll, settled, showText };

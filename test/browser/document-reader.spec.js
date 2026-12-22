@@ -35,7 +35,8 @@ test('the next page replaces the one shown only once it has arrived, and starts 
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${id}/pages/2?*`, async (route) => { await held; await route.continue(); });
-  await page.goto(`/#/doc/${id}`);
+  // Not `load`, which a held picture can keep from coming.
+  await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   await expect(pageImage(page, 1)).toBeVisible();
   await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
   await page.getByRole('group', { name: 'Pages' }).getByRole('button', { name: 'Page 2' }).click();

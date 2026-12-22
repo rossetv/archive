@@ -27,7 +27,7 @@ test('the keyboard stays with the tags through adding and removing them, and sav
   await expect(page.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
 });
 
-test('Enter keeps the keyboard in the title, and a note left by Tab keeps it where it went', async ({ page, standin }) => {
+test('Enter keeps the keyboard in the title, and a note left by Tab keeps it where it went', async ({ page, standin, browserName }) => {
   const { id } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
   const title = page.getByRole('textbox', { name: 'Title' });
@@ -49,7 +49,7 @@ test('Enter keeps the keyboard in the title, and a note left by Tab keeps it whe
   });
   const note = page.getByRole('textbox', { name: 'Note' });
   await note.fill('In the blue folder');
-  await note.press('Tab');
+  await note.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   const place = () => page.evaluate(() => [document.activeElement.nodeName, document.activeElement.closest('[data-key]')?.dataset.key]);
   const went = await place();
   expect(went[0]).toBe('BUTTON');

@@ -19,6 +19,10 @@ func (d *Docs) trash(r *Registry) {
 
 func (d *Docs) trashList(w http.ResponseWriter, r *http.Request) {
 	p := docsPrincipal(r)
+	if !p.Has(authz.View) {
+		Error(w, http.StatusForbidden, "your groups do not let you view files, so the Trash cannot be shown")
+		return
+	}
 	seen, err := d.Store.TrashMark(r.Context(), p)
 	if err != nil {
 		docsFail(w, err)

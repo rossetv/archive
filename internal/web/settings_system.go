@@ -484,6 +484,10 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 		trash, trashArgs := authz.Visible(me, "d", authz.InTrash)
 		vis, args = "("+vis+" OR h.field = 'trash' AND "+trash+")", append(args, trashArgs...)
 	}
+	// Each line names a document.
+	if !id.Principal.Has(authz.View) {
+		vis, args = "0", nil
+	}
 	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, '') FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
 	rows, err := s.DB.R.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -1136,12 +1140,9 @@ func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
 			me, _ := PrincipalFrom(r.Context())
 			for _, st := range res.Steps {
 				detail := st.Detail
-				// The count of unknown files is of the whole archive, as on the overview.
+				// The counts are of the whole archive, so only for someone who holds all of it.
 				if !coversEverything(&me) {
-					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "left ") }), ", ")
-				}
-				if !seesEverything(me) {
-					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "held mail ") }), ", ")
+					detail = ""
 				}
 				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: detail, Error: st.Error})
 			}

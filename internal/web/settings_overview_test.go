@@ -283,7 +283,7 @@ func TestTheCountOfUnknownFilesIsOnlyForFullAccessAndAFailedCleanUpIsSaid(t *tes
 		{Name: "orphans", Detail: "moved 0 files to orphans, left 12 that no document knows", Error: "permission denied"},
 	}}}
 	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
-	if page := e.ok(t, 200, "GET", "/api/settings/maintenance", ""); strings.Contains(page, "no document knows") || !strings.Contains(page, "moved 0 files") {
+	if page := e.ok(t, 200, "GET", "/api/settings/maintenance", ""); strings.Contains(page, "no document knows") || !strings.Contains(page, "permission denied") {
 		t.Errorf("without full access: %s", page)
 	}
 	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 1`, everyPerm); err != nil {

@@ -54,7 +54,7 @@ export function arrivalsCard() {
   return box(
     h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : 'warn'] }),
       h('span', null, arrivalsWords(a.processing_total, n)),
-      !arriving && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
+      !rows.length && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': arriving ? 'Show arriving documents' : 'Show documents that need a look', onclick: showPending }, 'Show'),
       review > 0
         ? h('button', { type: 'button', class: 'btn primary small', 'data-key': 'arrivals-review', onclick: () => openReview(navigate) }, `Review ${review}`)
         : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),

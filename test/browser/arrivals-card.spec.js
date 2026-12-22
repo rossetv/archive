@@ -160,6 +160,9 @@ test('coming back to what needs a look since shows the card, as one line', async
   await expect(card).toContainText('1 arriving · 3 need a look');
   await expect(card.getByRole('button', { name: 'Review 3' })).toBeVisible();
   await expect(card.locator('.entry')).toHaveCount(0);
+  const filtered = page.waitForRequest((r) => r.url().includes('/api/documents?') && new URL(r.url()).searchParams.getAll('status').includes('processing'));
+  await card.getByRole('button', { name: 'Show arriving documents' }).click();
+  await filtered;
 });
 
 test('one\u2019s own upload brings the card as one line, without moving the rows being read', async ({ page }) => {

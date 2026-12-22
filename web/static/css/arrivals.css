@@ -9,3 +9,8 @@
 .arrivals.settled { display: grid; place-content: center; }
 .arrivals.settled .arrivals-head { color: var(--colour-text-secondary); }
 .arrivals.settled .i { color: var(--colour-ok); }
+/* The narrowest phones have no room for the words beside both buttons. */
+@media (width < 360px) {
+  .arrivals-head:has(.btn.ghost):has(.btn.primary) { flex-wrap: wrap; row-gap: var(--space-16); }
+  .arrivals-head:has(.btn.ghost):has(.btn.primary) > .dot + span { flex: 1 0 calc(100% - var(--space-24)); }
+}

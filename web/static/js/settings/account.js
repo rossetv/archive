@@ -209,8 +209,17 @@ export async function account(c, ctx) {
   const u = me.user;
   const names = me.all_collections ? ['Everything'] : me.collections.map((x) => x.name);
   const perms = me.perms.map((p) => PERM_LABELS[p] || p);
-  c.append(head('Your account'),
-    sgroup('Profile', '', [
+  c.append(head('Your account'));
+  // A recovery session opens settings and nothing else, which the page would not otherwise say.
+  const leave = h('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.currentTarget, () => signOut()) }, icon('sign-out', 's'), 'Sign out');
+  if (me.recovery) {
+    c.append(h('div', { class: 'card rule recovering' },
+      h('div', { class: 'body' }, me.mode === 'sso'
+        ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
+        : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.'),
+      h('div', { class: 'acts' }, leave)));
+  }
+  c.append(sgroup('Profile', '', [
       srow('Name', h('span', null, u.name)),
       srow('Email', h('span', { class: 't2' }, u.email), 'Ask an admin to change either.'),
       srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
@@ -292,12 +301,7 @@ export async function account(c, ctx) {
   addEventListener('archive-theme', paint);
   addCleanup(() => removeEventListener('archive-theme', paint));
   c.append(sgroup('Appearance', '', srow('Theme', themes)));
-  if (own) {
-    c.append(h('div', { class: 'after' }, h('button', {
-      type: 'button', class: 'btn',
-      onclick: (e) => busy(e.currentTarget, () => signOut()),
-    }, icon('sign-out', 's'), 'Sign out')));
-  }
+  if (own && !me.recovery) c.append(h('div', { class: 'after' }, leave));
   // A recovery session is refused the connections.
   const drawClaude = async () => claudeSection(ctx, claude, await read('/api/me/claude'));
   await Promise.all([drawKeys(), !me.link_session && drawSessions(), !me.recovery && drawClaude()]);

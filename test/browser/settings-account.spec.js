@@ -125,3 +125,20 @@ test('behind a gateway someone who can delete for ever adds a passkey, and addin
     await standin.stop();
   }
 });
+
+test.describe('after a recovery link', () => {
+  test.use({ user: null, ownStandin: true });
+
+  test('the account page says the link opens only settings, and signs out from there', async ({ page, standin, expectError }) => {
+    // Once opening the link signed out, and once after signing out again.
+    expectError(401, '/api/me');
+    expectError(401, '/api/me');
+    await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
+    await expect(page).toHaveURL(/#\/settings\/signin$/);
+    await page.goto('/#/settings/account');
+    const notice = page.locator('.recovering');
+    await expect(notice).toContainText('only opens your own settings');
+    await notice.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  });
+});

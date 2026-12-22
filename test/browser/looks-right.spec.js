@@ -116,3 +116,22 @@ test.describe('a value corrected by someone else', () => {
     expect((await (await page.request.get(`/api/documents/${id}`)).json()).status).toBe('needs');
   });
 });
+
+test.describe('a document settled by someone else', () => {
+  test.use({ ownStandin: true });
+
+  test('says so to "Looks right", with no Undo of their answer', async ({ page, standin, expectError }) => {
+    const { id } = await doubted(page);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() === 'PATCH') await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+      await route.fallback();
+    });
+    expectError(409, `/api/documents/${id}`);
+    await page.goto(`/#/doc/${id}`);
+    const { callout, button } = parts(page);
+    await button.click();
+    await expect(page.locator('.toast')).toContainText('was already sorted out');
+    await expect(callout).toBeHidden();
+    expect(await page.locator('.toast').getByRole('button', { name: 'Undo' }).count()).toBe(0);
+  });
+});

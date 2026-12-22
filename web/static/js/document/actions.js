@@ -107,7 +107,10 @@ export async function looksRight() {
   redraw();
   if (!ok) return;
   refreshMe();
-  if (changed) toast(`“${mine.doc.title || mine.doc.file}” was changed meanwhile, so nothing was saved`);
+  if (changed) {
+    const settled = mine.doc.status !== 'needs';
+    toast(`“${mine.doc.title || mine.doc.file}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
+  }
   // Also left as it is when something else is now asked first, which the callout says.
   if (changed || mine.doc.status === 'needs') return;
   const entry = mine.doc.history.find((e) => !before.has(e.id) && e.can_undo);

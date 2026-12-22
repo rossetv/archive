@@ -633,7 +633,7 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
 		if r.Seen != nil {
-			if err := e.unchanged(id, *r.Seen); err != nil {
+			if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
 				return err
 			}
 		}
@@ -663,11 +663,15 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	return s.Get(ctx, p, id)
 }
 
-// unchanged answers ErrChanged when a value in seen is no longer the document's.
-func (e *editor) unchanged(id int64, seen api.Seen) error {
+// unchanged answers ErrChanged when a value in seen is no longer the document's,
+// or when an answer is to a document that no longer needs a look.
+func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 	d, err := e.load(id, authz.Live)
 	if err != nil {
 		return err
+	}
+	if answer && d.status != "needs_look" {
+		return ErrChanged
 	}
 	now := map[*string]string{seen.Title: d.title, seen.Date: d.date.String}
 	for field, was := range map[string]*string{"sender": seen.Sender, "type": seen.Type, "person": seen.Person} {

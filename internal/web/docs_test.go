@@ -817,3 +817,16 @@ func TestDocsNoDateAnswerSettlesADocumentWaitingForOne(t *testing.T) {
 		t.Errorf("no date: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestDocsAnAnswerToADocumentSettledMeanwhileIsRefused(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'ready', title = 'Theirs' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"title":"Mine","confirm":true,"seen":{"title":"Theirs"}}`))
+	if rec.Code != 409 {
+		t.Fatalf("answered a settled document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Theirs" || len(doc.History) != 0 {
+		t.Errorf("changed all the same: %+v", doc)
+	}
+}

@@ -66,8 +66,9 @@ type PatchRequest struct {
 	// Confirm also settles a document that needs a look, when the change leaves
 	// nothing else to ask; all of it is saved or none.
 	Confirm bool `json:"confirm,omitempty"`
-	// Seen is what the person was looking at: a value that differs by now
-	// refuses the whole request with 409 {error, document}.
+	// Seen is what the person was looking at: a value that differs by now, or
+	// with Confirm a document that no longer needs a look, refuses the whole
+	// request with 409 {error, document}.
 	Seen *Seen `json:"seen,omitempty"`
 }
 

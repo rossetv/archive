@@ -128,6 +128,9 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
   const before = same && snapshot();
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.matched, T.error]);
+  const was = quiet && answer();
+  if (!quiet) T.seen = '';
   if (!quiet) dim(true);
   if (!quiet && !more) setStale(!same && T.docs.length > 0);
   try {
@@ -181,6 +184,11 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
   }
   dim(false);
+  // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
+  if (quiet && answer() === was) {
+    schedule();
+    return true;
+  }
   T.loaded = true;
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
@@ -200,9 +208,17 @@ function schedule() {
   M.timers.poll = setTimeout(refresh, Date.now() - T.since < 60_000 ? 5000 : 30_000);
 }
 
+// Whether the list has to be fetched again. A search or filter has no arrivals of its own to compare with: it looks
+// at what was there last time, and for a row of its own that is no longer being read.
+function outdated(a) {
+  if (T.arrivals) return arriving(a) !== arriving(T.arrivals);
+  const moved = T.seen && arriving(a) !== T.seen;
+  T.seen = arriving(a);
+  return moved || T.docs.some((d) => d.status === 'processing' && !a.processing.some((p) => p.id === d.id));
+}
+
 async function refresh() {
   if (T.busy) return;
-  if (!T.arrivals) return load({ quiet: true });
   const mine = M.seq;
   let a;
   try {
@@ -211,14 +227,15 @@ async function refresh() {
     return schedule();
   }
   if (mine !== M.seq || !T.lib) return;
-  if (arriving(a) !== arriving(T.arrivals)) return load({ quiet: true });
+  if (outdated(a)) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
-  T.arrivals = a;
+  if (T.arrivals) T.arrivals = a;
   M.ctx.setActivityCount(a.activity_count);
-  T.docs = T.docs.map((d) => fresh.get(d.id) || d);
+  // Only a search's own rows say where its words were found.
+  T.docs = T.docs.map((d) => (fresh.has(d.id) ? { ...fresh.get(d.id), match: d.match } : d));
   const same = unchanged(before);
-  for (const d of fresh.values()) if (!same.has(d.id)) patchRow(d);
+  for (const d of rows()) if (!same.has(d.id)) patchRow(d);
   schedule();
 }
 

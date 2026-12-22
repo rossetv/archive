@@ -41,7 +41,9 @@ export function drawMain() {
   const main = T.main;
   if (!main || !T.loaded) return;
   const refocus = holdFocus(main);
+  const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
+  if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
   refocus();
 }
 

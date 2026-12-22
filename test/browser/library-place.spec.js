@@ -244,7 +244,7 @@ test('a document that moves down the list does not take the page with it', async
   const y = await page.evaluate(() => scrollY);
   // Refiled to the far end, seen with the next change of what is arriving.
   all.splice(30, 1);
-  all.splice(110, 0, moving);
+  all.splice(110, 0, { ...moving, date: '2001-01-01' });
   now.processing = [...now.processing, { ...now.processing[0], id: 5001, title: 'Also on its way' }];
   await hidden(page, false);
   await expect(row(page, 'Also on its way')).toHaveCount(1);
@@ -312,4 +312,38 @@ test('a refresh behind the open sort menu leaves the focus its way back', async 
   await expect(row(page, 'Also on its way')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(sort).toBeFocused();
+});
+
+test('a filtered list asks for itself again only when something finished, and redraws only what changed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const all = await longList(page);
+  all[0] = { ...all[0], status: 'processing', step: 1 };
+  const now = { processing: [all[0]] };
+  await arrivals(page, now);
+  let asked = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/documents?')) asked++; });
+  await page.clock.install();
+  await page.goto('/#/library?from=2000-01-01');
+  await expect(rows(page)).toHaveCount(60);
+  const chips = page.locator('#results .kinds');
+  await chips.evaluate((el) => { el.scrollLeft = 100; });
+  // Stands for a selection, or anything else that a redraw would drop.
+  const kept = () => page.evaluate(() => Boolean(document.querySelector('#results .entry:nth-of-type(2)').mark));
+  await page.evaluate(() => { document.querySelector('#results .entry:nth-of-type(2)').mark = true; });
+  const before = asked;
+  await page.clock.runFor(16_000);
+  expect(asked).toBe(before);
+  expect(await kept()).toBe(true);
+
+  // Not among the arrivals any more, yet the list answers the same: nothing is redrawn.
+  now.processing = [];
+  await page.clock.runFor(6_000);
+  await expect.poll(() => asked).toBeGreaterThan(before);
+  await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+  expect(await kept()).toBe(true);
+
+  all[0] = { ...all[0], status: 'ready' };
+  await page.clock.runFor(31_000);
+  await expect(page.locator('#results .entry .state .dot.busy')).toHaveCount(0);
+  expect(await chips.evaluate((el) => el.scrollLeft)).toBe(100);
 });

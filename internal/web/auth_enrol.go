@@ -186,11 +186,18 @@ func (d *AuthDeps) inviteInfo(w http.ResponseWriter, r *http.Request) {
 
 func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	var req api.InviteAcceptRequest
-	if !authDecode(w, r, &req) || !validEnrol(w, req.Method, req.Password) {
+	if !authDecode(w, r, &req) {
 		return
 	}
+	cfg, err := d.Settings.SignIn(r.Context())
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	// Behind a gateway the person is known by their verified address: there is no way to sign in to choose.
+	gateway := cfg.Mode == settings.ModeCloudflare
 	// Checked before the link is spent, so a refusal costs the person nothing.
-	if !d.methodOn(w, r, req.Method == "passkey") {
+	if !gateway && (!validEnrol(w, req.Method, req.Password) || !d.methodOn(w, r, req.Method == "passkey")) {
 		return
 	}
 	token := r.PathValue("token")
@@ -210,6 +217,10 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		Fail(w, err)
+		return
+	}
+	if gateway {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	d.enrol(w, r, uid, req.Method, req.Password)

@@ -496,8 +496,24 @@ async function invite(root, token, ctx) {
     return signOutFirst(root, `This invite is for ${info.email}`, `You’re signed in as ${me.user.email}. Sign out first, then open the link again to set up ${info.email}’s sign-in.`);
   }
   const on = await methods();
-  if (on.mode === 'sso') return notice(root, 'Sign in through your gateway', 'This Archive is reached through a sign-in gateway, so there is nothing to set up here.');
   const first = (info.name || '').split(/\s+/)[0];
+  const greet = (lede, content) => root.append(h('p', { class: 'eyebrow' }, 'You’re invited'), h('h1', { class: 'entry-title' }, first ? `Welcome, ${first}` : 'Welcome'),
+    h('p', { class: 'lede' }, lede), content);
+  if (on.mode === 'sso') {
+    const note = h('div', { class: 'form-note' });
+    const join = h('button', { type: 'button', class: 'btn primary large wide' }, 'Join');
+    join.addEventListener('click', () => busy(join, async () => {
+      note.replaceChildren();
+      try {
+        await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, {});
+        // Loading anew goes through the gateway, which says who this is.
+        location.assign('/');
+      } catch (e) {
+        note.append(alertBox(e.message));
+      }
+    }));
+    return greet(`You’ll sign in through your gateway as ${info.email}, so there is no password or passkey to set up here.`, h('div', { class: 'entry-form' }, note, join));
+  }
   const done = () => goOn(ctx);
   const form = methodForm({
     on,
@@ -512,8 +528,7 @@ async function invite(root, token, ctx) {
       enrol(root, reply, { done, email: info.email, other: () => secureIt(root, ctx, { done }) });
     },
   });
-  root.append(h('p', { class: 'eyebrow' }, 'You’re invited'), h('h1', { class: 'entry-title' }, first ? `Welcome, ${first}` : 'Welcome'),
-    h('p', { class: 'lede' }, info.email ? `Choose how you’ll sign in as ${info.email}.` : 'Choose how you’ll sign in.'), form);
+  greet(info.email ? `Choose how you’ll sign in as ${info.email}.` : 'Choose how you’ll sign in.', form);
 }
 
 /* ---------- passkey link ---------- */

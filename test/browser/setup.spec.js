@@ -169,6 +169,26 @@ seeded.describe('links for someone who has an account already', () => {
   });
 });
 
+const gateway = test.extend({
+  standin: async ({}, use) => {
+    const standin = await startStandin(['-mode', 'access', '-docs', '0']);
+    await use(standin);
+    await standin.stop();
+  },
+});
+
+gateway('an invite behind a gateway is joined, and the gateway does the signing in', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  const { url } = await standin.control('/link', { kind: 'invite', email: 'casey@example.com' });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Join' }).click();
+  // This browser has passed no gateway, so the page loaded after joining says to go through it.
+  await expect(page.getByRole('heading', { name: 'Couldn’t check your sign-in' })).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'This invite has expired or was already used' })).toBeVisible();
+});
+
 test('sign-in leads someone with no way to sign in again back to the unfinished step', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   await createAdmin(page, standin);

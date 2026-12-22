@@ -273,3 +273,36 @@ func TestAnInviteCannotBeAcceptedWithAMethodThatIsOff(t *testing.T) {
 		}
 	}
 }
+
+func TestAnInviteAcceptedBehindAGatewayMakesThePersonAndNoSession(t *testing.T) {
+	e := newAuthEnv(t)
+	ctx := context.Background()
+	group, err := e.auth.CreateGroup(ctx, auth.Group{Name: "Family", AllCollections: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := e.auth.IssueNamedInvite(ctx, "Robin", "robin@example.com", []int64{group}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := e.do("POST", "/api/invites/"+token+"/accept", `{}`)
+	authWantStatus(t, rec, http.StatusNoContent)
+	if c := rec.Result().Cookies(); len(c) != 0 {
+		t.Errorf("accepting set cookies: %v", c)
+	}
+	u, err := e.auth.GetUserByEmail(ctx, "robin@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Name != "Robin" || len(u.GroupIDs) != 1 || u.GroupIDs[0] != group || u.HasPassword || u.HasTOTP {
+		t.Errorf("user = %+v, want the invite's name and group and no way to sign in", u)
+	}
+	if s, err := e.auth.ListSessions(ctx, u.ID); err != nil || len(s) != 0 {
+		t.Errorf("sessions = %v, %v, want none", s, err)
+	}
+	authWantStatus(t, e.do("POST", "/api/invites/"+token+"/accept", `{}`), http.StatusNotFound)
+}

@@ -16,6 +16,11 @@ const pick = (page, names) => page.evaluate(async (list) => {
   uploadFiles(list.map((n) => new File(['%PDF ' + n], n, { type: 'application/pdf' })));
 }, names);
 const results = (...list) => ({ json: { results: list } });
+// Steps the clock in less than a message's lifetime until one reads as given.
+const comesTo = (page, text) => expect.poll(async () => {
+  await page.clock.runFor(5000);
+  return message(page).allTextContents();
+}, { intervals: [20], timeout: 15_000 }).toContain(text);
 
 test('Undo survives other messages, and waits under the pointer and the focus', async ({ page }) => {
   await page.clock.install();
@@ -245,9 +250,27 @@ test('the app stops asking about files that are never filed', async ({ page }) =
   });
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect(message(page)).toHaveText('2 files added');
-  await expect.poll(async () => { await page.clock.runFor(61_000); return asked; }).toBe(6);
+  await comesTo(page, '2 still being read');
+  expect(asked).toBe(6);
   await page.clock.runFor(300_000);
   expect(asked).toBe(6);
+});
+
+test('documents that are filed are reported while others are still being read', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let id = 200;
+  await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
+  await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
+    json: { documents: [{ id: 201, status: 'ready' }, { id: 202, status: 'processing' }] },
+  }));
+  // With one left it is asked for by itself.
+  await page.route('**/api/documents/202', (route) => route.fulfill({ json: { id: 202, status: 'processing' } }));
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(message(page)).toHaveText('2 files added');
+  await comesTo(page, '1 filed, 1 still being read');
+  await page.getByRole('button', { name: 'Activity' }).last().click();
+  await expect(page).toHaveURL(/#\/activity/);
 });
 
 test('signing out asks first about files still uploading or not sent', async ({ page, expectError, isMobile }) => {

@@ -129,9 +129,10 @@ function report(rows, user) {
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
 
 // Says what the new documents were filed as. A few requests with growing gaps, none while the tab is hidden;
-// whatever is still being read after that is left for the library to show.
+// those not seen filed by then are counted, and left for Activity to show.
 async function watch(ids, user, said) {
   const waiting = new Set(ids);
+  const reading = new Set();
   const done = [];
   for (const gap of GAPS) {
     await new Promise((resolve) => setTimeout(resolve, gap));
@@ -143,12 +144,24 @@ async function watch(ids, user, said) {
         ? [await api.get(`/api/documents/${[...waiting][0]}`)]
         : (await api.get('/api/documents?sort=added&limit=100')).documents;
     } catch { continue; }
-    for (const d of docs) if (d.status !== 'processing' && waiting.delete(d.id)) done.push(d);
+    for (const d of docs) {
+      if (d.status === 'processing') reading.add(d.id);
+      else if (waiting.delete(d.id)) done.push(d);
+    }
     if (!waiting.size) break;
   }
-  if (waiting.size || !done.length || who() !== user) return;
+  if (who() !== user) return;
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
+  const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;
+  if (waiting.size) {
+    // One beyond the newest listed, or out of this person's sight, may well have been filed.
+    const left = [...waiting].every((id) => reading.has(id)) ? 'still being read' : 'not confirmed yet';
+    const filed = done.length - needs.length;
+    const parts = [filed && `${filed} filed`, looks, `${waiting.size} ${done.length ? '' : waiting.size === 1 ? 'document ' : ''}${left}`];
+    toast(parts.filter(Boolean).join(', '), { action: { label: 'Activity', fn: () => navigate('#/activity') } });
+    return;
+  }
   if (done.length === 1) {
     const [d] = done;
     const title = d.title || d.file;
@@ -156,7 +169,7 @@ async function watch(ids, user, said) {
     return;
   }
   const text = needs.length
-    ? `${done.length - needs.length} filed, ${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`
+    ? `${done.length - needs.length} filed, ${looks}`
     : `${done.length} documents filed`;
   toast(text, {
     kind: needs.length ? '' : 'ok',

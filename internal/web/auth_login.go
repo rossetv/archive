@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/limits"
 )
 
 // AuthArea registers sign-in, one-time links, enrolment, passkeys, step-up and
@@ -60,6 +62,11 @@ type loginTicket struct {
 
 const ticketPurpose = "login-ticket"
 
+// wrongSignIn answers every refused code alike, so the lock rule it states
+// tells nobody whether the account exists or is locked.
+var wrongSignIn = fmt.Sprintf("email, password or code is wrong. After %d wrong tries, wait %d minutes.",
+	limits.LoginFailuresBeforeLock, int(limits.LockDuration.Minutes()))
+
 func (d *AuthDeps) loginPassword(w http.ResponseWriter, r *http.Request) {
 	if !d.methodOn(w, r, false) {
 		return
@@ -98,7 +105,7 @@ func (d *AuthDeps) loginCode(w http.ResponseWriter, r *http.Request) {
 	// A lost authenticator secret answers like any wrong guess, so it tells a stranger nothing.
 	if isInvalidCreds(err) || errors.Is(err, auth.ErrTOTPLost) {
 		d.logFailed(ctx, "password")
-		Error(w, http.StatusUnauthorized, "email, password or code is wrong")
+		Error(w, http.StatusUnauthorized, wrongSignIn)
 		return
 	}
 	if err != nil {
@@ -197,8 +204,14 @@ func (d *AuthDeps) passkeyLinkInfo(w http.ResponseWriter, r *http.Request) {
 		d.linkFail(w, err)
 		return
 	}
+	cfg, err := d.Settings.SignIn(r.Context())
+	if err != nil {
+		Fail(w, err)
+		return
+	}
 	id, signedIn := IdentityFrom(r.Context())
-	JSON(w, http.StatusOK, api.PasskeyLinkInfoResponse{Name: u.Name, SignedInAsOther: signedIn && id.Principal.UserID != l.UserID})
+	JSON(w, http.StatusOK, api.PasskeyLinkInfoResponse{Name: u.Name, SignedInAsOther: signedIn && id.Principal.UserID != l.UserID,
+		Passkeys: cfg.Passkeys, PasswordCode: cfg.PasswordCode})
 }
 
 // livePasskeyLink reads a passkey link that is unused and whose person is not removed.

@@ -320,28 +320,43 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// passwordChange needs a recent sign-in, so a stolen session cannot set a
-// password of its own.
+// passwordChange needs the same proof as a code reset, so a stolen session
+// cannot set a password of its own. It ends the person's other sessions.
 func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	var req api.PasswordChangeRequest
 	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
 		return
 	}
-	id, _ := IdentityFrom(r.Context())
-	if !id.Fresh && !id.Recovery {
-		Error(w, http.StatusForbidden, "sign in again to change your password")
+	ctx := r.Context()
+	id, _ := IdentityFrom(ctx)
+	// Before the proof, so a refusal costs no step-up grant.
+	if !id.Recovery && !d.methodOn(w, r, false) {
 		return
 	}
-	if err := d.Auth.SetPassword(r.Context(), id.Principal.UserID, req.Password); err != nil {
+	link, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword)
+	if !ok {
+		return
+	}
+	uid := id.Principal.UserID
+	if err := d.Auth.SetPassword(ctx, uid, req.Password); err != nil {
 		Fail(w, err)
 		return
 	}
-	d.log(r.Context(), seclog.PasswordChanged, id.Principal.UserID, nil)
+	if err := d.Auth.RevokeOtherSessions(ctx, uid, id.SessionID); err != nil {
+		Fail(w, err)
+		return
+	}
+	if link != "" {
+		if _, err := d.Auth.ConsumeLink(ctx, auth.LinkPasskey, link); err != nil && !errors.Is(err, auth.ErrInvalidLink) {
+			slog.Error("web: spend passkey link", "err", err)
+		}
+	}
+	d.log(ctx, seclog.PasswordChanged, uid, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // allowSignInChange decides whether the caller may change their own sign-in
-// (reset the code, remove a passkey). A passkey link in ?link= that is still
+// (set a password, reset the code, remove a passkey). A passkey link in ?link= that is still
 // live must be the caller's own, whatever else they hold; it is returned when
 // it is what allows the change, so the caller spends it. Otherwise it takes a
 // fresh sign-in, a recovery session, or a step-up grant for action, which is

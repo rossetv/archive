@@ -469,9 +469,8 @@ func TestAPasskeyLinkLetsSomeoneNotSignedInAddAPasskey(t *testing.T) {
 	}
 	// The session is a short recovery one: it reaches nothing but sign-in fixes.
 	authWantStatus(t, e.do("GET", "/api/users", "", c), http.StatusForbidden)
-	// The link is used up as the session starts, and the session can do nothing but add a passkey.
+	// The link is used up as the session starts, and the session can do nothing but set up sign-in.
 	authWantStatus(t, e.do("POST", "/api/passkey-link/"+link, ""), http.StatusNotFound)
-	authWantStatus(t, e.do("PUT", "/api/password", `{"password":"another long password"}`, c), http.StatusForbidden)
 	authWantStatus(t, e.addPasskey(t, newSoftKey(t), "Tablet", c), http.StatusNoContent)
 	authWantStatus(t, e.addPasskey(t, newSoftKey(t), "", c), http.StatusNoContent)
 	if got := strings.Join(e.passkeyNames(t, c), ","); got != "Tablet,Passkey" {
@@ -502,6 +501,7 @@ func TestSigninSettingChangeIsNamedInTheLogRevokesClaudeAndTestsInRecovery(t *te
 		return rec
 	}
 	body := `{"mode":"sso","passkeys":true,"password_code":true,"session_days":7,"gateway":{"team_name":"acme.cloudflareaccess.com","audiences":["aud"]}}`
+	makeOwner(t, &settingsEnv{f: e.sweepFixture})
 	rc := e.session(t, e.Alex, auth.KindRecovery, true) // the only kind of session that still works in the new mode
 	authWantStatus(t, do(e.AlexCookie, "PUT", "/api/settings/signin", body), 200)
 	if claude.revokedAll != 1 {

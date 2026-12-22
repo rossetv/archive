@@ -171,3 +171,11 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 		return err
 	})
 }
+
+// RevokeOtherSessions ends every session of the user but keep.
+func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keep int64) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep)
+		return err
+	})
+}

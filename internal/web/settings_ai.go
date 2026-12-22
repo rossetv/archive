@@ -57,6 +57,7 @@ func (s *settingsAPI) aiResponse(ctx context.Context) (api.AISettingsResponse, e
 		Classify: api.AIStep{Provider: cfg.Classify.Provider, Model: cfg.Classify.Model},
 		Embed:    api.AIStep{Provider: cfg.Embed.Provider, Model: cfg.Embed.Model},
 		Reindex:  api.Reindex{Percent: 100},
+		Version:  versionOf(cfg),
 	}
 	if out.AnthropicKey, err = s.secretStatus(ctx, providers["anthropic"]); err != nil {
 		return out, err
@@ -160,6 +161,11 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
+	// Refused before a key is touched; judged again where it is saved.
+	if !keysOnly && req.Version != "" && req.Version != versionOf(cfg) {
+		settingsFail(w, errStale)
+		return
+	}
 	// Keys go in first: saving the config starts a re-embed that needs them.
 	for _, k := range []struct {
 		u api.SecretUpdate
@@ -174,11 +180,22 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 			s.Health.Forget(k.p.part)
 		}
 	}
-	if !keysOnly {
-		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
-	}
 	// Saved even when unchanged: only a save tells of a new key.
-	n, restarted := s.restarting(ctx, func() { err = s.Store.Put(ctx, settings.KeyAI, cfg) })
+	n, restarted := s.restarting(ctx, func() {
+		err = s.Store.Change(ctx, func() (map[string]any, error) {
+			now, err := s.Store.AI(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !keysOnly {
+				if req.Version != "" && req.Version != versionOf(now) {
+					return nil, errStale
+				}
+				now.OCR, now.Classify, now.Embed = read, cls, emb
+			}
+			return map[string]any{settings.KeyAI: now}, nil
+		})
+	})
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -219,7 +236,7 @@ func aiMessage(err error) string {
 	var ae *ai.Error
 	switch {
 	case errors.As(err, &ae):
-		return ae.Message
+		return ae.ToAsker()
 	case errors.Is(err, secrets.ErrNeedsReentry):
 		return "There is no working key saved. Enter it again."
 	}
@@ -237,8 +254,8 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = c.CheckKey(ctx)
 	}
-	// Listing models costs nothing, so it cannot show that an empty account has credit again.
-	if err == nil && s.outOfCredit(ctx, p) {
+	// Listing models costs nothing, so it cannot show that an account has credit.
+	if err == nil {
 		err = s.tryConfigured(ctx, c, p)
 	}
 	var ae *apiErr
@@ -246,7 +263,7 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.heard(p.part, err)
+	s.heard(r.Context(), p, err)
 	res := api.TestResult{OK: err == nil, Message: "The key works."}
 	if err != nil {
 		res.Message = aiMessage(err)
@@ -256,7 +273,7 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, res)
 }
 
-// tryConfigured makes a real call with the first step set to use p, if any is.
+// tryConfigured makes one real call with the cheapest step set to use p, if any is.
 func (s *settingsAPI) tryConfigured(ctx context.Context, c *ai.Client, p provider) error {
 	cfg, err := s.Store.AI(ctx)
 	if err != nil {
@@ -265,7 +282,7 @@ func (s *settingsAPI) tryConfigured(ctx context.Context, c *ai.Client, p provide
 	for _, st := range []struct {
 		step string
 		settings.AIChoice
-	}{{"classify", cfg.Classify}, {"read", cfg.OCR}, {"embed", cfg.Embed}} {
+	}{{"embed", cfg.Embed}, {"classify", cfg.Classify}, {"read", cfg.OCR}} {
 		if st.Provider == string(p.id) && st.Model != "" {
 			return c.Try(ctx, st.step, st.Model)
 		}
@@ -312,35 +329,26 @@ func (s *settingsAPI) restarting(ctx context.Context, apply func()) (n int, out 
 	return n, out
 }
 
-// outOfCredit reports whether the last heard of p, or a document waiting since
-// before a restart, is that its account has no credit.
-func (s *settingsAPI) outOfCredit(ctx context.Context, p provider) bool {
-	if s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
-		return st.Part == p.part && st.Fault == health.FaultBilling
-	}) {
-		return true
-	}
-	var waiting bool
-	err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE ai_blocked <> 0 AND trashed_at IS NULL
-		AND reason LIKE ? || ' is out of credit%')`, p.id.Name()).Scan(&waiting)
-	return err == nil && waiting
-}
-
 // heard records what the last call to a provider said of it.
-func (s *settingsAPI) heard(part string, err error) {
+func (s *settingsAPI) heard(ctx context.Context, p provider, err error) {
+	if err == nil {
+		if merr := secrets.MarkUsed(ctx, s.DB, p.secret); merr != nil {
+			slog.Error("web: record that a key works", "err", merr)
+		}
+	}
 	if s.Health == nil {
 		return
 	}
 	if err == nil {
-		s.Health.Set(part, true, "")
+		s.Health.Set(p.part, true, "")
 		return
 	}
 	var ae *ai.Error
-	fault, summary := "", aiMessage(err)
+	fault, summary, detail := "", aiMessage(err), aiMessage(err)
 	if errors.As(err, &ae) {
-		fault, summary = ae.Fault, ae.Summary
+		fault, summary, detail = ae.Fault, ae.Summary, ae.Message
 	}
-	s.Health.SetFailed(part, fault, summary, aiMessage(err))
+	s.Health.SetFailed(p.part, fault, summary, detail)
 }
 
 // tryTimeout bounds a try: a person is waiting for the answer.
@@ -375,13 +383,33 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 		// A model refused to the key, or a busy provider, says nothing about the key.
 		var failure *ai.Error
 		if errors.As(err, &failure) && (failure.Fault == health.FaultBilling || failure.Fault == health.FaultKey) {
-			s.heard(p.part, err)
+			s.heard(ctx, p, err)
 		}
 		JSON(w, http.StatusOK, api.TestResult{Message: aiMessage(err)})
 		return
 	}
-	s.heard(p.part, nil)
-	JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "It works.", Restarted: s.restartStopped(r.Context(), p)})
+	res := api.TestResult{OK: true, Message: "It works."}
+	// Another model working says nothing of the one that is saved.
+	saved := s.saved(ctx, req.Step, choice)
+	if saved || !s.modelFault(p.part) {
+		s.heard(ctx, p, nil)
+	}
+	if saved {
+		res.Restarted = s.restartStopped(r.Context(), p)
+	}
+	JSON(w, http.StatusOK, res)
+}
+
+// saved reports whether choice is the one step is set to.
+func (s *settingsAPI) saved(ctx context.Context, step string, choice settings.AIChoice) bool {
+	cfg, err := s.Store.AI(ctx)
+	return err == nil && choice == map[string]settings.AIChoice{"read": cfg.OCR, "classify": cfg.Classify, "embed": cfg.Embed}[step]
+}
+
+func (s *settingsAPI) modelFault(part string) bool {
+	return s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
+		return st.Part == part && st.Fault == health.FaultModel
+	})
 }
 
 func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +420,7 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 	}
 	var ae *ai.Error
 	if errors.As(err, &ae) {
-		Error(w, http.StatusBadGateway, ae.Message)
+		Error(w, http.StatusBadGateway, ae.ToAsker())
 		return
 	}
 	if errors.Is(err, secrets.ErrNeedsReentry) {

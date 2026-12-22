@@ -2,14 +2,17 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -92,4 +95,52 @@ func TestARefusedKeyNeverReplacesASavedOne(t *testing.T) {
 	if body := e.ok(t, 200, "GET", "/api/settings/ai", ""); !strings.Contains(body, `"anthropic_key":{"set":false`) {
 		t.Errorf("a refused request saved its other key: %s", body)
 	}
+}
+
+func TestAKeyLooksUnprovenOnlyUntilItHasBeenUsed(t *testing.T) {
+	e := newSettingsEnv(t)
+	summary := func() string {
+		t.Helper()
+		h := readAs[api.HealthResponse](t, e, "/api/health")
+		for _, p := range h.Parts {
+			if p.Key == "ai" {
+				return p.Summary
+			}
+		}
+		t.Fatal("no ai card")
+		return ""
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good","read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"}}`)
+	if got := summary(); !strings.Contains(got, "not tested yet") {
+		t.Errorf("a key just saved: %q", got)
+	}
+	if err := secrets.MarkUsed(t.Context(), e.f.DB, providers["openai"].secret); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing has been heard of the provider since Archive started.
+	e.health.Forget(health.AIOpenAI)
+	if got := summary(); !strings.HasPrefix(got, "Working") {
+		t.Errorf("a key that has been used: %q", got)
+	}
+}
+
+func TestASaveOfTheAIStepsFromAnEarlierReadChangesNothing(t *testing.T) {
+	e := newSettingsEnv(t)
+	steps := func(version, model string) string {
+		return `{"version":"` + version + `","read":{"provider":"openai","model":"` + model + `"},"classify":{"provider":"openai","model":"` + model + `"}}`
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
+	opened := readAs[api.AISettingsResponse](t, e, "/api/settings/ai").Version
+	// A test in between changes nothing that was read.
+	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
+	var saved api.AISettingsResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "PUT", "/api/settings/ai", steps(opened, "one"))), &saved); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", steps(saved.Version, "two"))
+	e.ok(t, 409, "PUT", "/api/settings/ai", steps(opened, "three"))
+	if got := readAs[api.AISettingsResponse](t, e, "/api/settings/ai").Read.Model; got != "two" {
+		t.Errorf("model %q", got)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", steps("", "four"))
 }

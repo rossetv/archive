@@ -152,3 +152,46 @@ func TestANewKeyForgetsTheOldKeysFailure(t *testing.T) {
 		t.Errorf("the replaced key's failure is still shown: %s", out)
 	}
 }
+
+func TestATestMakesOnePaidCallTheCheapestTheProviderIsUsedFor(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"},"embed":{"provider":"openai","model":"m"}}`)
+	for range 2 {
+		e.calls = nil
+		if res := e.post(t, "/api/settings/ai/test", `{"provider":"openai"}`); !res.OK || len(e.calls) != 1 || e.calls[0] != "/v1/embeddings" {
+			t.Errorf("openai: %+v, calls %v", res, e.calls)
+		}
+	}
+	e.calls = nil
+	if res := e.post(t, "/api/settings/ai/test", `{"provider":"anthropic"}`); !res.OK || len(e.calls) != 0 {
+		t.Errorf("a provider no step uses: %+v, calls %v", res, e.calls)
+	}
+}
+
+func TestOnlyATryOfTheSavedChoiceStartsStoppedDocuments(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"}}`)
+	e.restarts = 0
+	for _, body := range []string{
+		`{"step":"classify","provider":"openai","model":"other"}`,
+		`{"step":"classify","provider":"anthropic","model":"m"}`,
+		`{"step":"embed","provider":"openai","model":"m"}`,
+	} {
+		if res := e.post(t, "/api/settings/ai/try", body); !res.OK || e.restarts != 0 {
+			t.Errorf("%s: %+v, %d restarts", body, res, e.restarts)
+		}
+	}
+	e.post(t, "/api/settings/ai/try", `{"step":"classify","provider":"openai","model":"m"}`)
+	if e.restarts != 1 {
+		t.Errorf("the saved choice restarted %d times", e.restarts)
+	}
+}
+
+func TestSomeoneAskingABusyProviderIsToldToAskAgain(t *testing.T) {
+	e := newTryEnv(t)
+	e.refuse = http.StatusTooManyRequests
+	res := e.post(t, "/api/settings/ai/try", `{"step":"classify","provider":"openai","model":"m"}`)
+	if res.OK || strings.Contains(res.Message, "by itself") || !strings.Contains(res.Message, "try again") {
+		t.Errorf("%+v", res)
+	}
+}

@@ -2,6 +2,11 @@ package api
 
 // All settings endpoints need manage_settings unless said otherwise; users
 // and groups need manage_users.
+//
+// Some answers carry a "version" of what was read, to send back with the
+// change: it is then refused, 409 with "stale": true, if that has changed
+// since. The field is optional. Without it a change may add and rename, but
+// one that would take something stored away is refused the same way.
 
 // Gateway is the single sign-on gateway's details.
 type Gateway struct {
@@ -39,8 +44,8 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
-	// ForInvite marks a group made for an invite, which goes once nobody is
-	// invited to it or in it.
+	// ForInvite marks a group made for an invite, which is removed once nobody
+	// is in it and no invite names it, unless someone has changed it since.
 	ForInvite bool `json:"for_invite,omitempty"`
 	// Version stands for the group as read; see GroupRequest.
 	Version string `json:"version"`
@@ -88,6 +93,8 @@ type ManagedUser struct {
 	Senders []string `json:"senders,omitempty"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
+	// Version stands for the name and groups as read; see UserRequest.
+	Version string `json:"version"`
 }
 
 // InvitesEndedResponse says how many pending invites a removal ended; they stay
@@ -111,6 +118,9 @@ type UserRequest struct {
 	Name     string  `json:"name"`
 	Email    string  `json:"email"`
 	GroupIDs []int64 `json:"group_ids"`
+	// Version is the one the person was read with: a PATCH naming another is
+	// refused. Without it a PATCH may not take a group away.
+	Version string `json:"version,omitempty"`
 }
 
 // InviteRequest is the body of POST /api/invites.
@@ -149,6 +159,8 @@ type AISettingsResponse struct {
 	Reindex      Reindex      `json:"reindex"`
 	// Restarted is set when this save started stopped documents again.
 	Restarted *Restarted `json:"restarted,omitempty"`
+	// Version stands for the steps as read; see AISettingsRequest.
+	Version string `json:"version"`
 }
 
 // AISettingsRequest is the body of PUT /api/settings/ai. Keys use omitzero.
@@ -158,6 +170,9 @@ type AISettingsRequest struct {
 	Read         AIStep       `json:"read"`
 	Classify     AIStep       `json:"classify"`
 	Embed        AIStep       `json:"embed"`
+	// Version is the one the steps were read with: a PUT of steps naming
+	// another is refused.
+	Version string `json:"version,omitempty"`
 }
 
 // AITestRequest is the body of POST /api/settings/ai/test; the answer is a
@@ -352,7 +367,7 @@ type MailSettingsResponse struct {
 	RecentSkipped []SkippedMail `json:"recent_skipped"`
 	// RecentSkippedMore counts the entries RecentSkipped leaves out.
 	RecentSkippedMore int `json:"recent_skipped_more,omitempty"`
-	// Version stands for Senders as read; see MailSettingsRequest.
+	// Version stands for the settings and Senders as read; see MailSettingsRequest.
 	Version string `json:"version"`
 }
 
@@ -385,7 +400,7 @@ type MailSettingsRequest struct {
 	// IntervalMinutes is how often the mailbox is checked, 5 to 1440; 0 keeps
 	// the saved value.
 	IntervalMinutes int `json:"interval_minutes"`
-	// Version is the one the senders were read with: a PUT naming another is
+	// Version is the one the page was read with: a PUT naming another is
 	// refused. Without it every saved sender must still be in Senders.
 	Version string `json:"version,omitempty"`
 }

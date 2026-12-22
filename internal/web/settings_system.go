@@ -174,6 +174,9 @@ func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn,
 		return settingsBad("this request did not come through the gateway, so these values can't be checked: open Archive through the gateway and save from there")
 	}
 	claims, err := s.Verifier.Verify(ctx, tok, next.CFTeamDomain, next.WebAudience)
+	if errors.Is(err, cfaccess.ErrUnreachable) {
+		return settingsBad("Cloudflare could not be reached to check these values: try again in a moment")
+	}
 	if err != nil {
 		msg := "the gateway's sign-in on this request does not match these values: check the team domain and the web application's audience tag"
 		// Through the application in use, a request can never carry a new one's token.

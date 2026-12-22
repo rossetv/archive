@@ -443,3 +443,22 @@ func TestASigninChangeIsSavedOnlyOnWhatStillHolds(t *testing.T) {
 		t.Errorf("passkeys were turned off all the same: %+v %v", cfg, err)
 	}
 }
+
+// Keys that cannot be fetched say nothing about the values typed.
+func TestAGatewayWhoseKeysCannotBeFetchedSaysSo(t *testing.T) {
+	_, token := fakeAccess(t)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer down.Close()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for name, keys := range map[string]string{"an error from Cloudflare": down.URL, "no connection": gone.URL} {
+		e := newSettingsEnv(t)
+		e.deps.Verifier = cfaccess.NewVerifierFrom(func(string) string { return keys })
+		e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+		makeOwner(t, e)
+		code, out := e.call(e.f.AlexCookie, token("alex@example.com", "web-aud"), "PUT", "/api/settings/signin", ssoBody(lockTeam, "web-aud", ""))
+		if code != 400 || !strings.Contains(out, "could not be reached") || !strings.Contains(out, "try again") {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+}

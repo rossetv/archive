@@ -22,7 +22,7 @@ test('a search match deep in a long document is scrolled to, clear of the bars',
 test('a page that cannot be loaded says so and can be tried again', async ({ page, expectError }) => {
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;
-  await page.route(`**${path}`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await page.route(`**${path}?*`, (route) => route.fulfill({ status: 500 }), { times: 1 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('alert')).toContainText('couldn’t be shown');
@@ -34,7 +34,7 @@ test('the next page replaces the one shown only once it has arrived, and starts 
   const { id } = await longDocument(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(`**/api/documents/${id}/pages/2`, async (route) => { await held; await route.continue(); });
+  await page.route(`**/api/documents/${id}/pages/2?*`, async (route) => { await held; await route.continue(); });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
@@ -166,7 +166,7 @@ test('a page opens full screen, pages there by button and swipe, and closing ret
 test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
   const { id } = await longDocument(page);
   const asked = [];
-  page.on('request', (r) => { if (r.url().includes('size=large')) asked.push(r.url()); });
+  page.on('request', (r) => { if (r.url().includes('w=2400')) asked.push(r.url()); });
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'Full screen' }).click();
   const shown = viewer(page).getByRole('img');
@@ -238,4 +238,75 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   // A second question would follow the way back at once.
   await page.waitForTimeout(500);
   expect(asked).toBe(1);
+});
+
+// The widths of the page pictures asked for, by page.
+function widthsAsked(page) {
+  const asked = [];
+  page.on('request', (r) => {
+    const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
+    if (at) asked.push(`${at[1]}:${at[2]}`);
+  });
+  return asked;
+}
+
+// The page column is 358 px wide on the phone and 700 on the laptop.
+for (const [name, viewport, deviceScaleFactor, width] of [
+  ['a phone at density 3', { width: 390, height: 844 }, 3, 1200],
+  ['a laptop at density 1', { width: 1440, height: 900 }, 1, 800],
+  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 1600],
+]) {
+  test.describe(name, () => {
+    test.use({ viewport, deviceScaleFactor });
+
+    test('asks for one picture of a page, at the width it is shown, full screen too', async ({ page }) => {
+      const { id } = await longDocument(page);
+      const asked = widthsAsked(page);
+      await page.goto(`/#/doc/${id}`);
+      await expect(pageImage(page, 1)).toBeVisible();
+      expect(asked).toEqual([`1:${width}`]);
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+      await viewer(page).getByRole('button', { name: 'Next page' }).click();
+      await expect(viewer(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.reader').getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      // Asked again, if at all, at the same address.
+      expect([...new Set(asked)]).toEqual([`1:${width}`, `2:${width}`]);
+    });
+  });
+}
+
+test('a window made larger gets a sharper picture of the page shown, and a smaller one nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await longDocument(page);
+  const asked = widthsAsked(page);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
+  expect(await own()).toBe(480);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(own).toBe(800);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect([...new Set(asked)]).toEqual(['1:480', '1:800']);
+});
+
+test('a sharper picture that did not arrive is asked for again when the window next grows', async ({ page, expectError }) => {
+  const phone = { width: 390, height: 844 };
+  const laptop = { width: 1440, height: 900 };
+  await page.setViewportSize(phone);
+  const { id } = await longDocument(page);
+  const path = `/api/documents/${id}/pages/1`;
+  await page.route(`**${path}?w=800`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  expectError(500, path);
+  await page.goto(`/#/doc/${id}`);
+  await expect(pageImage(page, 1)).toBeVisible();
+  const failed = page.waitForResponse((r) => r.status() === 500);
+  await page.setViewportSize(laptop);
+  await failed;
+  await page.setViewportSize(phone);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.setViewportSize(laptop);
+  await expect.poll(() => pageImage(page, 1).evaluate((img) => img.naturalWidth)).toBe(800);
 });

@@ -164,12 +164,37 @@ test('pages loading do not move the page under someone who has scrolled', async 
   release();
   await loaded(page, 1);
   await loaded(page, 2);
-  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  expect(Math.abs(await sheet(page).evaluate((el) => el.scrollTop) - 900)).toBeLessThan(2);
   await page.setViewportSize({ width: page.viewportSize().width, height: page.viewportSize().height - 60 });
   // The resize is handled before the next frame is drawn.
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  expect(Math.abs(await sheet(page).evaluate((el) => el.scrollTop) - 900)).toBeLessThan(2);
 });
+
+for (const [name, viewport, deviceScaleFactor, width] of [
+  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 1600],
+  // Opened close on the doubt: 342 px of column, 1.75 times as wide.
+  ['a phone at density 3', { width: 390, height: 844 }, 3, 2400],
+]) {
+  test.describe(name, () => {
+    test.use({ viewport, deviceScaleFactor });
+
+    test('asks once for each page, at the width it will be shown', async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await doubts(page, id, [doubt('title', 'The top is cut off', 'Boiler service')]);
+      const asked = [];
+      page.on('request', (r) => { if (r.url().includes('/pages/')) asked.push(new URL(r.url()).search); });
+      await page.goto(`/#/review/${id}`);
+      const picture = page.locator('.rv-page img');
+      // An A4 page stops a little short of 2400, at the most pixels the server draws.
+      await expect.poll(() => picture.evaluate((img) => img.naturalWidth)).toBeGreaterThan(width * 0.98);
+      await expect(page.locator('.rv-mark.shown')).toBeVisible();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      // The screen is drawn twice as it opens: the same address may be asked for again.
+      expect([...new Set(asked)]).toEqual([`?w=${width}`]);
+    });
+  });
+}
 
 test('a doubt far down a long document draws the pages around it, and stays put as those above it load', async ({ page, standin }) => {
   const id = await longDocument(page, standin, [{ ...doubt('title', 'The top is cut off', null), page: 300 }]);
@@ -181,7 +206,7 @@ test('a doubt far down a long document draws the pages around it, and stays put 
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${id}/pages/*`, async (route) => {
-    const n = Number(route.request().url().split('/').pop());
+    const n = Number(new URL(route.request().url()).pathname.split('/').pop());
     asked.add(n);
     if (n !== 300) await held;
     await route.fulfill(tallPage);

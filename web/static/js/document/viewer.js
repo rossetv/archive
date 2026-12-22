@@ -2,17 +2,18 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
-import { picture, onSwipe } from './reader.js';
-import { url } from './state.js';
+import { picture, onSwipe, pageAddress } from './reader.js';
+import { sharpen, widthOf } from '../common.js';
 
 const STEP = 1.5;
 const span = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
 
-// onClose is told the page that was being read.
-export function openViewer({ page, pages, onClose }) {
-  const base = url('/pages/');
+// onClose is told the page that was being read. shown is the picture on the document page, if it has one.
+export function openViewer({ page, pages, shown, onClose }) {
   let n = page;
+  // Height over width of the last page seen, which the next one most likely shares.
+  let shape = shown?.naturalHeight / shown?.naturalWidth || 0;
   let zoom = 1;
   let img = null;
   const box = h('div', { class: 'viewer-page' });
@@ -30,9 +31,10 @@ export function openViewer({ page, pages, onClose }) {
 
   // The width at which the whole page is on screen. A receipt would be a thin strip there, so it is
   // shown by a comfortable reading width and scrolled.
-  const whole = () => (2 * img.naturalHeight > 5 * img.naturalWidth
-    ? Math.min(stage.clientWidth, img.naturalWidth, 640)
-    : Math.min(stage.clientWidth, stage.clientHeight * img.naturalWidth / img.naturalHeight));
+  const widest = (ratio, own) => (2 * ratio > 5
+    ? Math.min(stage.clientWidth, own, 640)
+    : Math.min(stage.clientWidth, ratio ? stage.clientHeight / ratio : Infinity));
+  const whole = () => widest(img.naturalHeight / img.naturalWidth, img.naturalWidth);
   const most = () => Math.max(4, 2 * stage.clientWidth / whole());
 
   function fit() {
@@ -41,7 +43,8 @@ export function openViewer({ page, pages, onClose }) {
     out.disabled = zoom <= 1;
     inn.disabled = zoom >= most();
     stage.classList.toggle('zoomed', zoom > 1);
-    sharpen();
+    // Zoomed, the sharpest there is, so that a pinch does not fetch each step on its way.
+    sharpen(img, img.clientWidth, fit, zoom > 1 ? 2400 : undefined);
   }
 
   // Zooms about a point of the screen, so that what is under it stays there.
@@ -59,16 +62,6 @@ export function openViewer({ page, pages, onClose }) {
     stage.scrollTop += now.top + ry * now.height - at[1];
   }
 
-  // The sharper render is asked for only once the plain one is too coarse for the screen.
-  function sharpen() {
-    if (img.dataset.sharp || zoom <= 1 || img.clientWidth * devicePixelRatio <= img.naturalWidth) return;
-    img.dataset.sharp = 'asked';
-    const shown = img;
-    const sharp = new Image();
-    sharp.src = shown.src + '?size=large';
-    sharp.decode().then(() => { shown.src = sharp.src; }, () => {});
-  }
-
   function go(to) {
     if (to < 1 || to > pages) return;
     n = to;
@@ -79,8 +72,10 @@ export function openViewer({ page, pages, onClose }) {
     next.disabled = n >= pages;
     out.disabled = inn.disabled = true;
     stage.classList.remove('zoomed');
-    picture(box, box, base + n, `Page ${n} of ${pages}`, null, (loaded) => {
+    // No narrower than the document page asks, which would want this page next.
+    picture(box, box, pageAddress(n, widest(shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, null, (loaded) => {
       img = loaded;
+      shape = img.naturalHeight / img.naturalWidth;
       fit();
       stage.scrollTo(0, 0);
     });

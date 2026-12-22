@@ -1,12 +1,50 @@
 // The pages of the document being reviewed: where the doubt is on them, how close they are shown, and how they move.
 import { h } from '../dom.js';
+import { pageSrc, pageWidth, sharpen } from '../common.js';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone = () => innerWidth < 700;
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const pageURL = (id, n) => `/api/documents/${id}/pages/${n}`;
-export const fetchAhead = (id) => { new Image().src = pageURL(id, 1); };
+// The closest a phone opens a page on a doubt.
+const CLOSEST = 1.75;
+
+const ahead = new Map(); // the width each first page was read ahead at
+
+export function fetchAhead(id) {
+  const column = document.querySelector('.rv-sheet:not(.leaving) .rv-pages')?.clientWidth;
+  if (!column) return;
+  ahead.set(id, pageWidth(column * (phone() ? CLOSEST : 1)));
+  new Image().src = pageSrc(id, 1, ahead.get(id));
+}
+
+// How much closer than its column a page of this document is likely to be opened.
+function closeness(doubts, column) {
+  const at = boxes(doubts.slice(0, 1), doubtPage(doubts[0])).map((m) => [parseFloat(m.style.left), parseFloat(m.style.left) + parseFloat(m.style.width)]);
+  if (!phone() || !at.length) return 1;
+  const spread = (Math.max(...at.map((a) => a[1])) - Math.min(...at.map((a) => a[0]))) / 100;
+  const k = Math.min(CLOSEST, (innerWidth - 40) / (spread * column));
+  return k >= 1.15 ? k : 1;
+}
+
+// Asks for each sheet's picture once the sheet has a width, and for a sharper one if a sheet on screen outgrows it.
+function sized(sheets, id, doubts) {
+  const observer = new ResizeObserver((entries) => entries.forEach(({ target: el }) => {
+    const img = el.querySelector('img');
+    if (!img || !el.clientWidth) return;
+    if (!img.getAttribute('src')) {
+      const n = Number(el.dataset.page) || 1;
+      const doc = Number(el.dataset.doc) || id;
+      // Once the column has been widened, its own width is the one shown.
+      const k = !doubts || el.parentNode.style.width ? 1 : closeness(doubts, el.clientWidth);
+      img.src = pageSrc(doc, n, Math.max(pageWidth(el.clientWidth * k), (n === 1 && ahead.get(doc)) || 0));
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth);
+  }));
+  sheets.forEach((el) => observer.observe(el));
+}
 
 const percent = (n) => `${n * 100}%`;
 
@@ -37,7 +75,6 @@ function figure(doc, n, doubts, eager) {
   image.alt = `Page ${n} of ${doc.pages}`;
   image.onload = () => keepingPlace(el, () => el.classList.remove('loading'));
   image.onerror = () => { image.replaceWith(h('p', { class: 'rv-nopage' }, 'This page can’t be shown')); el.classList.add('failed'); };
-  image.src = pageURL(doc.id, n);
   return el;
 }
 
@@ -48,12 +85,15 @@ export function doubtPage(q) {
 
 export function pagesOf(doc, doubts) {
   const target = doubtPage(doubts[0]);
-  return h('div', { class: 'rv-pages' }, Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target)));
+  const figures = Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target));
+  sized(figures, doc.id, doubts);
+  return h('div', { class: 'rv-pages' }, figures);
 }
 
 export function fan(rows) {
-  return h('div', { class: 'rv-pages' }, h('div', { class: 'rv-fan', 'aria-hidden': 'true' },
-    rows.slice(0, 3).map((d) => h('div', { class: 'paper' }, h('img', { alt: '', src: pageURL(d.id, 1) })))));
+  const sheets = rows.slice(0, 3).map((d) => h('div', { class: 'paper', 'data-doc': d.id }, h('img', { alt: '' })));
+  sized(sheets);
+  return h('div', { class: 'rv-pages' }, h('div', { class: 'rv-fan', 'aria-hidden': 'true' }, sheets));
 }
 
 // Outlines the candidates of this doubt and fills the one meant; value undefined means none is.

@@ -405,6 +405,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		// A default the caller cannot see reads as 0, which leaves it where it is.
 		if req.DefaultID == 0 && !maySee(oldDefault) {
 			req.DefaultID = oldDefault
+		} else if !maySee(req.DefaultID) {
+			return errNeedsAllCollections
 		}
 		if !seesEverything(p) && req.DefaultID != oldDefault {
 			return sightRefusal(p, errNeedsAllCollections)

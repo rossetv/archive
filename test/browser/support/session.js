@@ -12,8 +12,8 @@ async function signIn(scope, standin, who) {
   await scope.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
-// A first page still on its way as a session ends is refused, and the browser logs that. Call before the page loads.
-const answerFirstPages = (page) => page.route('**/api/documents/*/thumb', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
+// A page picture still on its way as a session ends is refused, and the browser logs that. Call before the page loads.
+const answerFirstPages = (page) => page.route('**/api/documents/*/{thumb,pages/*}', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
 
 // The server's answer to sign-out, made up: the worker's tests share their sessions, so none is really ended.
 async function endsSession(page, status = 204) {

@@ -152,16 +152,22 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	// readSliced reads one tall page, a few slices a call.
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
+		most := limits.OCRPagesPerCall
 		for len(imgs) > 0 {
 			k, size := 0, 0
-			for k < len(imgs) && k < limits.OCRPagesPerCall && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
+			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
 				size += len(imgs[k])
 				k++
 			}
 			texts, err := read(imgs[:k])
 			if refusedPage(err) {
 				refuse(err)
-				return nil
+				if k == 1 || noModel {
+					return nil
+				}
+				// Refused or cut off with several slices: one at a time may get through.
+				most = 1
+				continue
 			}
 			if err != nil {
 				return p.aiFailure(ctx, d.id, KindOCR, err)

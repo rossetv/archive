@@ -1,6 +1,9 @@
 package pipeline
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"net/http"
 	"slices"
 	"testing"
@@ -30,4 +33,35 @@ func TestPagesRefusedFirstDoNotStopTheOnesReadableAfter(t *testing.T) {
 	if got := e.pageNumbers(t, id); got != "5,6,7,8" {
 		t.Errorf("pages with text %q, want the last four", got)
 	}
+}
+
+func TestATallPageRefusedInOneCallIsReadASliceAtATime(t *testing.T) {
+	e := newEnv(t, 0)
+	refuseCalls(e, t, func(_, images int) bool { return images > 1 })
+	id := e.upload(t, "receipt.png", tallPNG(t, 5000))
+	e.status(t, id, "ready")
+	if n := e.ocrImages(); n != 4 {
+		t.Errorf("%d slices read, want each of the 4 once", n)
+	}
+}
+
+func TestATallPageWithEverySliceRefusedIsAskedOnlyOnceMore(t *testing.T) {
+	e := newEnv(t, 0)
+	calls := 0
+	refuseCalls(e, t, func(call, _ int) bool { calls = call + 1; return true })
+	id := e.upload(t, "receipt.png", tallPNG(t, 5000))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if n := e.counted(&calls); n != 2 {
+		t.Errorf("%d reading calls, want the whole page and then one slice", n)
+	}
+}
+
+func tallPNG(t *testing.T, height int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 400, height))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

@@ -323,3 +323,32 @@ func TestUndoIsOfferedOnlyToThoseItWouldBeAcceptedFrom(t *testing.T) {
 		t.Error("offered on a document in the Trash")
 	}
 }
+
+func TestAnAcceptanceALaterChangeReplacedIsNotOfferedForUndo(t *testing.T) {
+	for name, after := range map[string]string{
+		"read again": "INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reclassify')",
+		"corrected":  `INSERT INTO history (document_id, at, user_id, field, old, new) VALUES (1, 2000, 1, 'title', '"a"', '"b"')`,
+		"moved on":   "UPDATE documents SET status = 'processing' WHERE id = 1",
+		"accepted again after a re-read": `INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reread');
+			INSERT INTO history (document_id, at, user_id, field, old, new) VALUES (1, 3000, 1, 'confirmed', '{"step":"retry"}', NULL)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := doubted(t)
+			doc, err := s.Confirm(context.Background(), boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := doc.History[0].ID
+			exec(t, s, after)
+			doc, err = s.Get(context.Background(), boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range doc.History {
+				if h.ID == first && h.CanUndo {
+					t.Error("offered")
+				}
+			}
+		})
+	}
+}

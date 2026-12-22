@@ -31,8 +31,9 @@ type logged struct {
 // docLog is a document's history, newest first, with what Undo asks of the
 // document.
 type docLog struct {
-	trashed sql.NullInt64
-	entries []logged
+	status, step string
+	trashed      sql.NullInt64
+	entries      []logged
 }
 
 type querier interface {
@@ -42,7 +43,7 @@ type querier interface {
 
 func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	var d docLog
-	if err := q.QueryRowContext(ctx, "SELECT trashed_at FROM documents WHERE id = ?", doc).Scan(&d.trashed); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT status, step, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.trashed); err != nil {
 		return d, err
 	}
 	rs, err := q.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
@@ -106,6 +107,32 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 			return invalid("unknown value")
 		}
 	}
+	if h.field == "confirmed" {
+		return d.refuseUnconfirm(h)
+	}
+	return nil
+}
+
+// refuseUnconfirm is refuse for an acceptance, which stays once the document
+// has been read again, corrected or has moved on.
+func (d docLog) refuseUnconfirm(h logged) error {
+	var was confirmation
+	if err := json.Unmarshal([]byte(h.old.String), &was); err != nil {
+		return invalid("bad history entry")
+	}
+	// What a later correction could have answered: the doubt, or the missing field.
+	answers := []string{was.Step}
+	if was.Doubt {
+		answers = []string{"title", "date", "sender", "type"}
+	}
+	if slices.ContainsFunc(d.entries, func(o logged) bool {
+		return o.id > h.id && (o.field == "reread" || o.field == "reclassify" || !o.undone.Valid && slices.Contains(answers, o.field))
+	}) {
+		return invalid("a later change replaced this one")
+	}
+	if !canReopen(d.status, d.step) {
+		return invalid("this document has moved on since")
+	}
 	return nil
 }
 
@@ -143,7 +170,7 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	if old := log.entries[i].old; field == "confirmed" {
-		err = e.unconfirm(d, hid, old.String)
+		err = e.unconfirm(d, old.String)
 	} else {
 		err = e.revert(d, hid, field, old)
 	}
@@ -182,26 +209,11 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 // that did not answer.
 const ReasonProviderDown = "AI provider unavailable, will retry"
 
-// unconfirm puts back to needs-a-look a document a person accepted as it was,
-// unless it has been read again or corrected since.
-func (e *editor) unconfirm(d *docState, hid int64, old string) error {
+// unconfirm puts back to needs-a-look a document a person accepted as it was.
+func (e *editor) unconfirm(d *docState, old string) error {
 	var was confirmation
 	if err := json.Unmarshal([]byte(old), &was); err != nil {
 		return invalid("bad history entry")
-	}
-	// What a later correction could have answered: the doubt, or the missing field.
-	answers := []any{was.Step}
-	if was.Doubt {
-		answers = []any{"title", "date", "sender", "type"}
-	}
-	var later bool
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
-		AND (field IN ('reread', 'reclassify') OR undone_at IS NULL AND field IN (?`+strings.Repeat(", ?", len(answers)-1)+`)))`,
-		append([]any{d.id, hid}, answers...)...).Scan(&later); err != nil {
-		return err
-	}
-	if later {
-		return invalid("a later change replaced this one")
 	}
 	if was.Reason == ReasonProviderDown {
 		var queued bool
@@ -212,15 +224,9 @@ func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 			was.Reason = "The AI provider was unavailable"
 		}
 	}
-	res, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ? AND "+reopenable,
-		was.Step, was.Reason, was.Blocked, d.id)
-	if err != nil {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ?",
+		was.Step, was.Reason, was.Blocked, d.id); err != nil {
 		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return invalid("this document has moved on since")
 	}
 	// Set on its own: the change of status above would clear it.
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
@@ -246,6 +252,11 @@ func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
 // A document that has since only asked for its collection can still be
 // reopened: that question comes back once the reopened one is answered.
 const reopenable = "(status = 'ready' OR status = 'needs_look' AND step = 'collection')"
+
+// canReopen is reopenable for a document already read.
+func canReopen(status, step string) bool {
+	return status == "ready" || status == "needs_look" && step == "collection"
+}
 
 // reopen puts a document back to needs-a-look when undoing the very entry that
 // settled it brings back what was wrong: a missing date or sender, or the value

@@ -90,6 +90,42 @@ for (const [name, { keys, at }] of Object.entries(PAGES)) {
   });
 }
 
+// A press this soon after a question appears was meant for the one before it, and is ignored; a person reading takes longer.
+const read_it = (page) => page.waitForTimeout(500);
+
+test.describe('a second press that comes at once', () => {
+  test.use({ hasTouch: true });
+
+  const presses = {
+    'a double click': (look) => look.dblclick(),
+    'a double tap': async (look, page) => {
+      const at = await look.boundingBox();
+      for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    },
+    'Enter twice': async (look, page) => {
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+    },
+  };
+  for (const [how, press] of Object.entries(presses)) {
+    test(`${how} answers one doubt, never the one not yet read`, async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+      await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12'), doubt('title', 'The top is cut off', null)]);
+      await page.goto(`/#/review/${id}`);
+      await expect(bar(page)).toContainText('Two dates appear on it');
+      await read_it(page);
+      await press(button(bar(page), 'Looks right'), page);
+      // Long enough for a second answer to have been saved.
+      await read_it(page);
+      await expect(bar(page)).toContainText('The top is cut off');
+      expect((await read(page, id)).status).toBe('needs');
+      await press(button(bar(page), 'Looks right'), page);
+      await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    });
+  }
+});
+
 test('a pile is gone through with a yes, another value, a skip and an undo', async ({ page, standin }) => {
   const [first, second, third] = await waiting(page, standin, 3);
   await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });
@@ -104,11 +140,13 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   await expect(page.getByText('4 left')).toBeVisible();
   await noSidewaysScroll(page);
 
+  await read_it(page);
   await button(bar(page), 'Looks right').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('Filed under 12 June 2025');
   expect((await read(page, first)).status).toBe('ready');
 
+  await read_it(page);
   await button(bar(page), 'Oakridge School').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
   expect((await read(page, second)).sender.name).toBe('Oakridge School');
@@ -121,6 +159,7 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   await button(bar(page), 'Skip').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
   await button(bar(page), 'Another title').click();
+  await read_it(page);
   await bar(page).getByRole('textbox', { name: 'Title' }).fill('Summer fair helpers');
   await page.keyboard.press('Enter');
   await expect(toast(page)).toContainText('Filed as “Summer fair helpers”');
@@ -137,6 +176,7 @@ test('a failed save keeps what was typed and stays on the document', async ({ pa
   await button(bar(page), 'Another title').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Kept while it fails');
+  await read_it(page);
   await button(bar(page), 'File it').click();
   await expect(toast(page)).toContainText('Not saved: The disk is full');
   await expect(title).toHaveValue('Kept while it fails');
@@ -149,6 +189,7 @@ test('a page that could not be read can be filed as it is, and taken back', asyn
   await page.goto(`/#/review/${id}`);
   await expect(bar(page)).toContainText('Page 1 can’t be read');
   await expect(button(bar(page), 'Try again')).toBeVisible();
+  await read_it(page);
   await button(bar(page), 'File it as it is').click();
   await expect(toast(page)).toContainText('Filed as it is');
   expect((await read(page, id)).status).toBe('ready');
@@ -168,6 +209,7 @@ test('a missing AI key is added without leaving, and a wrong one is kept to corr
   await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: works ? { ok: true } : { ok: false, message: 'The key was refused' } }));
   await page.goto('/#/review');
   await expect(bar(page)).toContainText('1 document is waiting');
+  await read_it(page);
   await button(bar(page), 'Add the key').click();
   const dialog = page.getByRole('dialog');
   const key = dialog.getByLabel('Key', { exact: true });

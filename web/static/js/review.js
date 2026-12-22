@@ -189,9 +189,11 @@ function leave() {
 
 /* ---------- answers ---------- */
 
-// One answer at a time, and the second click of a double click answers nothing nobody has seen yet.
+// One answer at a time. A press this soon after a question appears was meant for the one before it, which nobody
+// has read yet; a slow double click still counts itself, so it gets longer.
 const once = (fn) => (e) => {
-  if (R.loading || R.saving || (e?.detail > 1 && performance.now() - R.since < 300)) return;
+  const age = (e?.timeStamp ?? performance.now()) - R.since;
+  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 500)) return;
   fn();
 };
 
@@ -225,6 +227,7 @@ function answer(value) {
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
     R.edit = false;
+    R.since = performance.now();
     drawBar();
     show();
     return;
@@ -305,7 +308,7 @@ async function offer(field, typed) {
   }
   if (R !== mine || mine.asked !== seq || !mine.edit) return;
   const names = values.map((v) => v.name);
-  $('.rv-chips').replaceChildren(...chips(field === 'type' ? names : names.slice(0, 3), (v) => once(() => answer(v))()));
+  $('.rv-chips').replaceChildren(...chips(field === 'type' ? names : names.slice(0, 3), (v, e) => once(() => answer(v))(e)));
   measure();
 }
 
@@ -374,7 +377,7 @@ function drawBar() {
       back: () => backward(),
       skip: () => forward('next'),
       undo: (e) => { if (R.loading || R.saving) return; e.currentTarget.disabled = true; sending(() => undo(step, R.ctx)); },
-      pick: (value) => once(() => answer(value))(),
+      pick: (value, e) => once(() => answer(value))(e),
       asIs: once(() => answer()),
       retry: once(retry),
       key: once(() => { R.note?.close(); addKey(R.ctx, step.docs.length, () => keyed(step)); }),
@@ -446,7 +449,7 @@ function onKey(e) {
     take();
     if (R.edit) { R.edit = false; drawBar(); } else leave();
   } else if (typing) {
-    if (e.key === 'Enter' && !e.repeat) { take(); once(save)(); }
+    if (e.key === 'Enter' && !e.repeat) { take(); once(save)(e); }
   } else if (R.ended) {
     if (e.key === 'Enter' && !e.target.closest('button,a')) { take(); leave(); }
     else if (e.key === 'ArrowLeft') backward();

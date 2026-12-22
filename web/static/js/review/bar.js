@@ -31,7 +31,7 @@ export function endScreen({ rest, did, where, again, leave }) {
       button(`Back to ${where}`, leave, 'primary large')));
 }
 
-export const chips = (values, pick) => values.map((v) => chip(v, () => pick(v), { value: v }));
+export const chips = (values, pick) => values.map((v) => chip(v, (e) => pick(v, e), { value: v }));
 
 // The parts of the bar: why, value, chips, actions. on holds what each answer does.
 export function barParts({ step, data, edit, previous, on, me }) {
@@ -62,7 +62,7 @@ export function barParts({ step, data, edit, previous, on, me }) {
   const field = q.field;
   // Doubted, with nothing kept about what: the question is only whether it is right.
   if (field === 'none' && review.cause === 'doubt' && step.accepts) {
-    const look = looksRightButton(() => on.asIs(), { small: false });
+    const look = looksRightButton(on.asIs, { small: false });
     look.dataset.main = 'true';
     return { why: q.why, value: shown('title', doc.title), chips: [], actions: [back, skip, look] };
   }
@@ -101,20 +101,20 @@ export function barParts({ step, data, edit, previous, on, me }) {
     return {
       why: why(LABEL[field], q.why),
       value: mine ? mine.name : 'Choose a collection',
-      chips: all.filter((c) => c !== mine).map((c) => chip(c.name, () => on.pick(c.id))),
-      actions: [back, skip, mine && primary(`Keep in ${mine.name}`, () => on.pick(mine.id))],
+      chips: all.filter((c) => c !== mine).map((c) => chip(c.name, (e) => on.pick(c.id, e))),
+      actions: [back, skip, mine && primary(`Keep in ${mine.name}`, (e) => on.pick(mine.id, e))],
     };
   }
   const value = current(doc, field);
-  const look = looksRightButton(() => on.pick(value), { small: false });
+  const look = looksRightButton((e) => on.pick(value, e), { small: false });
   look.dataset.main = 'true';
   return {
     why: why(LABEL[field], q.why),
     value: shown(field, value),
     chips: [
-      ...q.others.map((c) => chip(shown(field, c.value), () => on.pick(c.value), { value: c.value })),
+      ...q.others.map((c) => chip(shown(field, c.value), (e) => on.pick(c.value, e), { value: c.value })),
       chip(field === 'date' && !value ? 'Add a date…' : 'Another…', on.edit, { outline: true, label: `Another ${LABEL[field].toLowerCase()}` }),
-      field === 'date' && value && chip('No date', () => on.pick(null), { outline: true }),
+      field === 'date' && value && chip('No date', (e) => on.pick(null, e), { outline: true }),
     ],
     actions: [back, skip, look],
   };

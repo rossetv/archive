@@ -130,7 +130,7 @@
   --font-size-callout:           14px;
   --font-size-footnote:          13px;
   --font-size-caption:           12px;
-  --font-size-micro:             11px;
+  --font-size-micro:             12px;
 
   /* iOS zooms into any field set smaller than this, so touch fields use it. */
   --font-size-field-touch:       16px;
@@ -300,6 +300,8 @@
 
   --safe-top:     env(safe-area-inset-top, 0px);
   --safe-bottom:  env(safe-area-inset-bottom, 0px);
+  --safe-left:    env(safe-area-inset-left, 0px);
+  --safe-right:   env(safe-area-inset-right, 0px);
 }
 
 /* The sampled spring, where the browser can follow it. */

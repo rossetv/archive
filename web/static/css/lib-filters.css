@@ -7,9 +7,11 @@
 .facet .no-match { padding-inline: var(--space-12); }
 .facet-group .find { margin-bottom: var(--space-8); }
 .facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (pointer: coarse) { .facet-group .chip, .facet-chips .chip { min-height: var(--size-control); } }
 .sheet-label { display: flex; justify-content: space-between; }
 .sheet-label button { color: var(--colour-accent); }
 @media (pointer: coarse) {
-  .range-f .field, .facet-group .find .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
+  .range-f .field, .facet-group .find .field, .facet .find .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
+  .facet-item, .years button { height: var(--size-touch); }
 }
 .active-chips .chip { max-width: 100%; min-width: 0; }

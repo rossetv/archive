@@ -4,7 +4,7 @@ body.on-review #app .top:not(.static), body.on-review #app .nav, body.on-review 
 body.on-review #app .page { padding: 0; }
 
 .rv { position: fixed; inset: 0; }
-.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: var(--space-28); left: var(--space-28); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
+.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: max(var(--space-28), var(--safe-right), 50% - var(--width-shell-max) / 2); left: max(var(--space-28), var(--safe-left), 50% - var(--width-shell-max) / 2); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
 .rv-top > * { pointer-events: auto; }
 .rv-top > :last-child { justify-self: end; }
 .rv-round { position: relative; display: grid; place-items: center; width: var(--size-control-large); height: var(--size-control-large); border-radius: 50%; color: var(--colour-text-primary); }

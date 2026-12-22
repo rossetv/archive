@@ -38,13 +38,14 @@ const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.sta
 
 // Goes up when the person leaves, so nothing started for them says or keeps anything afterwards.
 let era = 0;
-const running = new Set();
+const running = new Map(); // abort controller to the rows it sends
 const lists = new Set();
 
 let sending = 0;
 const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 
-export const uploading = () => sending > 0;
+// How many files are still on their way.
+export const uploading = () => [...running.values()].flat().filter((r) => !r.sent && !r.reason).length;
 
 function holdPage(change) {
   sending += change;
@@ -55,7 +56,7 @@ function holdPage(change) {
 // Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
 export function forgetPerson() {
   era++;
-  for (const abort of running) abort.abort();
+  for (const abort of running.keys()) abort.abort();
   holdPage(-sending);
   // Those still waiting first, or closing the open one would show the next.
   for (const list of [...lists].reverse()) list.close();
@@ -193,7 +194,7 @@ export async function uploadFiles(files, skipped = []) {
     const label = sendable.length === 1 ? `Uploading ${sendable[0].name}…` : `Uploading ${sendable.length} files…`;
     const message = toast(label, { sticky: true, progress: 0, action: { label: 'Cancel', fn: () => abort.abort() } });
     holdPage(1);
-    running.add(abort);
+    running.set(abort, sendable);
     try {
       await send(sendable, abort.signal, message);
     } finally {

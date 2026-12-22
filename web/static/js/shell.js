@@ -58,8 +58,27 @@ export function loadStyles(name) {
 
 /* ---------- the frame ---------- */
 
+// Resolves true to go on; every other way of closing the question keeps the uploads.
+function askToStop(n) {
+  return new Promise((resolve) => {
+    let stop = false;
+    let box;
+    const close = () => box.close();
+    const title = `${n} ${n === 1 ? 'file is' : 'files are'} still uploading`;
+    const content = document.createDocumentFragment();
+    content.append(
+      h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+      h('p', { class: 'desc' }, 'Signing out stops the upload.'),
+      h('div', { class: 'panel-foot' },
+        h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep uploading'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { stop = true; close(); } }, 'Sign out and stop them')));
+    box = sheet(content, { label: title, onClose: () => resolve(stop) });
+  });
+}
+
 export async function signOut(then = '#/login') {
-  if (uploading() && !confirm('Files are still uploading. Stop them and sign out?')) return;
+  const left = uploading();
+  if (left && !await askToStop(left)) return;
   // A session already over is signed out: no reason to ask to sign in again.
   try {
     await api.post('/api/logout', {}, { ask: false });

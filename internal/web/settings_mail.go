@@ -53,14 +53,18 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 		if err != nil {
 			return out, err
 		}
-		out.Status = api.MailStatus{State: st.State, Message: st.Message, MessagesToday: st.MessagesToday}
+		out.Status = api.MailStatus{State: st.State, Message: st.Message}
 		if !st.CheckedAt.IsZero() {
 			out.Status.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
 			out.LastCheckAt = out.Status.CheckedAt
 		}
-		out.RecentSkippedMore = st.SkippedMore
-		for _, k := range st.RecentSkipped {
-			out.RecentSkipped = append(out.RecentSkipped, api.SkippedMail{At: k.At.UTC().Format(time.RFC3339), From: k.From, Subject: k.Subject, Outcome: k.Outcome})
+		// Unfiled mail belongs to no collection yet.
+		if me, _ := PrincipalFrom(ctx); me.AllCollections {
+			out.Status.MessagesToday = st.MessagesToday
+			out.RecentSkippedMore = st.SkippedMore
+			for _, k := range st.RecentSkipped {
+				out.RecentSkipped = append(out.RecentSkipped, api.SkippedMail{At: k.At.UTC().Format(time.RFC3339), From: k.From, Subject: k.Subject, Outcome: k.Outcome})
+			}
 		}
 	}
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT m.address, u.id, u.name FROM mail_senders m JOIN users u ON u.id = m.user_id ORDER BY m.address`)

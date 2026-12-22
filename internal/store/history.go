@@ -177,7 +177,19 @@ func (e *editor) waitAgain(d *docState) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET awaiting_rules = 1 WHERE id = ?", d.id); err != nil {
 		return err
 	}
-	return collections.ReleaseWaiting(e.ctx, e.tx, time.Unix(e.now, 0))
+	if err := collections.ReleaseWaiting(e.ctx, e.tx, time.Unix(e.now, 0)); err != nil {
+		return err
+	}
+	return e.askForCollection(d.id)
+}
+
+// askForCollection flags a waiting document that no job is going to file, so
+// that it cannot stay unshared unnoticed.
+func (e *editor) askForCollection(doc int64) error {
+	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'collection', reason = 'Choose a collection'
+		WHERE id = ? AND awaiting_rules = 1 AND status <> 'needs_look'
+		AND NOT EXISTS (SELECT 1 FROM jobs WHERE document_id = documents.id AND kind IN ('extract', 'ocr', 'classify') AND state IN ('queued', 'running'))`, doc)
+	return err
 }
 
 // restoreDate puts an earlier date back. One that cannot be true stays out:

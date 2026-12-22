@@ -391,7 +391,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, err
 	}
 	changed := false
-	var gaveDate, gaveSender bool
+	var gaveDate, gaveSender, gaveCollection bool
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
 		if in == nil {
 			return nil
@@ -494,7 +494,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if nv.ID == d.collection {
 			old.Name = ""
 		}
-		changed = true
+		changed, gaveCollection = true, true
 		if err := e.setColumn(d, "collection", nv.ID); err != nil {
 			return false, err
 		}
@@ -534,7 +534,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, nil
 	}
 	// An edit settles a document waiting on a date or sender only by supplying that field.
-	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender) {
+	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}
@@ -546,8 +546,10 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 }
 
 func (e *editor) markReady(id int64) error {
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id)
-	return err
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id); err != nil {
+		return err
+	}
+	return e.askForCollection(id)
 }
 
 // noDateMark is the history value of "this document has no date".

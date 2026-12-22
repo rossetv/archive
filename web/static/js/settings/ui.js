@@ -234,6 +234,8 @@ export function showLink(ctx, title, desc, link) {
 
 /* ---------- unsaved changes ---------- */
 
+const REFUSED = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
+
 let cleanup = [];
 
 export function destroy() {
@@ -280,8 +282,6 @@ export function canLeave() {
 export function savebar(ctx, onSave, onDiscard, state) {
   let bar = null;
   let gone = false;
-  // The message that a save was refused as out of date, which stays until that is dealt with.
-  let refusal = null;
   const now = () => JSON.stringify(state());
   const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
@@ -301,7 +301,6 @@ export function savebar(ctx, onSave, onDiscard, state) {
   };
   const remove = () => {
     if (!bar) return;
-    refusal?.close();
     animateOut(bar);
     bar = null;
     unsaved = null;
@@ -316,6 +315,24 @@ export function savebar(ctx, onSave, onDiscard, state) {
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
       const discard = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard');
       const said = h('span', { class: 'vh', role: 'status' });
+      const msg = h('span', { class: 'msg' }, 'Unsaved changes');
+      const theirs = h('button', { type: 'button', class: 'btn danger small', hidden: true }, 'Reload');
+      const later = h('button', { type: 'button', class: 'btn ghost small', hidden: true }, 'Not yet');
+      // A save refused as out of date is told of in the bar, until the person chooses what to do.
+      const refused = (on) => {
+        msg.textContent = on ? REFUSED : 'Unsaved changes';
+        theirs.hidden = later.hidden = !on;
+        save.hidden = discard.hidden = on;
+        if (on) say(REFUSED);
+        uncover();
+      };
+      theirs.addEventListener('click', (e) => {
+        const back = e.detail === 0 && changed && placeOf(changed.el);
+        remove();
+        onDiscard();
+        hold(back);
+      });
+      later.addEventListener('click', () => { refused(false); save.focus(); });
       save.addEventListener('click', (e) => busy(save, async () => {
         // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
         const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
@@ -340,7 +357,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
           try { return await question(); } finally { sending(true); }
         };
         let saved = false;
-        refusal?.close();
+        let stale = false;
         sending(true);
         try {
           if (await onSave(asking) === false) return;
@@ -361,18 +378,25 @@ export function savebar(ctx, onSave, onDiscard, state) {
           const leaving = await visit.question;
           if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
           // Nothing to say on a page that has since been left.
-          else if (!gone && !leaving) refusal = ctx.toast(CHANGED, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
+          else if (!gone && !leaving) {
+            stale = true;
+            refused(true);
+          }
         } finally {
           sending(false);
           page.inert = discard.disabled = false;
           // The page was out of reach while it ran, which took the keyboard's place with it.
           if (!saved && !gone && back) find(back)?.focus();
+          // The button pressed by key has gone.
+          else if (stale && e.detail === 0) later.focus();
         }
       }));
       bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
-        h('span', { class: 'msg' }, 'Unsaved changes'),
+        msg,
         discard,
         save,
+        later,
+        theirs,
         said);
       ctx.barHost.append(bar);
       unsaved = visit;
@@ -389,3 +413,12 @@ export const PERM_LABELS = {
   view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
   restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
 };
+
+// Only what may be done is shown.
+export function permBadges(perms) {
+  const mine = Object.keys(PERM_LABELS).filter((p) => perms.includes(p));
+  let labels = mine.map((p) => PERM_LABELS[p]);
+  if (!labels.length) labels = ['Nothing'];
+  else if (mine.length === Object.keys(PERM_LABELS).length) labels = ['Everything'];
+  return labels.map((t) => h('span', { class: 'badge' }, t));
+}

@@ -6,6 +6,9 @@ import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar,
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
+// Under the name, for a screen too narrow for the column.
+const seenBy = (r) => r.seen_by.length > 0 && h('div', { class: 'fn t3 seen-by' }, `Seen by ${r.seen_by.join(', ')}`);
+
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
 const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
 
@@ -18,8 +21,8 @@ export async function collections(c, ctx) {
   // Mail arrives at these addresses only, so no other can match a rule.
   const accepted = (await api.get('/api/settings/mail')).accept_for.split(',').map((a) => a.trim()).filter(Boolean);
   const neverMatches = (r) => r.kind === 'recipient' && !accepted.includes(r.value.toLowerCase())
-    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Accept mail for”.`
-      : 'Never matches yet: list the address under Email inbox, “Accept mail for”.');
+    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Addresses to accept”.`
+      : 'Never matches yet: list the address under Email inbox, “Addresses to accept”.');
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users;
   // What each save says it started from, so that it cannot undo what someone else made since.
@@ -82,7 +85,7 @@ export async function collections(c, ctx) {
     c.append(sgroup('Collections', 'A collection can be removed only when it has no documents.', h('table', { class: 'tbl' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th'))),
       h('tbody', null, rows.map((r) => h('tr', null,
-        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } })),
+        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),
         h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
         h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB')),
         h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
@@ -100,7 +103,7 @@ export async function collections(c, ctx) {
     c.append(sgroup('Rules', 'Checked from the top; the first that matches decides.',
       [...ruleRows, otherwise],
       h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); touchRules(); draw(); }) }, icon('plus', 's'), 'Add rule')),
-      h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Re-run → Classify again.'));
+      h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();
 }
@@ -114,7 +117,7 @@ function readOnly(c, ctx, cols, rules) {
     sgroup('Collections', '', h('table', { class: 'tbl' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
       h('tbody', null, cols.collections.map((r) => h('tr', null,
-        h('td', { class: 'wraps' }, r.name),
+        h('td', { class: 'wraps' }, r.name, seenBy(r)),
         h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
         counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
     sgroup('Rules', 'Checked from the top; the first that matches decides.', [
@@ -152,10 +155,10 @@ function dialogFor(ctx, rule, targets, people, accepted, onsave) {
       ? select([['', 'Choose a person'], ...people.map((p) => [p.id, p.name])], named && !rule.removed ? rule.user.id : '', { class: 'field auto', 'aria-label': 'Person' })
       : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
     const valueLabel = h('span', { class: 'label' });
-    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even with Re-run.');
+    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even if filed again with AI.');
     const addressHint = h('span', { class: 'hint', id: 'address-hint' }, accepted.length
-      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Accept mail for”.`
-      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Accept mail for”.');
+      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Addresses to accept”.`
+      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Addresses to accept”.');
     const valueRow = h('label', null, valueLabel, value, senderHint, addressHint,
       h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a }))));
     const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who,
@@ -203,7 +206,7 @@ function dialogFor(ctx, rule, targets, people, accepted, onsave) {
     });
     return {
       body: [h('label', null, h('span', { class: 'label' }, 'When'), type), valueRow, whoRow, h('label', null, h('span', { class: 'label' }, 'Send it to'), target), note],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
   });
 }

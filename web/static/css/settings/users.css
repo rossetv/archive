@@ -2,7 +2,6 @@
 .grow { min-width: 0; flex: 1; }
 .push { margin-right: auto; }
 .perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
-.badge.off { opacity: 0.55; text-decoration: line-through; }
 .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); column-gap: var(--space-12); }
 .perm-grid[hidden] { display: none; }
 .perm-grid .checkline { min-height: 36px; padding: var(--space-6) 0; }
@@ -12,7 +11,6 @@
 .people-tbl th:nth-child(3) { width: 20%; }
 .people-tbl .phone-only { display: none; }
 @media (width < 700px) { .people-tbl th:first-child { width: 62%; } .people-tbl th:nth-child(2) { width: 38%; } .people-tbl .phone-only { display: block; margin-top: var(--space-4); } }
-.people-tbl td { vertical-align: top; }
 .people-tbl .nowrap { white-space: normal; }
 .invite-row .row-flex { margin: var(--space-4) 0; }
 .people-tbl td:nth-child(-n+2), .people-dialog h2, .people-dialog .checkline span, .group-list .ttl, .group-list .subt, .invite-row { overflow-wrap: anywhere; }

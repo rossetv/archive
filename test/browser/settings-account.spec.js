@@ -15,6 +15,7 @@ test.describe('a limited person', () => {
   test('is shown every step for connecting Claude, the one uploads need included', async ({ page }) => {
     await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [] } }));
     await open(page);
+    await page.getByText('How to connect Claude').click();
     await expect(page.getByText('Allow network egress')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy upload domain' })).toBeVisible();
     await noSidewaysScroll(page);

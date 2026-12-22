@@ -205,7 +205,7 @@ test.describe('a change someone else made since the page was opened', () => {
       expect((await page.request.put(path, { headers, data: theirs(saved) })).status()).toBe(200);
       expectError(409, path);
       await bar(page).getByRole('button', { name: 'Save' }).click();
-      await expect(page.getByText('this changed since you opened it').first()).toBeVisible();
+      await expect(bar(page)).toContainText('Someone else changed this');
       await kept(page);
     });
   }

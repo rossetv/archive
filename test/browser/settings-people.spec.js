@@ -211,7 +211,8 @@ test.describe('your own name', () => {
     await page.getByRole('link', { name: 'Change it under Users and groups' }).click();
     await page.locator('tr', { hasText: 'alex@' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('textbox', { name: 'Email' })).not.toBeEditable();
+    await expect(dialog.getByRole('textbox', { name: 'Email' })).toHaveCount(0);
+    await expect(dialog).toContainText('The email address can’t be changed.');
     await dialog.getByRole('textbox', { name: 'Name' }).fill('Alex Rivera');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);

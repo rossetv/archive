@@ -111,7 +111,9 @@ test('a new collection can take a rule at once, and removing it names the rule t
   await expect.poll(stored).not.toContain('garden@archive.example > Garden');
 });
 
-test('a save from a page opened before someone added a collection is refused, says so until dealt with and keeps what was typed', async ({ page, expectError }) => {
+test('a save from a page opened before someone added a collection is refused, says so in the bar until dealt with and keeps what was typed', async ({ page, expectError }) => {
+  // Saved twice, refused twice.
+  expectError(409, '/api/collections');
   expectError(409, '/api/collections');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();
@@ -125,24 +127,42 @@ test('a save from a page opened before someone added a collection is refused, sa
   const name = page.getByRole('textbox', { name: 'Collection name' }).first();
   await name.fill('Renamed here');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const refusal = page.locator('.toast', { hasText: 'changed since you opened it' });
-  await expect(refusal).toBeVisible();
-  await page.clock.fastForward(60_000);
-  await expect(refusal.getByRole('button', { name: 'Reload' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'changed since you opened it' })).toHaveCount(1);
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
-  await expect.poll(async () => {
-    const said = await refusal.boundingBox();
-    return said.y + said.height <= (await bar.boundingBox()).y;
-  }).toBe(true);
+  const refusal = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
+  await expect(bar).toContainText(refusal);
+  await page.clock.fastForward(60_000);
+  await expect(bar.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: refusal })).toHaveCount(1);
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await bar.getByRole('button', { name: 'Not yet' }).click();
+  await expect(bar).not.toContainText('Someone else');
+  await expect(bar.getByRole('button', { name: 'Save' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(bar).toContainText(refusal);
   await expect(name).toHaveValue('Renamed here');
   const now = (await (await page.request.get('/api/collections')).json()).collections.map((c) => c.name);
   expect(now).toContain('Cellar');
   expect(now).not.toContain('Renamed here');
-  await refusal.getByRole('button', { name: 'Reload' }).click();
-  await expect(refusal).toHaveCount(0);
+  await bar.getByRole('button', { name: 'Reload' }).click();
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Collection name' })).toHaveCount(now.length);
+});
+
+test('on a phone each collection says who sees it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'collections', 'Collections');
+  await expect(page.locator('tbody tr').first().getByText(/^Seen by \S/)).toBeVisible();
+});
+
+test('merging shows three of the titles and counts the rest', async ({ page }) => {
+  const samples = ['One', 'Two', 'Three', 'Four', 'Five'];
+  await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 15, in_trash: 2, samples } }));
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('button', { name: /^Actions for / }).first().click();
+  await page.getByRole('menuitem', { name: 'Merge into…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('listitem')).toHaveText(['One', 'Two', 'Three']);
+  await expect(dialog).toContainText('and 14 more');
 });
 
 test('a delete says how many of the documents are in Trash', async ({ page }) => {

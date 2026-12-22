@@ -190,7 +190,7 @@ test('Cancel while the passkey is being checked keeps the passkey', async ({ pag
   expect(deletes).toBe(1);
 });
 
-test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError }) => {
+test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError, isMobile }) => {
   await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
   let saves = 0;
@@ -202,7 +202,8 @@ test('Cancel while the passkey is being checked keeps the password', async ({ pa
   await dialog(page).getByLabel('New password').fill('a long enough password');
   await dialog(page).getByRole('button', { name: 'Save' }).click();
   await page.waitForFunction(() => window.touch);
-  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  // A phone's form leaves Cancel to the close button.
+  await dialog(page).getByRole('button', { name: isMobile ? 'Close' : 'Cancel' }).click();
   await touch(page);
   await quiet(page);
   expect(saves).toBe(1);

@@ -73,7 +73,10 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
   // ready() runs once the person can see what the change will do.
   const showImpact = (text, ready) => api.get(base + '/impact').then((i) => {
-    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length > 0 ? h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))) : '');
+    const shown = i.samples.slice(0, 3);
+    const more = i.documents + (i.in_trash || 0) - shown.length;
+    impactBox.replaceChildren(h('p', null, text(i)), shown.length > 0 ? h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))) : '',
+      shown.length > 0 && more > 0 ? h('p', { class: 'fn t3' }, `and ${more.toLocaleString('en-GB')} more`) : '');
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
@@ -82,7 +85,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     if (!i.in_trash) return docs(i.documents);
     return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
   };
-  const cancel = (close) => h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
+  const cancel = (close, cls) => h('button', { type: 'button', class: ['btn', cls], onclick: close }, 'Cancel');
   const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); };
   if (op === 'rename') {
     dialog(ctx, { title: `Rename “${v.name}”` }, (close) => {
@@ -93,7 +96,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
         await api.post(base + '/rename', { name: name.value.trim() });
         await done(close, 'Renamed');
       });
-      return { body: [name, counts && impactBox, note], foot: [cancel(close), btn] };
+      return { body: [name, counts && impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'merge') {
     dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {
@@ -143,7 +146,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
           if (others.length) none.textContent = choices.some((el) => !el.hidden) ? '' : 'Nothing matches.';
         },
       });
-      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close), btn] };
+      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else {
     dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {

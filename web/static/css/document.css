@@ -1,9 +1,29 @@
 /* A scanned page or photo fills its sheet; the app's paper padding is for drawn text. */
-.paper.scan { padding: 0; aspect-ratio: auto; }
-.paper.scan { isolation: isolate; }
+.paper.scan { padding: 0; isolation: isolate; touch-action: pan-y pinch-zoom; }
+/* The sheet keeps a page's shape until the picture gives its own. */
+.paper.scan.ready { aspect-ratio: auto; }
 .paper.scan img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
 .paper.waiting { display: grid; place-items: center; background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }
+.photo-stage { position: relative; }
+.photo-stage:not(.ready) { min-height: 60vh; }
 .photo-stage img { display: block; max-width: 86%; max-height: 80vh; height: auto; box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
+.page-wait, .page-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-20); text-align: center; }
+.page-wait { pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
+.paper .page-wait .spinner { border-color: var(--colour-ink-line); border-top-color: var(--colour-ink-secondary); }
+.paper .page-fail .btn { color: var(--colour-ink); box-shadow: inset 0 0 0 1px var(--colour-ink-line); }
+.photo-stage .page-wait, .photo-stage .page-fail { color: var(--colour-paper); }
+.reader, .text-page, .paper.text-mode mark { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
 .text-page + .text-page { margin-top: var(--space-4); }
-.stepper-tools { gap: 2px; flex-wrap: nowrap; }
+.text-page.loading { aspect-ratio: 1 / var(--paper-ratio); }
+.walk { display: contents; }
+.pages { gap: var(--space-2); flex-wrap: nowrap; }
 .step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
+@media (width < 700px) {
+  /* The paging controls get a row of their own above the rest. */
+  .bar.doc:has(.walk) { flex-wrap: wrap; height: auto; padding-block: var(--space-4); border-radius: var(--radius-sheet); }
+  /* The id outweighs the rule that sizes every fitted bar to its contents. */
+  #barhost .bar.doc { width: calc(100% - var(--space-24)); }
+  .bar.doc .walk { display: flex; flex-basis: 100%; order: -1; justify-content: center; gap: var(--space-8); }
+  .on-doc .page:has(~ #barhost .walk) { padding-bottom: calc(var(--safe-bottom) + 96px + var(--size-touch)); }
+  .on-doc:has(#barhost .walk) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }
+}

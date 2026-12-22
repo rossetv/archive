@@ -432,6 +432,28 @@ func TestDocsConfirmClearsNeedsALook(t *testing.T) {
 	}
 }
 
+func TestDocsPagesInTheTrashAreForThoseWhoMaySeeIt(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("7", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	e.trashDoc(t, id)
+	page := func(user int64) int { return e.call(user, "GET", docPath(id, "/pages/1"), nil).Code }
+	if code := page(e.Robin); code != 200 {
+		t.Errorf("who may see the Trash: %d", code)
+	}
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Robin group")
+	if code := page(e.Robin); code != 404 {
+		t.Errorf("who may not: %d", code)
+	}
+	e.exec(t, `DELETE FROM documents WHERE id = ?`, id)
+	if code := page(e.Alex); code != 404 {
+		t.Errorf("purged: %d", code)
+	}
+}
+
 func upload(e *docsEnv, user int64, parts ...[2]string) *httptest.ResponseRecorder {
 	body, ct := multipartBody(parts...)
 	return e.call(user, "POST", "/api/documents", body, "Content-Type", ct)

@@ -41,7 +41,7 @@ func (d *Docs) pageImage(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	if doc.InTrash || n > max(doc.Pages, 1) {
+	if n > max(doc.Pages, 1) {
 		docsNotFound(w)
 		return
 	}

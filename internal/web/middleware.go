@@ -244,6 +244,10 @@ func (s *Server) guard(rt Route) http.Handler {
 			}
 			ctx = context.WithValue(ctx, identityKey, id)
 		} else if !rt.Public {
+			// Signing out empties the browser even when the session has already ended.
+			if rt.Method == http.MethodPost && rt.Pattern == "/api/logout" {
+				clearKept(w)
+			}
 			Error(w, http.StatusUnauthorized, "sign in required")
 			return
 		}

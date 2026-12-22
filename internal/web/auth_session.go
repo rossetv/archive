@@ -252,13 +252,15 @@ func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setAuthCookie(w, SessionCookie, "", -1)
-	// Page pictures stay on disk for revalidating; a browser shared with others should not keep them.
-	w.Header().Set("Clear-Site-Data", `"cache"`)
+	clearKept(w)
 	if id.SessionID != 0 {
 		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": true})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Page pictures stay on disk for revalidating; a browser shared with others should not keep them.
+func clearKept(w http.ResponseWriter) { w.Header().Set("Clear-Site-Data", `"cache"`) }
 
 // device names a browser and system from its User-Agent, as far as it can tell.
 func deviceName(ua string) string {

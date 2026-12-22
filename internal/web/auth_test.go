@@ -493,6 +493,11 @@ func TestSignOutEndsTheSessionAndClearsTheCookie(t *testing.T) {
 		t.Fatalf("Clear-Site-Data = %q", got)
 	}
 	authWantStatus(t, e.do("GET", "/api/me", "", c), http.StatusUnauthorized)
+	again := e.do("POST", "/api/logout", "", c)
+	authWantStatus(t, again, http.StatusUnauthorized)
+	if got := again.Header().Get("Clear-Site-Data"); got != `"cache"` {
+		t.Fatalf("Clear-Site-Data without a session = %q", got)
+	}
 }
 
 func TestMeCarriesWarningsOnlyForAdminsAndTheModeName(t *testing.T) {

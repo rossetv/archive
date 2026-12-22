@@ -7,7 +7,7 @@ export async function rerun(what, message) {
   const mine = st;
   const { api, toast } = mine.ctx;
   const path = url('/rerun');
-  if (!await save(null, null, () => api.post(path, { what })) || st !== mine) return;
+  if (!await save(null, null, (opts) => api.post(path, { what }, opts)) || st !== mine) return;
   toast(message + '…');
   load();
 }
@@ -64,7 +64,7 @@ export async function noDate() {
   const { api, refreshMe } = st.ctx;
   const doc = url();
   const path = url('/no-date');
-  if (await save(null, null, async () => { await api.post(path); return api.get(doc); })) refreshMe();
+  if (await save(null, null, async (opts) => { await api.post(path, undefined, opts); return api.get(doc, opts); })) refreshMe();
 }
 
 // Settles a document that needs a look as it is.
@@ -82,7 +82,7 @@ export async function looksRight() {
   };
   mine.confirming = true;
   redraw();
-  const ok = await save(null, null, () => api.post(path));
+  const ok = await save(null, null, (opts) => api.post(path, undefined, opts));
   mine.confirming = false;
   redraw();
   if (!ok) return;
@@ -104,8 +104,8 @@ export async function looksRight() {
 export function undo(entry) {
   const mine = st;
   const { api, toast, navigate, refreshMe } = mine.ctx;
-  return save(null, null, async () => {
-    const doc = await api.post(`/api/history/${entry.id}/undo`);
+  return save(null, null, async (opts) => {
+    const doc = await api.post(`/api/history/${entry.id}/undo`, undefined, opts);
     refreshMe();
     if (doc) return doc;
     // No document back: the undo applied and it is no longer ours to see.

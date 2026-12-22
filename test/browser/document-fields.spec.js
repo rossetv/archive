@@ -364,6 +364,39 @@ test('a reload is questioned only while something typed or picked is not saved',
   expect(await asks(page)).toBe(false);
 });
 
+test('a save that never answers neither traps the reader nor loses the text', async ({ page, standin, expectError }) => {
+  await page.clock.install();
+  // The browser's own time limit does not follow the test's clock.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  const { id, note } = await open(page, standin);
+  let hang = true;
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' && hang ? null : route.fallback()));
+  expectError(0, `/api/documents/${id}`);
+  await note.fill('Stuck');
+  await note.blur();
+  await expect(page.getByText('Saving', { exact: true })).toBeVisible();
+
+  const asked = [];
+  page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.clock.runFor(5000);
+  await expect.poll(() => asked).toEqual([expect.stringContaining('still being saved')]);
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await expect(note).toHaveValue('Stuck');
+
+  await page.clock.runFor(30_000);
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  hang = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(async () => (await saved(page, id)).note).toBe('Stuck');
+});
+
 test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { sender: { name: 'x'.repeat(200) } } });

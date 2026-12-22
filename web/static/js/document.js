@@ -33,17 +33,27 @@ export function destroy() {
   setState(null);
 }
 
-export async function canLeave() {
+// How long leaving waits for a save before asking.
+const PATIENCE = 3000;
+
+export function canLeave() {
   const mine = st;
+  // A second click while the first is still being answered gets the same answer, not a second question.
+  mine.leaving ||= mayLeave(mine).finally(() => { mine.leaving = null; });
+  return mine.leaving;
+}
+
+async function mayLeave(mine) {
   const field = typing();
   field?.commit?.();
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
   for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
-  // Only what was typed is worth waiting for.
-  if (Object.values(mine.drafts).some((d) => !d.failed)) await mine.queue;
-  if (st !== mine || !Object.values(mine.drafts).some((d) => d.failed)) return true;
-  return confirm('A change was not saved. Leave and lose it?');
+  // Only what was typed or picked is worth waiting for, and not for ever.
+  if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
+  const left = Object.values(mine.drafts);
+  if (st !== mine || !left.length) return true;
+  return confirm(left.some((d) => d.failed) ? 'A change was not saved. Leave and lose it?' : 'A change is still being saved. Leave without waiting for it?');
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.

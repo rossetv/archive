@@ -24,8 +24,12 @@ export function discard(key) {
   draw();
 }
 
-// Saves go one at a time, so that an earlier one never lands on top of a later one. send() resolves to the
-// document as saved. With a key, the typed value stays in its field until then, and for good if it fails.
+// A save that is not answered in this time counts as failed, and lets the ones behind it go.
+const SAVE_TIMEOUT = 30_000;
+
+// Saves go one at a time, so that an earlier one never lands on top of a later one. send(opts) resolves to the
+// document as saved, and hands opts to its requests. With a key, the typed value is kept until then, and for
+// good if it fails.
 export function save(key, typed, send) {
   const mine = st;
   const draft = key && (mine.drafts[key] = { value: typed, send });
@@ -33,7 +37,7 @@ export function save(key, typed, send) {
   setPill('saving');
   mine.queue = mine.queue.then(async () => {
     try {
-      const doc = await send();
+      const doc = await send({ timeout: SAVE_TIMEOUT });
       mine.pending--;
       mine.writes++;
       mine.doc = doc;
@@ -61,7 +65,7 @@ export function save(key, typed, send) {
 export function patch(body, key, typed) {
   const { api } = st.ctx;
   const path = url();
-  return save(key, typed, () => api.patch(path, body));
+  return save(key, typed, (opts) => api.patch(path, body, opts));
 }
 
 export function pill() {

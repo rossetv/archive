@@ -283,8 +283,11 @@ func TestAKeyAbsentIsKeptAndNullRemovesIt(t *testing.T) {
 
 func TestAIKeyTestAndModelsUseTheSavedKeyAndReportFailures(t *testing.T) {
 	e := newSettingsEnv(t)
-	step := `"read":{"provider":"anthropic","model":"m"},"classify":{"provider":"anthropic","model":"m"},"embed":{"provider":"openai","model":"e"}`
-	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-good","openai_key":"`+badKey+`",`+step+`}`)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-good","openai_key":"sk-good"}`)
+	// A saved key that has stopped working since.
+	if err := e.deps.Secrets.Set(t.Context(), providers["openai"].secret, providers["openai"].host, badKey); err != nil {
+		t.Fatal(err)
+	}
 	var res struct {
 		OK      bool
 		Message string
@@ -300,6 +303,9 @@ func TestAIKeyTestAndModelsUseTheSavedKeyAndReportFailures(t *testing.T) {
 	var ms struct{ Models []struct{ ID string } }
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/ai/models?provider=anthropic", "")), &ms); err != nil || len(ms.Models) == 0 {
 		t.Fatalf("models: %+v %v", ms, err)
+	}
+	if rec := e.do(e.f.Alex, "GET", "/api/ai/models?provider=openai", ""); rec.Code != 502 || strings.Contains(rec.Body.String(), badKey) {
+		t.Errorf("models with a key that stopped working: %d %s", rec.Code, rec.Body.String())
 	}
 	if e.do(e.f.Alex, "GET", "/api/ai/models?provider=nobody", "").Code != 400 {
 		t.Error("an unknown provider was accepted")

@@ -21,7 +21,7 @@ func TestDocumentsSentWhileTheProviderIsDownAreKeptAndFinishWhenItReturns(t *tes
 	poll(t, "a failed attempt is recorded", func() bool { return r.retryError() != "" })
 
 	// Nothing is lost: the document is stored, still in the Library, and a retry is scheduled.
-	if got := r.retryError(); !strings.Contains(got, "AI provider unavailable, will retry") {
+	if got := r.retryError(); !strings.Contains(got, "tries again by itself") {
 		t.Errorf("the pending retry says %q", got)
 	}
 	if lib := web.documents(t, ""); lib.Total != 1 || lib.Documents[0].ID != id {

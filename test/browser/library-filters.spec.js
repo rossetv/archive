@@ -222,3 +222,11 @@ test('Clear all takes a refused date and its message away too', async ({ page, b
   await expect(filters.getByRole('alert')).toHaveCount(0);
   expect(await from.evaluate((el) => el.validity.badInput)).toBe(false);
 });
+
+test('dates the wrong way round are said beside them in the sheet', async ({ page }) => {
+  const filters = await sheetOver(page, 'from=2025-02-01&to=2024-01-01');
+  const message = filters.locator('.range').getByRole('alert');
+  await expect(message).toContainText('The From date is after the To date.');
+  await expect(message).toBeInViewport();
+  await expect(filters.getByRole('alert')).toHaveCount(1);
+});

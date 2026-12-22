@@ -10,7 +10,7 @@ import { setList, getPlace, setPlace } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
-const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
+export const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
 // The most documents the server gives in one request.
 const MOST = 200;
 

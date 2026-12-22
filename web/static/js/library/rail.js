@@ -3,6 +3,7 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
+import { BACKWARDS } from './data.js';
 
 function facetItem(k, v, dot) {
   const on = S.f[k].has(v.value);
@@ -113,6 +114,9 @@ function facetGroups(root, inSheet) {
   }, S[flag] ? 'Fewer' : `All ${total} ${label}`);
 
   const dates = dateRange();
+  // In the sheet the foot is below its buttons, far from the two boxes at fault.
+  const backwards = inSheet && h('p', { class: 'hint', role: 'alert', hidden: true }, BACKWARDS);
+  if (backwards) dates.el.append(backwards);
   const find = h('input', {
     class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
     oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
@@ -161,6 +165,11 @@ function facetGroups(root, inSheet) {
     }
     year.fill(years, true);
     dates.sync();
+    if (backwards) {
+      const was = backwards.hidden;
+      backwards.hidden = !(S.from && S.to && S.from > S.to);
+      if (was && !backwards.hidden) requestAnimationFrame(() => backwards.scrollIntoView({ block: 'nearest' }));
+    }
 
     type.fill(list('type').map((v) => item('type', v)));
     person.fill(list('person').map((v) => item('person', v)));
@@ -234,7 +243,7 @@ export function openFilters() {
     draw();
     put(foot,
       // The page's own message is behind the sheet.
-      T.error && h('p', { class: 'fn', role: 'alert' }, T.error),
+      T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
       h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
   });

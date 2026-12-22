@@ -201,7 +201,16 @@ func (s *Service) UpdateGroup(ctx context.Context, g Group, guards ...Guard) err
 			return err
 		}
 		return s.endInvites(ctx, tx, func(i Invite) (bool, error) {
-			return i.By == 0 && slices.Contains(i.GroupIDs, g.ID), nil
+			if !slices.Contains(i.GroupIDs, g.ID) {
+				return false, nil
+			}
+			for _, id := range i.Via {
+				held, err := holdings(ctx, tx, id)
+				if err != nil || gains(held, g.holds()) {
+					return true, err
+				}
+			}
+			return i.By == 0, nil
 		})
 	})
 }

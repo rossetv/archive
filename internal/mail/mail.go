@@ -17,6 +17,7 @@ import (
 	"net"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -396,6 +397,9 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	if err := s.pruneGone(ctx, box, uv, uids); err != nil {
 		return err
 	}
+	if err := s.leastFailedFirst(ctx, box, uv, uids); err != nil {
+		return err
+	}
 	total = len(uids)
 	var failed []error
 	for i, uid := range uids {
@@ -457,6 +461,27 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 		return filingError{errors.Join(failed...)}
 	}
 	return nil
+}
+
+// leastFailedFirst puts mail that has failed behind the rest, or a few messages
+// that drop the connection would keep what follows them from being read.
+func (s *Service) leastFailedFirst(ctx context.Context, box string, uv uint32, uids []imap.UID) error {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT uid, attempts FROM mail_seen WHERE mailbox = ? AND uidvalidity = ? AND state = 'pending'`, box, uv)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	attempts := map[imap.UID]int{}
+	for rows.Next() {
+		var uid imap.UID
+		var n int
+		if err := rows.Scan(&uid, &n); err != nil {
+			return err
+		}
+		attempts[uid] = n
+	}
+	slices.SortStableFunc(uids, func(a, b imap.UID) int { return attempts[a] - attempts[b] })
+	return rows.Err()
 }
 
 var errPanic = errors.New("mail: panic")

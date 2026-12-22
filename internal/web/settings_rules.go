@@ -356,7 +356,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			return settingsBad("unknown collection")
 		}
 		if !seesEverything(p) && req.DefaultID != oldDefault {
-			return errNeedsAllCollections
+			return sightRefusal(p, errNeedsAllCollections)
 		}
 		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] && maySee(req.DefaultID) {
 			return settingsBad("the default must be one of the collections")
@@ -371,7 +371,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if !seesEverything(p) {
-				return errNeedsAllCollections
+				return sightRefusal(p, errNeedsAllCollections)
 			}
 			if docs > 0 {
 				return settingsConflict(exName[id] + " still has documents; move them first")
@@ -489,7 +489,7 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	if !seesEverything(p) {
-		settingsFail(w, errNeedsAllCollections)
+		settingsFail(w, sightRefusal(p, errNeedsAllCollections))
 		return
 	}
 	var req api.CollectionRulesRequest

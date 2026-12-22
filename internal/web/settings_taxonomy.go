@@ -40,7 +40,7 @@ func (s *settingsAPI) listTaxonomy(w http.ResponseWriter, r *http.Request) {
 func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	if !p.Has(authz.View) {
-		settingsFail(w, errPartialSight)
+		settingsFail(w, sightRefusal(p, errPartialSight))
 		return
 	}
 	id, err := settingsID(r, "id")
@@ -124,7 +124,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	if !seesEverything(p) {
-		settingsFail(w, errPartialSight)
+		settingsFail(w, sightRefusal(p, errPartialSight))
 		return
 	}
 	id, err := settingsID(r, "id")
@@ -157,7 +157,7 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	if !seesEverything(p) {
-		settingsFail(w, errPartialSight)
+		settingsFail(w, sightRefusal(p, errPartialSight))
 		return
 	}
 	id, err := settingsID(r, "id")

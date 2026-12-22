@@ -30,6 +30,8 @@ export async function taxonomy(c, ctx) {
         table.replaceChildren(failed(error, draw));
         return;
       }
+      // Somebody who does not see every collection is not shown what is used on the rest.
+      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'Nothing you can see here. What is used on files you cannot see is not listed.';
       const shown = values.filter((v) => v.name.toLowerCase().includes(find.toLowerCase()));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
@@ -45,11 +47,14 @@ export async function taxonomy(c, ctx) {
                 { label: 'Delete', icon: 'trash', danger: true, fn: () => taxDialog(ctx, kind, 'delete', v, values, draw) },
               ] : []),
             ]),
-          }, icon('more', 's'))))) : h('tr', null, h('td', { class: 't2', colspan: '3' }, find ? 'Nothing matches.' : 'Nothing here yet.')))));
+          }, icon('more', 's'))))) : h('tr', null, h('td', { class: 't2', colspan: '3' }, find ? 'Nothing matches.' : empty)))));
     };
     const search = h('input', { class: 'field compact find', type: 'search', placeholder: 'Find', 'aria-label': 'Find', value: find });
     search.addEventListener('input', () => { find = search.value; paint(); });
-    c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.'),
+    const limits = ctx.me().all_collections
+      ? 'Your groups don’t let you view files, so you can rename here but not merge or delete. Someone who can view every collection can.'
+      : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.';
+    c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : limits),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; draw(); },
       }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),

@@ -63,10 +63,11 @@ function peopleTable(ctx, all) {
     }))));
 }
 
-function inviteList(ctx, { invites, draw }) {
+function inviteList(ctx, { groups, collections, invites, draw }) {
   if (!invites.length) return '';
   return sgroup('Invites not used yet', 'Each link works once. If one was lost, renew it to get a new one.', invites.map((i) => {
     const who = i.name || i.email;
+    const locked = i.groups.some((x) => groups.some((g) => g.id === x.id && beyond(ctx, g, collections)));
     const renew = h('button', { type: 'button', class: 'btn small', 'aria-label': `Renew the invite for ${who}` }, 'Renew link');
     renew.addEventListener('click', () => busy(renew, async () => {
       try {
@@ -81,8 +82,9 @@ function inviteList(ctx, { invites, draw }) {
     } }, 'Cancel invite');
     return h('div', { class: 'invite-row' },
       h('div', { class: 'grow' }, h('div', null, who), i.name && h('div', { class: 'fn t3' }, i.email), badges(i.groups),
-        h('div', { class: 'fn t2' }, i.ended ? 'Ended: a group in it now gives more than when it was sent. Renew it to send a new link.' : `Expires ${when(i.expires_at)}`)),
-      h('div', { class: 'row-flex' }, renew, cancel));
+        h('div', { class: 'fn t2' }, i.ended ? `Ended: a group in it now gives more than when it was sent.${locked ? '' : ' Renew it to send a new link.'}` : `Expires ${when(i.expires_at)}`),
+        locked && h('div', { class: 'fn t2' }, 'It gives more than you have, so only someone who has as much can renew or cancel it.')),
+      !locked && h('div', { class: 'row-flex' }, renew, cancel));
   }));
 }
 

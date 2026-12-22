@@ -7,6 +7,7 @@ import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar,
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Uploaded by'], ['ai', 'The AI checks a plain-language rule']];
 
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
+const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
 
 export async function collections(c, ctx) {
   const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules')]);
@@ -104,7 +105,7 @@ function readOnly(c, ctx, cols, rules) {
   const counts = ctx.can('view');
   const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name || 'another collection';
   c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.'),
-    h('p', { class: 'hint' }, PARTIAL),
+    h('p', { class: 'hint' }, ctx.me().all_collections ? NO_VIEW : PARTIAL),
     sgroup('Collections', '', h('table', { class: 'tbl' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
       h('tbody', null, cols.collections.map((r) => h('tr', null,

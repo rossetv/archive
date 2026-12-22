@@ -103,6 +103,23 @@ test.describe('for someone who may manage people and nothing else', () => {
     await expect(page.getByRole('button', { name: 'Edit People managers' })).toBeVisible();
     await expect(page.locator('.group-locked').first()).toBeVisible();
   });
+
+  test('an invite that gives more than they have cannot be renewed or cancelled', async ({ page, standin, playwright }) => {
+    await asAdmin(playwright, standin, async (api) => {
+      const { groups } = await (await api.get('/api/groups')).json();
+      const more = groups.find((g) => g.perms.includes('manage_settings'));
+      const sent = await api.post('/api/invites', { data: { name: 'Dana', email: 'dana@example.com', group_ids: [more.id] } });
+      expect(sent.status(), await sent.text()).toBe(201);
+      const made = await api.post('/api/groups', { data: { name: 'Invite managers', perms: ['manage_users'], all_collections: false, collection_ids: [] } });
+      const { users } = await (await api.get('/api/users')).json();
+      const robin = users.find((u) => u.email.startsWith('robin'));
+      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [(await made.json()).id] } })).status()).toBe(200);
+    });
+    await page.goto('/#/settings/users');
+    await expect(page.locator('.invite-row', { hasText: 'dana@example.com' })).toContainText('only someone who has as much');
+    await expect(page.getByRole('button', { name: 'Renew the invite for Dana' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cancel the invite for Dana' })).toHaveCount(0);
+  });
 });
 
 test('removing a person says first which mail addresses and invites go with them', async ({ page }) => {

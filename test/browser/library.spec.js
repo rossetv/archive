@@ -1,0 +1,45 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+let docs;
+let entry;
+
+test.beforeEach(async ({ page }) => {
+  docs = (await (await page.request.get('/api/documents?limit=60')).json()).documents;
+  entry = (title) => page.locator('#results').getByRole('link', { name: title, exact: true }).first();
+  await page.goto('/#/library');
+});
+
+test('the documents are listed', async ({ page }) => {
+  await expect(entry(docs[0].title)).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('search finds a document and leaves out the rest', async ({ page }) => {
+  const wanted = docs.find((d) => d.sender && d.sender.name === 'Initech Insurance');
+  const other = docs.find((d) => d.sender && d.sender.name === 'Globex Water');
+  await page.getByRole('searchbox', { name: 'Search' }).fill(wanted.title);
+  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(entry(wanted.title)).toBeVisible();
+  await expect(entry(other.title)).toHaveCount(0);
+});
+
+test('a type filter narrows the list', async ({ page }) => {
+  const bill = docs.find((d) => d.type && d.type.name === 'Bill');
+  const other = docs.find((d) => d.type && d.type.name !== 'Bill');
+  // The rail on a wide window, the row of chips on a narrow one.
+  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(page.getByText(/\d+ of \d+ documents/)).toBeVisible();
+  await expect(entry(bill.title)).toBeVisible();
+  await expect(entry(other.title)).toHaveCount(0);
+});
+
+test('the list turns into a grid and back', async ({ page }) => {
+  const grid = page.locator('#results .cards');
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await expect(grid.getByRole('link').first()).toBeVisible();
+  await noSidewaysScroll(page);
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await expect(grid).toHaveCount(0);
+  await expect(entry(docs[0].title)).toBeVisible();
+});

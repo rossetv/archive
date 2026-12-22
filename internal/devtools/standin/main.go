@@ -1,0 +1,254 @@
+//go:build dev
+
+// Command standin runs one Archive full of made-up documents, with a fake AI, a
+// fake mailbox and a fake Cloudflare Access, for browser tests and for trying
+// changes by hand. It reaches nothing outside this machine. Never ship it.
+//
+//	go build -tags dev,nodynamic,wasm2go -o standin ./internal/devtools/standin
+//	./standin -data "$PWD/tmp-standin" -port 8181
+//
+// When it prints "ready", <data>/standin.json says how to sign in and where its
+// control endpoint is; the log is <data>/standin.log. SIGTERM stops it.
+//
+//go:debug x509usefallbackroots=1
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+const (
+	team      = "standin.cloudflareaccess.com"
+	audience  = "standin-aud"
+	mailTo    = "docs@example.com"
+	mailLogin = "bot"
+)
+
+// plain hides the TCP connection behind net.Conn, so files are copied out: the
+// macOS sandbox breaks sendfile, which cuts the answer after 512 bytes.
+type plain struct{ net.Listener }
+
+func (p plain) Accept() (net.Conn, error) {
+	c, err := p.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return struct{ net.Conn }{c}, nil
+}
+
+// stderr stays the terminal once the log goes to a file.
+var stderr = os.Stderr
+
+func must(err error) {
+	if err != nil {
+		log.Print(err)
+		if os.Stderr != stderr {
+			_, _ = fmt.Fprintln(stderr, "standin:", err)
+		}
+		os.Exit(1)
+	}
+}
+
+type options struct {
+	data, mode, ai  string
+	port, docs, ctl int
+	tls, empty      bool
+}
+
+func main() {
+	var o options
+	flag.StringVar(&o.data, "data", "", "data folder, absolute (required)")
+	flag.IntVar(&o.port, "port", 8181, "http port; https is served on port+1")
+	flag.StringVar(&o.mode, "mode", "direct", "direct or access")
+	flag.BoolVar(&o.tls, "tls", false, "public address is https://localhost:port+1")
+	flag.IntVar(&o.docs, "docs", 120, "documents added on top of the 36 of the dev seed")
+	flag.BoolVar(&o.empty, "empty", false, "seed nothing; standin.json gets the one-time setup link")
+	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
+	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
+	flag.Parse()
+	if o.data == "" {
+		log.Fatal("-data is required")
+	}
+	sandbox()
+	run(o)
+}
+
+// listen takes the http port and, with useTLS, the one above it, now, before the
+// fakes can be given that one.
+func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
+	for tries := 0; ; tries++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		must(err)
+		if !useTLS {
+			return ln, nil
+		}
+		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port+1))
+		if err == nil {
+			return ln, tlsLn
+		}
+		// A free port does not say the next one is free too: draw another.
+		if port != 0 || tries == 20 {
+			must(err)
+		}
+		_ = ln.Close()
+	}
+}
+
+func run(o options) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	began := time.Now()
+
+	must(os.MkdirAll(o.data, 0o700))
+	infoPath := filepath.Join(o.data, "standin.json")
+	_ = os.Remove(infoPath) // a waiter must not read the last start's
+	logFile, err := os.Create(filepath.Join(o.data, "standin.log"))
+	must(err)
+	os.Stderr = logFile
+	log.SetOutput(logFile)
+
+	ln, tlsLn := listen(o.port, o.tls)
+	o.port = ln.Addr().(*net.TCPAddr).Port
+	public := fmt.Sprintf("http://localhost:%d", o.port)
+	if o.tls {
+		public = fmt.Sprintf("https://localhost:%d", o.port+1)
+	}
+
+	sign := wallOff()
+	creds := loadCredentials(o.data)
+	aiSrv := httptest.NewServer(http.HandlerFunc(fakeAI))
+	ms := mailbox(creds.Mail)
+	// One client for every job: the app makes a transport per AI client, whose idle
+	// connections to a local server never close and use up the machine's ports.
+	aiClient := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 5 * time.Minute, MaxIdleConnsPerHost: 8}}
+	cfg := app.Config{Data: o.data, Addr: ln.Addr().String(), AIOptions: []ai.Option{ai.WithBaseURL(aiSrv.URL), ai.WithHTTPClient(aiClient)}}
+	a, err := app.New(ctx, cfg)
+	must(err)
+	done := make(chan error, 1)
+
+	lib := &library{a: a, creds: creds, public: public, render: renderer{eng: a.PDF, dir: o.data}}
+	var users int
+	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
+	fresh := users == 0 && !o.empty
+	if fresh {
+		lib.seed(ctx, cfg)
+	}
+	ids := lib.userIDs(ctx)
+	seeded := !o.empty && ids["alex"] != 0
+	if seeded {
+		// The fake servers live on fresh ports each start, so re-point them.
+		ch := settings.AIChoice{Provider: "openai", Model: "gpt-5-mini"}
+		must(a.Settings.Put(ctx, settings.KeyPublicURL, public))
+		must(a.Secrets.Set(ctx, secrets.OpenAIKey, secrets.OpenAIHost, creds.AIKey))
+		must(a.Settings.Put(ctx, settings.KeyAI, settings.AI{OCR: ch, Classify: ch, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}))
+	}
+	// Before Run, whose poller dials the saved server by itself: a copy of a real
+	// install's folder must not have its mailbox read. The other saved addresses
+	// are safe without this: AI goes to the fake, Access only through the proxy.
+	m, err := a.Settings.Mail(ctx)
+	must(err)
+	if !onThisMachine(m.Host) {
+		log.Printf("outgoing REFUSED the saved mail server %q: taken out of the settings", m.Host)
+		m.Host = ""
+		must(a.Settings.Put(ctx, settings.KeyMail, m))
+	}
+	go func() { done <- a.Run(ctx) }()
+	if fresh {
+		lib.fill(ctx, o.docs, ids["alex"])
+	}
+	duplicate := pagesPDF(makePaper(1, 1).Pages, nil, "")
+	if seeded {
+		duplicate = pagesPDF(makePaper(tenancy, 12).Pages, nil, "")
+	}
+	writeSamples(ctx, lib.render, filepath.Join(o.data, "samples"), duplicate)
+
+	ctl := &control{a: a, mail: ms, r: lib.render, public: public, totp: creds.TOTP}
+	if seeded {
+		lib.pointMail(ctx, ms, ctl, ids["alex"], fresh)
+	} else if m, err := a.Settings.Mail(ctx); err == nil && m.Host == "127.0.0.1" {
+		m.Port = ms.port
+		must(a.Settings.Put(ctx, settings.KeyMail, m))
+	}
+
+	// Sign-in mode last: in access mode the seeding cookie would stop working.
+	si := settings.SignIn{Mode: settings.ModeDirect, Passkeys: true, PasswordCode: true, SessionDays: 30}
+	if o.mode == "access" {
+		si.Mode, si.CFTeamDomain, si.WebAudience, si.MCPAudience = settings.ModeCloudflare, team, audience, audience+"-mcp"
+	}
+	if seeded {
+		must(a.Settings.Put(ctx, settings.KeySignIn, si))
+	}
+
+	info := map[string]any{"url": public, "mode": o.mode, "password": creds.Password, "imap": ms.addr, "ai": aiSrv.URL,
+		"samples": filepath.Join(o.data, "samples"), "documents": lib.counts(ctx)}
+	for who, id := range ids {
+		email := who + "@example.com"
+		tok, err := a.Auth.CreateSession(ctx, id, auth.KindNormal, "127.0.0.1", "standin", true)
+		must(err)
+		info[who] = map[string]string{"email": email, "password": creds.Password, "totp_secret": creds.TOTP[who], "session": tok, "access_jwt": sign(email)}
+	}
+	info["mail"] = map[string]any{"server": "127.0.0.1", "port": ms.port, "security": "none", "login": mailLogin, "password": creds.Mail, "accept_for": mailTo}
+	info["control"] = ctl.serve(o.ctl)
+	if o.empty {
+		tok, created, err := a.Auth.EnsureSetupLink(ctx)
+		must(err)
+		if created {
+			info["setup_link"] = public + "/#/setup/" + tok
+		}
+	} else if seeded {
+		info["links"] = ctl.links(ctx, ids)
+	}
+
+	handler := guardMail(a.Handler, a.Settings.Mail)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(plain{ln}) }()
+	if o.tls {
+		tl := httptest.NewUnstartedServer(handler)
+		_ = tl.Listener.Close()
+		tl.Listener = plain{tlsLn}
+		tl.StartTLS()
+		defer tl.Close()
+	}
+	if o.ai != "ok" && seeded {
+		var delay time.Duration
+		if o.ai == "slow" {
+			delay = 10 * time.Minute
+		}
+		fake.set(o.ai, delay)
+		msg, _, err := ctl.message(ctx, mailRequest{Subject: "Just arrived"})
+		must(err)
+		ms.append(msg)
+		a.Mail.Trigger()
+		time.Sleep(3 * time.Second)
+	}
+	info["seed_seconds"] = time.Since(began).Seconds()
+	j, err := json.MarshalIndent(info, "", "  ")
+	must(err)
+	// Renamed into place, so it is whole as soon as it exists.
+	must(os.WriteFile(infoPath+".tmp", j, 0o600))
+	must(os.Rename(infoPath+".tmp", infoPath))
+	log.Printf("ready %s documents=%v", public, info["documents"])
+	fmt.Printf("ready %s\n", public)
+	<-ctx.Done()
+	_ = srv.Close()
+	<-done
+	_ = a.Close()
+}

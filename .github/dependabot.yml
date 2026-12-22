@@ -26,6 +26,16 @@ updates:
       - "dependencies"
       - "github-actions"
 
+  - package-ecosystem: "npm"
+    directory: "/test/browser"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "javascript"
+
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

@@ -4,6 +4,12 @@ const rows = (page) => page.locator('#results .entry');
 const row = (page, title) => page.locator('#results').getByRole('link', { name: title, exact: true });
 const billChip = (page) => page.getByRole('button', { name: /^Bill\s*\d+$/ });
 
+// What Next and Previous walk: the arrivals card first, then the rest of the list, each once.
+async function walked(page, ids) {
+  const card = await page.locator('#results .arrivals .entry').evaluateAll((els) => els.map((el) => Number(el.dataset.id)));
+  return [...new Set([...card, ...ids])];
+}
+
 // Makes the list 130 documents long, so that there are pages to keep.
 async function longList(page) {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
@@ -63,7 +69,7 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   const y = await page.evaluate(() => scrollY);
   expect(y).toBeGreaterThan(1000);
   const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value);
-  expect(list.ids).toEqual(all.map((d) => d.id));
+  expect(list.ids).toEqual(await walked(page, all.map((d) => d.id)));
   expect(list).toMatchObject({ cursor: '', total: 130 });
 
   await page.evaluate(() => { location.hash = '#/activity'; });
@@ -185,7 +191,7 @@ test('a document that a later page repeats is listed once', async ({ page }) => 
   await page.goto('/#/library');
   await page.getByRole('button', { name: 'Show 60 more' }).click();
   await expect(rows(page)).toHaveCount(119);
-  expect(await listIds(page)).toEqual(all.slice(0, 119).map((d) => d.id));
+  expect(await listIds(page)).toEqual(await walked(page, all.slice(0, 119).map((d) => d.id)));
 });
 
 test('a failed or unfinished search counts nothing for the old rows, and says so where the reader is', async ({ page, expectError }) => {

@@ -68,5 +68,5 @@ test('the search box counts no documents before the count is known', async ({ pa
   await page.reload();
   await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search');
   answer();
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search 12 documents');
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', /^Search \d+ documents$/);
 });

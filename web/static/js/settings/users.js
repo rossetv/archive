@@ -1,13 +1,13 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { when, midSentence, plural, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
+import { when, midSentence, plural, holdHere, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
 
 export async function users(c, ctx) {
   const tabs = () => h('div', { class: 'tabs', role: 'tablist' }, [['people', 'People'], ['groups', 'Groups']].map(([k, l]) => h('button', {
-    type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: () => { usersTab = k; draw(); },
+    type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: () => { usersTab = k; holdHere(); draw(); },
   }, l)));
   const top = (action) => head('Users and groups', 'A person sees only the collections their groups see, and can do only what their groups allow.', action);
   const draw = async () => {
@@ -48,6 +48,9 @@ function sayEnded(ctx, answer) {
   if (said.length) ctx.toast(said.join(' '));
 }
 
+// Behind a gateway the link alone does not let anybody in.
+const sendIt = (ctx) => (ctx.me().mode === 'sso' ? 'Send this link yourself. Your gateway must also let them in.' : 'Send this link yourself.');
+
 const badges = (list) => h('div', { class: 'row-flex' }, list.map((g) => h('span', { class: 'badge' }, g.name)));
 
 function peopleTable(ctx, all) {
@@ -77,7 +80,10 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
     renew.addEventListener('click', () => busy(renew, async () => {
       try {
         const link = await api.post(`/api/invites/${i.id}/renew`);
-        showLink(ctx, `New invite link for ${who}`, 'Send this link yourself. The old one no longer works.', link);
+        // While it was busy the button lost the focus, which the dialog is to give back.
+        renew.disabled = false;
+        renew.focus();
+        showLink(ctx, `New invite link for ${who}`, `${sendIt(ctx)} The old one no longer works.`, link);
         await draw();
       } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
     }));
@@ -124,7 +130,7 @@ function inviteDialog(ctx, { groups, collections, draw }) {
         throw e;
       }
       close();
-      showLink(ctx, 'Invite link', 'Send this link yourself.', link);
+      showLink(ctx, 'Invite link', sendIt(ctx), link);
       await draw();
     });
     return {

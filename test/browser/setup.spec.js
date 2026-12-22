@@ -28,6 +28,30 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
 });
 
+test('each new step of setup takes the focus', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  const heading = (name) => page.getByRole('heading', { name });
+  await page.goto(standin.info.setup_link);
+  await expect(heading('Set up Archive')).toBeFocused();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await confirmCode(page);
+  await expect(heading('How will everyone sign in?')).toBeFocused();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(heading('Archive is ready')).toBeFocused();
+  // A notice, which has nothing to fill in.
+  await page.context().clearCookies();
+  expectError(401, '/api/me');
+  await page.goto('about:blank');
+  await page.goto(standin.info.setup_link);
+  await expect(heading('This link has expired or was already used')).toBeFocused();
+});
+
 // Start to the code step with a password, as far as the first admin's account.
 async function createAdmin(page, standin) {
   await page.goto(standin.info.setup_link);
@@ -287,6 +311,7 @@ test('someone with no way to sign in is taken to set one up from any page, and c
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('alert')).toContainText('archive recover');
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeFocused();
   await page.getByRole('link', { name: 'Not now' }).click();
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
 });

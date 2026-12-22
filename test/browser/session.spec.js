@@ -60,6 +60,15 @@ test('the sign-in question over an unsaved document says what leaving would lose
   await expect(reauth(page)).toContainText('what you have not saved is lost');
 });
 
+test('with passkeys off, the sign-in question starts on the password, the email being filled in', async ({ page, expectError }) => {
+  await halfTyped(page);
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'own', passkeys: false, password_code: true } }));
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page).getByLabel('Password')).toBeFocused();
+});
+
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
   await halfTyped(page);
   await page.context().clearCookies();

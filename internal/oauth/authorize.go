@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 // request is an authorization request after its checks.
@@ -135,7 +136,8 @@ const pageTop = `<!doctype html>
 <meta name="color-scheme" content="dark light"><title>Connect to Archive</title>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/consent.css">
 </head>
-<body><main class="consent"><div class="card pad">
+<body><div class="bg dim" aria-hidden="true"><div class="lights"><div class="near"></div><div class="far"></div></div><div class="grain"></div></div>
+<main class="consent"><span class="brand"><span class="brand-mark" aria-hidden="true"></span>Archive</span><div class="card pad">
 `
 
 var refused = template.Must(template.New("refused").Parse(pageTop + `<h1>Go back to Claude and connect again</h1>
@@ -144,14 +146,11 @@ var refused = template.Must(template.New("refused").Parse(pageTop + `<h1>Go back
 
 var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect {{.Client}} to Archive?</h1>
 <p>{{.Client}} will act as you, with the access you have.</p>
-<div><h2>It can</h2><ul>
-<li>Search and read your documents</li>
-<li>Add, edit and tag documents, and move them to Trash</li>
-<li>Upload new documents</li>
+<div><h2>It can</h2><ul>{{range .Can}}
+<li>{{.}}</li>{{end}}
 </ul></div>
-<div><h2>It cannot</h2><ul>
-<li>Empty Trash or delete anything for good</li>
-<li>Change settings, users or sign-in</li>
+<div><h2>It cannot</h2><ul>{{range .Cannot}}
+<li>{{.}}</li>{{end}}
 </ul></div>
 <p class="hint">You can disconnect it at any time under your account.</p>
 <form method="post" action="/oauth/authorize">
@@ -163,9 +162,40 @@ var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect
 <input type="hidden" name="response_type" value="code">
 <input type="hidden" name="resource" value="{{.R.Resource}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="actions"><button class="btn ghost" type="submit" name="decision" value="deny">Deny</button>
+<div class="actions"><button class="btn ghost" type="submit" name="decision" value="deny">Don’t allow</button>
 <button class="btn primary" type="submit" name="decision" value="allow">Allow</button></div>
 </form></div></main></body></html>`))
+
+// access says in plain words what the tools let Claude do for p, and what they never will.
+func access(p authz.Principal) (can, cannot []string) {
+	for _, a := range []struct {
+		perm authz.Perm
+		line string
+	}{
+		{authz.View, "Find and read your documents"},
+		{authz.Upload, "Upload new documents"},
+		{authz.Edit, "Edit and tag your documents"},
+		{authz.Trash, "Move documents to the Trash"},
+		{authz.Restore, "Restore documents from the Trash"},
+		{authz.ManageSettings, "Add, rename, merge and delete senders, types, tags and people"},
+	} {
+		if p.Has(a.perm) {
+			can = append(can, a.line)
+		}
+	}
+	if len(can) == 0 {
+		can = []string{"Nothing until your account is given access"}
+	}
+	never := "Delete documents for good"
+	switch {
+	case p.Perms&(authz.Upload|authz.Edit|authz.Trash|authz.Restore) != 0:
+	case p.Admin():
+		never = "Add, change or delete documents"
+	default:
+		never = "Add, change or delete anything"
+	}
+	return can, []string{never, "Change settings, users or sign-in"}
+}
 
 func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 	req, err := s.parse(r, r.URL.Query())
@@ -186,8 +216,14 @@ func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "an application"
 	}
+	p, err := s.Auth.PrincipalFor(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	can, cannot := access(p)
 	pageHeaders(w)
-	_ = consent.Execute(w, map[string]any{"Theme": theme(r), "R": req, "Client": name, "CSRF": s.csrfToken(userID, req)})
+	_ = consent.Execute(w, map[string]any{"Theme": theme(r), "R": req, "Client": name, "CSRF": s.csrfToken(userID, req), "Can": can, "Cannot": cannot})
 }
 
 func (s *Server) session(r *http.Request) (int64, bool) {

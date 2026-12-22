@@ -256,16 +256,38 @@ test('switching to the gateway in Settings makes signing out end its session too
   await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
   await page.goto('/#/settings/signin');
   await page.getByRole('radio', { name: /gateway/ }).click();
-  await page.getByLabel('Team name').fill('house.cloudflareaccess.com');
-  await page.getByLabel('Audience codes').fill('aud-web');
+  await page.getByLabel('Team domain').fill('house.cloudflareaccess.com');
+  await page.getByLabel('Web app AUD tag').fill('aud-web');
   // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
   await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: '' } }));
   await behindAGateway(page);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Change it' }).click();
-  await expect(page.getByText('Saved.').first()).toBeVisible();
+  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+});
+
+test('the account menu stays open when a save draws the page again under it', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await held;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/settings/rules');
+  await page.getByRole('switch').first().click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await account(page).click();
+  const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
+  answer();
+  await drawn;
+  await expect(account(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(account(page)).toBeFocused();
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {

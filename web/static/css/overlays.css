@@ -5,6 +5,7 @@
 .drop .m-title { padding: var(--space-8) var(--space-12) var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .drop .m-head { margin-bottom: var(--space-6); padding: var(--space-8) var(--space-12) var(--space-10); border-bottom: 1px solid var(--colour-line); }
 .drop .m-item { display: flex; align-items: center; gap: var(--space-10); width: 100%; min-height: var(--size-menu-item); padding: 0 var(--space-12); border-radius: var(--radius-item); font-size: var(--font-size-body); color: var(--colour-text-primary); text-align: left; }
+@media (pointer: coarse) { .drop .m-item { min-height: var(--size-touch); } }
 .drop .m-item:hover, .drop .m-item:focus-visible { background-color: var(--colour-fill-strong); outline: none; text-decoration: none; }
 .drop .m-item.danger { color: var(--colour-bad); }
 .drop .m-item .ck { color: var(--colour-accent); opacity: 0; }

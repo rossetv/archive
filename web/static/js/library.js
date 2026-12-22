@@ -2,10 +2,11 @@
 import { h, clear } from './dom.js';
 import { loadStyles } from './shell.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
-import { load, openView, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
+import { load, openView, goTo, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
-import { drawPreview } from './library/preview.js';
+import { drawPreview, loadShot } from './library/preview.js';
+import { tilePictures } from './library/list.js';
 import { searchBar, drawBarCount } from './library/search.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
@@ -36,7 +37,7 @@ export async function render(root, params, c) {
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
-    picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
+    marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
     query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(),
   });
   const place = openView();
@@ -52,6 +53,8 @@ export async function render(root, params, c) {
 
   listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
   listen(window, 'resize', placeBar);
+  // A phone turned or a window widened may need sharper pictures.
+  listen(window, 'resize', () => { tilePictures(); loadShot(); });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
   listen(document, 'visibilitychange', onVisibility);
@@ -60,7 +63,7 @@ export async function render(root, params, c) {
   dropEvents();
   longPress(root);
   const lib = T.lib;
-  if (await load({ count: place?.count }) && place && T.lib === lib) scrollTo(0, place.y);
+  if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) goTo(place);
 }
 
 // A link to the Library, followed while on it: a search or filters come off, as one step in history; with

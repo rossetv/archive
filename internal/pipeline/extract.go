@@ -84,6 +84,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
 	last, left := doc.Pages, limits.MaxDocumentTextBytes
+	pageCut := false
 	for n := 1; n <= last; n++ {
 		text, err := p.pageText(doc, ctx, n)
 		if err != nil {
@@ -94,6 +95,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			continue
 		}
 		if text.Size > len(text.Kept) {
+			pageCut = true
 			slog.Warn("a page's text was cut", "document", d.id, "page", n, "bytes", text.Size, "kept", len(text.Kept))
 		}
 		texts[n-1] = textcheck.Cut(text.Kept, left)
@@ -106,8 +108,13 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	var unread []int
 	var need []bool
 	var later error
+	checked := last
 	if !pl.ForceOCR {
-		need = textcheck.NeedsReading(texts[:last], func(i int) bool {
+		// Nothing read of the page where the room ran out would be kept either.
+		if left < 0 {
+			checked--
+		}
+		need = textcheck.NeedsReading(texts[:checked], func(i int) bool {
 			has, err := p.hasImage(doc, ctx, i+1)
 			if err != nil {
 				if mayPass(err, job) {
@@ -125,7 +132,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return fileProblem(later)
 	}
 	for n := 1; n <= doc.Pages; n++ {
-		if pl.ForceOCR || n <= last && need[n-1] || broken[n] {
+		if pl.ForceOCR || n <= checked && need[n-1] || broken[n] {
 			unread = append(unread, n)
 			// Kept in case the reading comes back with nothing.
 			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {
@@ -135,7 +142,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			layer[n] = texts[n-1]
 		}
 	}
-	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, left < 0, pl)
+	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pageCut || left < 0, pl)
 }
 
 // finishExtract stores the typed layer of pages (all of a good page's text, and

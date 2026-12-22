@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"mime"
@@ -52,6 +53,7 @@ func newShellFiles(tree fs.FS) *shellFiles {
 		names = append(names, name)
 		return err
 	}))
+	t.writeNeeds()
 
 	// What may follow the slash of an absolute reference into the tree.
 	var targets []string
@@ -105,6 +107,56 @@ func newShellFiles(tree fs.FS) *shellFiles {
 		t.files[name] = f
 	}
 	return t
+}
+
+var (
+	imported     = regexp.MustCompile(`(?m)^(?:import|export)\b[^;']*'(\.[^']+)'`)
+	mainRoute    = regexp.MustCompile(`register\('([a-z]+)[^']*', \(\) => import\('\./([^']+\.js)'\)`)
+	settingsPage = regexp.MustCompile(`(\w+): \(\) => import\('\./(settings/\w+\.js)'\)`)
+)
+
+// writeNeeds tells boot.js which modules each page loads beside the first ones,
+// so that it can ask for them at once, not one level of imports after another.
+// The pages are read from main.js and settings.js, the modules from the imports.
+func (t *shellFiles) writeNeeds() {
+	boot, ok := t.files["js/boot.js"]
+	if !ok {
+		return
+	}
+	closure := func(entry string, known map[string]bool) []string {
+		var found []string
+		for queue := []string{entry}; len(queue) > 0; queue = queue[1:] {
+			name := queue[0]
+			f, ok := t.files[name]
+			if !ok || known[name] {
+				continue
+			}
+			known[name] = true
+			found = append(found, strings.TrimSuffix(strings.TrimPrefix(name, "js/"), ".js"))
+			for _, m := range imported.FindAllSubmatch(f.plain, -1) {
+				queue = append(queue, path.Join(path.Dir(name), string(m[1])))
+			}
+		}
+		return found
+	}
+	needs := map[string][]string{}
+	add := func(page, entry string, have ...string) {
+		known := map[string]bool{}
+		for _, h := range append(have, "js/main.js") {
+			closure(h, known)
+		}
+		needs[page] = closure(entry, known)
+	}
+	for _, m := range mainRoute.FindAllSubmatch(t.files["js/main.js"].plain, -1) {
+		add(string(m[1]), "js/"+string(m[2]))
+	}
+	for _, m := range settingsPage.FindAllSubmatch(t.files["js/settings.js"].plain, -1) {
+		add("settings/"+string(m[1]), "js/"+string(m[2]), "js/settings.js")
+	}
+	b, err := json.Marshal(needs)
+	must(err)
+	boot.plain = bytes.Replace(boot.plain, []byte("/*needs*/{}"), b, 1)
+	t.files["js/boot.js"] = boot
 }
 
 func must(err error) {

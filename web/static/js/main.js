@@ -38,6 +38,11 @@ function setMe(me) {
     if (nowFor(person) && !ENTRY.test(location.hash)) history.replaceState(null, '', '#/library');
   }
   shell.setMe(me);
+  // Read by boot.js on the next load.
+  try {
+    if (me) localStorage.setItem('archive-signed-in', '1');
+    else localStorage.removeItem('archive-signed-in');
+  } catch { /* private mode */ }
   return undefined;
 }
 

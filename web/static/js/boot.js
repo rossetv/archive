@@ -1,5 +1,15 @@
 // The theme, set before the first paint: a plain script, so it runs ahead of every module.
 (() => {
+  // The modules each page loads, written here by the server. Asked for at once, only for the page in the address.
+  const NEEDS = /*needs*/{};
+  const [page = 'library', sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  // The bare address is the Library's, and signed out it shows sign-in: its modules wait unless someone was
+  // signed in here last time, which the session cookie cannot tell a script.
+  let known = false;
+  try { known = localStorage.getItem('archive-signed-in') !== null; } catch { /* private mode */ }
+  const needs = page === 'library' && !known ? [] : [page, `${page}/${sub}`].flatMap((key) => (Object.hasOwn(NEEDS, key) ? NEEDS[key] : []));
+  for (const name of needs) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: '/js/' + name + '.js' }));
+
   const KEY = 'archive-theme';
   const lightSystem = matchMedia('(prefers-color-scheme: light)');
   let chosen = 'dark';

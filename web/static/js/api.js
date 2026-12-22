@@ -89,6 +89,26 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) act(
 let losses = 0;
 export const lost = () => losses;
 
+// The release these pages came from, as their addresses say, and the one that last answered.
+const BUILD = /\/s\/(\w+)\//.exec(import.meta.url)?.[1];
+let serving = BUILD;
+function heard(version) {
+  if (!BUILD || !version || version === serving) return;
+  serving = version;
+  if (serving !== BUILD) dispatchEvent(new Event('archive:updated'));
+}
+export const updatedTo = () => (serving === BUILD ? '' : serving);
+
+// Changes on their way, which a reload would cut off.
+let changing = 0;
+export const saving = () => changing > 0;
+
+// A refusal not in Archive's words is from a proxy or a gateway on the way to it.
+function inFront(status) {
+  if (status === 413) return 'Something in front of Archive refused a file of this size';
+  return status >= 400 && status < 500 ? 'Something in front of Archive refused this file, perhaps for its size' : '';
+}
+
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
   let stale = false;
@@ -115,12 +135,17 @@ async function request(method, path, body, opts, again) {
   // Set here, so that a request sent again after signing in gets the whole time again.
   if (opts?.timeout) init.signal = AbortSignal.timeout(opts.timeout);
   let res;
+  const change = method === 'GET' ? 0 : 1;
+  changing += change;
   try {
     res = await fetch(path, init);
   } catch {
     if (method === 'GET') losses++;
     throw new ApiError(0, UNREACHABLE);
+  } finally {
+    changing -= change;
   }
+  heard(res.headers.get('Archive-Version'));
   if (!res.ok) {
     const err = await failure(res);
     if (DOWN.has(res.status)) {
@@ -174,10 +199,11 @@ export const api = {
       xhr.onerror = () => reject(new ApiError(0, UNREACHABLE));
       const sentAt = signIns;
       xhr.onload = async () => {
+        heard(xhr.getResponseHeader('Archive-Version'));
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch { /* empty or not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || xhr.statusText || 'Upload failed';
+        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || inFront(xhr.status) || xhr.statusText || 'Upload failed';
         if (xhr.status === 401) {
           try {
             if (!again && await resend(sentAt)) return resolve(this.upload(path, files, { signal, onProgress }, true));

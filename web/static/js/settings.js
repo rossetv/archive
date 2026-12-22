@@ -78,6 +78,9 @@ export async function render(root, params, ctx) {
   root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
     !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: 's-back', href: home }, icon('chevron-left', 's'), 'Settings'),
     content)));
+  // The list scrolls by itself on a low screen.
+  const here = nav.querySelector('a.on');
+  if (here) nav.scrollTop = here.offsetTop - (nav.clientHeight - here.offsetHeight) / 2;
   if (!mod) {
     content.append(failed(new Error('Check your connection and try again.'), () => reload(ctx)));
     return;

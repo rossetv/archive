@@ -31,6 +31,9 @@ const (
 	jobThumb job = "thumb" // the top, small
 )
 
+// jobWidth, followed by the width, is for the screen at that width.
+const jobWidth = "width="
+
 type answer struct {
 	Images        [][]byte // JPEGs
 	Width, Height int      // of an image that comes alone
@@ -103,13 +106,20 @@ func work(spec string) {
 	_ = gob.NewEncoder(os.Stdout).Encode(a)
 }
 
+// What runs as a photo's child and for how long; a test has a frozen stand-in
+// and a short limit.
+var (
+	program   = os.Executable
+	photoTime = limits.PhotoDecodeTime
+)
+
 // ask has a child do j on the photo f.
 func ask(ctx context.Context, f *os.File, kind Kind, j job) (answer, error) {
-	exe, err := os.Executable()
+	exe, err := program()
 	if err != nil {
 		return answer{}, err
 	}
-	timed, cancel := context.WithTimeout(ctx, limits.PhotoDecodeTime)
+	timed, cancel := context.WithTimeout(ctx, photoTime)
 	defer cancel()
 	cmd := exec.CommandContext(timed, exe) // #nosec G204 -- this program itself
 	cmd.Env = []string{childEnv + "=" + string(j) + " " + string(kind)}
@@ -149,15 +159,24 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 	if heavy == nil {
 		return ask(ctx, f, kind, j)
 	}
-	if heavy.slow[path].Resting() {
+	key := path
+	switch j {
+	case jobRead:
+	case jobThumb:
+		key += thumbKey
+	default:
+		key += lookKey
+	}
+	if heavy.resting(key) {
 		return answer{}, ErrTooSlow
 	}
 	if heavy.beforePhoto != nil {
 		heavy.beforePhoto()
 	}
 	a, err := ask(ctx, f, kind, j)
-	if errors.Is(err, ErrTooSlow) {
-		heavy.rest(path)
+	// Only the reading gives a photo up: looking at one must not switch it off.
+	if errors.Is(err, ErrTooSlow) && heavy.rest(key) > 1 && j == jobRead {
+		err = ErrGivenUp
 	}
 	return a, err
 }

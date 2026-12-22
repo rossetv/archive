@@ -1,6 +1,6 @@
 // The pages or the text of the document.
 import { h, clear, mark } from '../dom.js';
-import { stepLabel, thumb } from '../common.js';
+import { pageSrc, pageWidth, sharpen, stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
@@ -19,8 +19,11 @@ export function reader() {
   if (st.mode === 'text') return textReader();
   const box = h('div');
   const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
-  show(frame, box, d.photo ? 1 : st.page);
-  const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), onClose: turn });
+  const first = d.photo ? 1 : st.page;
+  // What was on screen before goes back at once; otherwise the sheet's width is asked for once it has one.
+  if (st.img?.getAttribute('src').startsWith(pageSrc(d.id, first, ''))) show(frame, box, first);
+  new ResizeObserver(() => fit(frame, box)).observe(box);
+  const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: st.img, onClose: turn });
   frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('search', 's')));
   box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
   if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
@@ -29,10 +32,46 @@ export function reader() {
 
 const pageLabel = () => `Page ${st.page} of ${st.doc.pages}`;
 
+// A photo takes at most this much of its stage.
+const room = (box) => box.clientWidth * (st.doc.photo ? 0.86 : 1);
+
+// The address of page n for a picture css pixels wide. A page once had wider is asked for the same way,
+// so that the browser has it already.
+export function pageAddress(n, css, atLeast = 0) {
+  st.widths ??= new Map();
+  const width = Math.max(pageWidth(css), atLeast, st.widths.get(n) ?? 0);
+  st.widths.set(n, width);
+  return pageSrc(st.doc.id, n, width);
+}
+
+// Runs as the sheet first has a width, and as that changes.
+function fit(frame, box) {
+  if (!st?.doc || !box.clientWidth) return;
+  const n = st.doc.photo ? 1 : st.page;
+  if (!box.dataset.want) show(frame, box, n);
+  else if (box.firstElementChild?.tagName === 'IMG') sharpen(box.firstElementChild, room(box), () => fit(frame, box));
+}
+
+// Height over width of each page seen, so that it is asked for at its own shape the next time.
+export const keepShape = (state, n, img) => (state.shapes ??= new Map()).set(n, img.naturalHeight / img.naturalWidth);
+
+// A window moved to a screen of another density keeps its size, which no observer of sizes sees.
+addEventListener('resize', () => {
+  const box = st?.root.querySelector('.paper.scan > div, .photo-stage > div');
+  if (box) fit(box.parentNode, box);
+});
+
 // frame is the page on screen, box the part of it the image goes in.
 function show(frame, box, n) {
   const mine = st;
-  picture(frame, box, `/api/documents/${st.doc.id}/pages/${n}`, `Page ${n} of ${st.doc.pages}`, st.img, (img) => { mine.img = img; });
+  const had = mine.img?.getAttribute('src').startsWith(pageSrc(mine.doc.id, n, '')) ? mine.img : null;
+  const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
+  picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
+    mine.img = img;
+    keepShape(mine, n, img);
+    // The window may have grown while it was coming.
+    if (st === mine && box.isConnected) fit(frame, box);
+  });
 }
 
 // Puts an image into box once it can be painted; what is there already stays until then. A redraw
@@ -134,8 +173,8 @@ function textReader() {
       const t = await st.ctx.api.get(url(`/text?page=${b.n}${st.q ? '&q=' + encodeURIComponent(st.q) : ''}`));
       if (st !== mine) return;
       b.body.className = 'text-body';
-      // Past what is kept of a long document, a page with text looks like one without.
-      clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, d.text_cut ? 'No text kept for this page' : 'No text on this page')]));
+      // Where text was left out of a long document, a page that lost it looks like a blank one.
+      clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, d.text_cut ? 'No text here. This document has more text than is kept.' : 'No text on this page')]));
     } catch (e) {
       if (st === mine) {
         const again = () => { b.body.textContent = 'Loading…'; load(b); };

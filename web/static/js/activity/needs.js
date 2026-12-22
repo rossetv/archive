@@ -47,7 +47,7 @@ function pile(rows, total) {
   const top = rows.slice(0, 3).reverse();
   const retry = ctx.can('edit') && !!again?.length;
   const card = h('div', { class: 'card pile' },
-    h('span', { class: 'pile-stack', 'aria-hidden': 'true' }, top.map((d) => showFirstPage(thumb(d), d))),
+    h('span', { class: 'pile-stack', 'aria-hidden': 'true' }, top.map((d) => showFirstPage(thumb(d), d, 240))),
     h('div', { class: 'grow' }, h('div', { class: 'headline' }, headline), h('div', { class: 's' }, sub)),
     h('div', { class: 'pile-acts' },
       retry && h('button', { type: 'button', class: 'btn', 'data-act': 'retry', onclick: retryAll }, 'Retry all'),

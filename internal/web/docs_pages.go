@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,12 +34,18 @@ func (d *Docs) docsBlobOf(ctx context.Context, id int64) (docsBlob, error) {
 	return b, err
 }
 
-// The page cache keeps the plain render, which Claude is given, apart from the
-// two the screen is shown.
+// The page cache keeps the plain render, which Claude is given, apart from
+// those the screen is shown.
 const (
 	docsViewVariant  = "view"
 	docsLargeVariant = "large"
+	// docsWidthVariant is followed by the width.
+	docsWidthVariant = "w"
 )
+
+// docsPageWidths are the widths a page is drawn at when asked: a few, so that
+// the kept pictures of one page stay few.
+var docsPageWidths = []string{"480", "800", "1200", "1600", "2400"}
 
 func (d *Docs) pageImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := docsID(r, "id")
@@ -53,8 +60,16 @@ func (d *Docs) pageImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	variant := docsViewVariant
-	if r.URL.Query().Get("size") == "large" {
+	q := r.URL.Query()
+	if q.Get("size") == "large" {
 		variant = docsLargeVariant
+	}
+	if q.Has("w") {
+		if !slices.Contains(docsPageWidths, q.Get("w")) {
+			Error(w, http.StatusBadRequest, "w must be one of "+strings.Join(docsPageWidths, ", "))
+			return
+		}
+		variant = docsWidthVariant + q.Get("w")
 	}
 	// A stored copy is checked here every time, so it is never shown to someone who may not see the page.
 	etag := `"` + b.sha + "-" + strconv.Itoa(n) + "-" + variant + `"`
@@ -93,26 +108,39 @@ func docsJPEG(w http.ResponseWriter, r *http.Request, etag string, data []byte) 
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// thumbImage answers with the small picture of the first page, made now for a
-// document filed without one, and with 204 when its file cannot give one.
+// thumbImage answers with the 480 px picture of the first page, or with w=240
+// the 240 px one, made now for a document filed without it, and with 204 when
+// its file cannot give one.
 func (d *Docs) thumbImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := docsID(r, "id")
 	if !ok {
 		docsNotFound(w)
 		return
 	}
+	variant := pdf.ThumbVariant
+	if q := r.URL.Query(); q.Has("w") {
+		if q.Get("w") != strconv.Itoa(pdf.SmallThumbWidth) {
+			Error(w, http.StatusBadRequest, "w must be 240, or left out")
+			return
+		}
+		variant = pdf.SmallThumbVariant
+	}
 	sha, mime, err := d.Store.Blob(r.Context(), docsPrincipal(r), id)
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
-	etag := `"` + sha + `-thumb"`
+	etag := `"` + sha + `-` + variant + `"`
 	if docsNotModified(w, r, etag) {
 		return
 	}
 	pdf.SaveThumbnail(r.Context(), d.PDF, d.Heavy, d.Files, sha, mime)
+	// A document from before there were two has only the larger.
+	if variant == pdf.SmallThumbVariant {
+		pdf.SaveSmallThumbnail(r.Context(), d.Files, sha)
+	}
 	var data []byte
-	f, err := d.Files.OpenDerived(sha, pdf.ThumbVariant)
+	f, err := d.Files.OpenDerived(sha, variant)
 	if err == nil {
 		data, err = io.ReadAll(f)
 		_ = f.Close()
@@ -178,6 +206,9 @@ func (d *Docs) render(ctx context.Context, b docsBlob, n int, variant string) ([
 	if err != nil {
 		return nil, err
 	}
+	if pdf.GivenUp(d.Files, b.sha) {
+		return nil, imaging.ErrTooSlow
+	}
 	return d.renderFile(ctx, path, b.mime, n, variant)
 }
 
@@ -188,6 +219,9 @@ func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant
 			return nil, err
 		}
 		defer func() { _ = doc.Close(ctx) }()
+		if width, ok := docsWidthOf(variant); ok {
+			return doc.ViewPageAt(ctx, n, width)
+		}
 		if variant != "" {
 			return doc.ViewPage(ctx, n, variant == docsLargeVariant)
 		}
@@ -198,11 +232,21 @@ func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant
 	if !ok {
 		return nil, errors.Join(pdf.ErrInvalid, errors.New("unrenderable type "+mime))
 	}
+	if width, ok := docsWidthOf(variant); ok {
+		return imaging.WidthJPEG(ctx, d.Heavy, path, kind, width)
+	}
 	if variant != "" {
 		return imaging.ViewJPEG(ctx, d.Heavy, path, kind, variant == docsLargeVariant)
 	}
 	data, _, _, err := imaging.ToJPEG(ctx, d.Heavy, path, kind)
 	return data, err
+}
+
+// docsWidthOf is the width a variant of the page cache was asked at, if it was.
+func docsWidthOf(variant string) (int, bool) {
+	asked, ok := strings.CutPrefix(variant, docsWidthVariant)
+	width, err := strconv.Atoi(asked)
+	return width, ok && err == nil
 }
 
 func (d *Docs) download(w http.ResponseWriter, r *http.Request) {

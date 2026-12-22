@@ -40,6 +40,8 @@ type request struct {
 	Path string
 	Page int
 	Find string
+	// Width, on a page for the screen, is how wide it is to be drawn.
+	Width int
 }
 
 type answer struct {

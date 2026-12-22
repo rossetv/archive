@@ -321,6 +321,9 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 .entry .meta { display: flex; align-items: center; gap: var(--space-6); min-width: 0; overflow: hidden; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); white-space: nowrap; }
 .entry .meta > span { overflow: hidden; text-overflow: ellipsis; }
 .entry .meta .sep { color: var(--colour-text-tertiary); }
+/* A long collection name gives way first, and whose document it is does not. */
+.entry .meta > .coll { flex-shrink: 1000; }
+.entry .meta > span:not(:first-child, .coll), .entry .meta > .sep { flex-shrink: 0; }
 .entry .match { margin-top: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); }
 .entry .match b { font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); font-size: var(--font-size-caption); margin-right: var(--space-4); }
 mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var(--colour-accent-wash-strong); color: var(--colour-text-strong); }

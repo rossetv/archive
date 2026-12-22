@@ -44,7 +44,6 @@
 @media (width < 700px) {
   .lib .entry .ttl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .lib .entry .meta .coll { display: none; }
-  .lib .cards .entry .text > .side + .meta { display: none; }
   .lib .cards .entry .side .kind { display: inline; }
 }
 

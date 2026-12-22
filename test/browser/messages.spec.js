@@ -336,3 +336,34 @@ test('signing out asks first about files still uploading or not sent', async ({ 
   await expect(page.locator('.toast')).toHaveCount(0);
   expect(native).toEqual([]);
 });
+
+test('a leaving message fades where it was, and the one that stays moves into its place', async ({ page }) => {
+  await library(page);
+  // How far each box is from where it was, the moment the other leaves and once all is still.
+  const leaveOne = (which) => page.evaluate(async (which) => {
+    const { toast } = await window.appModule('toast.js');
+    const still = () => Promise.all([...document.querySelectorAll('.toast')].flatMap((el) => el.getAnimations()).map((a) => a.finished.catch(() => {})));
+    const top = (el) => el.getBoundingClientRect().top;
+    const handles = [toast(`upper ${which}`), toast(`lower ${which}`, { undo: () => {} })];
+    const [upper, lower] = ['upper', 'lower'].map((name) => [...document.querySelectorAll('.toast:not(.leaving)')].find((el) => el.textContent.includes(`${name} ${which}`)));
+    await still();
+    const [leaver, stayer] = which === 'upper' ? [upper, lower] : [lower, upper];
+    const from = top(leaver), was = top(stayer);
+    handles[which === 'upper' ? 0 : 1].close();
+    const moved = { leaver: top(leaver) - from, atOnce: top(stayer) - was };
+    await still();
+    moved.inTheEnd = top(stayer) - was;
+    handles.forEach((t) => t.close());
+    await still();
+    return moved;
+  }, which);
+  const upper = await leaveOne('upper');
+  expect(upper.leaver).toBeCloseTo(0, 0);
+  const lower = await leaveOne('lower');
+  expect(lower.leaver).toBeCloseTo(0, 0);
+  expect(lower.atOnce).toBeCloseTo(0, 0);
+  expect(lower.inTheEnd).toBeGreaterThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const calm = await leaveOne('lower');
+  expect(calm.atOnce).toBeCloseTo(calm.inTheEnd, 0);
+});

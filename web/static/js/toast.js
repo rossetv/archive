@@ -2,6 +2,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 
+const MOVE_MS = 240; // --duration-standard
 const slots = new Map();
 const leaving = new Map();
 let stack, live, failures = 0;
@@ -44,11 +45,25 @@ function close(item) {
   const { el } = item;
   if (el.contains(document.activeElement)) document.getElementById('page')?.focus({ preventScroll: true });
   el.inert = true;
-  el.classList.add('leaving');
+  takeOut(el);
   const gone = () => { el.remove(); leaving.delete(item.slot); };
   leaving.set(item.slot, gone);
   el.addEventListener('animationend', gone);
   setTimeout(gone, 250);
+}
+
+// Fades el where it is and lets the messages that stay move into their places.
+function takeOut(el) {
+  const { top, left } = el.getBoundingClientRect();
+  const stayers = [...slots.values()].map((i) => [i.el, i.el.getBoundingClientRect().top]);
+  el.getAnimations().forEach((a) => a.cancel());
+  el.classList.add('leaving');
+  Object.assign(el.style, { top: `${top}px`, left: `${left}px` });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const [other, was] of stayers) {
+    const by = was - other.getBoundingClientRect().top;
+    if (by) other.animate([{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: MOVE_MS, easing: 'ease-out' });
+  }
 }
 
 // The button stays focusable while it works, so focus is not dropped; a failure leaves it to be tried again.

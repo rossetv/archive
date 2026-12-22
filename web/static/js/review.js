@@ -299,7 +299,7 @@ const once = (fn) => (e) => {
 };
 
 // Runs a save; the screen stays as it is, with what was typed, until the server has it.
-async function sending(send) {
+async function sending(send, failed = 'Not saved') {
   const mine = R;
   const step = cur();
   mine.saving = true;
@@ -315,7 +315,7 @@ async function sending(send) {
     done();
     if (e.status === 404 && R === mine && !mine.ended && cur() === step) return passOver(step, true);
     if (input) input.readOnly = false;
-    mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
+    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad' });
   }
   done();
 }
@@ -395,7 +395,20 @@ function toastFiled(step, ctx, text) {
 
 // Takes a filed step back, on this screen or after it has been left.
 async function undo(step, ctx) {
-  await takeBack(step.undo);
+  const had = step.undo.length;
+  let refused = '';
+  try {
+    await takeBack(step.undo);
+  } catch (e) {
+    if (!(e.status >= 400 && e.status < 500)) throw e;
+    const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    // Refused with the document still as it was saved: the server's own reason stands.
+    if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
+    refused = `${step.undo.length < had ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.`;
+    step.undo.length = 0;
+    if (doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
+  }
+  const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
   step.done = null;
   step.data = null;
   fresh(step);
@@ -403,13 +416,31 @@ async function undo(step, ctx) {
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.
     dispatchEvent(new CustomEvent('archive:uploaded'));
-    ctx.toast('Undone');
+    tell();
     return;
   }
   const i = R.trail.lastIndexOf(step);
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;
   await visit(step, 'undo');
+  if (refused) tell();
+}
+
+// It stays filed, as somebody else left it, with nothing to take back.
+function showLatest(step, ctx, doc, text) {
+  ctx.toast(text, { kind: 'bad' });
+  ctx.refreshMe();
+  if (!R?.steps.includes(step)) {
+    dispatchEvent(new CustomEvent('archive:uploaded'));
+    return;
+  }
+  step.data.doc = doc;
+  step.picks = Object.fromEntries(Object.keys(step.picks).map((field) => [field, current(doc, field)]));
+  step.summary = summary(step.picks);
+  if (cur() === step && !R.ended) {
+    drawBar();
+    show();
+  }
 }
 
 function retry() {
@@ -535,7 +566,7 @@ function drawBar() {
     on: {
       back: () => backward(),
       skip: () => forward('next'),
-      undo: (e) => { e.currentTarget.disabled = true; message?.close(); sending(() => undo(step, R.ctx)); },
+      undo: () => { message?.close(); sending(() => undo(step, R.ctx), 'Not undone'); },
       pick: (value, e) => once(() => answer(value))(e),
       asIs: once(() => answer()),
       retry: once(retry),

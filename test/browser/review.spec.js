@@ -949,6 +949,8 @@ test.describe('the next page on a dense phone', () => {
   });
 });
 
+const change = (page, standin, id, data) => page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+
 // Files the first of two documents by its title and goes back to it, its bar saying "Filed".
 async function filedAndBack(page, standin) {
   const [first, second] = await waiting(page, standin, 2);
@@ -986,4 +988,25 @@ test('the details of a document just filed show what was saved', async ({ page, 
   await filedAndBack(page, standin);
   await button(page, 'Details of this document').click();
   await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('First filed');
+});
+
+test('a refused Undo says the document was changed elsewhere and shows it as it is', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await change(page, standin, first, { title: 'Changed elsewhere' });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('this document was changed elsewhere. It now shows the latest.');
+  await expect(bar(page)).toContainText('Changed elsewhere');
+  await expect(button(bar(page), 'Undo')).toHaveCount(0);
+  expect((await read(page, first)).title).toBe('Changed elsewhere');
+});
+
+test('an Undo that fails on the way can be pressed again', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }), { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('Not undone: The disk is full');
+  await button(bar(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, first)).status).toBe('needs');
 });

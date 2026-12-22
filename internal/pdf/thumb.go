@@ -34,6 +34,11 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 		_ = f.Close()
 		return
 	}
+	// Neither is tried for a photo already given up on: opening it must not
+	// spend the time limit again.
+	if marked(store, sha, SlowMark) || marked(store, sha, slowThumbMark) {
+		return
+	}
 	path, err := store.Path(sha)
 	if err == nil {
 		_, err = os.Stat(path)
@@ -41,7 +46,10 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 	var data []byte
 	if err == nil {
 		if kind, ok := imaging.KindOfMIME(mime); ok {
-			data, err = imaging.Thumbnail(ctx, heavy, path, kind)
+			err = Photo(store, sha, slowThumbMark, func() (err error) {
+				data, err = imaging.Thumbnail(ctx, heavy, path, kind)
+				return err
+			})
 		} else if mime == "application/pdf" {
 			data, err = pageThumbnail(ctx, engine, path)
 			// The failure dropped the engine, so this second try is on a new one.

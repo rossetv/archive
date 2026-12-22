@@ -206,7 +206,12 @@ func (d *Docs) render(ctx context.Context, b docsBlob, n int, variant string) ([
 	if err != nil {
 		return nil, err
 	}
-	return d.renderFile(ctx, path, b.mime, n, variant)
+	var data []byte
+	err = pdf.Photo(d.Files, b.sha, pdf.SlowMark, func() (err error) {
+		data, err = d.renderFile(ctx, path, b.mime, n, variant)
+		return err
+	})
+	return data, err
 }
 
 func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant string) ([]byte, error) {

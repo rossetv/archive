@@ -176,6 +176,18 @@ func (s *Store) PutDerived(sha, variant string, data []byte) error {
 	return writeAtomic(p, data)
 }
 
+// RemoveDerived removes a derived file of the blob sha, if it is there.
+func (s *Store) RemoveDerived(sha, variant string) error {
+	p, err := s.derivedPath(sha, variant)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // OpenDerived opens a derived JPEG of the blob sha.
 func (s *Store) OpenDerived(sha, variant string) (*os.File, error) {
 	p, err := s.derivedPath(sha, variant)

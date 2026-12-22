@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/pdf"
 )
 
 // onePagePDF is a blank page of w by h points; pdfium needs no cross-reference table.
@@ -174,6 +176,32 @@ func TestAPageComesAtTheWidthAskedForAndInNoOther(t *testing.T) {
 	for _, w := range []string{"", "0", "240", "801", "100000", "-480", "x"} {
 		if rec := e.call(e.Alex, "GET", docPath(sheet, "/pages/1?w="+w), nil); rec.Code != http.StatusBadRequest {
 			t.Errorf("w=%q: %d", w, rec.Code)
+		}
+	}
+}
+
+func TestAPhotoGivenUpOnHasNoPictureAndIsNotDecoded(t *testing.T) {
+	e := newDocsEnv(t)
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 1000, 600)), nil); err != nil {
+		t.Fatal(err)
+	}
+	id := e.addFile(t, "image/jpeg", photo.Bytes())
+	var sha string
+	if err := e.D.DB.R.QueryRow(`SELECT sha256 FROM documents WHERE id = ?`, id).Scan(&sha); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.D.Files.PutDerived(sha, pdf.SlowMark, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/thumb", "/thumb?w=240"} {
+		if rec := e.call(e.Alex, "GET", docPath(id, path), nil); rec.Code != http.StatusNoContent {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/pages/1", "/pages/1?size=large", "/pages/1?w=800"} {
+		if rec := e.call(e.Alex, "GET", docPath(id, path), nil); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d", path, rec.Code)
 		}
 	}
 }

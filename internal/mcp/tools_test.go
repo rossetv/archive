@@ -411,6 +411,14 @@ func TestTrashRefusesACursorThatNamesNoDocument(t *testing.T) {
 	}
 }
 
+func TestEmptyModeAndSortAreTheDefaults(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	ok[listOut](t, cs, "search_documents", m{"query": "water", "mode": ""})
+	ok[listOut](t, cs, "list_documents", m{"sort": ""})
+	ok[trashOut](t, cs, "list_documents", m{"trash": true, "sort": ""})
+}
+
 func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)

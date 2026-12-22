@@ -9,8 +9,8 @@ import (
 
 // choices are the fields that take one of a fixed set, by name.
 var choices = map[string][]any{
-	"mode":     {"keyword", "meaning"},
-	"sort":     {"newest", "oldest", "added", "title"},
+	"mode":     {"", "keyword", "meaning"},
+	"sort":     {"", "newest", "oldest", "added", "title"},
 	"statuses": {"ready", "processing", "needs", "needs_look"},
 	"op":       bulkOps,
 	"what":     {"text", "classify", "retry"},

@@ -207,6 +207,52 @@ test('on plain http from another machine the link is left unused and the way the
   await expect(page.getByRole('button', { name: 'Start' })).toHaveCount(0);
 });
 
+// Chrome keeps a Secure cookie over plain http on the machine itself; WebKit does not.
+test('on plain http on this machine the link is used only where the browser keeps the sign-in', async ({ page, standin, browserName, expectError }) => {
+  expectError(401, '/api/me');
+  const link = new URL(standin.info.setup_link);
+  await page.goto(`http://${link.hostname}:${link.port - 1}/${link.hash}`);
+  const start = page.getByRole('button', { name: 'Start' });
+  if (browserName !== 'webkit') {
+    await expect(start).toBeVisible();
+    expect((await page.context().cookies()).map((c) => c.name)).not.toContain('__Host-archive-probe');
+    return;
+  }
+  await expect(page.getByRole('heading', { name: 'Open Archive over HTTPS' })).toBeVisible();
+  await expect(page.getByText(/Chrome or Firefox/)).toBeVisible();
+  await expect(start).toHaveCount(0);
+  // Unused: the same link still sets up over https.
+  expectError(401, '/api/me');
+  await page.goto('about:blank');
+  await page.goto(standin.info.setup_link);
+  await expect(start).toBeVisible();
+});
+
+test('a slow answer keeps the button that asked for it busy', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  const held = [];
+  const hold = (path) => page.route(path, (route) => { held.push(route); });
+  await hold('**/api/settings/ai');
+  const next = page.getByRole('button', { name: 'Continue' });
+  await next.click();
+  await expect.poll(() => held.length).toBe(1);
+  await expect(next).toHaveAttribute('aria-disabled', 'true');
+  await held.pop().continue();
+  await page.unroute('**/api/settings/ai');
+
+  await hold('**/api/health');
+  const skip = page.getByRole('button', { name: 'Skip for now' });
+  await skip.click();
+  await expect.poll(() => held.length).toBe(1);
+  await expect(skip).toHaveAttribute('data-waiting', '');
+  await skip.click({ force: true });
+  await held.pop().continue();
+  await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+  expect(held).toHaveLength(0);
+});
+
 // An Archive that has people in it already, where the rest of the file starts from an empty one.
 const seeded = test.extend({
   standin: async ({}, use) => {
@@ -251,6 +297,7 @@ seeded.describe('links for someone who has an account already', () => {
     await expect(page.getByRole('heading', { name: 'Password saved' })).toBeVisible();
     await page.getByRole('button', { name: 'I still have my code' }).click();
     await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await expect(page.getByText('You’re set. Sign out, then sign in to see your documents.')).toBeVisible();
   });
 
   seeded('the recover command’s link lands on the account, where passkeys are', async ({ page, standin, expectError }) => {
@@ -279,6 +326,26 @@ gateway('an invite behind a gateway is joined, and the gateway does the signing 
   await expect(page.getByRole('heading', { name: 'Couldn’t check your sign-in' })).toBeVisible();
   await page.goto(url);
   await expect(page.getByRole('heading', { name: 'This invite has expired or was already used' })).toBeVisible();
+});
+
+seeded('the approval page lets another person sign in and approve the same request', async ({ page, standin, context, expectError }) => {
+  expectError(401, '/api/me');
+  await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+  const client = await page.request.post('/oauth/register', { data: { client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] } });
+  const { client_id: id } = await client.json();
+  const query = new URLSearchParams({ client_id: id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', response_type: 'code', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', state: 'xyz' });
+  await page.goto(`/oauth/authorize?${query}`);
+  await expect(page.getByText(`(${standin.info.alex.email})`)).toBeVisible();
+  await noSidewaysScroll(page);
+  await page.getByRole('button', { name: 'Sign out and use another account' }).click();
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await page.getByLabel('Email').fill(standin.info.sam.email);
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.sam.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const { code } = await standin.control('/totp', { user: 'sam' });
+  await page.getByLabel('Code', { exact: true }).fill(code);
+  await expect(page.getByText(`(${standin.info.sam.email})`)).toBeVisible();
+  await expect(page.locator('input[name=state]')).toHaveValue('xyz');
 });
 
 seeded('a used invite opened by someone signed in goes to the library', async ({ page, standin, context }) => {

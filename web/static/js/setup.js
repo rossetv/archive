@@ -321,7 +321,7 @@ async function setup(root, token, ctx) {
     await ctx.refreshMe();
     // Sign-in was asked for by another page, which is still waiting.
     if (session.get('archive-next')) await onward(ctx);
-    else mode();
+    else await mode();
   };
 
   const admin = () => view(() => {
@@ -430,7 +430,7 @@ async function setup(root, token, ctx) {
           if (want !== current.mode || (want === 'sso' && (team.value.trim() !== current.gateway.team_name || audiences.join() !== (current.gateway.audiences || []).join()))) {
             await api.put('/api/settings/signin', { ...current, mode: want, gateway: { team_name: team.value.trim(), audiences } });
           }
-          ai();
+          await ai();
         } catch (e) {
           note.append(alertBox(e.stale ? CHANGED : e.message));
         }
@@ -524,7 +524,7 @@ async function setup(root, token, ctx) {
         h('p', { class: 'lede' }, 'It reads scans and files documents. The key is stored encrypted and never shown again.'),
         h('div', { class: 'entry-form' },
           h('div', { class: 'entry-group' }, seg, h('label', null, h('span', { class: 'label' }, 'API key'), key), status, hint),
-          h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: done }, 'Skip for now'), save)));
+          h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: (e) => busy(e.currentTarget, done) }, 'Skip for now'), save)));
       key.focus();
     }, 4);
   };
@@ -684,6 +684,8 @@ async function passkeyLink(root, link, ctx) {
     await ctx.refreshMe();
     // A code without a password, or the other way round, is not yet a way in.
     if (ctx.me()?.needs_method) return ctx.navigate('#/setup');
+    // The account page, which comes next after a recovery link, can then say that the person is set.
+    if (ctx.me()?.recovery) session.set('archive-secured', '1');
     ctx.toast('Sign-in updated', { kind: 'ok' });
     ctx.navigate(ctx.me()?.recovery ? '#/settings/account' : '#/library');
   };
@@ -807,24 +809,41 @@ async function recover(root, token, ctx) {
   else ctx.navigate(me?.needs_method ? '#/setup' : '#/settings/account');
 }
 
-// Over plain http away from localhost the browser drops the sign-in cookies, so a link opened there
-// would be used up for nothing.
-function needsHttps(root, mine) {
-  const { hostname, port, hash } = window.location;
-  notice(root, 'Open Archive over HTTPS', 'Browsers won’t keep you signed in over plain http, and passkeys need https. Your link has not been used.',
-    h('div', { class: 'entry-group' }, mine
-      ? [h('p', { class: 't2 cl' }, 'Put Archive behind HTTPS and open that address. To set up before that, run this on your own computer:'),
-        h('code', { class: 'setup-key mono' }, `ssh -L 8080:localhost:${port || 80} you@${hostname}`),
-        h('p', { class: 't2 cl' }, 'then open'),
-        h('code', { class: 'setup-key mono' }, `http://localhost:8080/${hash}`)]
-      : h('p', { class: 't2 cl' }, 'Ask whoever sent you this link for the address that starts with https://.')));
+// Some browsers drop Secure cookies over plain http even on localhost, so ask this one with a throwaway.
+function keepsSecureCookie() {
+  const probe = '__Host-archive-probe';
+  const attrs = 'Path=/; Secure; SameSite=Lax';
+  document.cookie = `${probe}=1; ${attrs}`;
+  const kept = document.cookie.split('; ').includes(`${probe}=1`);
+  document.cookie = `${probe}=; Max-Age=0; ${attrs}`;
+  return kept;
+}
+
+// Over plain http away from localhost, and in some browsers on it, the sign-in cookies are dropped, so a
+// link opened there would be used up for nothing. local says the address is this machine's own.
+function needsHttps(root, mine, local) {
+  const { hostname, port, hash, href } = window.location;
+  const say = (text) => h('p', { class: 't2 cl' }, text);
+  let way;
+  if (local) way = [say('Open this same address in Chrome or Firefox, or put Archive behind HTTPS and open that address.'), keyRow(href)];
+  else if (mine) {
+    way = [say('Put Archive behind HTTPS and open that address. To set up before that, run this on your own computer:'),
+      h('code', { class: 'setup-key mono' }, `ssh -L 8080:localhost:${port || 80} you@${hostname}`),
+      say('then open this in Chrome or Firefox (Safari won’t keep you signed in there):'),
+      h('code', { class: 'setup-key mono' }, `http://localhost:8080/${hash}`)];
+  } else way = say('Ask whoever sent you this link for the address that starts with https://.');
+  notice(root, 'Open Archive over HTTPS', local
+    ? 'This browser won’t keep you signed in over plain http, even on this computer. Your link has not been used.'
+    : 'Browsers won’t keep you signed in over plain http, and passkeys need https. Your link has not been used.',
+  h('div', { class: 'entry-group' }, way));
 }
 
 export async function render(root, params, ctx) {
   await loadStyles('setup');
-  if (!window.isSecureContext && (params.recovery || params.link || params.token || params.step)) {
+  const usesLink = params.recovery || params.link || params.token || params.step;
+  if (usesLink && (!window.isSecureContext || (window.location.protocol === 'http:' && !keepsSecureCookie()))) {
     // Setup and recovery links come from the server itself, so whoever holds one can reach the machine.
-    return needsHttps(root, !!(params.recovery || params.step));
+    return needsHttps(root, !!(params.recovery || params.step), window.isSecureContext);
   }
   if (params.recovery) return recover(root, params.recovery, ctx);
   if (params.link) return passkeyLink(root, params.link, ctx);

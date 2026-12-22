@@ -112,10 +112,21 @@ test('the warning at the top goes once a test shows the key works again', async 
   await key.getByRole('button', { name: 'Test' }).click();
   const banner = page.locator('.health');
   await expect(banner).toContainText('refused the key');
-  const mark = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI providers' }).getByRole('img', { name: 'needs attention' });
-  await expect(mark).toBeVisible();
+  // A phone has no list of pages beside this one: there the overview's card says it.
+  const phone = page.viewportSize().width < 700;
+  const sidebar = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI providers' }).getByRole('img', { name: 'needs attention' });
+  const card = page.locator('.overview').getByRole('link', { name: /AI providers/ });
+  if (phone) {
+    await page.goto('/#/settings/overview');
+    await expect(card.getByRole('img', { name: 'Needs attention' })).toBeVisible();
+  } else await expect(sidebar).toBeVisible();
   await standin.control('/ai', { mode: 'ok' });
+  if (phone) await page.goto('/#/settings/ai');
   await key.getByRole('button', { name: 'Test' }).click();
   await expect(banner).toHaveCount(0);
-  await expect(mark).toHaveCount(0);
+  if (phone) {
+    await page.goto('/#/settings/overview');
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('img', { name: 'Needs attention' })).toHaveCount(0);
+  } else await expect(sidebar).toHaveCount(0);
 });

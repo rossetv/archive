@@ -153,6 +153,8 @@ test('removing a person says first which mail addresses and invites go with them
 
 test('a person saved from a dialog opened before their groups changed is refused, and can be reloaded', async ({ page, expectError }) => {
   await page.goto('/#/settings/users');
+  // Reloading while the page's scripts are still on their way fails their import.
+  await expect(page.locator('.people-tbl tbody tr').first()).toBeVisible();
   const headers = { 'X-Archive': '1', Origin: new URL(page.url()).origin };
   const made = await page.request.post('/api/users', { headers, data: { name: 'Sasha', email: 'sasha@example.com', group_ids: [] } });
   const sasha = await made.json();

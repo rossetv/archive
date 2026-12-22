@@ -3,10 +3,11 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
 import { navigate } from './router.js';
+import { reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet } from './sheet.js';
 import { toast } from './toast.js';
-import { openPicker, uploadFiles, listenForUploads } from './upload.js';
+import { openPicker, uploadFiles, listenForUploads, uploading } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
 
@@ -57,13 +58,16 @@ export function loadStyles(name) {
 
 /* ---------- the frame ---------- */
 
-export function signOut(then = '#/login') {
+export async function signOut(then = '#/login') {
+  if (uploading() && !confirm('Files are still uploading. Stop them and sign out?')) return;
   // A session already over is signed out: no reason to ask to sign in again.
-  return api.post('/api/logout', {}, { ask: false }).catch(() => {}).finally(() => {
-    state.me = null;
-    renderChrome();
-    navigate(then);
-  });
+  await api.post('/api/logout', {}, { ask: false }).catch(() => {});
+  const gateway = state.me?.mode === 'sso';
+  state.me = null;
+  renderChrome();
+  // Behind a gateway a fresh page is signed straight back in, past the sign-in page.
+  if (gateway) navigate(then);
+  else await reloadAt(then);
 }
 
 function accountMenu(e) {

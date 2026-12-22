@@ -44,6 +44,8 @@ const lists = new Set();
 let sending = 0;
 const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 
+export const uploading = () => sending > 0;
+
 function holdPage(change) {
   sending += change;
   if (sending) addEventListener('beforeunload', warnLeaving);

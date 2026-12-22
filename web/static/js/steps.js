@@ -62,6 +62,17 @@ export function navigate(hash) {
   } else location.hash = hash;
 }
 
+// Loads the page anew at hash, so that nothing in memory is carried over.
+export async function reloadAt(hash) {
+  await landed();
+  if (history.state?.overlay) {
+    covered = null;
+    await step(-1, () => {});
+  }
+  history.replaceState(history.state, '', hash);
+  location.reload();
+}
+
 // Something opened over the page.
 export function cover() {
   if (way || locked) return; // settle() comes back to it

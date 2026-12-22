@@ -279,23 +279,30 @@ export function savebar(ctx, onSave, onDiscard, state) {
       changed = placeOf(document.activeElement) || changed;
       if (bar) return;
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
+      const discard = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard');
+      const said = h('span', { class: 'vh', role: 'status' });
       save.addEventListener('click', (e) => busy(save, async () => {
         // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
         const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
         const page = document.querySelector('.spage');
-        saving = location.hash;
-        // What is typed now would not be in what is sent, and would go when the page is drawn afresh.
-        page.inert = true;
+        const at = saving = location.hash;
+        // What is changed or discarded now would not be in what is sent, and the save lands all the same.
+        page.inert = discard.disabled = true;
+        // Only a save slow enough to be noticed is told of.
+        const slow = setTimeout(() => { save.textContent = 'Saving…'; said.textContent = 'Saving'; }, 333);
+        let saved = false;
         refusal?.close();
         try {
           if (await onSave() === false) return;
+          saved = true;
           const left = gone;
           remove();
           // A question still open is moot, and its answer draws the next page.
           if (letGoOfPage) letGoOfPage();
-          else if (!left) {
+          // Left and come back to while it ran, the page was read before the save landed.
+          else if (!left || location.hash === at) {
             reload(ctx);
-            hold(back);
+            if (!left) hold(back);
           }
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
@@ -304,13 +311,19 @@ export function savebar(ctx, onSave, onDiscard, state) {
           else if (!gone) refusal = ctx.toast(STALE, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
         } finally {
           saving = null;
-          page.inert = false;
+          clearTimeout(slow);
+          save.textContent = 'Save';
+          said.textContent = '';
+          page.inert = discard.disabled = false;
+          // The page was out of reach while it ran, which took the keyboard's place with it.
+          if (!saved && !gone && back) find(back)?.focus();
         }
       }));
       bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
         h('span', { class: 'msg' }, 'Unsaved changes'),
-        h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard'),
-        save);
+        discard,
+        save,
+        said);
       ctx.barHost.append(bar);
       unsaved = { ctx, dirty: () => now() !== before };
       addEventListener('beforeunload', warn);

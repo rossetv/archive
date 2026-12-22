@@ -205,3 +205,45 @@ test.describe('removing what a page read', () => {
     await expect(senders).toHaveCount(before);
   });
 });
+
+test.describe('while a save runs', () => {
+  test.use({ ownStandin: true });
+  // A save from the keyboard that waits until let through, to the server or to a failure.
+  const heldByKeyboard = async (page) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/rules', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const answer = await held;
+      return answer ? route.fulfill(answer) : route.continue();
+    });
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await page.getByRole('button', { name: 'Save', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    return release;
+  };
+
+  test('nothing can be discarded, it says so, and a failure gives the keyboard back', async ({ page, expectError }) => {
+    expectError(500, '/api/rules');
+    const release = await heldByKeyboard(page);
+    await expect(page.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
+    release({ status: 500, json: { error: 'no room left' } });
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
+  });
+
+  test('a page left and come back to shows what was saved', async ({ page }) => {
+    const release = await heldByKeyboard(page);
+    await elsewhere(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+    await page.locator('.snav').getByRole('link', { name: 'Classification rules' }).click();
+    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+    release();
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+  });
+});

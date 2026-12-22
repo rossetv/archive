@@ -373,6 +373,7 @@ function answer(value, byHand) {
     }
     const picks = { ...step.picks };
     Object.assign(step, { done: 'filed', summary: summary(picks) });
+    step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
   });

@@ -949,6 +949,19 @@ test.describe('the next page on a dense phone', () => {
   });
 });
 
+// Files the first of two documents by its title and goes back to it, its bar saying "Filed".
+async function filedAndBack(page, standin) {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Previous document').click();
+  await expect(bar(page)).toContainText('Filed');
+  return first;
+}
+
 test('Undo after leaving Review shows on the document page', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, ONE_FIELD);
@@ -967,4 +980,10 @@ test('Undo after leaving Review shows on the document page', async ({ page, stan
   await expect(title).toHaveValue('Filed in Review');
   await button(toast(page), 'Undo').click();
   await expect(title).toHaveValue(before);
+});
+
+test('the details of a document just filed show what was saved', async ({ page, standin }) => {
+  await filedAndBack(page, standin);
+  await button(page, 'Details of this document').click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('First filed');
 });

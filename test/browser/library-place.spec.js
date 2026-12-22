@@ -291,3 +291,19 @@ test('Back and then Forward to the Library finds the place again', async ({ page
   await expect(rows(page)).toHaveCount(130);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
 });
+
+test('a refresh behind the open sort menu leaves the focus its way back', async ({ page }) => {
+  const now = { processing: [] };
+  const all = await longList(page);
+  now.processing = [{ ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 }];
+  await arrivals(page, now);
+  await page.goto('/#/library');
+  const sort = page.locator('#results').getByRole('button', { name: 'Newest' });
+  await sort.press('Enter');
+  await expect(page.locator('.menu')).toBeVisible();
+  now.processing = [...now.processing, { ...now.processing[0], id: 5001, title: 'Also on its way' }];
+  await hidden(page, false);
+  await expect(row(page, 'Also on its way')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(sort).toBeFocused();
+});

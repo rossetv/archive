@@ -34,7 +34,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, busy: false, stale: false, left: false, retry: null, unwritten: false, since: Date.now(),
+    query: null, busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(),
   });
   const place = openView();
   if (place) T.current = place.current;

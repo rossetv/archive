@@ -92,7 +92,7 @@ function paint(main) {
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
     h('div', { class: 'lib-tools' },
-      h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu }, icon('sort', 's'), SORT_LABEL[sort]),
+      sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
@@ -100,6 +100,12 @@ function paint(main) {
   put(main, head, kinds, activeChips(), T.stale && failed, listing);
   placeBar();
   drawBarCount();
+}
+
+// The same button through every redraw: an open menu gives the focus back to it.
+function sortButton(sort) {
+  T.sortButton ||= h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu });
+  return put(T.sortButton, icon('sort', 's'), SORT_LABEL[sort]);
 }
 
 function setView(view) {

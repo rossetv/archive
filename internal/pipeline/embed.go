@@ -154,7 +154,7 @@ func (p *Pipeline) Reembed(ctx context.Context) error {
 	}
 }
 
-const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND g.text <> '')`
+const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND trim(g.text, char(9, 10, 13, 32)) <> '')`
 const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ?)`
 
 func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int) ([]int64, error) {

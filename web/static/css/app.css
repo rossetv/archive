@@ -614,6 +614,8 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 @media (width < 700px) { .srow { row-gap: var(--space-4); } .srow .control:not(:has(button, input, select, textarea, .seg)) { min-height: 0; } }
 /* Without a hint there is no third row to keep apart. */
 .srow:not(:has(> .hint)) { row-gap: 0; }
+/* Stacked, the label is above its control and needs the gap that the missing hint took with it. */
+@media (width < 700px) { .srow:not(.inline, :has(> .hint)) { grid-template: 'head' 'control' / minmax(0, 1fr); row-gap: var(--space-4); } }
 .how summary { min-height: var(--size-touch); padding: var(--space-12) var(--space-16); color: var(--colour-accent); cursor: pointer; }
 .how summary + .rule { border-top: 1px solid var(--colour-line); }
 .status { display: flex; align-items: flex-start; gap: var(--space-10); min-width: 0; color: var(--colour-text-secondary); line-height: var(--line-height-snug); }

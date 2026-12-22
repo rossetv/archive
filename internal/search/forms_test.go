@@ -25,7 +25,7 @@ func TestWordsAreFoundHoweverTheyWereTyped(t *testing.T) {
 		"sainsburys", "Sainsbury's", "email", "e-mail", "JP Morgan", "j.p.",
 		"statements", "meters", "state morg",
 	} {
-		hits, err := search.Search(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
 		if err != nil {
 			t.Fatalf("%q: %v", q, err)
 		}
@@ -50,12 +50,25 @@ func TestOtherSpellingsAreNeverShown(t *testing.T) {
 		}
 	})
 	for _, q := range []string{"invoice june 2025", "ab1234"} {
-		hits, err := search.Search(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
 		if err != nil || len(hits) != 1 || hits[0].DocID != 1 {
 			t.Fatalf("%q: hits=%+v err=%v", q, hits, err)
 		}
 		if got := hits[0].Text; got != "" && got != "policy AB-1234" {
 			t.Errorf("%q shows %q", q, got)
+		}
+	}
+}
+
+func TestMarksThatMakeNoWordAreIgnored(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "❤️ Recipe book", "the gas bill")
+	})
+	for _, q := range []string{"❤️ Recipe book", "bill ☎️", "gas ᦰ bill ️"} {
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		if err != nil || len(hits) != 1 {
+			t.Errorf("%q: hits=%v err=%v", q, hits, err)
 		}
 	}
 }

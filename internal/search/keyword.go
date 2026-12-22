@@ -43,7 +43,7 @@ type asked struct {
 // something.
 // It is empty when there is nothing to search for.
 func parse(q string) []asked {
-	ws := splitWords(q)
+	ws := slices.DeleteFunc(splitWords(q), func(w word) bool { return !strings.ContainsFunc(w.text, indexed) })
 	if len(ws) > maxTokens {
 		ws = ws[:maxTokens]
 	}
@@ -69,6 +69,15 @@ func parse(q string) []asked {
 		out = append(out, a)
 	}
 	return out
+}
+
+// lateLetters are letters to Go but marks in FTS5's older Unicode tables.
+var lateLetters = &unicode.RangeTable{R16: []unicode.Range16{{0x19b0, 0x19c0, 1}, {0x19c8, 0x19c9, 1}, {0x1cf2, 0x1cf3, 1}}}
+
+// indexed reports whether FTS5 makes a token from r alone. A word without one,
+// such as the invisible mark after an emoji, would match nothing.
+func indexed(r rune) bool {
+	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && !unicode.Is(lateLetters, r)
 }
 
 func term(w string, typing bool) string {
@@ -238,29 +247,6 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 
 func marks(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
-}
-
-// Search is Rank and Snippets together: one page of hits, best first.
-func Search(ctx context.Context, r DBTX, p authz.Principal, f query.Filter, limit, offset int) ([]Hit, error) {
-	ids, err := Rank(ctx, r, p, f)
-	if err != nil {
-		return nil, err
-	}
-	ids = ids[min(offset, len(ids)):]
-	ids = ids[:min(limit, len(ids))]
-	found, err := Snippets(ctx, r, f.Q, ids)
-	if err != nil {
-		return nil, err
-	}
-	var hits []Hit
-	for _, id := range ids {
-		h, ok := found[id]
-		if !ok {
-			h = Hit{DocID: id, Ranges: [][2]int{}}
-		}
-		hits = append(hits, h)
-	}
-	return hits, nil
 }
 
 // Count is how many documents p may see match f (including f.Q).

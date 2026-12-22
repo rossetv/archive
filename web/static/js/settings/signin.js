@@ -126,7 +126,7 @@ export async function signin(c, ctx) {
       'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.', 'wide')));
     c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
-      choice('sso', 'Single sign-on through a gateway', 'Your organisation’s gateway in front of Archive signs people in; Archive trusts it.'))));
+      choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'))));
     if (s.mode === 'sso') {
       c.append(gatewayGroup());
     } else {

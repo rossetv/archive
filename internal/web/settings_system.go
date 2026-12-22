@@ -885,7 +885,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if cfg, err := s.Store.SignIn(ctx); err == nil {
 		switch {
 		case cfg.Mode == settings.ModeCloudflare:
-			signinSummary = "Single sign-on through Cloudflare Access"
+			signinSummary = "A gateway in front of Archive (Cloudflare Access)"
 		case cfg.Passkeys && !cfg.PasswordCode:
 			signinSummary = "Archive's own: passkey"
 		case !cfg.Passkeys:

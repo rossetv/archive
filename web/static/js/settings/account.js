@@ -213,7 +213,7 @@ export async function account(c, ctx) {
   const gateway = !own;
   // Behind a gateway, whoever can switch it off needs a way in of their own first.
   const preparing = gateway && manages;
-  // Deleting for ever asks for a passkey, however the person signs in.
+  // Deleting for good asks for a passkey, however the person signs in.
   const deletes = !me.link_session && me.perms.includes('empty_trash');
   const on = await read('/api/login/next').then((n) => n, () => ({ passkeys: true, password_code: true }));
   const passkeysOn = preparing || deletes || (own && on.passkeys);
@@ -228,8 +228,9 @@ export async function account(c, ctx) {
     ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
     : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.');
   if (me.recovery) c.append(h('div', { class: 'card rule recovering' }, recovering, h('div', { class: 'acts' }, leave)));
-  // Drawn again only after something about signing in was changed here.
-  let draws = 0;
+  // What was made here: only a whole way in says the person is set, since a password or a code from before
+  // may be the half they lost.
+  const made = new Set();
   const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
     `You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “${recoverCommand()}” on the server.`));
   c.append(stranded);
@@ -251,12 +252,13 @@ export async function account(c, ctx) {
   const sessions = h('div');
   let keysGroup;
   let hasPassword = false;
-  const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => Promise.all([drawKeys(), !me.link_session && drawSessions()]), gateway) }, 'Set password');
+  const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => { made.add('password'); return Promise.all([drawKeys(), !me.link_session && drawSessions()]); }, gateway) }, 'Set password');
   const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
     stranded.hidden = !noWayIn;
-    if (me.recovery && me.mode !== 'sso' && !noWayIn && (draws++ || session.get('archive-secured'))) {
+    const whole = made.has('passkey') || (made.has('password') && made.has('code')) || session.get('archive-secured');
+    if (me.recovery && me.mode !== 'sso' && !noWayIn && whole) {
       recovering.textContent = 'You’re set. Sign out, then sign in to see your documents.';
     }
     for (const n of adding) n.hidden = Boolean(noWayIn);
@@ -306,8 +308,9 @@ export async function account(c, ctx) {
   if (preparing) c.append(h('p', { class: 'hint after' }, 'Your password and your code here are for when Archive’s own sign-in is on. Until then your gateway signs you in.'));
   let purpose = 'Sign in with your fingerprint, face or a security key. No password to remember.';
   if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
-  else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for ever.';
+  else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for good.';
   const added = async () => {
+    made.add('passkey');
     await drawKeys();
     if (back) ctx.navigate(back);
   };
@@ -322,7 +325,7 @@ export async function account(c, ctx) {
   if (own || preparing) {
     c.append(addsAWay(sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
       h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
-      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up'))))));
+      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway) }, 'Set up'))))));
   }
   if (me.recovery) c.append(profile);
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions, elsewhere));

@@ -20,7 +20,7 @@ export function connectSteps(ctx, { url, mode }) {
       !url && note('This is the address you are using now.', ctx.can('manage_settings') && ' Set the public address under Sign-in so Claude gets one that works from anywhere.')),
     step(3, 'Choose Connect next to it, sign in to Archive as yourself and allow Claude.',
       mode === 'sso' && note('Your gateway signs Claude in. It needs extra set-up there: see the ', h('a', { href: GUIDE, target: '_blank', rel: 'noreferrer' }, 'guide'), '.')),
-    step(4, 'So that Claude can add files, open Settings, then Capabilities. Turn on Code execution and file creation (also called Create and edit files) and Allow network egress, and add this domain under Additional allowed domains.',
+    step(4, 'So that Claude can add files, open Claude’s own settings (not Archive’s), then Capabilities. Turn on Code execution and file creation (also called Create and edit files) and Allow network egress, and add this domain under Additional allowed domains.',
       value(ctx, 'Upload domain', new URL(address).hostname),
       note('On a Team or Enterprise plan, an owner does this under Organization settings, Capabilities. Claude’s menus change now and then: search its settings for “allowed domains”.')),
     step(5, 'Try it: in a new chat, ask Claude “What is in my Archive?”'),

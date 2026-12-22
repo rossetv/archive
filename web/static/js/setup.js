@@ -243,8 +243,6 @@ const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask 
 
 // For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
 async function secureIt(root, ctx, { n, done }) {
-  // A recovery session that had no way in: the account page it lands on next can say that it is set.
-  if (ctx.me().recovery) session.set('archive-secured', '1');
   const on = await methods();
   const { email } = ctx.me().user;
   // A passkey only works at the public address, which an admin can read.
@@ -274,7 +272,13 @@ async function secureIt(root, ctx, { n, done }) {
           if (e.status !== 403) throw e;
           throw new Error(TOO_LATE);
         }
-        enrol(root, reply, { n, done, other: draw, email });
+        // A passkey, or the password just set and its code, is a whole way in: after a recovery link the
+        // account page, which comes next, can say that the person is set.
+        const whole = () => {
+          if (ctx.me().recovery) session.set('archive-secured', '1');
+          return done();
+        };
+        enrol(root, reply, { n, done: whole, other: draw, email });
       },
     });
     root.append(h('p', { class: 'eyebrow' }, 'One more thing'), h('h1', { class: 'entry-title' }, 'Set up how you sign in'),

@@ -216,15 +216,17 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 }
 
 // RevokeOtherSessions ends every session of the user but keep (zero keeps none)
-// and says how many it ended.
+// and the unused passkey links, and says how many sessions it ended.
 func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keep int64) (ended int64, err error) {
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep)
 		if err != nil {
 			return err
 		}
-		ended, err = res.RowsAffected()
-		return err
+		if ended, err = res.RowsAffected(); err != nil {
+			return err
+		}
+		return s.endPasskeyLinks(ctx, tx, userID)
 	})
 	return ended, err
 }
@@ -243,8 +245,6 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
-			s.now().Unix(), userID, LinkPasskey)
-		return err
+		return s.endPasskeyLinks(ctx, tx, userID)
 	})
 }

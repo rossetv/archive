@@ -136,11 +136,16 @@ func (s *Service) endIssuedLinks(ctx context.Context, tx *sql.Tx, by int64) erro
 // endUserLinks ends a person's unused passkey and password links and the
 // sessions such links started. The recover command's link is another kind.
 func (s *Service) endUserLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
-		s.now().Unix(), userID, LinkPasskey); err != nil {
+	if err := s.endPasskeyLinks(ctx, tx, userID); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND link = 1`, userID)
+	return err
+}
+
+func (s *Service) endPasskeyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
+		s.now().Unix(), userID, LinkPasskey)
 	return err
 }
 

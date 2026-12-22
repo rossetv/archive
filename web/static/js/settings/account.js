@@ -227,7 +227,7 @@ export async function account(c, ctx) {
     type: 'button', class: 'btn small', hidden: true,
     onclick: () => confirmDialog(ctx, {
       title: 'Sign out everywhere else?',
-      desc: `Every other browser signed in as you is signed out; this one stays. It does not disconnect Claude, remove your passkeys or change your password.${gateway ? ' Your gateway’s own sign-in is not ended.' : ''}`,
+      desc: `Every other browser signed in as you is signed out; this one stays. It does not disconnect Claude, remove your passkeys or change your password. Unused links for adding a passkey or getting back in stop working.${gateway ? ' Your gateway’s own sign-in is not ended.' : ''}`,
       label: 'Sign out everywhere else',
     }, async () => {
       await api.post('/api/sessions/revoke-others');

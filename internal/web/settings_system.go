@@ -122,7 +122,7 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 	}
 	// A token on the request shows how the gateway will know people, so values it does not fit are not saved.
 	if tok := cfaccess.TokenFrom(r); tok != "" && moved && next.Mode == settings.ModeCloudflare {
-		if err := s.gatewayAdmits(ctx, tok, next); err != nil {
+		if err := s.gatewayAdmits(ctx, tok, cur, next); err != nil {
 			settingsFail(w, err)
 			return
 		}
@@ -156,14 +156,19 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 
 // gatewayAdmits refuses gateway values under which the token would not sign in
 // someone who holds every permission and every collection.
-func (s *settingsAPI) gatewayAdmits(ctx context.Context, token string, next settings.SignIn) error {
+func (s *settingsAPI) gatewayAdmits(ctx context.Context, token string, cur, next settings.SignIn) error {
 	refused := settingsBad("the gateway signed you in with an address that cannot manage everything here: at the gateway, use the email of an account with every permission and every collection")
 	if s.Verifier == nil {
 		return settingsBad("this server cannot check the gateway's sign-in")
 	}
 	claims, err := s.Verifier.Verify(ctx, token, next.CFTeamDomain, next.WebAudience)
 	if err != nil {
-		return settingsBad("the gateway's sign-in on this request does not match these values: check the team domain and the web application's audience tag")
+		msg := "the gateway's sign-in on this request does not match these values: check the team domain and the web application's audience tag"
+		// Through the application in use, a request can never carry a new one's token.
+		if cur.Mode == settings.ModeCloudflare {
+			msg += ". To move to a new gateway application, open Archive without passing through the gateway, with the link “archive recover” prints on the server, and save there"
+		}
+		return settingsBad(msg)
 	}
 	u, err := s.Auth.GetUserByEmail(ctx, claims.Email)
 	if errors.Is(err, auth.ErrNotFound) {

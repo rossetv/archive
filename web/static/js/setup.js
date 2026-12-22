@@ -2,7 +2,7 @@
 // the person enrolling a passkey or an authenticator code.
 import { h, clear, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, session } from './api.js';
+import { api, busy, passkey, recoverCommand, session } from './api.js';
 import { loadStyles, signOut } from './shell.js';
 import { methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
@@ -163,7 +163,7 @@ function enrol(root, reply, { n, done, other, email }) {
   code.focus();
 }
 
-const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask an admin for a recovery link; if you are the only admin, run “archive recover” on the server.';
+const TOO_LATE = `It’s been too long since you signed in to do this here. Ask an admin for a recovery link; if you are the only admin, run “${recoverCommand()}” on the server.`;
 
 // For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
 async function secureIt(root, ctx, { n, done }) {
@@ -387,7 +387,7 @@ async function setup(root, token, ctx) {
       await ctx.refreshMe().catch(() => {});
     } catch (e) {
       // Sign-in has just moved to a gateway that this page did not come through.
-      if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run the recover command on the server.', []));
+      if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run “' + recoverCommand() + '” on the server.', []));
       return view(() => notice(root, 'Couldn’t load the AI settings', e.message));
     }
     view(() => {
@@ -608,7 +608,7 @@ async function passkeyLink(root, link, ctx) {
     if (hasPassword) return finished();
     clear(root);
     notice(root, 'You still need a password', noWayIn
-      ? 'Your code is saved, but it only works together with a password, so you can’t sign in yet. Ask an admin for a new recovery link to set one; if you are the only admin, run “archive recover” on the server.'
+      ? `Your code is saved, but it only works together with a password, so you can’t sign in yet. Ask an admin for a new recovery link to set one; if you are the only admin, run “${recoverCommand()}” on the server.`
       : 'Your code is saved, but it only works together with a password. You can set one under Your account.',
     h('a', { class: 'btn primary', href: '#/settings/account' }, 'Your account'));
   };
@@ -707,7 +707,7 @@ async function recover(root, token, ctx) {
   } catch (e) {
     const gone = e.status === 404 || e.status === 410;
     return notice(root, gone ? 'This recovery link has expired or was already used' : 'This recovery link isn’t working',
-      gone ? 'Recovery links work once. Run the recover command on the server again to get a new one.' : e.message);
+      gone ? `Recovery links work once. Run “${recoverCommand()}” on the server to get a new one.` : e.message);
   }
   await ctx.refreshMe();
   ctx.toast('Signed in with a recovery link. Fix your sign-in below.', { kind: 'ok' });

@@ -584,3 +584,18 @@ func TestSetupAtABareIPKeepsItsLinkWhenAPasskeyIsChosen(t *testing.T) {
 	authWantStatus(t, e.do("POST", "/api/setup", body), http.StatusBadRequest)
 	authWantStatus(t, e.do("POST", "/api/setup", strings.Replace(body, "192.0.2.7", "archive.example.com", 1)), http.StatusOK)
 }
+
+// Without --base the recover command prints a link to the address Archive has left.
+func TestTheRefusalAfterAMoveNamesTheCommandWithThisAddress(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	for origin, says := range map[string]string{
+		"https://new.example.com:8443": "archive recover --base https://new.example.com:8443”",
+		// What could run as more than an address in a shell is not put on the command line.
+		"https://$(id).example.com": "archive recover --base https://YOUR-ADDRESS”",
+	} {
+		rec := e.postFrom(origin, "/api/login/passkey/begin", "")
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, says) || strings.Contains(body, "$(") {
+			t.Errorf("%s: %d %s", origin, rec.Code, body)
+		}
+	}
+}

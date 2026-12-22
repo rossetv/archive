@@ -28,7 +28,7 @@ Open the setup link from the log, create the first admin and choose the sign-in 
 docker exec archive /archive recover
 ```
 
-It prints a fresh one-time admin sign-in link. After a hostname change, add `--base https://new.example.com` for the link, then update the public address in Settings, Sign-in: `--base` does not change it. If you lose the setup link before any admin exists, restart Archive: it logs a new one.
+It prints a fresh one-time admin sign-in link. After a change of address (name or port), add `--base https://new.example.com` for the link, then update the public address in Settings, Sign-in: `--base` does not change it. If you lose the setup link before any admin exists, restart Archive: it logs a new one.
 
 ## Connect Claude
 

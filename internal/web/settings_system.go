@@ -213,7 +213,7 @@ func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn,
 		msg := "the gateway's sign-in on this request does not match these values: check the team domain and the web application's audience tag"
 		// Through the application in use, a request can never carry a new one's token.
 		if cur.Mode == settings.ModeCloudflare {
-			msg += ". To move to a new gateway application, put it in front of Archive, open Archive through it with the link “archive recover” prints on the server, and save there"
+			msg += ". To move to a new gateway application, put it in front of Archive, open Archive through it with the link " + recoverAt(r.Header.Get("Origin")) + " prints on the server, and save there"
 		}
 		return settingsBad(msg)
 	}
@@ -312,7 +312,7 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		return settingsBad("nobody with every permission and every collection would be able to sign in")
 	case movedHost:
 		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
-			", and leave that method on. If Archive has already moved, run “archive recover --base " + newPub + "” on the server and save the address from that link")
+			", and leave that method on. If Archive has already moved, run " + recoverAt(newPub) + " on the server and save the address from that link")
 	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0:
 		return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
 	}

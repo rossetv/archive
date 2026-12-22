@@ -130,7 +130,7 @@ func (d *AuthDeps) loginPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if at := d.otherAddress(r); at != "" {
-		refuseAddress(w, at, "Open Archive there to sign in with one. If Archive has moved, run “archive recover” on the server to get in and change the address.")
+		refuseAddress(w, at, "Open Archive there to sign in with one. If Archive has moved, run "+recoverAt(r.Header.Get("Origin"))+" on the server to get in and change the address.")
 		return
 	}
 	opts, ceremony, err := d.Passkeys.BeginLogin(r.Context())

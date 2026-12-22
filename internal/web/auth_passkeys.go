@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -232,6 +233,18 @@ func canMove(id Identity) bool {
 // refuseAddress names the address passkeys work at and what this person can do about it.
 func refuseAddress(w http.ResponseWriter, at, next string) {
 	Error(w, http.StatusConflict, "Passkeys only work at Archive’s public address, "+at+", and this page is at another one. "+next)
+}
+
+// plainAddress is an address with nothing in it that a shell would read as more than that.
+var plainAddress = regexp.MustCompile(`^https?://(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:[0-9]{1,5})?$`)
+
+// recoverAt is the command for a recovery link to the address, for somebody to paste.
+func recoverAt(address string) string {
+	at := settings.Origin(address)
+	if !plainAddress.MatchString(at) {
+		at = "https://YOUR-ADDRESS"
+	}
+	return "“archive recover --base " + at + "”"
 }
 
 // atOtherAddress refuses a signed-in person a passkey at another address.

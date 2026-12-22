@@ -1,6 +1,6 @@
 import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
-import { api, busy, passkey, session } from '../api.js';
+import { api, busy, passkey, recoverCommand, session } from '../api.js';
 import { loadStyles, signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
 import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
@@ -223,7 +223,7 @@ export async function account(c, ctx) {
       h('div', { class: 'acts' }, leave)));
   }
   const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
-    'You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “archive recover” on the server.'));
+    `You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “${recoverCommand()}” on the server.`));
   c.append(stranded);
   // What adds a way in, all of which the server would refuse someone stranded.
   const adding = [];

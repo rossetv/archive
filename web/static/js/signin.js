@@ -2,7 +2,7 @@
 // page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
 import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, session, takeReturn, writeWaiting } from './api.js';
+import { api, busy, passkey, recoverCommand, session, takeReturn, writeWaiting } from './api.js';
 import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
 import { leave } from './sheet.js';
 import { lock } from './steps.js';
@@ -173,7 +173,7 @@ function gateway(root, stranger) {
     h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
     h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
     h('div', { class: 'entry-form' }, again,
-      h('p', { class: 'hint centred' }, 'Locked out? The recover command on the server gives a one-time link.')));
+      h('p', { class: 'hint centred' }, `Locked out? Run “${recoverCommand()}” on the server for a one-time link.`)));
   again.focus();
 }
 

@@ -62,6 +62,10 @@ async function resend(sentAt) {
   return false;
 }
 
+// The command that prints a recovery link to this page's address, for somebody to paste: nothing is put in it
+// that a shell would read as more than an address.
+export const recoverCommand = () => `archive recover --base ${/^https?:\/\/[\w.:[\]-]+$/.test(location.origin) ? location.origin : 'https://YOUR-ADDRESS'}`;
+
 const signedOutMessage = () => (mode === 'sso'
   ? 'Your sign-in has ended. Reload the page to sign in again.'
   : 'You’re signed out. Sign in to carry on.');

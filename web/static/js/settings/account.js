@@ -103,6 +103,7 @@ async function recently(action, call, gateway, gone) {
     let grant;
     try {
       const check = await api.post('/api/stepup/begin', { action });
+      if (gone?.()) throw new Error('Cancelled.');
       const credential = await passkey(check.options);
       // Cancelled while the passkey was being checked.
       if (gone?.()) throw new Error('Cancelled.');
@@ -114,8 +115,9 @@ async function recently(action, call, gateway, gone) {
   }
 }
 
-function totpDialog(ctx, redraw, gateway) {
-  recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
+// gone says the page has been left, after which nothing is opened.
+function totpDialog(ctx, redraw, gateway, gone) {
+  return recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway, gone).then((t) => !gone() && dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
     const code = codeField();
     const { note, btn } = submitter('Confirm', async () => {
       await api.post('/api/totp/confirm', { code: code.value });
@@ -134,7 +136,7 @@ function totpDialog(ctx, redraw, gateway) {
         h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
       foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
-  })).catch((e) => report(ctx, e, gateway));
+  })).catch((e) => { if (!gone()) report(ctx, e, gateway); });
 }
 
 function passwordDialog(ctx, has, redraw, gateway) {
@@ -165,18 +167,20 @@ function passwordDialog(ctx, has, redraw, gateway) {
 // Another passkey needs a check with one that works here; without one it rides on a fresh
 // sign-in, and a recovery session is how someone who lost every passkey gets back in.
 // readies says that passkeys will sign this person in once own sign-in is on.
-async function addPasskey(ctx, redraw, gateway, readies) {
+async function addPasskey(ctx, redraw, gateway, readies, gone) {
   let checked = false;
   try {
     let opts;
     if (!ctx.me().recovery && await usable()) {
       const check = await api.post('/api/stepup/begin', { action: 'add_passkey' });
+      if (gone()) return;
       const credential = await passkey(check.options);
       const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
       opts = { headers: { 'X-Archive-Stepup': grant.token } };
       checked = true;
     }
     const begin = await api.post('/api/passkeys/begin', undefined, opts);
+    if (gone()) return;
     const credential = await passkey(begin.options);
     await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: '' });
     ctx.toast('Passkey added', { kind: 'ok' });
@@ -188,6 +192,7 @@ async function addPasskey(ctx, redraw, gateway, readies) {
       await redraw();
       return;
     }
+    if (gone()) return;
     // What to do about a refusal is too long for a passing message.
     if (e.status === 409) {
       dialog(ctx, { title: 'The passkey wasn’t added', desc: e.message }, (close) => ({
@@ -209,6 +214,7 @@ const ACCOUNT_READS = {
 
 export async function account(c, ctx) {
   const me = ctx.me();
+  const gone = () => !c.isConnected;
   // The page that sent someone here to make a passkey, to go back to once there is one.
   const back = session.get('archive-back');
   session.drop('archive-back');
@@ -269,7 +275,7 @@ export async function account(c, ctx) {
   let keysGroup;
   let hasPassword = false;
   const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => { made.add('password'); return Promise.all([drawKeys(), !me.link_session && drawSessions()]); }, gateway) }, 'Set password');
-  const setCode = h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway) }, 'Set up');
+  const setCode = h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway, gone)) }, 'Set up');
   const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
@@ -301,7 +307,7 @@ export async function account(c, ctx) {
           } catch (e) {
             if (!gateway || e.message !== STALE) throw e;
             // After this dialog has closed itself, or it would take the new one with it.
-            setTimeout(() => report(ctx, e, gateway));
+            setTimeout(() => { if (!gone()) report(ctx, e, gateway); });
             return;
           }
           // What made the person set may be the one just removed.
@@ -344,9 +350,9 @@ export async function account(c, ctx) {
   const added = async () => {
     made.add('passkey');
     await drawKeys();
-    if (back) ctx.navigate(back);
+    if (back && !gone()) ctx.navigate(back);
   };
-  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, added, gateway, preparing && on.passkeys) }, icon('plus', 's'), 'Add a passkey');
+  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => addPasskey(ctx, added, gateway, preparing && on.passkeys, gone)) }, icon('plus', 's'), 'Add a passkey');
   keysGroup = sgroup('Passkeys', purpose, keys, add && addsAWay(add));
   c.append(keysGroup);
   if (passwords) {

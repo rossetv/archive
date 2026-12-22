@@ -169,6 +169,12 @@ func TestHeldMailThatGivesNoDocumentStaysHeld(t *testing.T) {
 	}
 }
 
+// sumsKept is how many held messages still have their checksums in memory.
+func (e *env) sumsKept() (n int) {
+	e.svc.sums.Range(func(_, _ any) bool { n++; return true })
+	return n
+}
+
 // refuse makes filing a file of this name fail, until the returned call.
 func (e *env) refuse(name string) (allow func()) {
 	e.t.Helper()
@@ -201,6 +207,9 @@ func TestMailFiledHalfwayIsSaidToBePartlyFiled(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Partly filed: 1 document") {
 		t.Fatalf("listed = %+v", got)
 	}
+	if n := e.sumsKept(); n != 0 {
+		t.Errorf("checksums of %d dropped messages still kept", n)
+	}
 }
 
 func TestFilingHeldMailAgainFilesOnlyWhatIsMissing(t *testing.T) {
@@ -223,11 +232,17 @@ func TestFilingHeldMailAgainFilesOnlyWhatIsMissing(t *testing.T) {
 		t.Fatal("filing did not fail")
 	}
 	allow()
+	if _, err := e.svc.ListHeld(ctx); err != nil || e.sumsKept() != 1 {
+		t.Fatalf("checksums kept while partly filed = %d, %v", e.sumsKept(), err)
+	}
 	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 2 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 	if a, b := e.n(`SELECT count(*) FROM documents WHERE filename = 'a.pdf'`), e.n(`SELECT count(*) FROM documents WHERE filename = 'b.pdf'`); a != 1 || b != 1 {
 		t.Errorf("copies: a %d, b %d", a, b)
+	}
+	if n := e.sumsKept(); n != 0 {
+		t.Errorf("checksums of %d filed messages still kept", n)
 	}
 }
 
@@ -340,5 +355,13 @@ func TestAPartlyFiledHeldMessageIsReadOnce(t *testing.T) {
 	}
 	if n := filed(); n != 0 {
 		t.Errorf("filed = %d after its document went to the Trash", n)
+	}
+	later := e.svc.Now().Add(limits.HeldMailTTL + time.Hour)
+	e.svc.Now = func() time.Time { return later }
+	if err := e.svc.PruneHeld(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.sumsKept(); n != 0 {
+		t.Errorf("checksums of %d expired messages still kept", n)
 	}
 }

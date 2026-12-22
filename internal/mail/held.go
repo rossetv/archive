@@ -295,6 +295,7 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 		}
 		s.noteSkippedFrom(ctx, "held-expired/"+strconv.FormatInt(x.id, 10)+"/"+strconv.FormatInt(x.received, 10), x.from, x.subject,
 			"Held mail expired after 30 days without a decision"+partlyFiled(s.inArchive(ctx, x.sha, x.filed)))
+		s.sums.Delete(x.sha)
 		if s.SecLog != nil {
 			if err := s.SecLog.Write(ctx, seclog.HeldDropped, nil, "", map[string]any{"held": x.id, "expired": true}); err != nil {
 				slog.Warn("expired held mail not logged", "held", x.id, "err", err)
@@ -682,6 +683,7 @@ func (s *Service) DropHeld(ctx context.Context, id, by int64) error {
 		outcome += " by " + name
 	}
 	s.noteSkippedFrom(ctx, droppedRef(id, received), from, subject, outcome+partlyFiled(s.inArchive(ctx, sha, filed)))
+	s.sums.Delete(sha) // read again if the drop is undone
 	return nil
 }
 
@@ -708,12 +710,14 @@ func droppedRef(id, received int64) string {
 
 // removeHeld deletes a held message that has been filed.
 func (s *Service) removeHeld(ctx context.Context, id int64) error {
-	r, err := s.DB.W.ExecContext(ctx, `DELETE FROM held_mail WHERE id = ?`, id)
+	var sha string
+	err := s.DB.W.QueryRowContext(ctx, `DELETE FROM held_mail WHERE id = ? RETURNING blob_sha256`, id).Scan(&sha)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if n, _ := r.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
+	s.sums.Delete(sha)
 	return nil
 }

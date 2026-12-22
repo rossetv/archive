@@ -5,10 +5,13 @@ import { addStylesheet, fmtDate, thumb } from './common.js';
 import { confirmStepUp, sendStepup } from './stepup.js';
 
 let st = null;
+// Restores on their way. They outlive the screen, so that coming back cannot delete what is being restored.
+const busy = new Set();
+const RESTORING = 'Restoring…, one moment';
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
-  st = { root, ctx, rows: [], total: 0, query: '', picked: new Set(), busy: new Set(), els: new Map(), ui: null, asking: false };
+  st = { root, ctx, rows: [], total: 0, query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
   if (!ctx.can('restore')) {
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
       h('h2', null, 'Trash isn’t available to you'), h('p', null, 'Ask an admin if a document needs removing.'))));
@@ -62,11 +65,12 @@ function working(button, on) {
 // Restores one at a time; a document already on its way is left to the request that has it.
 async function restore(rows) {
   const mine = st;
-  const todo = rows.filter((r) => !mine.busy.has(r.id));
+  const todo = rows.filter((r) => !busy.has(r.id));
   if (!todo.length) return;
   const buttons = todo.map((r) => mine.els.get(r.id).querySelector('.restore'));
-  todo.forEach((r) => mine.busy.add(r.id));
+  todo.forEach((r) => busy.add(r.id));
   buttons.forEach((b) => working(b, true));
+  update();
   const done = [];
   let error;
   for (const r of todo) {
@@ -75,15 +79,22 @@ async function restore(rows) {
       done.push(r);
     } catch (e) { error = e; }
   }
-  todo.forEach((r) => mine.busy.delete(r.id));
+  todo.forEach((r) => busy.delete(r.id));
   buttons.forEach((b) => working(b, false));
   if (done.length) mine.ctx.refreshMe();
-  if (st !== mine) return;
+  if (!st) return;
+  // The Trash was opened again while this ran: its list may still hold what has now left.
+  if (st !== mine) {
+    update();
+    if (done.length) await load();
+    return;
+  }
   if (error) {
     st.ctx.toast(todo.length > 1 ? `Restored ${done.length} of ${todo.length}. ${error.message}` : error.message, { kind: 'bad' });
   } else {
     st.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
   }
+  update();
   if (done.length) await leave(done.map((r) => r.id));
   // Someone else got there first: show what is really in the Trash.
   if (st === mine && error?.status === 404) await load();
@@ -92,13 +103,16 @@ async function restore(rows) {
 async function deleteForever(row) {
   const mine = st;
   const ctx = mine.ctx;
-  if (mine.asking || mine.busy.has(row.id)) return;
+  if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
     what: `“${row.title}” and its history will be gone.`,
-    run: (token) => sendStepup('DELETE', `/api/documents/${row.id}`, token),
+    run: (token) => {
+      if (busy.has(row.id)) throw new Error(RESTORING);
+      return sendStepup('DELETE', `/api/documents/${row.id}`, token);
+    },
   });
   mine.asking = false;
   if (done && st === mine) {
@@ -110,7 +124,7 @@ async function deleteForever(row) {
 async function emptyTrash() {
   const mine = st;
   const ctx = mine.ctx;
-  if (mine.asking) return;
+  if (mine.asking || busy.size) return;
   mine.asking = true;
   const n = mine.total;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
@@ -119,7 +133,10 @@ async function emptyTrash() {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
     what: n > mine.rows.length ? `All ${n} and their history will be gone.` : `${n - waiting} you or others moved here, and ${waiting} Claude moved here. All ${n} and their history will be gone.`,
-    run: async (token) => { deleted = (await sendStepup('POST', '/api/trash/empty', token)).count; },
+    run: async (token) => {
+      if (busy.size) throw new Error(RESTORING);
+      deleted = (await sendStepup('POST', '/api/trash/empty', token)).count;
+    },
   });
   mine.asking = false;
   if (done && st === mine) {
@@ -181,7 +198,12 @@ function shown() {
 
 // Brings the list and everything counted from it up to date, leaving the controls themselves in place.
 function update() {
+  if (!st.ui) return;
   const { ui, rows, total, picked } = st;
+  if (ui.empty) {
+    ui.empty.disabled = busy.size > 0;
+    ui.emptyLabel.textContent = busy.size ? RESTORING : 'Empty Trash…';
+  }
   const waiting = rows.filter((r) => r.days_left == null).length;
   ui.sub.textContent = `${plural(rows.length)} · ${rows.length - waiting} deleted automatically after 30 days, ${waiting} waiting for you`
     + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
@@ -234,6 +256,7 @@ function draw() {
     return;
   }
   st.els = new Map(rows.map((r) => [r.id, row(r)]));
+  for (const id of busy) working(st.els.get(id)?.querySelector('.restore'), true);
   const label = h('span');
   const ui = st.ui = {
     sub: h('p', { class: 'sub' }),
@@ -242,13 +265,17 @@ function draw() {
     all: h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': 'Select all shown', onclick: toggleAll }, icon('check', 's')),
     label,
   };
+  if (ctx.can('empty_trash')) {
+    ui.emptyLabel = h('span');
+    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: emptyTrash }, icon('trash', 's'), ui.emptyLabel);
+  }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
   const filter = h('input', { class: 'field compact', type: 'search', value: st.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
   filter.addEventListener('input', () => { st.query = filter.value; update(); });
   clear(st.root).append(h('div', { class: 'column wide' },
     h('div', { class: 'page-head' },
       h('div', null, head, ui.sub),
-      ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn danger', onclick: emptyTrash }, icon('trash', 's'), 'Empty Trash…')),
+      ui.empty),
     h('div', { class: 'callout neutral trash-note' }, icon('info'), h('div', null,
       'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash. Emptying asks for your passkey.')),
     filter,

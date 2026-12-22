@@ -15,6 +15,7 @@ async function addTrashed(page, standin, count) {
 
 const inTrash = async (page, id) => Boolean((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash);
 
+// Holds every restore until release(), then answers it, failing the ids in `failing`.
 async function holdRestores(page, failing = []) {
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -27,6 +28,7 @@ async function holdRestores(page, failing = []) {
   return release;
 }
 
+// A passkey that always says yes, and a delete that only records that it was asked for.
 async function fakePasskey(page) {
   await page.addInitScript(() => {
     const bytes = new ArrayBuffer(1);
@@ -67,6 +69,40 @@ test('a failed Restore can be pressed again and has its icon back', async ({ pag
   await expect(restore.locator('.i')).toBeVisible();
   await restore.click();
   await expect(row).toHaveCount(0);
+});
+
+test('Empty Trash waits for a running restore, also after leaving and coming back', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 2);
+  const release = await holdRestores(page);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const waiting = page.getByRole('button', { name: 'Restoring…, one moment' });
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(waiting).toBeDisabled();
+  await noSidewaysScroll(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await expect(row.getByRole('button', { name: 'Restore' })).toHaveAttribute('aria-busy', 'true');
+  await expect(waiting).toBeDisabled();
+  release();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeEnabled();
+});
+
+test('no delete is sent for a restore that started while the passkey was asked', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  const deletes = await fakePasskey(page);
+  const release = await holdRestores(page);
+  await page.goto('/#/trash');
+  const restore = page.locator('.li', { hasText: title }).locator('.restore');
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  // The dialog covers the row, so the press is made from inside the page.
+  await restore.dispatchEvent('click');
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Restoring…, one moment');
+  expect(deletes).toEqual([]);
+  release();
 });
 
 test('a double tap on Restore asks once', async ({ page, standin }) => {

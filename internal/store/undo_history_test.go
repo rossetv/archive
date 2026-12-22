@@ -226,3 +226,23 @@ func TestAPartialBatchUndoSaysWhichDocumentsItLeftAndWhy(t *testing.T) {
 		t.Errorf("a stranger: left %v, %v", left, err)
 	}
 }
+
+func TestABatchUndoNamesADocumentAlreadyRestored(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	done, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2}, Op: "trash"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(ctx, boss, 2); err != nil {
+		t.Fatal(err)
+	}
+	got, left, err := s.UndoBatchSkips(ctx, boss, done.Batch)
+	if err != nil || got.Count != 1 || !slices.Equal(left, []Skipped{{2, "already restored"}}) {
+		t.Errorf("restored %d, left %v, %v", got.Count, left, err)
+	}
+	stranger := authz.Principal{UserID: 3, Perms: authz.View | authz.Restore}
+	if _, left, err := s.UndoBatchSkips(ctx, stranger, done.Batch); err != nil || len(left) != 0 {
+		t.Errorf("a stranger: left %v, %v", left, err)
+	}
+}

@@ -139,7 +139,10 @@ function dropHidden() {
 async function fetchMatched() {
   const query = String(filterParams());
   const lib = T.lib;
-  const r = await M.ctx.api.get('/api/documents/ids?' + query);
+  const params = filterParams();
+  // The list's own order, so that "first 500" are the ones on top.
+  if (S.sort) params.set('sort', S.sort);
+  const r = await M.ctx.api.get('/api/documents/ids?' + params);
   T.matched = { lib, query, ids: r.ids, total: r.total };
   return T.matched;
 }

@@ -181,28 +181,9 @@ func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string,
 
 // bestPage pages the search order by offset, keeping only ids that pass scope and filter.
 func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
-	allowed := map[int64]bool{}
-	rs, err := s.db.R.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+where, args...) //nolint:gosec // where is built by query.Where, values travel as arguments
+	order, err := s.rankedMatches(ctx, where, args, ranked)
 	if err != nil {
 		return nil, "", err
-	}
-	defer func() { _ = rs.Close() }()
-	for rs.Next() {
-		var id int64
-		if err := rs.Scan(&id); err != nil {
-			return nil, "", err
-		}
-		allowed[id] = true
-	}
-	if err := rs.Err(); err != nil {
-		return nil, "", err
-	}
-	var order []int64
-	for _, id := range ranked {
-		if allowed[id] {
-			order = append(order, id)
-			delete(allowed, id)
-		}
 	}
 	off := 0
 	if cur != nil {
@@ -232,6 +213,26 @@ func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, a
 		next = query.Cursor{Offset: end}.Encode()
 	}
 	return rows, next, nil
+}
+
+// rankedMatches is the search order, keeping only ids that pass scope and filter.
+func (s *Store) rankedMatches(ctx context.Context, where string, args []any, ranked []int64) ([]int64, error) {
+	allowed := map[int64]bool{}
+	ids, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where, args)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	order := []int64{}
+	for _, id := range ranked {
+		if allowed[id] {
+			order = append(order, id)
+			delete(allowed, id)
+		}
+	}
+	return order, nil
 }
 
 var statusNames = map[string]string{"ready": "Ready", "processing": "Processing", "needs_look": "Needs a look"}

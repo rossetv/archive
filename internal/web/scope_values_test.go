@@ -9,28 +9,26 @@ import (
 	"github.com/rossetv/archive/internal/api"
 )
 
-// Numbers only: a collection shown as empty would invite removing it.
-func TestScopedAdminSeesHowManyDocumentsEveryCollectionHoldsButNoTitles(t *testing.T) {
+func TestScopedAdminsCollectionCountsCoverOnlyDocumentsTheyCanSee(t *testing.T) {
 	e := newSettingsEnv(t)
-	body := e.ok(t, 200, "GET", "/api/collections", "")
 	var got api.CollectionsResponse
-	if err := json.Unmarshal([]byte(body), &got); err != nil {
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/collections", "")), &got); err != nil {
 		t.Fatal(err)
 	}
 	counts := map[int64]int{}
 	for _, c := range got.Collections {
 		counts[c.ID] = c.Documents
 	}
-	if counts[e.f.AlexCol] != 1 || counts[e.f.SamCol] != 1 || strings.Contains(body, "Sam water bill") {
-		t.Errorf("counts %v in %s, want 1 and 1 and no title", counts, body)
+	if counts[e.f.AlexCol] != 1 || counts[e.f.SamCol] != 0 {
+		t.Errorf("counts %v, want Alex's collection 1 and Sam's 0", counts)
 	}
 }
 
-func TestScopedAdminCannotDeleteACollectionHoldingHiddenDocumentsAndLearnsNoTitle(t *testing.T) {
+func TestScopedAdminCannotDeleteACollectionHoldingHiddenDocumentsAndLearnsLittle(t *testing.T) {
 	e := newSettingsEnv(t)
 	body := fmt.Sprintf(`{"collections":[{"id":%d,"name":"Alex household"}],"default_id":%d}`, e.f.AlexCol, e.f.AlexCol)
 	rec := e.do(e.f.Alex, "PUT", "/api/collections", body)
-	if rec.Code != 409 || strings.Contains(rec.Body.String(), "Sam water bill") {
+	if rec.Code != 409 || strings.Contains(rec.Body.String(), "documents") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 	var n int

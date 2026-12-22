@@ -174,7 +174,13 @@ func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
 	if got != "ready|"+title+"|1" {
 		t.Errorf("accepted: %q", got)
 	}
-	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, trashed); got != "ready" {
-		t.Errorf("in the Trash: %q", got)
+	e.waiting(t, trashed, KindExtract)
+	if ocr, _, _ := e.calls(); len(ocr) != 1 {
+		t.Fatalf("pages per OCR call %v: a trashed scan was sent", ocr)
+	}
+	e.restore(t, trashed)
+	e.status(t, trashed, "ready")
+	if ocr, _, _ := e.calls(); len(ocr) != 2 {
+		t.Errorf("pages per OCR call %v after restoring", ocr)
 	}
 }

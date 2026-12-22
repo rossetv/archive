@@ -302,8 +302,14 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 	}
 	idx := w.leaves
 	w.leaves++
-	mt, params, _ := e.Header.ContentType()
-	disp, dparams, _ := e.Header.ContentDisposition()
+	mt, params, err := e.Header.ContentType()
+	if err != nil {
+		mt = firstWord(mt)
+	}
+	disp, dparams, err := e.Header.ContentDisposition()
+	if err != nil {
+		disp = firstWord(disp)
+	}
 	body := io.Reader(&cutReader{r: e.Body, cut: &w.broken})
 	if mt == "message/rfc822" {
 		// A forwarded message: its attachments count as this message's.
@@ -330,13 +336,24 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 		switch {
 		case err != nil:
 			body = errReader{err} // let fn meet the error and count the part
-		case len(head) < limits.InlineImageSkipBytes && disp != "attachment":
+		case len(head) < limits.InlineImageSkipBytes && disp != "attachment" &&
+			// A named image that says nothing of how it is shown is no part of a page.
+			(name == "" || e.Header.Has("Content-Disposition") || e.Header.Has("Content-Id")):
 			return nil
 		}
 		body = io.MultiReader(bytes.NewReader(head), body)
 	}
 	w.files++
 	return fn(attachment{Index: idx, Name: name}, body)
+}
+
+// firstWord is what a header that does not parse says first.
+func firstWord(v string) string {
+	v, _, _ = strings.Cut(strings.ToLower(v), ";")
+	if f := strings.Fields(v); len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }
 
 // cutReader ends a part the message stops in the middle of, so that what did

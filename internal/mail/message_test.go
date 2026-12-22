@@ -1,0 +1,49 @@
+package mail
+
+import (
+	"io"
+	"strings"
+	"testing"
+)
+
+func walkRaw(t *testing.T, raw string) ([]string, walked) {
+	t.Helper()
+	e, err := readEntity([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	w, err := eachAttachment(e, func(a attachment, _ io.Reader) error {
+		names = append(names, a.Name)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names, w
+}
+
+func TestASmallImageWithNoClearDispositionIsKept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		headers string
+		files   int
+	}{
+		"unquoted file name with a space": {"Content-Type: image/jpeg\r\nContent-Disposition: attachment; filename=my receipt.jpg\r\n", 1},
+		"no disposition":                  {"Content-Type: image/jpeg; name=receipt.jpg\r\n", 1},
+		"no disposition, part of a page":  {"Content-Type: image/png; name=logo.png\r\nContent-ID: <a>\r\n", 0},
+		"no disposition, no name":         {"Content-Type: image/png\r\n", 0},
+		"inline that does not parse":      {"Content-Type: image/png; name=logo.png\r\nContent-Disposition: inline; filename=my logo.png\r\n", 0},
+		"text attached the same way":      {"Content-Type: text/plain\r\nContent-Disposition: attachment; filename=my notes.txt\r\n", 1},
+		"forwarded mail, unquoted name":   {"Content-Type: message/rfc822; name=my mail.eml\r\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := "tiny"
+			if strings.Contains(tc.headers, "message/") {
+				body = "Content-Type: application/pdf\r\n\r\nx"
+			}
+			if got, _ := walkRaw(t, tc.headers+"\r\n"+body); len(got) != tc.files {
+				t.Fatalf("files = %q, want %d", got, tc.files)
+			}
+		})
+	}
+}

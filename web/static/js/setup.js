@@ -475,12 +475,12 @@ async function setup(root, token, ctx) {
   if (me?.needs_method) return secureIt(root, ctx, isAdmin && !me.recovery && reached.get() ? { n: 2, done: afterSignIn } : { done: () => goOn(ctx) });
   const step = isAdmin && { mode, ai, done }[reached.get()];
   if (step) return step();
-  return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.', me && openLibrary());
+  // Setup is over for someone signed in; replaced, so that Back does not come round again.
+  if (me) return isAdmin && !me.recovery ? done() : location.replace('#/library');
+  return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.');
 }
 
 /* ---------- invite ---------- */
-
-const openLibrary = () => h('a', { class: 'btn primary', href: '#/library' }, 'Open the library');
 
 const goOn = async (ctx) => { await ctx.refreshMe(); await onward(ctx); };
 
@@ -501,7 +501,9 @@ async function invite(root, token, ctx) {
   const me = ctx.me();
   if (!info.valid) {
     if (me?.needs_method) return secureIt(root, ctx, { done: () => goOn(ctx) });
-    return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.', me && openLibrary());
+    // Signed in already, most often through this very invite.
+    if (me) return location.replace('#/library');
+    return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.');
   }
   if (me && me.user.email.toLowerCase() !== (info.email || '').toLowerCase()) {
     return signOutFirst(root, `This invite is for ${info.email}`, `You’re signed in as ${me.user.email}. Sign out first, then open the link again to set up ${info.email}’s sign-in.`);

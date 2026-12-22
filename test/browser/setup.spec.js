@@ -134,6 +134,18 @@ test('a passkey for another address is made there, or a password is set for now'
   await expect(page.locator('.setup-key')).toBeVisible();
 });
 
+test('the used setup link, opened again by its admin, shows what is left to do', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('link', { name: 'Add an AI key' }).click();
+  await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+});
+
 test('on plain http from another machine the link is left unused and the way there is shown', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { get: () => false }));
@@ -202,6 +214,12 @@ gateway('an invite behind a gateway is joined, and the gateway does the signing 
   await expect(page.getByRole('heading', { name: 'Couldn’t check your sign-in' })).toBeVisible();
   await page.goto(url);
   await expect(page.getByRole('heading', { name: 'This invite has expired or was already used' })).toBeVisible();
+});
+
+seeded('a used invite opened by someone signed in goes to the library', async ({ page, standin, context }) => {
+  await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+  await page.goto(standin.info.links.invite_spent);
+  await expect(page).toHaveURL(/#\/library$/);
 });
 
 test('sign-in leads someone with no way to sign in again back to the unfinished step', async ({ page, standin, expectError }) => {

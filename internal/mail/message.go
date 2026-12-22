@@ -164,10 +164,14 @@ func authenticated(h message.Header, trusted, from string) bool {
 	return false
 }
 
+// spacedEquals finds the names read here when spaces surround their "=". Other
+// values may end in "=", so no other one is closed up.
+var spacedEquals = regexp.MustCompile(`(?i)(^|[\s;])(dmarc|dkim|spf|header\.(?:from|d|i))\s*=\s*`)
+
 // authResults splits a header into its authserv-id and the words of each result.
 func authResults(value string) (id string, results [][]string, whole bool) {
 	text, whole := stripComments(value)
-	segs := strings.Split(text, ";")
+	segs := strings.Split(spacedEquals.ReplaceAllString(text, "$1$2="), ";")
 	if f := strings.Fields(segs[0]); len(f) > 0 {
 		id, _, _ = strings.Cut(f[0], "/")
 	}

@@ -131,9 +131,14 @@ test('a passkey for another address is made there, or a password is set for now'
   await expect(page.getByRole('alert')).toContainText(address);
   await noSidewaysScroll(page);
   await page.getByRole('button', { name: 'Use a password' }).click();
-  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
+  await page.keyboard.type(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.locator('.setup-key')).toBeVisible();
+  await page.getByRole('button', { name: 'Choose another way' }).click();
+  await expect(securing(page)).toBeVisible();
+  await expect(page.getByText(`only works at ${address}`)).toBeVisible();
+  await expect(page.getByRole('radio', { name: /A passkey/ })).toHaveCount(0);
+  await noSidewaysScroll(page);
 });
 
 test('the used setup link, opened again by its admin, shows what is left to do', async ({ page, standin, expectError }) => {

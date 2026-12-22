@@ -174,14 +174,17 @@ const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask 
 async function secureIt(root, ctx, { n, done }) {
   const on = await methods();
   const { email } = ctx.me().user;
+  // A passkey only works at the public address, which an admin can read.
+  const saved = ctx.can('manage_settings') ? await api.get('/api/settings/signin').then((r) => r.public_url, () => '') : '';
+  const elsewhere = saved && new URL(saved).origin !== window.location.origin;
   const kept = {};
   const draw = () => {
     clear(root);
     const form = methodForm({
       submitLabel: 'Create passkey',
-      withFields: username(email),
+      withFields: [username(email), elsewhere && h('p', { class: 'hint' }, `A passkey can’t be made on this page: it only works at ${saved}. You can add one there later.`)],
       kept,
-      on,
+      on: { ...on, passkeys: on.passkeys && !(elsewhere && on.passwordCode) },
       back: h('a', { class: 'btn ghost', href: '#/library', onclick: () => session.drop('archive-next') }, 'Not now'),
       async onSubmit(method, password) {
         let reply;
@@ -268,7 +271,10 @@ async function setup(root, token, ctx) {
         const there = method === 'passkey' && new URL(url).origin;
         if (there && there !== window.location.origin) {
           // A passkey is made for the address of the page that makes it, so it has to be made there.
-          const instead = h('button', { type: 'button', class: 'btn', onclick: () => form.querySelectorAll('[role=radio]')[1].click() }, 'Use a password');
+          const instead = h('button', { type: 'button', class: 'btn', onclick: () => {
+            form.querySelectorAll('[role=radio]')[1].click();
+            form.querySelector('[name=password]').focus();
+          } }, 'Use a password');
           note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
             h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}.`),
             h('p', null, 'To carry on there, click the address bar at the top of your browser. Replace everything before ', h('code', { class: 'mono' }, '/#/'),

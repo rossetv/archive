@@ -30,7 +30,7 @@ func PageJPEGs(ctx context.Context, heavy Heavy, path string, kind Kind) ([][]by
 		return nil, err
 	}
 	defer heavy.Release()
-	src, err := decode(ctx, path, kind)
+	src, err := decode(ctx, heavy, path, kind)
 	if err != nil {
 		return nil, err
 	}

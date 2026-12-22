@@ -110,18 +110,39 @@ func FreeMemory() {
 
 // Heavy limits memory-hungry decodes (images and PDF pages) to one at a time.
 // Share one value between everything that decodes; a nil Heavy does not limit.
-type Heavy chan struct{}
+type Heavy = *Slot
+
+// Slot is what a Heavy points to.
+type Slot struct {
+	taken       chan struct{}
+	beforePhoto func()
+}
 
 // NewHeavy returns a one-slot semaphore.
-func NewHeavy() Heavy { return make(Heavy, 1) }
+func NewHeavy() Heavy { return &Slot{taken: make(chan struct{}, 1)} }
+
+// BeforePhoto has f run, the slot held, before a photo is decoded: the PDF
+// engine then lets go of its memory, as there is no room for both. Call it
+// before the slot is used.
+func (h *Slot) BeforePhoto(f func()) { h.beforePhoto = f }
+
+// TryAcquire takes the slot if it is free.
+func (h *Slot) TryAcquire() bool {
+	select {
+	case h.taken <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
 
 // Acquire waits for the slot or for ctx to end.
-func (h Heavy) Acquire(ctx context.Context) error {
+func (h *Slot) Acquire(ctx context.Context) error {
 	if h == nil {
 		return ctx.Err()
 	}
 	select {
-	case h <- struct{}{}:
+	case h.taken <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -130,9 +151,9 @@ func (h Heavy) Acquire(ctx context.Context) error {
 
 // Release frees the slot taken by Acquire and, once no heavy work follows
 // for a while, returns the memory it used to the OS.
-func (h Heavy) Release() {
+func (h *Slot) Release() {
 	if h != nil {
-		<-h
+		<-h.taken
 		reclaim.Reset(reclaimIdle)
 	}
 }
@@ -175,7 +196,7 @@ func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []by
 		return nil, 0, 0, err
 	}
 	defer heavy.Release()
-	src, err := decode(ctx, path, kind)
+	src, err := decode(ctx, heavy, path, kind)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -215,7 +236,7 @@ func ViewJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, large bo
 		return nil, err
 	}
 	defer heavy.Release()
-	src, err := decode(ctx, path, kind)
+	src, err := decode(ctx, heavy, path, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +255,7 @@ func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte
 		return nil, err
 	}
 	defer heavy.Release()
-	src, err := decode(ctx, path, kind)
+	src, err := decode(ctx, heavy, path, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +278,7 @@ func EncodeThumb(img image.Image) ([]byte, error) {
 }
 
 // decode reads the photo upright. The caller holds the heavy slot.
-func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
+func decode(ctx context.Context, heavy Heavy, path string, kind Kind) (image.Image, error) {
 	f, err := os.Open(path) //nolint:gosec // caller-owned store path
 	if err != nil {
 		return nil, err
@@ -282,6 +303,9 @@ func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
 	}
 	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limit {
 		return nil, ErrTooLarge
+	}
+	if heavy != nil && heavy.beforePhoto != nil {
+		heavy.beforePhoto()
 	}
 	// The last big picture's pixels may not be collected yet, and two would
 	// pass the memory docs/running.md promises.

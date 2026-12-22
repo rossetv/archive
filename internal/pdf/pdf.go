@@ -125,6 +125,7 @@ func New(opts ...Option) *Engine {
 	// Created once and stopped, so onIdle can Reset it without holding sem.
 	e.timer = time.AfterFunc(e.idle, e.onIdle)
 	e.timer.Stop()
+	e.sem.BeforePhoto(e.stop)
 	return e
 }
 
@@ -139,9 +140,7 @@ func (e *Engine) release() {
 }
 
 func (e *Engine) onIdle() {
-	select {
-	case e.sem <- struct{}{}:
-	default:
+	if !e.sem.TryAcquire() {
 		// Busy: the holder may be a call that does not re-arm (an image decode).
 		e.timer.Reset(e.idle)
 		return
@@ -176,6 +175,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	for {
 		fresh := e.child == nil
 		if fresh {
+			// A photo decoded just before may not be collected yet.
+			imaging.FreeMemory()
 			c, err := e.start(e.cacheDir)
 			if err != nil {
 				return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)

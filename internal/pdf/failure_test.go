@@ -231,6 +231,28 @@ func TestSlowZoomedPagesLeaveTheNormalOnesAndTheirText(t *testing.T) {
 	})
 }
 
+func TestAPhotoIsDecodedWithThePDFEngineUnloaded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	heavy := imaging.NewHeavy()
+	e := New(WithHeavy(heavy))
+	t.Cleanup(func() { _ = e.Close() })
+	d, err := e.Open(ctx, write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo, _, _, err := d.RenderPage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := imaging.Thumbnail(ctx, heavy, write(t, photo), imaging.JPEG); err != nil {
+		t.Fatal(err)
+	}
+	if e.Running() {
+		t.Error("the PDF engine kept its memory")
+	}
+}
+
 func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

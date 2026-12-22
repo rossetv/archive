@@ -30,7 +30,7 @@ function announce(text, undoable) {
 
 function undoKey(e) {
   const item = slots.get('undo');
-  if (!item || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+  if (!item?.button || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
   if (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.overlay')) return;
   e.preventDefault();
   item.button.click();
@@ -41,7 +41,7 @@ function undoKey(e) {
 function queue() {
   const all = [...slots.values()];
   const newest = all.reduce((a, b) => (b.said > a.said ? b : a), all[0]);
-  const undo = slots.get('undo');
+  const undo = slots.get('undo')?.button && slots.get('undo');
   const front = all.find((i) => i.focus) || (undo && !newest.el.classList.contains('bad') ? undo : newest);
   for (const item of all) item.el.classList.toggle('behind', item !== front);
   for (const item of all) {
@@ -109,7 +109,8 @@ async function run(item, fn) {
   spinner.remove();
   button.removeAttribute('aria-disabled');
   button.removeAttribute('aria-busy');
-  if (failures === before && item.version === version) close(item);
+  // One whose button was taken away while it worked now says how that ended, and stays to be read.
+  if (failures === before && item.version === version && item.button === button) close(item);
   else arm(item);
 }
 
@@ -122,7 +123,10 @@ function setButtons(item, undo, action) {
     item.button,
     item.dismiss && h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Dismiss', onclick: () => { item.dismiss(); close(item); } }, icon('close', 's')),
   ].filter(Boolean));
-  if (focused) (item.button || document.getElementById('page'))?.focus({ preventScroll: true });
+  if (!focused) return;
+  // Not every browser says that a removed button has lost the focus.
+  if (!item.button) item.focus = false;
+  (item.button || document.getElementById('page'))?.focus({ preventScroll: true });
 }
 
 function setProgress(item, fraction) {
@@ -187,7 +191,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
     update(next) {
       if (!current()) return;
       if (next.kind !== undefined) { look(next.kind); queue(); }
-      if (next.action !== undefined) setButtons(item, null, next.action);
+      if (next.action !== undefined) { setButtons(item, null, next.action); queue(); arm(item); }
       if (next.progress !== undefined) setProgress(item, next.progress);
       if (next.text !== undefined && next.text !== item.text.textContent) {
         item.text.textContent = next.text;

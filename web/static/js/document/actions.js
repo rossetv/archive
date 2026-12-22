@@ -27,10 +27,14 @@ export async function moveToTrash() {
     navigate('#/library');
   }
   refreshMe();
-  toast(`“${mine.doc.title || mine.doc.file}” moved to Trash`, {
+  const name = `“${mine.doc.title || mine.doc.file}”`;
+  const note = toast(`${name} moved to Trash`, {
     undo: allowed('restore')
       ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`).then(() => {
-        toast('Restored', { kind: 'ok' });
+        // The message that offered it says so, unless another has taken its place meanwhile.
+        const said = { text: `Restored ${name}`, kind: 'ok' };
+        if (note.shown()) note.update({ ...said, action: null });
+        else toast(said.text, said);
         refreshMe();
         // Whatever is open now shows it again: a list, the Trash, or the document itself.
         dispatchEvent(new CustomEvent('archive:uploaded'));

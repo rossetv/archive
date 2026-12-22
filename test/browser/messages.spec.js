@@ -1,6 +1,7 @@
 // The messages at the foot of the screen, and what uploading says and keeps.
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
+const { addDocument } = require('./support/documents');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -449,4 +450,19 @@ test('a document moved to Trash while watched is no longer called still being re
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect(message(page)).toHaveText('2 files added');
   await comesTo(page, '2 not confirmed yet');
+});
+
+test('undoing a move to Trash says which document, in the message that offered it', async ({ page, standin }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  const box = page.locator('.toast', { has: page.getByRole('button', { name: 'Undo' }) });
+  await box.evaluate((el) => { el.dataset.mark = 'first'; });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.toast[data-mark] .msg')).toHaveText(`Restored “${title}”`);
+  await expect(page.locator('.toast')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  // There is nothing left to undo, and the keys say so by doing nothing.
+  await page.keyboard.press('Control+z');
 });

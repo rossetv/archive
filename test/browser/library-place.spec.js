@@ -33,6 +33,17 @@ async function showAll(page, shown = 130) {
   await expect(rows(page)).toHaveCount(shown);
 }
 
+// The first row in view once those in view have their own heights. Rows out of sight stand at an estimate, so the
+// height scrolled to says nothing of which row is there.
+async function reading(page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+  const id = await rows(page).evaluateAll((els) => els.find((el) => el.getBoundingClientRect().bottom > 0).dataset.id);
+  const top = () => page.locator(`#results .entry[data-id="${id}"]`).evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  // Within the pixel a scroll position rounds to.
+  return () => expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+}
+
 test('filters are in the address, and both it and the bare one bring them back', async ({ page }) => {
   await page.goto('/#/library');
   await billChip(page).click();
@@ -137,8 +148,8 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await page.goto('/#/library');
   await showAll(page);
   await row(page, 'Letter 100').scrollIntoViewIfNeeded();
-  const y = await page.evaluate(() => scrollY);
-  expect(y).toBeGreaterThan(1000);
+  const stillThere = await reading(page);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(1000);
   const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value);
   expect(list.ids).toEqual(await walked(page, all.map((d) => d.id)));
   expect(list).toMatchObject({ cursor: '', total: 130 });
@@ -147,11 +158,11 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await expect(rows(page)).toHaveCount(0);
   await page.goBack();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  await stillThere();
 
   await page.reload();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  await stillThere();
 });
 
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
@@ -376,11 +387,12 @@ test('Back and then Forward to the Library finds the place again', async ({ page
   await page.evaluate(() => { location.hash = '#/library'; });
   await showAll(page);
   await page.evaluate(() => scrollTo(0, 3000));
+  const stillThere = await reading(page);
   await page.goBack();
   await expect(rows(page)).toHaveCount(0);
   await page.goForward();
   await expect(rows(page)).toHaveCount(130);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
+  await stillThere();
 });
 
 test('a refresh behind the open sort menu leaves the focus its way back', async ({ page }) => {

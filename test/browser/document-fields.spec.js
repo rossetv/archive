@@ -100,7 +100,7 @@ test('a document waiting for its rules can be named into the collection it is in
   await page.route(`**/api/documents/${id}`, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), awaiting_rules: true } });
+    await route.fulfill({ response, json: { ...await response.json(), waiting: true } });
   });
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByText('Only people who see every collection')).toBeVisible();
@@ -110,6 +110,41 @@ test('a document waiting for its rules can be named into the collection it is in
   await page.getByRole('combobox', { name: 'Collection' }).selectOption(String(collection.id));
   expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
   await expect(page.getByText(`Filed in ${collection.name}`).first()).toBeVisible();
+});
+
+// Answers the document's GET with the given fields changed.
+const shownAs = (page, id, fields) => page.route(`**/api/documents/${id}`, async (route) => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json(), ...fields } });
+});
+
+test('a collection the reader may not see is named as such, not taken for the first', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { collection: { id: 0, name: 'another collection' } });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Collection' }).locator('option:checked')).toHaveText('another collection');
+});
+
+test('a document that needs a collection is kept in its own with one button', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { collection } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
+  await page.goto(`/#/doc/${id}`);
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await page.getByRole('button', { name: `Keep in ${collection.name}` }).click();
+  expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
+});
+
+test('an Undo that puts the document out of reach goes back to the Library', async ({ page, standin }) => {
+  const { field } = await open(page, standin);
+  await field.fill('Renamed');
+  await field.press('Enter');
+  await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 204 }));
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.getByText('Undone', { exact: true }).first()).toBeVisible();
 });
 
 test('a very long tag stays inside the page and can be removed', async ({ page, standin }) => {

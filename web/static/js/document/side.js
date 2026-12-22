@@ -162,8 +162,10 @@ function collectionEditor() {
   const list = collections();
   const sel = h('select', { class: 'field compact', 'aria-label': 'Collection' },
     // Nothing is chosen yet, so that picking the collection it is already in counts as a choice.
-    d.awaiting_rules && h('option', { value: '', disabled: true, selected: true, hidden: true }, 'Choose…'),
-    list.map((c) => h('option', { value: c.id, selected: !d.awaiting_rules && String(c.id) === current }, c.name)));
+    d.waiting && h('option', { value: '', disabled: true, selected: true, hidden: true }, 'Choose…'),
+    // Or it is in one this reader may not see, which must not read as the first they may.
+    !d.waiting && !list.some((c) => String(c.id) === current) && h('option', { value: '', disabled: true, selected: true }, d.collection?.name),
+    list.map((c) => h('option', { value: c.id, selected: !d.waiting && String(c.id) === current }, c.name)));
   sel.addEventListener('change', () => {
     const to = list.find((c) => String(c.id) === sel.value);
     const moved = to.id !== d.collection?.id;
@@ -237,7 +239,7 @@ export function details() {
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
     drow('date'), unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
-    d.awaiting_rules && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
+    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro' }, `${d.file} · ${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`)),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
 }

@@ -10,6 +10,9 @@ const (
 	MaxUploadBytes = 100 << 20
 	// MaxPages caps pages per document so a huge PDF cannot run OCR for hours.
 	MaxPages = 500
+	// MaxPageTextBytes caps the text layer kept of one page: a page set solid in
+	// 4 point type holds 55 KB, and a small file can claim a megabyte a page.
+	MaxPageTextBytes = 256 << 10
 	// MaxImagePixels caps decoded image size (width x height); a decoded image
 	// costs about 4 bytes a pixel, which must fit the container's memory.
 	MaxImagePixels = 25_000_000

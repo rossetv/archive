@@ -283,7 +283,8 @@ func (w *worker) do(q request) (a answer, err error) {
 		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {
 			err = fmt.Errorf("pdf: page text: %w", err)
 		} else {
-			a.Text = r.Text
+			// ToValidUTF8 drops a character the cut went through.
+			a.Text = strings.ToValidUTF8(r.Text[:min(len(r.Text), limits.MaxPageTextBytes)], "")
 		}
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)

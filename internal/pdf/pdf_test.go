@@ -133,6 +133,18 @@ func TestTextPDFGivesItsTextAndRendersToCap(t *testing.T) {
 	}
 }
 
+func TestTheTextOfAPageIsCutAtItsLimit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, err := newEngine(t, time.Minute).Open(ctx, write(t, textPDF(longText(limits.MaxPageTextBytes+1))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := d.PageText(ctx, 1); err != nil || len(text) != limits.MaxPageTextBytes {
+		t.Errorf("%d bytes, %v, want %d", len(text), err, limits.MaxPageTextBytes)
+	}
+}
+
 func TestHugePageIsRenderedWithinThePixelCap(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, time.Minute)

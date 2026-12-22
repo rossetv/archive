@@ -9,6 +9,10 @@ export async function signin(c, ctx) {
   // A recovery session may fix sign-in and nothing else.
   const proxies = ctx.me().recovery ? null : await api.get('/api/settings/proxies');
   const was = s.mode;
+  // Passkeys are tied to the host name they were made at.
+  const host = (address) => { try { return new URL(address.trim()).hostname; } catch { return ''; } };
+  const hadPasskeys = s.passkeys;
+  const madeAt = host(s.public_url);
   let signinDirty = false;
   let proxyDirty = false;
 
@@ -18,15 +22,18 @@ export async function signin(c, ctx) {
   };
   const bar = savebar(ctx, async () => {
     if (signinDirty) {
+      const moved = s.mode === 'own' && hadPasskeys && madeAt && host(s.public_url) !== madeAt;
       if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
       if (!s.public_url.trim()) throw new Error('Enter the public address.');
       if (s.mode === 'sso' && !s.gateway.team_name.trim()) throw new Error('Enter the gateway’s team domain.');
       // Asked before anything is saved, so that a refusal leaves the proxies as they were too.
-      if (s.mode !== was || proxyDirty) {
+      if (s.mode !== was || proxyDirty || moved) {
         const check = await api.post('/api/settings/signin/test', body());
         if (!check.ok) throw new Error(check.message);
       }
-      if (s.mode !== was && !(await ask(() => confirmed(ctx)))) return false;
+      if (s.mode !== was) {
+        if (!(await ask(() => confirmed(ctx, 'Change the sign-in mode?', 'Everyone else is signed out and has to sign in the new way.', 'Change it')))) return false;
+      } else if (moved && !(await ask(() => confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move')))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';
@@ -130,14 +137,14 @@ export async function signin(c, ctx) {
   draw();
 }
 
-function confirmed(ctx) {
+function confirmed(ctx, title, desc, label) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    dialog(ctx, { title: 'Change the sign-in mode?', desc: 'Everyone else is signed out and has to sign in the new way.' }, (close) => ({
+    dialog(ctx, { title, desc }, (close) => ({
       body: [],
       foot: [h('button', { type: 'button', class: 'btn', onclick: () => { finish(false); close(); } }, 'Cancel'),
-        h('button', { type: 'button', class: 'btn primary', onclick: () => { finish(true); close(); } }, 'Change it')],
+        h('button', { type: 'button', class: 'btn primary', onclick: () => { finish(true); close(); } }, label)],
     }));
     // Closing any other way counts as no.
     const watch = setInterval(() => { if (!document.querySelector('.overlay')) { clearInterval(watch); finish(false); } }, 300);

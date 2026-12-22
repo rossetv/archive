@@ -13,6 +13,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/classify"
@@ -127,10 +128,11 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 	if newPub == "" {
 		newPub = curPub
 	}
-	if err := s.ownLockout(ctx, cur, c.next, curPub, newPub); err != nil {
+	from := settings.Origin(r.Header.Get("Origin"))
+	if err := s.ownLockout(ctx, cur, c.next, curPub, newPub, from); err != nil {
 		return c, err
 	}
-	return c, s.unprovenAddress(r, cur, c.next, curPub, newPub)
+	return c, s.unprovenAddress(ctx, cur, c.next, curPub, newPub, from)
 }
 
 // passwordFirst is how to get the second way in that a change of address can need.
@@ -143,13 +145,13 @@ func passwordFirst(passwordsOn bool) string {
 
 // unprovenAddress refuses a new address sent from elsewhere when passkeys would be the
 // only way in: a wrong port or scheme keeps each passkey and has every one refused.
-func (s *settingsAPI) unprovenAddress(r *http.Request, cur, next settings.SignIn, curPub, newPub string) error {
+func (s *settingsAPI) unprovenAddress(ctx context.Context, cur, next settings.SignIn, curPub, newPub, from string) error {
 	to := settings.Origin(newPub)
-	if !next.Passkeys || curPub == "" || settings.Origin(curPub) == to || settings.Origin(r.Header.Get("Origin")) == to {
+	if !next.Passkeys || curPub == "" || settings.Origin(curPub) == to || from == to {
 		return nil
 	}
-	id, _ := IdentityFrom(r.Context())
-	ok, err := s.canSignIn(r.Context(), id.Principal.UserID, next.PasswordCode, "")
+	id, _ := IdentityFrom(ctx)
+	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, "")
 	if err != nil || ok {
 		return err
 	}
@@ -202,10 +204,16 @@ func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn,
 }
 
 // ownLockout refuses to take away ways of signing in from the person saving,
-// or from every owner.
-func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn, curPub, newPub string) error {
+// or from every owner. from is the origin of the page asking.
+func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn, curPub, newPub, from string) error {
 	// A passkey only works at the host name it was made on.
 	movedHost := curPub != "" && hostname(curPub) != hostname(newPub)
+	// The recover command's session, at the new address, adds a passkey there with nothing
+	// more, so it may move an Archive whose old passkeys are no use any longer.
+	if id, _ := IdentityFrom(ctx); movedHost && cur.Mode == next.Mode && next.Passkeys &&
+		id.Recovery && !id.Link && coversEverything(&id.Principal) && from == settings.Origin(newPub) && passkey.Works(newPub) {
+		return nil
+	}
 	if cur.Mode == next.Mode && (next.Passkeys || !cur.Passkeys) && (next.PasswordCode || !cur.PasswordCode) && !movedHost {
 		return nil
 	}
@@ -268,7 +276,8 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 	case ok:
 		return settingsBad("nobody with every permission and every collection would be able to sign in")
 	case movedHost:
-		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
+		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
+			", and leave that method on. If Archive has already moved, run “archive recover --base " + newPub + "” on the server and save the address from that link")
 	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0:
 		return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
 	}

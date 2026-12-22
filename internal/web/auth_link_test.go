@@ -468,3 +468,22 @@ func TestAPasskeyAtAnotherPortIsRefusedByName(t *testing.T) {
 	}
 	authWantStatus(t, e.postFrom(authTestURL, "/api/login/passkey/begin", ""), http.StatusOK)
 }
+
+// Changing the address is refused to an owner with passkeys only, so sending them there alone goes in circles.
+func TestAnOwnerWithPasskeysOnlyIsToldHowToChangeTheAddress(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	makeOwner(t, &settingsEnv{f: e.sweepFixture})
+	if err := e.Settings.Put(context.Background(), "signin", map[string]any{"mode": "direct", "passkeys": true, "password_code": false, "session_days": 30}); err != nil {
+		t.Fatal(err)
+	}
+	says := func(c *http.Cookie, want bool) {
+		t.Helper()
+		rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", c)
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on Password + 6-digit code") != want {
+			t.Errorf("want the steps %v, got %d %s", want, rec.Code, body[strings.Index(body, "Settings"):])
+		}
+	}
+	says(e.session(t, e.Alex, auth.KindNormal, true), true)
+	// The recover command's session changes the address without them.
+	says(e.session(t, e.Alex, auth.KindRecovery, true), false)
+}

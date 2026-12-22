@@ -128,3 +128,20 @@ test('while the change of mode is still a question, leaving still asks and closi
   await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Keep editing' }).click();
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
 });
+
+test('a move to another address is asked about first, as the old passkeys stop working', async ({ page }) => {
+  let saved = 0;
+  await page.route('**/api/settings/signin', (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    saved += 1;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
+  await page.goto('/#/settings/signin');
+  await page.getByRole('textbox', { name: 'Public address' }).fill('https://new.example.com');
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Passkeys made for the old address stop working');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(saved).toBe(0);
+});

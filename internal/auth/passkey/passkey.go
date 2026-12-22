@@ -102,6 +102,17 @@ func (s *Service) webauthn(ctx context.Context) (*webauthn.WebAuthn, error) {
 	if err != nil {
 		return nil, err
 	}
+	return at(raw)
+}
+
+// Works reports whether passkeys can be made and used at the address.
+func Works(address string) bool {
+	_, err := at(address)
+	return err == nil
+}
+
+// at is the relying party of a public address.
+func at(raw string) (*webauthn.WebAuthn, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, ErrNoPublicURL

@@ -143,7 +143,7 @@ func (d *AuthDeps) atOtherAddress(w http.ResponseWriter, r *http.Request, id Ide
 	if at == "" {
 		return false
 	}
-	next, err := d.wayFromOtherAddress(r.Context(), id)
+	next, err := d.wayFromOtherAddress(r, id, at)
 	if err != nil {
 		Fail(w, err)
 		return true
@@ -152,13 +152,24 @@ func (d *AuthDeps) atOtherAddress(w http.ResponseWriter, r *http.Request, id Ide
 	return true
 }
 
-func (d *AuthDeps) wayFromOtherAddress(ctx context.Context, id Identity) (string, error) {
-	if id.Principal.Has(authz.ManageSettings) && !id.Link {
-		return "Change the public address under Settings, Sign-in, then try again.", nil
-	}
+func (d *AuthDeps) wayFromOtherAddress(r *http.Request, id Identity, at string) (string, error) {
+	ctx := r.Context()
 	cfg, err := d.Settings.SignIn(ctx)
 	if err != nil {
 		return "", err
+	}
+	// Changing the address takes a person who has everything, or the recover command's session.
+	recovering := id.Recovery && !id.Link
+	if id.Principal.Has(authz.ManageSettings) && !id.Link && (recovering || coversEverything(&id.Principal)) {
+		next := "If Archive now lives here, change the public address under Settings, Sign-in, then try again."
+		if recovering || hostname(at) == hostname(r.Header.Get("Origin")) {
+			return next, nil
+		}
+		noPassword, err := d.needsMethod(ctx, id.Principal.UserID, settings.SignIn{PasswordCode: cfg.PasswordCode})
+		if noPassword {
+			next += " That change first needs another way in: " + passwordFirst(cfg.PasswordCode) + "."
+		}
+		return next, err
 	}
 	link := "new link"
 	if !id.Link {

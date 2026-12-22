@@ -372,3 +372,39 @@ func TestWithPasskeysOnlyAnotherPortOrSchemeIsSavedFromThereOnly(t *testing.T) {
 		t.Errorf("another port, saved from there: %d %s", code, out)
 	}
 }
+
+// With passkeys only and a moved Archive, the old passkeys work nowhere: the
+// link the server prints has to be able to move the address in one step.
+func TestARecoverySessionAtTheNewAddressMovesArchiveThere(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeyPublicURL, "https://old.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePasskey(t, e, e.f.Alex)
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeDirect, Passkeys: true, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	move := `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://docs.example.com"}`
+	code, out := e.from("https://docs.example.com", "PUT", "/api/settings/signin", move)
+	if code != 400 || !strings.Contains(out, "turn on Password + 6-digit code") || !strings.Contains(out, "archive recover --base https://docs.example.com") {
+		t.Errorf("an ordinary session: %d %s", code, out)
+	}
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.f.AlexCookie = &http.Cookie{Name: SessionCookie, Value: tok}
+	// From anywhere else nothing shows that the typed address is right.
+	if code, out := e.from("https://old.example.com", "PUT", "/api/settings/signin", move); code != 400 {
+		t.Errorf("recovery elsewhere: %d %s", code, out)
+	}
+	// An address that no passkey can be made for would leave nothing.
+	if code, out := e.from("https://192.0.2.7", "PUT", "/api/settings/signin", strings.Replace(move, "docs.example.com", "192.0.2.7", 1)); code != 400 {
+		t.Errorf("recovery to a bare IP: %d %s", code, out)
+	}
+	if code, out := e.from("https://docs.example.com", "PUT", "/api/settings/signin", move); code != 200 {
+		t.Errorf("recovery at the new address: %d %s", code, out)
+	}
+}

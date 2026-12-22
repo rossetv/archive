@@ -252,3 +252,17 @@ test('Restore selected shows only once something is ticked', async ({ page, stan
   await page.getByRole('checkbox', { name: `Select ${title}` }).click();
   await expect(button).toBeHidden();
 });
+
+test('the message about a restored document leads to it, and about several to the Library', async ({ page, standin }) => {
+  const [one, two, three] = await addTrashed(page, standin, 3);
+  await page.goto('/#/trash');
+  await page.locator('.li', { hasText: one.title }).getByRole('button', { name: 'Restore' }).click();
+  await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${one.id}$`));
+
+  await page.goto('/#/trash');
+  for (const { title } of [two, three]) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await page.getByRole('button', { name: 'Restore 2 selected' }).click();
+  await page.locator('.toast').getByRole('button', { name: 'Show' }).click();
+  await expect(page).toHaveURL(/#\/library/);
+});

@@ -3,6 +3,7 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { addStylesheet, fmtDate, thumb } from './common.js';
 import { confirmStepUp, sendStepup } from './stepup.js';
+import { navigate } from './router.js';
 
 let st = null;
 // Restores on their way. They outlive the screen, so that coming back cannot delete what is being restored.
@@ -102,7 +103,8 @@ async function restore(rows) {
   } else if (left) {
     mine.ctx.toast(done.length ? `Restored ${plural(done.length)}. ${left}.` : `${left}.`, { kind: done.length ? 'ok' : '' });
   } else {
-    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
+    const [to, label] = todo.length > 1 ? ['#/library', 'Show'] : [`#/doc/${todo[0].id}`, 'Open'];
+    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok', action: { label, fn: () => navigate(to) } });
   }
   if (!st) return;
   // The rows may have been drawn again meanwhile, marked as busy.

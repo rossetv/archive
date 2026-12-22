@@ -28,13 +28,14 @@ export function destroy() {
 async function load() {
   const mine = st;
   try {
-    const r = await mine.ctx.api.get('/api/trash', { headers: { 'X-Archive-Trash-Seen': '1' } });
+    const r = await mine.ctx.api.get('/api/trash');
     if (st !== mine) return;
-    st.rows = r.documents;
     const total = r.total || r.documents.length;
-    st.seen = r.seen;
     // Listing what is already on the screen redraws nothing, so that a row sliding up is left to finish.
-    if (st.ui && total === st.total && r.documents.length === st.rows.length && r.documents.every((d, i) => d.id === st.rows[i].id)) return true;
+    const same = st.ui && total === st.total && JSON.stringify(r.documents) === JSON.stringify(st.rows);
+    st.seen = r.seen;
+    if (same) return true;
+    st.rows = r.documents;
     st.total = total;
     const ids = new Set(st.rows.map((d) => d.id));
     for (const id of st.picked) if (!ids.has(id)) st.picked.delete(id);

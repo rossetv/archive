@@ -18,8 +18,7 @@ type TrashRow struct {
 // TrashResponse answers GET /api/trash (perm trash or restore; scoped).
 // Total counts every trashed document the caller can see, which can be more
 // than the rows listed; it is left out when the Trash is empty.
-// Seen is sent only to a request with the header X-Archive-Trash-Seen, which
-// hands it back to empty what was listed; without the header a cookie keeps it.
+// Seen is handed back to empty what was listed.
 type TrashResponse struct {
 	Documents []TrashRow `json:"documents"`
 	Total     int        `json:"total,omitempty"`

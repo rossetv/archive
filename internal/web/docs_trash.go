@@ -11,15 +11,6 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
-// TrashSeenHeader marks a listing whose page hands the response's seen back
-// itself. An older page does not, so for it the cookie carries the mark, which
-// every tab shares: once two listings differ it stays unsure, and reloading the
-// page, which brings the newer one, is the way on.
-const (
-	TrashSeenHeader = "X-Archive-Trash-Seen"
-	trashSeenCookie = "__Host-archive-trash"
-)
-
 func (d *Docs) trash(r *Registry) {
 	// The perm is any of trash, restore or empty_trash, which the store checks.
 	r.Handle("GET", "/api/trash", 0, d.trashList)
@@ -38,14 +29,7 @@ func (d *Docs) trashList(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	if r.Header.Get(TrashSeenHeader) != "" {
-		out.Seen = seen
-	} else if len(out.Documents) > 0 {
-		if c, err := r.Cookie(trashSeenCookie); err == nil && c.Value != seen {
-			seen = "unsure"
-		}
-		http.SetCookie(w, &http.Cookie{Name: trashSeenCookie, Value: seen, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	}
+	out.Seen = seen
 	JSON(w, http.StatusOK, out)
 }
 
@@ -54,9 +38,6 @@ func (d *Docs) trashEmpty(w http.ResponseWriter, r *http.Request) {
 	var req api.EmptyTrashRequest
 	if r.ContentLength != 0 && !docsDecode(w, r, &req) {
 		return
-	}
-	if c, err := r.Cookie(trashSeenCookie); req.Seen == "" && err == nil {
-		req.Seen = c.Value
 	}
 	if !d.consumeStepUp(w, r, p, passkey.ActionEmptyTrash) {
 		return

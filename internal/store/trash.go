@@ -150,7 +150,7 @@ func (s *Store) TrashMark(ctx context.Context, p authz.Principal) (string, error
 type TrashChangedError struct{ Now int }
 
 func (e *TrashChangedError) Error() string {
-	return fmt.Sprintf("the Trash has changed since it was listed, so nothing was deleted. It now holds %d. Reload the page to see them.", e.Now)
+	return fmt.Sprintf("nothing was deleted. Reload the page to see what the Trash holds now (%d), then empty it.", e.Now)
 }
 
 // EmptyTrash deletes for good every trashed document p may see and returns

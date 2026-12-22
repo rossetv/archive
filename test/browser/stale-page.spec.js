@@ -71,7 +71,7 @@ async function fakeEmptying(page, answers) {
 }
 
 const refusal = { status: 409, json: { error: 'changed', stale: true } };
-const listed = async (page) => (await page.request.get('/api/trash', { headers: { 'X-Archive-Trash-Seen': '1' } })).json();
+const listed = async (page) => (await page.request.get('/api/trash')).json();
 
 test('Empty Trash asks again when more has come into the Trash since it was listed', async ({ page, standin, expectError }) => {
   const sent = await fakeEmptying(page, [refusal, { json: { count: 2 } }]);
@@ -140,4 +140,24 @@ test('each tab empties by its own listing, not by what another has listed', asyn
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(sent[0].seen).toBe(seen);
+});
+
+test('a refused Empty Trash shows the swapped document before it asks again', async ({ page, standin, expectError }) => {
+  await fakeEmptying(page, [refusal]);
+  const gone = await addTrashed(page, standin);
+  await page.goto('/#/trash');
+  const row = ({ id }) => page.locator(`a[href="#/doc/${id}"]`);
+  await expect(row(gone)).toBeVisible();
+  // As many as before, but not the same ones.
+  const restored = await page.request.post(`/api/documents/${gone.id}/restore`, { headers: headers(standin) });
+  expect(restored.ok(), await restored.text()).toBe(true);
+  const came = await addTrashed(page, standin);
+
+  expectError(409, '/api/trash/empty');
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
+
+  await expect(page.getByRole('dialog')).toContainText('nothing was deleted');
+  await expect(row(came)).toHaveCount(1);
+  await expect(row(gone)).toHaveCount(0);
 });

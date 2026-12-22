@@ -35,7 +35,7 @@ func TestEmptyingTheTrashIsLoggedWithTheCountAndWhoDidIt(t *testing.T) {
 	for i, sha := range []string{"1", "2"} {
 		e.trashDoc(t, e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprintf("Trashed %d", i), "application/pdf", strings.Repeat(sha, 64)))
 	}
-	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil, TrashSeenHeader, "1")).Seen
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil)).Seen
 	body := strings.NewReader(`{"seen":"` + seen + `"}`)
 	if rec := e.call(e.Robin, "POST", "/api/trash/empty", body, e.stepUp(e.Robin, "tok", "empty_trash")...); rec.Code != 200 {
 		t.Fatalf("empty: %d", rec.Code)

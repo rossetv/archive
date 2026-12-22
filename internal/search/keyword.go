@@ -82,17 +82,46 @@ func indexed(r rune) bool {
 	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && !unicode.Is(lateLetters, r)
 }
 
+// form is one token to look for, on its own or as how a token starts.
+type form struct {
+	text   string
+	prefix bool
+}
+
 func term(w string, typing bool) string {
-	n := utf8.RuneCountInString(w)
-	// A plural finds the singular too.
-	if n > 3 && !strings.ContainsFunc(w, unicode.IsDigit) && (strings.HasSuffix(w, "s") || strings.HasSuffix(w, "S")) {
-		w = w[:len(w)-1]
+	var out []string
+	for _, f := range forms(w, typing) {
+		q := `"` + f.text + `"`
+		if f.prefix {
+			q += "*"
+		}
+		out = append(out, q)
 	}
+	return strings.Join(out, " OR ")
+}
+
+// forms is what a typed word is found as: itself, and its singular or plural.
+func forms(w string, typing bool) []form {
 	// Numbers take no ending, and each distinct one a prefix covers costs time.
-	if typing || n >= 3 && !strings.ContainsFunc(w, unicode.IsDigit) {
-		return `"` + w + `"*`
+	if strings.ContainsFunc(w, unicode.IsDigit) {
+		return []form{{w, typing}}
 	}
-	return `"` + w + `"`
+	n := utf8.RuneCountInString(w)
+	low := strings.ToLower(w)
+	stem := w
+	if n > 3 && strings.HasSuffix(low, "s") {
+		stem = w[:len(w)-1]
+	}
+	out := []form{{stem, typing || n >= 3}}
+	switch {
+	case n > 4 && strings.HasSuffix(low, "ies"):
+		out = append(out, form{w[:len(w)-3] + "y", true})
+	case n > 3 && (strings.HasSuffix(low, "xes") || strings.HasSuffix(low, "ches") || strings.HasSuffix(low, "shes") || strings.HasSuffix(low, "sses")):
+		out = append(out, form{w[:len(w)-2], true})
+	case n > 2 && strings.HasSuffix(low, "y") && !strings.ContainsRune("aeiou", rune(low[len(low)-2])):
+		out = append(out, form{w[:len(w)-1] + "ies", true})
+	}
+	return out
 }
 
 // anyTerm matches the index rows (a page, or the details) that hold any word of

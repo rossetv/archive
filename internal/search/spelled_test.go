@@ -47,3 +47,21 @@ func TestACodeEndingInSIsNotTreatedAsAPlural(t *testing.T) {
 	finds(t, d, map[string][]int64{"MS440S manual": {1}, "1990s report": {1}})
 }
 
+func TestPluralsFindSingularsAndBack(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "one company, tax, box, watch, dish, glass and policy")
+		addDoc(t, tx, 2, 1, 1, false, "Letter", "many companies, taxes, boxes, watches, dishes, glasses and policies")
+	})
+	for _, pair := range [][2]string{{"company", "companies"}, {"tax", "taxes"}, {"box", "boxes"},
+		{"watch", "watches"}, {"dish", "dishes"}, {"glass", "glasses"}, {"policy", "policies"}} {
+		for _, w := range pair {
+			// Followed by a word, so that it is not taken as still being typed.
+			hits, err := find(ctx, d.R, alex, query.Filter{Q: w + " letter"}, 10, 0)
+			if err != nil || len(hits) != 2 {
+				t.Errorf("%q finds %v, %v; want both", w, ids(hits), err)
+			}
+		}
+	}
+}
+

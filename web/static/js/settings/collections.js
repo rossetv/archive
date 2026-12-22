@@ -138,7 +138,7 @@ function describeRule(r) {
     const domain = /^\*?@(.*)$/.exec(r.value)?.[1];
     return [domain ? 'Email from anyone at ' : 'Email from ', h('span', { class: 'mono' }, domain || r.value)];
   }
-  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload or email'];
+  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload, email or Claude'];
   return `“${r.value}”`;
 }
 

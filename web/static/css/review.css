@@ -30,6 +30,8 @@ body.on-review #app .page { padding: 0; }
 .rv-page { position: relative; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
 .rv-page img { display: block; width: 100%; height: auto; user-select: none; }
 .rv-page.loading, .rv-page.failed { aspect-ratio: 1 / var(--paper-ratio); }
+/* As tall as its room, or WebKit sees a lazy picture only once the top of its page is on screen. */
+.rv-page.loading img { height: 100%; }
 .rv-nopage { padding: var(--space-24); color: var(--colour-ink-secondary); text-align: center; }
 .rv-mark { position: absolute; display: none; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 2px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out), outline-color var(--duration-quick) var(--easing-out); }
 .rv-mark.shown { display: block; }

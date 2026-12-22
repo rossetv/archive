@@ -224,8 +224,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
+		// An odd answer only matters when no date that can be true is stored.
+		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
+		badDate := res.BadDate && mask&classify.FieldDate == 0 && !kept
 		// A date stored by an earlier reading that cannot be true goes.
-		badDate := res.BadDate && mask&classify.FieldDate == 0
 		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
 			badDate = true
 			if err := a.set("date", "doc_date", nil, strJSON(cur.date.String), nil); err != nil {
@@ -275,7 +277,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if reason == "" {
 				reason = "The details may be wrong"
 			}
-			if a.missing(res, mask) {
+			has := mask
+			if kept {
+				has |= classify.FieldDate
+			}
+			if a.missing(res, has) {
 				step = a.fix
 			}
 		}
@@ -367,8 +373,8 @@ type applier struct {
 }
 
 // missing reports whether the model left the date or sender out, and sets fix
-// to the field a person can fill in. A field a person set, or marked as having
-// no date, is not missing.
+// to the field a person can fill in. A field in set, one a person set or one
+// already holding a date that can be true, is not missing.
 func (a *applier) missing(res classify.Result, set classify.Field) bool {
 	switch {
 	case res.Date == "" && set&classify.FieldDate == 0:

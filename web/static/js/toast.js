@@ -187,7 +187,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
     update(next) {
       if (!current()) return;
       if (next.kind !== undefined) { look(next.kind); queue(); }
-      if (next.action !== undefined) setButtons(item, null, next.action);
+      if (next.action !== undefined) { setButtons(item, null, next.action); queue(); arm(item); }
       if (next.progress !== undefined) setProgress(item, next.progress);
       if (next.text !== undefined && next.text !== item.text.textContent) {
         item.text.textContent = next.text;

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/limits"
 )
@@ -255,6 +256,44 @@ func TestEmbedBatchesAndDimensions(t *testing.T) {
 	}
 	if out[5][0] != 5 || out[105][0] != 5 {
 		t.Fatal("vectors out of order")
+	}
+}
+
+func TestEmbedEndsABatchByItsLetters(t *testing.T) {
+	var sizes []int
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		sizes = append(sizes, len(req.Input))
+		var parts []string
+		for i, in := range req.Input {
+			v := make([]float32, limits.EmbedDims)
+			v[0] = float32(utf8.RuneCountInString(in))
+			b, _ := json.Marshal(v)
+			parts = append(parts, fmt.Sprintf(`{"index":%d,"embedding":%s}`, i, b))
+		}
+		_, _ = io.WriteString(w, `{"data":[`+strings.Join(parts, ",")+`]}`)
+	}))
+	defer s.Close()
+	// Three-byte letters, so that a count of bytes would split sooner; the last is over the sum by itself.
+	lengths := []int{40000, 35000, 1, 80000}
+	in := make([]string, len(lengths))
+	for i, n := range lengths {
+		in[i] = strings.Repeat("\u0e01", n)
+	}
+	out, _, err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).Embed(context.Background(), "", in)
+	if err != nil || len(out) != len(in) {
+		t.Fatalf("len=%d err=%v", len(out), err)
+	}
+	if fmt.Sprint(sizes) != "[2 1 1]" {
+		t.Fatalf("sizes=%v", sizes)
+	}
+	for i, n := range lengths {
+		if out[i][0] != float32(n) {
+			t.Fatalf("vector %d is of another input", i)
+		}
 	}
 }
 

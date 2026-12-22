@@ -786,19 +786,23 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 
 	aiCfg, _ := s.Store.AI(ctx)
-	var keyed []string
+	var keyed, untried []string
 	reenter := ""
 	labels := map[string]string{"anthropic": "Anthropic", "openai": "OpenAI"}
 	for _, name := range []string{"anthropic", "openai"} {
 		if st, err := s.Secrets.Status(ctx, providers[name].secret); err == nil && st.Set {
 			keyed = append(keyed, labels[name])
+			if st.Untried {
+				untried = append(untried, labels[name])
+			}
 			if st.NeedsReentry {
 				reenter = labels[name]
 			}
 		}
 	}
 	aiCard := card("ai", "AI providers", "info", "No key saved")
-	// missing names the first chosen step whose provider has no key; ready, that every chosen step's provider has answered.
+	// missing names the first chosen step whose provider has no key; ready, that
+	// every chosen step's provider has answered, or has a key that has been used.
 	missing, ready := "", true
 	for _, st := range []struct{ provider, does string }{{aiCfg.OCR.Provider, "reading"}, {aiCfg.Classify.Provider, "classifying"}, {aiCfg.Embed.Provider, "search by meaning"}} {
 		p, chosen := providers[st.provider]
@@ -808,7 +812,11 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		if label := labels[st.provider]; !slices.Contains(keyed, label) && missing == "" {
 			missing = "the " + label + " key, which " + st.does + " uses"
 		}
-		ready = ready && seen(p.part) && last[p.part].OK
+		if seen(p.part) {
+			ready = ready && last[p.part].OK
+		} else {
+			ready = ready && !slices.Contains(untried, labels[st.provider])
+		}
 	}
 	switch {
 	case reenter != "":

@@ -278,14 +278,15 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 	}
 	newID = id
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := valueName(ctx, tx, k, id); err != nil {
+		old, err := valueName(ctx, tx, k, id)
+		if err != nil {
 			return err
 		}
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
 		var other int64
-		err := tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
+		err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
 		switch {
 		case err == nil:
 			if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
@@ -299,6 +300,9 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", name, id); err != nil { //nolint:gosec // table names come from a fixed map
+			return err
+		}
+		if err := renameInHistory(ctx, tx, kind, ref{id, old}, ref{id, name}); err != nil {
 			return err
 		}
 		return s.reindex(ctx, tx, k, id)
@@ -346,6 +350,20 @@ func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, e
 	return name, err
 }
 
+// renameInHistory points the history that holds a value at its new self, so
+// undoing an earlier change does not bring back a name that no longer exists.
+// Id and name must both match, as ids are reused.
+func renameInHistory(ctx context.Context, tx *sql.Tx, kind string, old, now ref) error {
+	field := kind
+	if kind == Tag {
+		field = "tags"
+	}
+	o, n := old.json(), now.json()
+	_, err := tx.ExecContext(ctx, `UPDATE history SET old = replace(old, ?1, ?2), new = replace(new, ?1, ?2)
+		WHERE field = ?3 AND (instr(old, ?1) > 0 OR instr(new, ?1) > 0)`, o, n, field)
+	return err
+}
+
 // merge moves documents from value from to value into (0 means delete: the
 // documents just lose it), records history on every affected document, drops
 // from, and refreshes the search index. It refuses a source or target used on a
@@ -372,6 +390,12 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	docs, err := affected(ctx, tx, k, from)
 	if err != nil {
 		return err
+	}
+	// Before this merge's own entries, which must keep the old value to undo it.
+	if into != 0 {
+		if err := renameInHistory(ctx, tx, kind, ref{from, fromName}, ref{into, intoName}); err != nil {
+			return err
+		}
 	}
 	now := time.Now()
 	if s.Now != nil {

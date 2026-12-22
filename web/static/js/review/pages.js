@@ -4,6 +4,8 @@ import { pageSrc, pageWidth, sharpen } from '../common.js';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone = () => innerWidth < 700;
+// A low, wide window has the bar in a column beside the page, as review.css does.
+export const beside = () => matchMedia('(orientation: landscape) and (height < 500px) and (width < 1100px)').matches;
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // The closest a phone opens a page on a doubt.
@@ -19,11 +21,11 @@ export function fetchAhead(id) {
 }
 
 // How much closer than its column a page of this document is likely to be opened.
-function closeness(doubts, column) {
+function closeness(doubts, column, room) {
   const at = boxes(doubts.slice(0, 1), doubtPage(doubts[0])).map((m) => [parseFloat(m.style.left), parseFloat(m.style.left) + parseFloat(m.style.width)]);
   if (!phone() || !at.length) return 1;
   const spread = (Math.max(...at.map((a) => a[1])) - Math.min(...at.map((a) => a[0]))) / 100;
-  const k = Math.min(CLOSEST, (innerWidth - 40) / (spread * column));
+  const k = Math.min(CLOSEST, (room - 40) / (spread * column));
   return k >= 1.15 ? k : 1;
 }
 
@@ -36,7 +38,7 @@ function sized(sheets, id, doubts) {
       const n = Number(el.dataset.page) || 1;
       const doc = Number(el.dataset.doc) || id;
       // Once the column has been widened, its own width is the one shown.
-      const k = !doubts || el.parentNode.style.width ? 1 : closeness(doubts, el.clientWidth);
+      const k = !doubts || el.parentNode.style.width ? 1 : closeness(doubts, el.clientWidth, el.closest('.rv-sheet').clientWidth);
       img.src = pageSrc(doc, n, Math.max(pageWidth(el.clientWidth * k), (n === 1 && ahead.get(doc)) || 0));
       return;
     }
@@ -126,12 +128,12 @@ export function frame(sheet, q, barHeight, { smooth, point } = {}) {
     box = { l: Math.min(...rects.map((r) => r.left)), r: Math.max(...rects.map((r) => r.right)), t: Math.min(...rects.map((r) => r.top)), b: Math.max(...rects.map((r) => r.bottom)) };
   }
   let k = 1;
-  if (phone() && box && point !== false) k = Math.min(1.75, (innerWidth - 40) / (box.r - box.l), (free * 0.8) / (box.b - box.t));
+  if (phone() && box && point !== false) k = Math.min(1.75, (sheet.clientWidth - 40) / (box.r - box.l), (free * 0.8) / (box.b - box.t));
   if (!(k >= 1.15)) k = 1;
   if (k > 1) {
     const centre = ((box.l + box.r) / 2 - base.left) * k;
     const width = base.width * k;
-    const x = Math.max(innerWidth - 16 - width, Math.min(16, innerWidth / 2 - centre));
+    const x = Math.max(sheet.clientWidth - 16 - width, Math.min(16, sheet.clientWidth / 2 - centre));
     pages.style.setProperty('width', width + 'px');
     pages.style.setProperty('margin-left', x + 'px');
   }
@@ -151,6 +153,24 @@ export function frame(sheet, q, barHeight, { smooth, point } = {}) {
     }
   }
   return k > 1;
+}
+
+// Where a sheet's clear part starts, under the buttons at the top.
+const clearTop = (sheet) => sheet.getBoundingClientRect().top + parseFloat(getComputedStyle(sheet).paddingTop);
+
+// The page at the top of the screen and how far down it that is, which a turned screen keeps.
+export function placeOf(sheet) {
+  const top = clearTop(sheet);
+  const page = [...sheet.querySelectorAll('.rv-page')].find((p) => p.getBoundingClientRect().bottom > top);
+  if (!page) return null;
+  const r = page.getBoundingClientRect();
+  return { page, down: (top - r.top) / r.height };
+}
+
+export function goTo(sheet, place) {
+  if (!place || !sheet.contains(place.page)) return;
+  const r = place.page.getBoundingClientRect();
+  sheet.scrollTop += r.top + place.down * r.height - clearTop(sheet);
 }
 
 // Where each kind of move takes the old sheet to, and brings the new one from.

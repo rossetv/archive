@@ -710,3 +710,24 @@ test('a typed value refused because the document changed stays in the field, bes
   await field.press('Enter');
   await expect.poll(async () => (await read(page, id)).title).toBe('Mine');
 });
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+  test('the question stands beside the page, not over it', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.goto(`/#/review/${id}`);
+    const sheet = page.locator('.rv-sheet:not(.leaving) .rv-page').first();
+    await expect(button(bar(page), 'Try again')).toBeVisible();
+    const beside = async () => {
+      const [paper, asked] = [await sheet.boundingBox(), await bar(page).boundingBox()];
+      return paper.width > 400 && paper.x + paper.width <= asked.x;
+    };
+    await expect.poll(beside).toBe(true);
+    for (const name of ['Skip', 'Try again']) expect((await button(bar(page), name).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await sheet.boundingBox()).y < (await bar(page).boundingBox()).y).toBe(true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(beside).toBe(true);
+  });
+});

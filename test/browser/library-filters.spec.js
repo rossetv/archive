@@ -214,8 +214,9 @@ for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
 
 test('Clear all takes a refused date and its message away too', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
-  const filters = await openFilters(page);
+  const filters = await openFilters(page, { dates: false });
   await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await filters.getByRole('button', { name: 'Between dates…' }).click();
   const from = filters.getByLabel('From date');
   await from.focus();
   // A date left half typed is none, however the field orders its parts.

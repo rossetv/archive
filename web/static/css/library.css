@@ -30,7 +30,10 @@
 .lib .page-head { flex-wrap: nowrap; }
 .lib .page-head > :first-child { min-width: 0; }
 .lib .lib-tools { flex: none; }
+.lib .page-head .n-of { white-space: nowrap; }
 @media (width < 700px) {
+  .lib .page-head .noun, .lib .page-head .mid { display: none; }
+  .lib .page-head .scope { display: block; }
   .lib .lib-tools .sort { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
   .lib .lib-tools .sort .lbl { display: none; }
 }
@@ -42,6 +45,10 @@
   .lib:not(.selecting) .entry:not(:focus-visible) .check:not([aria-checked='true'], :focus-visible) { pointer-events: none; }
 }
 .lib .entry:focus-visible .check, .lib .entry .check:focus-visible { opacity: 1; transform: none; }
+
+/* A tile has room for the words that a phone's row leaves to the triangle. */
+.lib .cards .entry .st-l { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+#barhost .bar input, #barhost .bar input::placeholder { text-overflow: ellipsis; }
 
 /* The bars float over pages and their captions, which must not read through them. */
 #barhost .bar.in-list { --glass-tint: var(--glass-tint-dense); }

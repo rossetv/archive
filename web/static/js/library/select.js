@@ -52,14 +52,17 @@ function tool(cls, ic, label, fn) {
 
 function build() {
   parts = { tools: [] };
-  parts.count = h('span', { class: 'tabular' });
+  parts.num = h('span', { class: 'num' });
+  parts.word = h('span', { class: 'word' });
+  parts.count = h('button', { type: 'button', class: 'tool sel-count', 'aria-haspopup': 'menu', onclick: selectMenu },
+    h('span', { class: 'tabular' }, parts.num, parts.word), icon('chevron-down', 's'));
   parts.hidden = h('span');
   parts.show = h('button', { type: 'button', class: 'btn ghost small', onclick: showHidden }, 'Show');
   parts.note = h('div', { class: 'sel-note' }, parts.hidden, parts.show,
     h('button', { type: 'button', class: 'btn ghost small', onclick: dropHidden }, 'Drop'));
   return h('div', { class: 'bar glass fit in-list selection', role: 'toolbar', 'aria-label': 'Selection' },
     parts.note,
-    h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', onclick: selectMenu }, parts.count, icon('chevron-down', 's')),
+    parts.count,
     h('span', { class: 'sep' }),
     tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
@@ -73,7 +76,11 @@ export function selectionBar() {
   const n = T.picked.size;
   const can = sendable().length;
   const touch = matchMedia('(pointer: coarse)').matches;
-  parts.count.textContent = n ? `${n} selected` : innerWidth < 700 ? 'None yet' : `${touch ? 'Tap' : 'Click'} documents`;
+  const empty = innerWidth < 700 ? 'None yet' : `${touch ? 'Tap' : 'Click'} documents`;
+  parts.num.textContent = String(n);
+  parts.word.textContent = n ? ' selected' : empty;
+  parts.count.classList.toggle('none', !n);
+  parts.count.setAttribute('aria-label', n ? `${n} selected` : empty);
   const filtered = Boolean(S.q || filterCount());
   parts.note.hidden = n === can;
   parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
@@ -136,7 +143,7 @@ export function endSelecting() {
 
 function showHidden() {
   // The button goes with the filters, and must not take the focus with it.
-  parts.count.parentElement.focus({ preventScroll: true });
+  parts.count.focus({ preventScroll: true });
   clearAll();
   if (S.q) clearSearch();
 }

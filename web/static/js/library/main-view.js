@@ -101,20 +101,23 @@ function paint(main) {
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
   const types = list('type');
   const nothing = foundNothing();
-  const kinds = !nothing && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+  // With a type chosen the row stays: it is where the choice is taken off.
+  const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
     h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
-  const scope = M.ctx.me().all_collections === false ? ` · ${M.ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
+  const scope = M.ctx.me().all_collections === false && T.base != null && `${M.ctx.me().collections.map((c) => c.name).join(', ')} only`;
   const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
-  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${all}` : all;
+  // A phone leaves the noun off "84 of 192", so that it stays on one line.
+  const of = Boolean(S.q || filterCount());
+  const count = T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(T.matches)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all);
   const failed = T.error ? failure() : null;
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
     : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
-    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, sub + scope)),
+    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
     !nothing && h('div', { class: 'lib-tools' },
       sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },

@@ -20,7 +20,7 @@ export function list(k) {
 
 // Ready is every other document, so only the two states that ask for attention are offered; needs a look first.
 function pendingStatus(all) {
-  return all.filter((v) => v.value !== 'ready' && (v.count || S.f.status.has(v.value)))
+  return all.filter((v) => v.value !== 'ready' && (v.count || v.held || S.f.status.has(v.value)))
     .sort((a, b) => (a.value === 'needs' ? -1 : 0) - (b.value === 'needs' ? -1 : 0));
 }
 
@@ -35,6 +35,10 @@ function keepFocus(root, draw) {
     || root.querySelector('[data-key="show"], [data-group]:not([hidden]) button');
   if (next) next.focus({ preventScroll: true });
 }
+
+let pressing = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { pressing = false; }, true);
 
 // The inputs live as long as the filters do: taking one out of the page would drop what is being typed.
 function dateRange() {
@@ -102,6 +106,17 @@ function dateRange() {
     type: 'button', class: 'more', 'data-key': 'dates',
     onclick: () => { opened = true; show(); range.querySelector('input').focus(); },
   }, 'Between dates…');
+  // Opened and left empty, they close. A press that took the focus away is let finish first: closing moves what is below.
+  const shut = () => {
+    if (range.contains(document.activeElement) || [...range.querySelectorAll('input')].some((i) => i.value || i.validity.badInput)) return;
+    opened = false;
+    show();
+  };
+  range.addEventListener('focusout', (e) => {
+    if (range.contains(e.relatedTarget)) return;
+    if (pressing) addEventListener('pointerup', () => setTimeout(shut), { once: true });
+    else setTimeout(shut);
+  });
   return {
     el: h('div', null, between, range),
     range,
@@ -169,7 +184,7 @@ function facetGroups(root, inSheet) {
     facets = from;
     const week = facets?.added_week;
     const on = S.f.added.has('7d');
-    added.fill(week != null && (week > 0 || on) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
+    added.fill(week != null && (week > 0 || on || facets.held_week) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
     status.fill(pendingStatus(values('status')).map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
 
     const noDate = facets?.no_date || 0;
@@ -178,7 +193,7 @@ function facetGroups(root, inSheet) {
       const picked = S.f.year.has(y.value);
       return h('button', { type: 'button', class: picked && 'on', 'aria-pressed': String(picked), 'data-key': 'year:' + y.value, title: pageOf(y.count, 'document', 'documents'), onclick: () => toggle('year', y.value) }, y.name);
     });
-    if (noDate > 0 || S.noDate) {
+    if (noDate > 0 || S.noDate || facets?.held_no_date) {
       years.push(h('button', {
         type: 'button', class: [inSheet && 'chip small', S.noDate && 'on'], 'aria-pressed': String(S.noDate), 'data-key': 'date:none', title: pageOf(noDate, 'document', 'documents'),
         onclick: () => { S.noDate = !S.noDate; changed(); },
@@ -207,8 +222,20 @@ function facetGroups(root, inSheet) {
   };
 }
 
-// The same choices with nothing behind any of them.
-const zeroed = (f) => ({ ...f, no_date: 0, added_week: 0, ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0 }))])) });
+// The same choices with nothing behind any of them; the rows that had something stay.
+const zeroed = (f) => ({
+  ...f, no_date: 0, held_no_date: f.no_date > 0, added_week: 0, held_week: f.added_week > 0,
+  ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0, held: v.count > 0 }))])),
+});
+
+// Over the choices of an earlier list, only what takes a filter off answers a press.
+function idle(rail, nothing) {
+  const filtered = filterCount() > 0;
+  rail.inert = nothing && !filtered;
+  for (const el of rail.querySelectorAll('button, input')) {
+    el.inert = nothing && filtered && !el.matches('.on, [data-key$=":clear"]') && !(el.type === 'date' && (S.from || S.to));
+  }
+}
 
 let drawnRail = null; // {root, draw, kept}
 
@@ -220,11 +247,13 @@ export function drawRail() {
   }
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
-    // A search that found nothing has no choices of its own: the last ones stay, dimmed.
-    const nothing = foundNothing() && drawnRail.kept;
+    // What finds nothing has no choices of its own: the last list's stay, dimmed.
+    const nothing = Boolean(foundNothing() && drawnRail.kept);
     if (T.matches) drawnRail.kept = T.facets;
-    rail.classList.toggle('faded', Boolean(nothing));
+    const focused = rail.contains(document.activeElement);
     drawnRail.draw(nothing ? zeroed(drawnRail.kept) : T.facets);
+    idle(rail, nothing);
+    if (focused && (rail.inert || document.activeElement.inert)) T.input?.focus({ preventScroll: true });
   });
 }
 

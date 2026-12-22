@@ -7,7 +7,7 @@
 .facet .no-match { padding-inline: var(--space-12); }
 .facet-group .find { margin-bottom: var(--space-8); }
 .facet-group .more { align-self: center; min-height: var(--size-control); padding-inline: var(--space-4); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
-.rail.faded { opacity: 0.45; }
+.rail[inert], .rail [inert] { opacity: 0.45; }
 .facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
 @media (pointer: coarse) { .facet-group .chip, .facet-chips .chip { min-height: var(--size-control); } }
 /* Only the choices scroll: the title and the buttons stay, so focusing a button cannot move the sheet. */

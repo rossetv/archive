@@ -208,3 +208,57 @@ test('an upload is said to be filed once the list shows it', async ({ page, stan
   release();
   await expect(message).toContainText('Filed: ');
 });
+
+for (const width of [320, 390]) {
+  test(`at ${width} wide the choosing bar keeps its count inside it and clear of Tag`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page);
+    const bar = await choose(page);
+    for (const n of [0, 1, 2]) await rows(page).nth(n).click();
+    const count = bar.getByRole('button', { name: '3 selected' });
+    // Nothing of the count reaches out of its button, which lies inside the bar and ends before Tag.
+    expect(await count.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    const [outer, inner, tag] = await Promise.all([bar, count, bar.getByRole('button', { name: 'Tag' })].map((l) => l.boundingBox()));
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(tag.x + 0.5);
+    expect(await count.getByText('selected').evaluate((el) => el.offsetWidth > 1)).toBe(width >= 400);
+  });
+}
+
+test('a search that finds nothing leaves every row of the filters where it was, taking no press', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  const type = rail.getByRole('heading', { name: 'Type' });
+  const before = (await type.boundingBox()).y;
+  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await expect(rail).toHaveAttribute('inert');
+  expect((await type.boundingBox()).y).toBe(before);
+});
+
+test('a filter that leaves nothing stays in the column, to be taken off', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  const bill = rail.getByRole('button', { name: /^Bill\s*\d+$/ });
+  await bill.click();
+  await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'View' })).toHaveCount(0);
+  await expect(rail.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await bill.click();
+  await expect(rail).toHaveAttribute('inert');
+});
+
+test('date boxes opened and left empty close again', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await rail.getByRole('button', { name: 'Between dates…' }).click();
+  await rail.getByLabel('To date').focus();
+  await page.getByRole('searchbox', { name: 'Search' }).focus();
+  await expect(rail.getByRole('button', { name: 'Between dates…' })).toBeVisible();
+  await expect(rail.getByLabel('From date')).toBeHidden();
+});

@@ -81,6 +81,17 @@ function marked(text) {
   return mark(text, ranges);
 }
 
+// A tile cuts the words found after two short lines: they start a few words before the first match.
+function fromMatch(m) {
+  if (!m.ranges?.length) return m;
+  const runes = Array.from(m.text);
+  const first = Math.min(...m.ranges.map(([start]) => start));
+  const lead = runes.slice(0, first).join('').match(/(\S+\s+){0,2}\S*$/)[0];
+  const cut = first - Array.from(lead).length;
+  if (cut <= 1) return m;
+  return { text: `…${runes.slice(cut).join('')}`, ranges: m.ranges.map(([start, end]) => [start - cut + 1, end - cut + 1]) };
+}
+
 let described = 0;
 
 // A tile has its title and one line: date and sender, or the state it is in. A row has the date and type at its
@@ -110,7 +121,8 @@ export function entry(d, tile = false, inMonth = false) {
   side = !(tile && ready) && h('span', { class: ['side', ready && 'plain'] }, side);
   const lead = ready && h('span', { class: 'day' }, date());
   const meta = metaLine((tile ? (ready ? [lead, from] : []) : [lead, from, ...who]).filter(Boolean), tile);
-  const match = m && h('p', { class: 'match' }, mark(m.text, m.ranges));
+  const words = m && (tile ? fromMatch(m) : m);
+  const match = m && h('p', { class: 'match' }, mark(words.text, words.ranges));
   const page = m && m.page > 1 && h('span', { class: 'match-page' }, `Page ${m.page}`);
   // The row is named by its title; the rest describes it.
   const said = h('span', { class: 'vh said' }, picked ? 'Selected' : '');

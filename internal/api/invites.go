@@ -7,6 +7,8 @@ type Invite struct {
 	Email     string `json:"email"`
 	Groups    []Ref  `json:"groups"`
 	ExpiresAt string `json:"expires_at"`
+	// Ended means the link no longer works; renewing the invite makes a new one.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // InvitesResponse answers GET /api/invites (perm manage_users).

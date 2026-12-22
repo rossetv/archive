@@ -139,7 +139,7 @@ func settingsFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
-	case errors.Is(err, auth.ErrLastAdmin):
+	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):
 		Error(w, http.StatusConflict, err.Error())
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, mail.ErrNotFound), errors.Is(err, taxonomy.ErrBadKind):
 		Error(w, http.StatusNotFound, "not found")

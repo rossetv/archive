@@ -66,6 +66,8 @@ Once an admin exists, `recover` prints a fresh one-time admin sign-in link (befo
 docker exec archive /archive recover
 ```
 
+At least one person always keeps every permission and every collection. If an older install has nobody like that, `recover` gives its administrator full access and says so.
+
 If the hostname changed, give the new address with `--base`. It changes only the printed link:
 
 ```sh

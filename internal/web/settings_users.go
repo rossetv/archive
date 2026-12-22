@@ -147,18 +147,11 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	if err := s.mayGrant(r, gids); err != nil {
-		settingsFail(w, err)
-		return
-	}
 	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
 		Error(w, http.StatusConflict, "someone already has that email")
 		return
 	}
-	id, err := s.Auth.CreateUser(r.Context(), req.Email, req.Name)
-	if err == nil {
-		err = s.Auth.SetUserGroups(r.Context(), id, gids)
-	}
+	id, err := s.Auth.AddUser(r.Context(), req.Email, req.Name, gids, mayGrant(r, theseGroups(gids...)))
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -214,14 +207,11 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	if err := s.mayGrant(r, slices.Concat(u.GroupIDs, gids)); err != nil {
-		settingsFail(w, err)
-		return
-	}
 	name := strings.TrimSpace(req.Name)
-	if err = s.Auth.UpdateUser(r.Context(), id, name, u.Disabled); err == nil {
-		err = s.Auth.SetUserGroups(r.Context(), id, gids)
-	}
+	err = s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
+		old, err := v.UserGroups(id)
+		return slices.Concat(old, gids), err
+	}))
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -241,11 +231,8 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		u, err = s.Auth.GetUser(r.Context(), id)
 	}
-	if err == nil {
-		err = s.mayGrant(r, u.GroupIDs)
-	}
 	if err == nil { // a person who owns documents is disabled, and the documents stay
-		err = s.Auth.DeleteUser(r.Context(), id)
+		err = s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -287,22 +274,17 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The new invite voids any pending one for the address, which cancels it.
-	pending, err := s.Auth.Invites(r.Context())
-	if err != nil {
-		settingsFail(w, err)
-		return
-	}
-	involved := slices.Clone(gids)
-	for _, in := range pending {
-		if strings.EqualFold(in.Email, req.Email) {
-			involved = append(involved, in.GroupIDs...)
+	involved := func(v auth.View) ([]int64, error) {
+		pending, err := v.Invites()
+		ids := slices.Clone(gids)
+		for _, in := range pending {
+			if strings.EqualFold(in.Email, req.Email) {
+				ids = append(ids, in.GroupIDs...)
+			}
 		}
+		return ids, err
 	}
-	if err := s.mayGrant(r, involved); err != nil {
-		settingsFail(w, err)
-		return
-	}
-	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL)
+	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL, mayGrant(r, involved))
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -324,7 +306,7 @@ func (s *settingsAPI) listInvites(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.InvitesResponse{Invites: []api.Invite{}}
 	for _, in := range pending {
-		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt)}
+		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt), Ended: in.Ended}
 		for _, g := range in.GroupIDs {
 			if n, ok := names[g]; ok {
 				i.Groups = append(i.Groups, api.Ref{ID: g, Name: n})
@@ -335,23 +317,32 @@ func (s *settingsAPI) listInvites(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
-// managedInvite is the pending invite a request names, if the caller may act on it.
-func (s *settingsAPI) managedInvite(r *http.Request) (auth.Invite, error) {
+// mayManageInvite guards a change to a pending invite by the groups it carries.
+func mayManageInvite(r *http.Request, id int64) auth.Guard {
+	return mayGrant(r, func(v auth.View) ([]int64, error) {
+		pending, err := v.Invites()
+		for _, in := range pending {
+			if in.ID == id {
+				return in.GroupIDs, err
+			}
+		}
+		return nil, err
+	})
+}
+
+// pendingInvite is the pending invite a request names.
+func (s *settingsAPI) pendingInvite(r *http.Request) (auth.Invite, error) {
 	id, err := settingsID(r, "id")
 	if err != nil {
 		return auth.Invite{}, err
 	}
-	in, err := s.Auth.PendingInvite(r.Context(), id)
-	if err != nil {
-		return auth.Invite{}, err
-	}
-	return in, s.mayGrant(r, in.GroupIDs)
+	return s.Auth.PendingInvite(r.Context(), id)
 }
 
 func (s *settingsAPI) cancelInvite(w http.ResponseWriter, r *http.Request) {
-	in, err := s.managedInvite(r)
+	in, err := s.pendingInvite(r)
 	if err == nil {
-		err = s.Auth.CancelInvite(r.Context(), in.ID)
+		err = s.Auth.CancelInvite(r.Context(), in.ID, mayManageInvite(r, in.ID))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -362,10 +353,10 @@ func (s *settingsAPI) cancelInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *settingsAPI) renewInvite(w http.ResponseWriter, r *http.Request) {
-	in, err := s.managedInvite(r)
+	in, err := s.pendingInvite(r)
 	var tok string
 	if err == nil {
-		tok, err = s.Auth.RenewInvite(r.Context(), in.ID, inviteTTL)
+		tok, err = s.Auth.RenewInvite(r.Context(), in.ID, inviteTTL, mayManageInvite(r, in.ID))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -394,14 +385,11 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 			err = auth.ErrNotFound
 		}
 	}
+	var tok string
 	if err == nil {
-		err = s.mayGrant(r, u.GroupIDs)
+		p, _ := PrincipalFrom(r.Context())
+		tok, err = s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, auth.PasskeyIssuer{By: p.UserID}, passkeyLinkTTL, mayActAs(r, id)...)
 	}
-	if err != nil {
-		settingsFail(w, err)
-		return
-	}
-	tok, err := s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, nil, passkeyLinkTTL)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -539,12 +527,9 @@ func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, err := s.groupFrom(r, req, 0)
-	if err == nil {
-		err = s.mayGrant(r, nil, g)
-	}
 	var id int64
 	if err == nil {
-		id, err = s.Auth.CreateGroup(r.Context(), g)
+		id, err = s.Auth.CreateGroup(r.Context(), g, mayGrant(r, nil, g))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -564,15 +549,12 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		g, err = s.groupFrom(r, req, id)
 	}
-	if err == nil {
-		err = s.mayGrant(r, []int64{id}, g)
-	}
 	var names map[int64]string
 	if err == nil {
 		names, err = s.groupNames(r)
 	}
 	if err == nil {
-		err = s.Auth.UpdateGroup(r.Context(), g)
+		err = s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -588,15 +570,12 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	id, err := settingsID(r, "id")
-	if err == nil {
-		err = s.mayGrant(r, []int64{id})
-	}
 	var names map[int64]string
 	if err == nil {
 		names, err = s.groupNames(r)
 	}
 	if err == nil {
-		err = s.Auth.DeleteGroup(r.Context(), id)
+		err = s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)))
 	}
 	if err != nil {
 		settingsFail(w, err)

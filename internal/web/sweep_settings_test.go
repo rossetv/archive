@@ -138,3 +138,18 @@ func TestSecurityLogFilterPagesOnWhenTwentyPagesHoldNoMatch(t *testing.T) {
 		t.Fatalf("next page: %+v %v", page, err)
 	}
 }
+
+func TestTheOnlyOwnerIsToldWhyTheyCannotGiveUpFullAccess(t *testing.T) {
+	t.Parallel()
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	u, err := e.f.Auth.GetUser(context.Background(), e.f.Alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := itoa(u.GroupIDs[len(u.GroupIDs)-1])
+	rec := e.do(e.f.Alex, "PATCH", "/api/groups/"+owners, `{"name":"Owners","perms":["view","manage_users"],"all_collections":true,"collection_ids":[]}`)
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "At least one person must keep full access") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}

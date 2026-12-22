@@ -359,20 +359,20 @@ func TestLastAdminGuard(t *testing.T) {
 	groups, _ := s.ListGroups(ctx)
 	admins := groups[0]
 
-	if err := s.DeleteUser(ctx, id); err != ErrLastAdmin {
+	if err := s.DeleteUser(ctx, id); err != ErrFullAccess {
 		t.Fatalf("delete: %v", err)
 	}
-	if err := s.UpdateUser(ctx, id, "Alex", true); err != ErrLastAdmin {
+	if err := s.UpdateUser(ctx, id, "Alex", true); err != ErrFullAccess {
 		t.Fatalf("disable: %v", err)
 	}
-	if err := s.SetUserGroups(ctx, id, nil); err != ErrLastAdmin {
+	if err := s.SetUserGroups(ctx, id, nil); err != ErrFullAccess {
 		t.Fatalf("groups: %v", err)
 	}
-	if err := s.DeleteGroup(ctx, admins.ID); err != ErrLastAdmin {
+	if err := s.DeleteGroup(ctx, admins.ID); err != ErrFullAccess {
 		t.Fatalf("delete group: %v", err)
 	}
 	admins.Perms = authz.View
-	if err := s.UpdateGroup(ctx, admins); err != ErrLastAdmin {
+	if err := s.UpdateGroup(ctx, admins); err != ErrFullAccess {
 		t.Fatalf("demote group: %v", err)
 	}
 	// Refusals roll back.
@@ -387,8 +387,50 @@ func TestLastAdminGuard(t *testing.T) {
 	if err := s.DeleteUser(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateUser(ctx, sam, "Sam", true); err != ErrLastAdmin {
+	if err := s.UpdateUser(ctx, sam, "Sam", true); err != ErrFullAccess {
 		t.Fatalf("disable last: %v", err)
+	}
+}
+
+func TestFullAccessCannotBeGivenUpByItsLastHolder(t *testing.T) {
+	s, _ := newSvc(t)
+	id := adminSetup(t, s)
+	groups, _ := s.ListGroups(ctx)
+	admins := groups[0]
+	for name, less := range map[string]Group{
+		"a permission":    {ID: admins.ID, Name: admins.Name, Perms: EveryPerm &^ authz.EmptyTrash, AllCollections: true},
+		"all collections": {ID: admins.ID, Name: admins.Name, Perms: EveryPerm},
+	} {
+		if err := s.UpdateGroup(ctx, less); err != ErrFullAccess {
+			t.Errorf("giving up %s: %v", name, err)
+		}
+	}
+	// Holding it through two groups is enough.
+	perms, _ := s.CreateGroup(ctx, Group{Name: "Perms", Perms: EveryPerm})
+	cols, _ := s.CreateGroup(ctx, Group{Name: "Collections", AllCollections: true})
+	if err := s.SetUserGroups(ctx, id, []int64{perms, cols}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestoringFullAccessAddsToAnAdminAndOnlyWhenNobodyHoldsIt(t *testing.T) {
+	s, _ := newSvc(t)
+	id := adminSetup(t, s)
+	if restored, err := s.RestoreFullAccess(ctx); err != nil || restored {
+		t.Fatalf("an owner exists: %v %v", restored, err)
+	}
+	if _, err := s.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0`, int64(authz.View|authz.ManageSettings|authz.ManageUsers)); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := s.RestoreFullAccess(ctx); err != nil || !restored {
+		t.Fatalf("restore: %v %v", restored, err)
+	}
+	p, err := s.PrincipalFor(ctx, id)
+	if err != nil || p.Perms != EveryPerm || !p.AllCollections {
+		t.Fatalf("principal = %+v %v", p, err)
+	}
+	if u, _ := s.GetUser(ctx, id); len(u.GroupIDs) != 2 {
+		t.Errorf("groups = %v, want the old one kept and one added", u.GroupIDs)
 	}
 }
 
@@ -475,6 +517,12 @@ func TestLastAdminNeedsBothManagePermissions(t *testing.T) {
 	other, _ := s.CreateGroup(ctx, Group{Name: "Settings", Perms: authz.ManageSettings})
 	sam, _ := s.CreateUser(ctx, "sam@example.com", "Sam")
 	if err := s.SetUserGroups(ctx, sam, []int64{other}); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody holds everything here, so only the rule about administrators applies.
+	admins.Perms = authz.ManageSettings | authz.ManageUsers
+	admins.AllCollections = false
+	if _, err := s.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0 WHERE id = ?`, int64(admins.Perms), admins.ID); err != nil {
 		t.Fatal(err)
 	}
 	admins.Perms = authz.ManageSettings

@@ -8,8 +8,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 )
 
-const everyPerm = authz.View | authz.Download | authz.Upload | authz.Edit | authz.Trash |
-	authz.Restore | authz.EmptyTrash | authz.ManageSettings | authz.ManageUsers
+const everyPerm = auth.EveryPerm
 
 // covers reports whether caller holds at least everything g gives.
 func covers(caller *authz.Principal, g auth.Group) bool {
@@ -29,28 +28,72 @@ func coversEverything(caller *authz.Principal) bool {
 	return covers(caller, auth.Group{Perms: everyPerm, AllCollections: true})
 }
 
+var errBeyondCaller = &apiErr{http.StatusForbidden, "this involves permissions or collections you do not have yourself"}
+
+// groupsOf names the groups a change involves, as they stand when it is made.
+type groupsOf func(auth.View) ([]int64, error)
+
+func theseGroups(ids ...int64) groupsOf {
+	return func(auth.View) ([]int64, error) { return ids, nil }
+}
+
 // mayGrant refuses a change unless the caller holds everything given by the
-// stored groups named in ids and by the proposed groups. Someone's access is the
-// union of their groups, so this also judges a disabled or invited person. An id
-// naming no group gives nothing.
-func (s *settingsAPI) mayGrant(r *http.Request, ids []int64, proposed ...auth.Group) error {
-	stored, err := s.Auth.ListGroups(r.Context())
-	if err != nil {
+// stored groups involved names and by the proposed groups. An id naming no
+// group gives nothing.
+func mayGrant(r *http.Request, involved groupsOf, proposed ...auth.Group) auth.Guard {
+	return func(v auth.View) error {
+		caller, err := callerNow(r, v)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		if involved != nil {
+			if ids, err = involved(v); err != nil {
+				return err
+			}
+		}
+		stored, err := v.Groups()
+		if err != nil {
+			return err
+		}
+		all := slices.Clone(proposed)
+		for _, g := range stored {
+			if slices.Contains(ids, g.ID) {
+				all = append(all, g)
+			}
+		}
+		for _, g := range all {
+			if !covers(&caller, g) {
+				return errBeyondCaller
+			}
+		}
+		return nil
+	}
+}
+
+// mayActAs refuses a way into someone's account unless the caller holds all
+// their groups give and can see every document they own.
+func mayActAs(r *http.Request, userID int64) []auth.Guard {
+	groups := mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(userID) })
+	owned := func(v auth.View) error {
+		caller, err := callerNow(r, v)
+		if err != nil {
+			return err
+		}
+		unseen, err := v.OwnsUnseen(caller, userID)
+		if err == nil && unseen {
+			err = errBeyondCaller
+		}
 		return err
 	}
-	for _, g := range stored {
-		if slices.Contains(ids, g.ID) {
-			proposed = append(proposed, g)
-		}
+	return []auth.Guard{groups, owned}
+}
+
+// callerNow is what the caller holds inside the change's transaction.
+func callerNow(r *http.Request, v auth.View) (authz.Principal, error) {
+	p, ok := PrincipalFrom(r.Context())
+	if !ok {
+		return authz.Principal{}, errBeyondCaller
 	}
-	var caller *authz.Principal
-	if p, ok := PrincipalFrom(r.Context()); ok {
-		caller = &p
-	}
-	for _, g := range proposed {
-		if !covers(caller, g) {
-			return &apiErr{http.StatusForbidden, "this involves permissions or collections you do not have yourself"}
-		}
-	}
-	return nil
+	return v.Principal(p.UserID)
 }

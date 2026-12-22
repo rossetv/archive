@@ -14,3 +14,4 @@
   .senders td.as::before { content: 'Files as'; flex: none; color: var(--colour-text-tertiary); }
   .senders select.field { max-width: 100%; }
 }
+.tech summary { min-height: var(--size-touch); line-height: var(--size-touch); margin: 0 var(--space-16); border-top: 1px solid var(--colour-line); cursor: pointer; color: var(--colour-accent); }

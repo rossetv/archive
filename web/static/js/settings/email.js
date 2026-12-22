@@ -97,14 +97,16 @@ export async function email(c, ctx) {
         h('tr', null, h('td', { class: 't2', colspan: '3' }, 'No one is allowed yet, so all mail is held.')))));
   };
   const wrap = h('div');
-  const skipped = m.recent_skipped || [];
+  const skipped = (seesAll && m.recent_skipped) || [];
   drawSenders();
+  // Folded fields must not hide a value that matters.
+  const unusual = f.port !== PORTS[f.security] || !['', 'INBOX'].includes(f.read_folder.toUpperCase()) || Boolean(f.trusted_authserv_id);
 
   saved = JSON.stringify(values());
 
   c.append(head('Email inbox', 'Archive reads attachments from this mailbox. Mail from anyone not listed under Who may send in is held for you.'),
-    sgroup('Connection', '', [
-      srow('Status', state, '', 'mail-status'),
+    sgroup('Status', '', [
+      srow('Mailbox', state, '', 'mail-status'),
       srow('', [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
         result.replaceChildren();
         const typed = values();
@@ -116,6 +118,14 @@ export async function email(c, ctx) {
         try { await checkNow(); } catch (err) { result.replaceChildren(status('bad', err.message)); }
         await refresh();
       }) }, 'Check now'), result], 'Test connection tries what is on this page, saved or not. Check now reads new mail with the saved settings.', 'mail-status'),
+    ]),
+    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.'
+      + (mayAdd ? '' : ' Only someone who manages users and sees every collection can add a sender.'), wrap,
+      h('button', { type: 'button', class: 'btn small', disabled: !mayAdd || !people.length, onclick: () => {
+        senders.push({ address: '', user_id: people[0].id, name: '' });
+        bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();
+      } }, icon('plus', 's'), 'Add sender')),
+    sgroup('Connection', '', [
       serverRow,
       srow('Security', select([['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'None (not secure)']], f.security, {
         'aria-label': 'Security', onchange: (e) => {
@@ -128,26 +138,22 @@ export async function email(c, ctx) {
           bar.mark();
         },
       }), 'Use what your provider says, usually TLS.'),
-      portRow,
       text('interval_minutes', 'Check every (minutes)', 'Between 5 and 1440.', { type: 'number', inputmode: 'numeric', min: '5', max: '1440', class: 'field compact narrow' }),
-      text('login', 'Login', 'Usually the full email address of the mailbox.'),
+      text('login', 'Email address or login', 'Usually the full email address of the mailbox.'),
       passwordRow,
-      text('accept_for', 'Accept mail for', 'The address people send documents to. Separate several with commas.', { placeholder: 'docs@example.com' }),
-      text('read_folder', 'Read folder', 'Where new mail arrives, usually INBOX.', { placeholder: 'INBOX' }),
+      text('accept_for', 'Addresses to accept', 'The address people send documents to. Separate several with commas.', { placeholder: 'docs@example.com' }),
       text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in the read folder. Archive remembers what it has read either way.'),
+      h('details', { class: 'tech', open: unusual }, h('summary', null, 'Technical details'),
+        portRow,
+        text('read_folder', 'Folder to read', 'Where new mail arrives, usually INBOX.', { placeholder: 'INBOX' }),
+        text('trusted_authserv_id', 'Mail server whose sender check counts', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
+      ),
     ]),
     sgroup('Trust', '', [
-      srow('Require authenticated sender', toggle(f.require_authenticated_sender, 'Require authenticated sender', (v) => { f.require_authenticated_sender = v; bar.mark(); }),
-        'Only accept mail your mail server vouches for (SPF, DKIM or DMARC pass). Turn off only if your server adds no such results.', 'inline'),
-      text('trusted_authserv_id', 'Trusted authserv-id', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
+      srow('Turn away forged senders', toggle(f.require_authenticated_sender, 'Turn away forged senders', (v) => { f.require_authenticated_sender = v; bar.mark(); }),
+        'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.', 'inline'),
     ]),
-    seesAll ? sgroup('Recently skipped', 'Mail from the last 7 days that was not filed. Mail still held for you is under Activity.', skipped.length ? skipped.map((x) => h('div', { class: 'rule mail-skipped' },
+    skipped.length ? sgroup('Recently skipped', 'Mail from the last 7 days that was not filed. Mail still held for you is under Activity.', skipped.map((x) => h('div', { class: 'rule mail-skipped' },
       h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`))))
-      .concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : []) : h('div', { class: 'rule t2' }, 'Nothing skipped.')) : '',
-    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.'
-      + (mayAdd ? '' : ' Only someone who manages users and sees every collection can add a sender.'), wrap,
-      h('button', { type: 'button', class: 'btn small', disabled: !mayAdd || !people.length, onclick: () => {
-        senders.push({ address: '', user_id: people[0].id, name: '' });
-        bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();
-      } }, icon('plus', 's'), 'Add sender')));
+      .concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : [])) : '');
 }

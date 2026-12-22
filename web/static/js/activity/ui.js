@@ -6,15 +6,30 @@ export const A = { st: null };
 
 export const count = (text) => h('span', { class: 'fn t3 count-note' }, text);
 
-export function upload() {
-  const input = h('input', {
-    type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
-    onchange: () => {
-      const files = [...input.files];
-      input.remove();
-      if (files.length) dispatchEvent(new CustomEvent('archive:upload', { detail: { files } }));
-    },
+const key = (el) => el.dataset.key || `${el.tagName} ${el.className}`;
+const typing = (el) => el.contains(document.activeElement) && document.activeElement.matches('input');
+// In use: the person is on it, or has typed something that has not been sent.
+const inUse = (el) => el.contains(document.activeElement) || [...el.querySelectorAll('input')].some((i) => i.value !== i.defaultValue);
+
+// Brings what is shown up to date in place: an unchanged element stays, and so does one in use, though it
+// goes once the server no longer has it and nothing is being typed in it.
+export function patch(shown, fresh) {
+  const was = new Map([...shown.children].map((el) => [key(el), el]));
+  const next = [...fresh.children].map((el) => {
+    const old = was.get(key(el));
+    if (!old) return el;
+    was.delete(key(el));
+    if ('box' in el.dataset && 'box' in old.dataset) {
+      patch(old, el);
+      return old;
+    }
+    return old.isEqualNode(el) || inUse(old) ? old : el;
   });
-  document.body.append(input);
-  input.click();
+  const kept = new Set(next);
+  for (const el of [...shown.children]) if (!kept.has(el) && !typing(el)) el.remove();
+  next.forEach((el, i) => {
+    // Moving an element drops its focus, so the ones before it move past it instead.
+    while (shown.children[i] !== el && el.parentNode === shown && el.contains(document.activeElement)) shown.insertBefore(shown.children[i], el.nextSibling);
+    if (shown.children[i] !== el) shown.insertBefore(el, shown.children[i] || null);
+  });
 }

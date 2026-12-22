@@ -2,7 +2,7 @@
 import { h, clear } from '../dom.js';
 import { ENTRY } from '../api.js';
 import { icon } from '../icons.js';
-import { thisCentury } from '../common.js';
+import { fold, thisCentury } from '../common.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
@@ -124,8 +124,6 @@ function dateRange() {
     sync: () => { inputs.forEach((i) => i.sync()); show(); },
   };
 }
-
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase();
 
 // The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
 function facetGroups(root, inSheet) {

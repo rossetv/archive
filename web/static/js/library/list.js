@@ -1,6 +1,6 @@
 // One document as a row or card, and the rows grouped by month.
 import { h, svg, mark } from '../dom.js';
-import { showFirstPage, reasonText } from '../common.js';
+import { fold, reasonText, showFirstPage } from '../common.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
@@ -64,18 +64,24 @@ const whole = (items) => items.map((x) => x.textContent).join(' · ');
 // The day a row's side already shows is left out of its line's tooltip.
 const metaLine = (items, tile) => items.length > 0 && h('span', { class: 'meta', title: whole(items.filter((x) => tile || x.className !== 'day')) }, dotted(items));
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase();
 const WORD = /[\p{L}\p{N}]/u;
 
 // The title with the words searched for marked, where a word of it starts with one.
 function marked(text) {
   if (!S.q) return text;
-  const runes = Array.from(text, (c) => Array.from(fold(c))[0] || c);
+  // One letter may fold to two (ß) or none (a combining accent): each folded one remembers its own place.
+  const folded = [];
+  const at = [];
+  const runes = Array.from(text);
+  runes.forEach((c, i) => { for (const f of fold(c)) { folded.push(f); at.push(i); } });
   const ranges = [];
   for (const word of fold(S.q).split(/[^\p{L}\p{N}']+/u).filter(Boolean)) {
     const need = Array.from(word);
-    runes.forEach((_, i) => {
-      if (!(i && WORD.test(runes[i - 1])) && need.every((c, j) => runes[i + j] === c)) ranges.push([i, i + need.length]);
+    folded.forEach((_, i) => {
+      if ((i && WORD.test(folded[i - 1])) || !need.every((c, j) => folded[i + j] === c)) return;
+      let end = at[i + need.length - 1] + 1;
+      while (end < runes.length && !fold(runes[end])) end++;
+      ranges.push([at[i], end]);
     });
   }
   return mark(text, ranges);

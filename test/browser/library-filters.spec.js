@@ -81,6 +81,13 @@ test('a sender is found without its accents, and none found is said', async ({ p
   await expect(filters.getByText('No sender matches')).toBeVisible();
 });
 
+test('a sender is found with plain letters for ones that carry a stroke', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '999', name: 'Søren Łukasz', count: 1 }));
+  const filters = await openFilters(page);
+  await filters.getByRole('searchbox', { name: 'Find a sender' }).fill('soren luk');
+  await expect(filters.getByRole('button', { name: /^Søren Łukasz/ })).toBeVisible();
+});
+
 test('documents added this week are offered once the server counts them', async ({ page }) => {
   let counted = false;
   await facets(page, (f) => {

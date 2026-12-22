@@ -54,21 +54,26 @@ test('a date chosen without typing is applied at once', async ({ page }) => {
   await applied;
 });
 
-test('a filter picked from the keyboard keeps the focus and the place', async ({ page }) => {
+test('a filter picked from the keyboard keeps the focus and the place', async ({ page, isMobile }) => {
+  // Short on a phone, so that the choice is some way down the sheet, with others above it to go.
+  if (isMobile) await page.setViewportSize({ width: 390, height: 500 });
   const filters = await openFilters(page);
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.focus();
-  const scrolled = () => bill.evaluate((el) => {
+  // The place is where the choice stands: in the sheet, under its top edge; in the rail, how far that is scrolled.
+  const place = () => bill.evaluate((el) => {
+    const body = el.closest('.panel-body');
+    if (body) return Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top);
     let box = el;
     while (box && !box.scrollTop) box = box.parentElement;
     return box ? box.scrollTop : 0;
   });
-  const before = await scrolled();
+  const before = await place();
   await page.keyboard.press('Enter');
   await expect(bill).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
   await expect(bill).toBeFocused();
-  expect(await scrolled()).toBe(before);
+  expect(await place()).toBe(before);
 });
 
 test('a sender is found without its accents, and none found is said', async ({ page }) => {

@@ -307,10 +307,21 @@ export function openFilters() {
   // Or it is squeezed to what fits, which is what it is there to prevent.
   room.style.flexShrink = '0';
   body.append(room);
+  // The choice last pressed, by tap or key, stays where it is although those above it may grow fewer.
+  let pressed = '';
+  body.addEventListener('click', (e) => { pressed = e.target.closest('[data-key]')?.dataset.key ?? ''; }, true);
+  // How far down the choices it stands, scrolled or not.
+  const stands = () => {
+    const el = pressed && body.querySelector(`[data-key="${CSS.escape(pressed)}"]`);
+    return el ? el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : null;
+  };
   const fill = () => keepFocus(content, () => {
-    const at = body.scrollTop;
+    let at = body.scrollTop;
     const seen = body.clientHeight;
+    const stood = stands();
     draw(T.facets);
+    const now = stands();
+    if (stood !== null && now !== null) at = Math.max(0, at + now - stood);
     // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
     room.style.height = '0';
     room.hidden = !at;

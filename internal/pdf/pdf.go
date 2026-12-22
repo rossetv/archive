@@ -487,6 +487,28 @@ func (d *Doc) PageJPEGs(ctx context.Context, n int) (slices [][]byte, err error)
 
 func fitPage(pw, ph float64) (int, int) { return fitLongSide(pw, ph, limits.PageRenderLongSide) }
 
+// ViewPage renders page n for the screen, sized by imaging.ViewSize.
+func (d *Doc) ViewPage(ctx context.Context, n int, large bool) (data []byte, err error) {
+	size := func(pw, ph float64) (int, int) {
+		if pw <= 0 || ph <= 0 {
+			return 0, 0
+		}
+		if !large && 5*pw >= 2*ph {
+			return fitPage(pw, ph)
+		}
+		return imaging.ViewSize(pw, ph, large)
+	}
+	err = d.render(ctx, n, size, func(img image.Image) error {
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+			return fmt.Errorf("pdf: encode: %w", err)
+		}
+		data = buf.Bytes()
+		return nil
+	})
+	return data, err
+}
+
 // render draws page n at the size that size gives for its size in points, and
 // hands the picture, valid only during the call, to draw.
 func (d *Doc) render(ctx context.Context, n int, size func(pw, ph float64) (int, int), draw func(image.Image) error) error {

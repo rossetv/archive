@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -31,13 +32,19 @@ const (
 	HEIC Kind = "heic"
 )
 
-const jpegQuality = 80
+const (
+	jpegQuality  = 80
+	thumbQuality = 75
+)
 
 // ErrTooLarge is returned for an image over limits.MaxImagePixels.
 var ErrTooLarge = errors.New("imaging: image has too many pixels")
 
 // ErrUnsupported is returned for content that is not JPEG, PNG or HEIC.
 var ErrUnsupported = errors.New("imaging: unsupported image format")
+
+// ErrBroken is returned for a photo that cannot be decoded.
+var ErrBroken = errors.New("imaging: broken image")
 
 // Detect recognises a photo format from the first bytes of a file (32 suffice,
 // and the callers read that many; brands past them are not seen).
@@ -58,6 +65,19 @@ func Detect(head []byte) (Kind, bool) {
 				return HEIC, true
 			}
 		}
+	}
+	return "", false
+}
+
+// KindOfMIME is the photo format of a stored file's type.
+func KindOfMIME(mime string) (Kind, bool) {
+	switch mime {
+	case "image/jpeg":
+		return JPEG, true
+	case "image/png":
+		return PNG, true
+	case "image/heic":
+		return HEIC, true
 	}
 	return "", false
 }
@@ -141,7 +161,7 @@ func dimensions(r io.Reader, kind Kind) (int, int, error) {
 		return 0, 0, ErrUnsupported
 	}
 	if err != nil {
-		return 0, 0, fmt.Errorf("imaging: read header: %w", err)
+		return 0, 0, fmt.Errorf("%w: read header: %w", ErrBroken, err)
 	}
 	return cfg.Width, cfg.Height, nil
 }
@@ -166,6 +186,74 @@ func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []by
 	}
 	b := out.Bounds()
 	return data, b.Dx(), b.Dy(), nil
+}
+
+// ViewSize is the size a page of w by h is shown at: large for a zoomed page,
+// and by width, to be scrolled, when it is too tall for its long side.
+func ViewSize(w, h float64, large bool) (int, int) {
+	var s float64
+	area := math.Sqrt(limits.PageLargePixels / (w * h))
+	switch {
+	case 5*w < 2*h: // Tall
+		width := limits.PageTallWidth
+		if large {
+			width = limits.PageTallLargeWidth
+		}
+		s = min(float64(width)/w, area)
+	case large:
+		s = area
+	default:
+		s = limits.PageRenderLongSide / max(w, h)
+	}
+	return max(1, int(w*s)), max(1, int(h*s))
+}
+
+// ViewJPEG is ToJPEG for showing a photo on screen, sized by ViewSize and
+// never enlarged.
+func ViewJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, large bool) ([]byte, error) {
+	if err := heavy.Acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer heavy.Release()
+	src, err := decode(ctx, path, kind)
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	w, h := ViewSize(float64(b.Dx()), float64(b.Dy()), large)
+	if w > b.Dx() {
+		w, h = b.Dx(), b.Dy()
+	}
+	return encode(scaleRows(src, w, h, 0, h))
+}
+
+// Thumbnail is a small JPEG of the top of the photo, limits.ThumbWidth wide
+// and no taller than a sheet of that width.
+func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte, error) {
+	if err := heavy.Acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer heavy.Release()
+	src, err := decode(ctx, path, kind)
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	w := min(b.Dx(), limits.ThumbWidth)
+	h := max(1, int(int64(b.Dy())*int64(w)/int64(b.Dx())))
+	return EncodeThumb(scaleRows(src, w, h, 0, min(h, ThumbHeight(w))))
+}
+
+// ThumbHeight is the height of a sheet of paper w wide.
+func ThumbHeight(w int) int { return max(1, w*1414/1000) }
+
+// EncodeThumb encodes a thumbnail.
+func EncodeThumb(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: thumbQuality}); err != nil {
+		return nil, fmt.Errorf("imaging: encode: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
 // decode reads the photo upright. The caller holds the heavy slot.
@@ -223,7 +311,7 @@ func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
 		return nil, ErrUnsupported
 	}
 	if err != nil {
-		return nil, fmt.Errorf("imaging: decode: %w", err)
+		return nil, fmt.Errorf("%w: decode: %w", ErrBroken, err)
 	}
 	return src, ctx.Err()
 }

@@ -94,14 +94,14 @@ func TestInvalidNamesAreRefused(t *testing.T) {
 		if err := s.PutDerived(bad, "web", nil); !errors.Is(err, ErrInvalid) {
 			t.Errorf("PutDerived(%q): %v", bad, err)
 		}
-		if err := s.CachePage(bad, 1, nil); !errors.Is(err, ErrInvalid) {
+		if err := s.CachePage(bad, 1, "", nil); !errors.Is(err, ErrInvalid) {
 			t.Errorf("CachePage(%q): %v", bad, err)
 		}
 	}
 	if err := s.PutDerived(good, "../x", nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("variant traversal: %v", err)
 	}
-	if err := s.CachePage(good, -1, nil); !errors.Is(err, ErrInvalid) {
+	if err := s.CachePage(good, -1, "", nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("negative page: %v", err)
 	}
 }
@@ -234,28 +234,28 @@ func TestCachePrunesOldestOverBudget(t *testing.T) {
 	s.CacheBudget = 25
 	doc := sumOf([]byte("doc"))
 	page := func(n int, by time.Duration) {
-		if err := s.CachePage(doc, n, bytes.Repeat([]byte("x"), 10)); err != nil {
+		if err := s.CachePage(doc, n, "", bytes.Repeat([]byte("x"), 10)); err != nil {
 			t.Fatal(err)
 		}
-		p, _ := s.cachePath(doc, n)
+		p, _ := s.cachePath(doc, n, "")
 		age(t, p, by)
 	}
 	page(1, 3*time.Hour)
 	page(2, 2*time.Hour)
 	// reading page 1 makes it the most recently used
-	f, err := s.OpenCachedPage(doc, 1)
+	f, err := s.OpenCachedPage(doc, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
-	if err := s.CachePage(doc, 3, bytes.Repeat([]byte("x"), 10)); err != nil {
+	if err := s.CachePage(doc, 3, "", bytes.Repeat([]byte("x"), 10)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.OpenCachedPage(doc, 2); err == nil {
+	if _, err := s.OpenCachedPage(doc, 2, ""); err == nil {
 		t.Error("least recently used page survived")
 	}
 	for _, n := range []int{1, 3} {
-		f, err := s.OpenCachedPage(doc, n)
+		f, err := s.OpenCachedPage(doc, n, "")
 		if err != nil {
 			t.Errorf("page %d pruned", n)
 			continue

@@ -20,6 +20,16 @@ const (
 	// PageRenderLongSide is the long side in pixels of a rendered page image:
 	// legible for OCR while keeping provider payloads small.
 	PageRenderLongSide = 1600
+	// PageTallWidth and PageTallLargeWidth are the widths a page too tall for
+	// that long side is shown at, plain and zoomed.
+	PageTallWidth      = 1130
+	PageTallLargeWidth = 1600
+	// PageLargePixels caps a zoomed or tall page: 8 MP is about 32 MB decoded,
+	// in the server and in the browser.
+	PageLargePixels = 8_000_000
+	// ThumbWidth covers the widest tile of the grid, a phone's two columns, at
+	// three device pixels to one of CSS.
+	ThumbWidth = 480
 	// MaxPageSlices caps the pieces a tall page is cut into for reading, so one
 	// page cannot cost unbounded AI calls.
 	MaxPageSlices = 12

@@ -22,14 +22,13 @@ export function closeMenu() {
   return true;
 }
 
-// items: {label, icon, fn, danger, checked, count} | {sep: true} | {title}. head: a node shown above the items.
+// items: {label, icon, fn, danger, checked, count} | {sep: true} | {title} | {row: name, items: choices side by side}.
+// head: a node shown above the items.
 export function openMenu(anchor, items, head) {
   closeMenu();
   anchor.setAttribute('aria-expanded', 'true');
   const layer = h('div', { class: 'menu-layer scrim', onclick: closeMenu });
-  const entries = items.map((it) => {
-    if (it.sep) return h('div', { class: 'm-sep' });
-    if (it.title) return h('div', { class: 'm-title' }, it.title);
+  const button = (it, ticked) => {
     const radio = it.checked !== undefined;
     return h('button', {
       type: 'button',
@@ -38,18 +37,25 @@ export function openMenu(anchor, items, head) {
       'aria-checked': radio ? String(it.checked) : null,
       onclick: () => { closeMenu(); if (it.fn) it.fn(); },
     },
-    radio && h('span', { class: 'ck' }, icon('check')),
+    radio && ticked && h('span', { class: 'ck' }, icon('check')),
     !radio && it.icon && icon(it.icon),
     h('span', null, it.label),
     it.count != null && h('span', { class: 'c' }, it.count));
+  };
+  const entries = items.map((it) => {
+    if (it.sep) return h('div', { class: 'm-sep' });
+    if (it.title) return h('div', { class: 'm-title' }, it.title);
+    if (it.row) return h('div', { class: 'm-row', role: 'group', 'aria-label': it.row }, it.items.map((x) => button(x, false)));
+    return button(it, true);
   });
   // `drop` carries the look, so that it stays while a closed menu fades; `menu` says one is open.
   const el = h('div', { class: 'menu drop glass solid sheetable pop-in', role: 'menu' }, h('div', { class: 'grabber' }), head, entries);
   el.addEventListener('keydown', (e) => {
     const bs = [...el.querySelectorAll('.m-item')];
     const i = bs.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+    const across = document.activeElement.closest('.m-row');
+    if (e.key === 'ArrowDown' || (across && e.key === 'ArrowRight')) { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+    else if (e.key === 'ArrowUp' || (across && e.key === 'ArrowLeft')) { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
     else if (e.key === 'Tab') closeMenu();
   });
   draggable(el, '.grabber,.m-head,.m-title', closeMenu);

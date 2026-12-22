@@ -252,3 +252,10 @@ test('every field of a dialog on a short screen can be scrolled clear of its but
   }).length);
   expect(hidden).toBe(0);
 });
+
+test('Sign out shows in the account menu on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+});

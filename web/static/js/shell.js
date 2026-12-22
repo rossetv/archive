@@ -124,7 +124,7 @@ function accountMenu(e) {
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
     { sep: true },
     { title: 'Appearance' },
-    ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })),
+    { row: 'Appearance', items: [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })) },
     { sep: true },
     { label: 'Sign out', icon: 'sign-out', fn: () => signOut() },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));

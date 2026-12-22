@@ -351,7 +351,7 @@ type walked struct {
 // Damage to the message is reported in the result, never as an error.
 func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error) (walked, error) {
 	var w walked
-	err := w.walk(e, 0, fn)
+	err := w.walk(e, 0, 0, fn)
 	return w, err
 }
 
@@ -359,8 +359,15 @@ func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error)
 // another.
 const maxForwardDepth = 4
 
-func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.Reader) error) error {
+// maxNesting bounds multiparts one inside another.
+const maxNesting = 32
+
+func (w *walked) walk(e *message.Entity, depth, nesting int, fn func(a attachment, r io.Reader) error) error {
 	if mr := e.MultipartReader(); mr != nil {
+		if nesting >= maxNesting {
+			w.broken = true
+			return nil
+		}
 		for {
 			p, err := mr.NextPart()
 			if errors.Is(err, io.EOF) {
@@ -370,7 +377,7 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 				w.broken = true
 				return nil
 			}
-			if err := w.walk(p, depth, fn); err != nil {
+			if err := w.walk(p, depth, nesting+1, fn); err != nil {
 				return err
 			}
 		}
@@ -397,7 +404,7 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 			w.unread++
 			return nil
 		}
-		return w.walk(inner, depth+1, fn)
+		return w.walk(inner, depth+1, nesting, fn)
 	}
 	if strings.HasPrefix(mt, "message/") || (strings.HasPrefix(mt, "text/") && disp != "attachment") {
 		return nil

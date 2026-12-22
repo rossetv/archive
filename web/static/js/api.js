@@ -31,8 +31,11 @@ export const session = {
 let mode = 'own';
 export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 
+// The id of whom this tab's pages belong to, kept past a reload with an ended session.
+export const PERSON = 'archive-person';
+
 // Goes to sign-in, remembering the page (and whose it was) to come back to.
-export function toSignIn(user) {
+export function toSignIn(user = Number(session.get(PERSON)) || undefined) {
   if (ENTRY.test(location.hash)) return;
   session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
   location.hash = '#/login';

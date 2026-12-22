@@ -2,7 +2,7 @@ import { h } from './dom.js';
 import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
 import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
-import { forget, forgetOthers } from './library/context.js';
+import { forget, nowFor } from './library/context.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -33,7 +33,8 @@ function setMe(me) {
   }
   if (me) {
     person = me.user.id;
-    forgetOthers(person);
+    // A page left by one person is opened plain for the next.
+    if (nowFor(person) && !ENTRY.test(location.hash)) history.replaceState(null, '', '#/library');
   }
   shell.setMe(me);
   return undefined;
@@ -65,9 +66,10 @@ onSignedOut(() => {
       return signin.offerReload();
     }
     if (!await signin.signInAgain(was, on)) {
-      forget();
       toSignIn(was.user.id);
       shell.setMe(null);
+      // Last: changing the address has the Library keep its place while someone is still signed in.
+      forget();
       return false;
     }
     await setMe(await api.get('/api/me', { ask: false }));

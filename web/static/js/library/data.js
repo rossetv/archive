@@ -5,6 +5,7 @@ import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { setList, getPlace, setPlace } from './context.js';
+import { matchTicked } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
@@ -111,12 +112,16 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       const get = (path) => M.ctx.api.get(path);
       const isPlain = plain();
       const [dr, fr, ar, base] = await Promise.all([
-        fetchDocs(params, Math.max(PAGE, count, same ? T.docs.length : 0)),
+        // Rows that are ticked stay loaded.
+        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0)),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && T.base == null ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
+      const matched = await matchTicked(ar ? dr.documents.concat(ar.processing, ar.needs_look) : dr.documents);
+      if (mine !== M.seq) return false;
+      T.matched = matched;
       T.docs = dr.documents;
       T.matches = dr.total;
       T.next = dr.next_cursor;

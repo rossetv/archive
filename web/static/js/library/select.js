@@ -126,6 +126,8 @@ export function endSelecting() {
 }
 
 function showHidden() {
+  // The button goes with the filters, and must not take the focus with it.
+  parts.count.parentElement.focus({ preventScroll: true });
   clearAll();
   if (S.q) clearSearch();
 }
@@ -136,22 +138,39 @@ function dropHidden() {
   redraw();
 }
 
-async function fetchMatched() {
+// sort: the list's own order, so that "first 500" are the ones on top.
+async function fetchMatched(sort) {
   const query = String(filterParams());
   const lib = T.lib;
   const params = filterParams();
-  // The list's own order, so that "first 500" are the ones on top.
-  if (S.sort) params.set('sort', S.sort);
+  if (sort) params.set('sort', sort);
   const r = await M.ctx.api.get('/api/documents/ids?' + params);
-  T.matched = { lib, query, ids: r.ids, total: r.total };
-  return T.matched;
+  return { lib, query, sort, ids: r.ids, total: r.total };
 }
+
+// For a list about to be drawn with these rows: asks again which documents match, if a tick is on none of them.
+export async function matchTicked(docs) {
+  const here = new Set(docs.map((d) => d.id));
+  if (noIds || [...T.picked].every((id) => here.has(id))) return null;
+  // The order the ticks were made under, so that a new sort does not change which are the first ones.
+  const sort = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
+  try {
+    return await fetchMatched(sort);
+  } catch (e) {
+    if (e.status === 404) noIds = true;
+    else M.ctx.toast(e.message, { kind: 'bad' });
+    return null;
+  }
+}
+
+// After a change the ids fetched before may name documents that have left: none count until asked again.
+const forgetMatched = () => { if (T.matched) T.matched.ids = []; };
 
 async function selectMenu(e) {
   const at = e.currentTarget;
   let all = null;
   if (T.next && !noIds) {
-    try { all = await fetchMatched(); } catch (err) {
+    try { all = T.matched = await fetchMatched(S.sort); } catch (err) {
       if (err.status === 404) noIds = true;
       else M.ctx.toast(err.message, { kind: 'bad' });
     }
@@ -186,7 +205,7 @@ async function bulk(body, message, undo = true) {
             const done = left ? `${u.count ? `${fmtN(u.count)} undone` : 'Nothing undone'}, ${fmtN(left)} had changed since`
               : u.count ? `Undone for ${docs(u.count)}` : 'Nothing left to undo';
             M.ctx.toast(done, { kind: u.count ? 'ok' : '' });
-            T.matched = null;
+            forgetMatched();
             if (T.lib) load();
             M.ctx.refreshMe();
           } catch (e) { M.ctx.toast(e.message, { kind: 'bad' }); }
@@ -197,11 +216,8 @@ async function bulk(body, message, undo = true) {
     if (T.lib !== lib) return;
     if (body.op === 'trash') for (const id of ids) T.picked.delete(id);
     if (!T.picked.size) T.selecting = false;
-    // What matches may have changed with the documents.
-    const stale = matched();
-    T.matched = null;
-    if (stale) await fetchMatched().catch(() => {});
-    if (T.lib === lib) await load();
+    forgetMatched();
+    await load();
   } catch (e) {
     M.ctx.toast(e.message, { kind: 'bad' });
   } finally {

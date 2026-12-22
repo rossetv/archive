@@ -249,7 +249,7 @@ export function mount(app) {
   app.append(parts.chrome, parts.page, parts.entry, parts.barHost);
   messageHost();
   addEventListener('keydown', onKey);
-  listenForUploads(() => state.route.name);
+  listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };
 }

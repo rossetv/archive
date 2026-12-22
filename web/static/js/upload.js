@@ -338,13 +338,35 @@ export async function dropFiles(transfer) {
 
 const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
-// Takes files picked or dropped anywhere; the library handles its own drops.
-export function listenForUploads(routeName) {
+// The sign that a drop will be taken, up while files are held over the window.
+function dropSign() {
+  let depth = 0;
+  let veil = null;
+  const hide = () => { depth = 0; veil?.remove(); veil = null; };
+  addEventListener('dragenter', (e) => {
+    if (!can('upload') || !hasFiles(e)) return;
+    e.preventDefault();
+    // Entering a child is reported before leaving its parent, so only a count says when the window is left.
+    if (depth++ === 0) {
+      veil = h('div', { class: 'drop-veil' }, h('div', { class: 'card glass solid' }, icon('upload', 'xl'),
+        h('h2', { class: 'title-2' }, 'Drop to add to Archive'), h('p', { class: 't2' }, 'Each file is read and filed on its own.')));
+      document.body.appendChild(veil);
+    }
+  });
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) hide(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  for (const type of ['drop', 'hashchange', 'archive:signout']) addEventListener(type, hide);
+}
+
+// Takes files picked or dropped anywhere in the app.
+export function listenForUploads() {
   addEventListener('archive:signout', forgetPerson);
   addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
-  addEventListener('dragover', (e) => { if (routeName() !== 'library' && hasFiles(e)) e.preventDefault(); });
+  dropSign();
+  // Taken even from someone who may not upload, or the browser would open the file in place of the app.
+  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener('drop', (e) => {
-    if (routeName() === 'library' || !hasFiles(e)) return;
+    if (!hasFiles(e)) return;
     e.preventDefault();
     dropFiles(e.dataTransfer);
   });

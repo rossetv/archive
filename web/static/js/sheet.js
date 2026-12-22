@@ -19,7 +19,8 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   }, h('div', { class: 'grabber' }), content);
   // A stray tap or drag must not lose what was typed.
   let typed = false;
-  const scrim = h('div', { class: 'scrim', onclick: () => { if (!typed) close(); } });
+  // Nor must the second click of the double-click that opened it.
+  const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.detail < 2 && !typed) close(); } });
   const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose };
   function close() {
     if (box === top) { closeSheet(); return; }

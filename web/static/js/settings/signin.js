@@ -18,21 +18,26 @@ export async function signin(c, ctx) {
   };
   // An empty message means the person changed their mind: nothing to report, and the changes stay.
   const bar = savebar({ barHost: ctx.barHost, toast: (msg, opts) => { if (msg) ctx.toast(msg, opts); } }, async () => {
-    // First, because a change of sign-in mode can end this session.
-    if (proxyDirty) {
-      await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim() });
-      proxyDirty = false;
-    }
     if (signinDirty) {
       if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
       if (!s.public_url.trim()) throw new Error('Enter the public address.');
       if (s.mode === 'sso' && !s.gateway.team_name.trim()) throw new Error('Enter the gateway’s team domain.');
-      if (s.mode !== was) {
+      // Asked before anything is saved, so that a refusal leaves the proxies as they were too.
+      if (s.mode !== was || proxyDirty) {
         const check = await api.post('/api/settings/signin/test', body());
         if (!check.ok) throw new Error(check.message);
-        if (!(await confirmed(ctx))) throw new Error('');
       }
-      await api.put('/api/settings/signin', body());
+      if (s.mode !== was && !(await confirmed(ctx))) throw new Error('');
+    }
+    // Before sign-in, because a change of sign-in mode can end this session.
+    let saved = '';
+    if (proxyDirty) {
+      await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim() });
+      proxyDirty = false;
+      saved = 'The trusted proxies were saved, the sign-in settings were not: ';
+    }
+    if (signinDirty) {
+      try { await api.put('/api/settings/signin', body()); } catch (e) { throw new Error(saved + e.message); }
     }
     reload(ctx);
   }, () => reload(ctx));

@@ -45,6 +45,25 @@ test('saying no to a change of mode reports no error and keeps the change', asyn
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
 });
 
+test('a sign-in change that is refused or cancelled leaves the proxies unsaved', async ({ page }) => {
+  const saved = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/api/settings/')) saved.push(r.url()); });
+  await page.goto('/#/settings/signin');
+  await page.getByLabel('Proxy addresses').fill('192.0.2.7');
+  await page.getByLabel('Address header').fill('X-Real-IP');
+  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByLabel('Team domain').fill('yourteam');
+  await page.getByLabel('Web app AUD tag').fill('web-tag');
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('did not come through the gateway').first()).toBeVisible();
+  expect(saved).toEqual([]);
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(saved).toEqual([]);
+});
+
 test('behind a gateway a settings manager can set up their own sign-in, and nobody else is offered it', async ({ page }) => {
   let manages = true;
   await page.route('**/api/me', async (route) => {

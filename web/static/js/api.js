@@ -84,6 +84,8 @@ async function request(method, path, body, opts, again) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  // Asking to sign out is enough: the screens treat a failed request as signed out too.
+  if (path === '/api/logout') dispatchEvent(new Event('archive:signout'));
   const sentAt = signIns;
   let res;
   try {

@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { can, me, setMe } from './shell.js';
 import { navigate } from './router.js';
 import { sheet } from './sheet.js';
-import { toast } from './toast.js';
+import { toast, clearToasts } from './toast.js';
 
 let picker;
 
@@ -36,6 +36,11 @@ const MAX_FILE = 100 * 1024 * 1024;
 // After these the next file would fail the same way, so the rest are not tried.
 const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
 
+// Goes up when the person leaves, so nothing started for them says or keeps anything afterwards.
+let era = 0;
+const running = new Set();
+const lists = new Set();
+
 let sending = 0;
 const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
 
@@ -45,9 +50,27 @@ function holdPage(change) {
   else removeEventListener('beforeunload', warnLeaving);
 }
 
+// Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
+export function forgetPerson() {
+  era++;
+  for (const abort of running) abort.abort();
+  holdPage(-sending);
+  // Those still waiting first, or closing the open one would show the next.
+  for (const list of [...lists].reverse()) list.close();
+  clearToasts();
+}
+
+// Says why, and returns false, when files can't be sent right now.
+function maySend(user) {
+  if (who() === user && can('upload')) return true;
+  toast(who() ? 'You can’t add files' : 'Sign in to send these files', { kind: 'bad' });
+  return false;
+}
+
 // Lists what happened to each file. Files that could not be sent are kept until the person lets them go.
 function report(rows, user) {
   if (who() && who() !== user) return;
+  const mine = era;
   const again = rows.filter((r) => r.retry).map((r) => r.file);
   const failed = rows.filter((r) => r.reason && !r.skipped);
   let box;
@@ -67,22 +90,25 @@ function report(rows, user) {
       h('button', { type: 'button', class: ['btn', !again.length && 'primary'], onclick: () => box.close() }, again.length ? 'Close' : 'Done'),
       again.length > 0 && h('button', {
         type: 'button', class: 'btn primary', onclick: () => {
+          if (!maySend(user)) return;
           retried = true;
           box.close();
-          if (who() === user) uploadFiles(again);
+          uploadFiles(again);
         },
       }, again.length === 1 ? 'Retry' : `Retry ${again.length} files`)));
   box = sheet(content, {
     label: 'Upload results',
     queue: true,
     onClose: () => {
+      lists.delete(box);
       // A tap outside or a change of screen must not lose a photo that exists nowhere else.
-      if (retried || !again.length) return;
+      if (retried || !again.length || mine !== era) return;
       toast(`${plural(again.length, 'file wasn’t', 'files weren’t')} sent`, {
         kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Show', fn: () => report(rows, user) },
       });
     },
   });
+  lists.add(box);
 }
 
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
@@ -157,6 +183,7 @@ async function send(rows, signal, message) {
 export async function uploadFiles(files, skipped = []) {
   if (!can('upload') || !(files.length || skipped.length)) return;
   const user = who();
+  const mine = era;
   const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? 'Too large: files over 100 MB can’t be added' : '' }));
   const sendable = rows.filter((r) => !r.reason);
   const abort = new AbortController();
@@ -164,13 +191,16 @@ export async function uploadFiles(files, skipped = []) {
     const label = sendable.length === 1 ? `Uploading ${sendable[0].name}…` : `Uploading ${sendable.length} files…`;
     const message = toast(label, { sticky: true, progress: 0, action: { label: 'Cancel', fn: () => abort.abort() } });
     holdPage(1);
+    running.add(abort);
     try {
       await send(sendable, abort.signal, message);
     } finally {
-      holdPage(-1);
+      running.delete(abort);
+      if (mine === era) holdPage(-1);
       message.close();
     }
   }
+  if (mine !== era) return;
   const sent = rows.filter((r) => r.sent);
   const added = sent.filter((r) => !r.duplicate);
   if (sent.length) {
@@ -184,7 +214,8 @@ export async function uploadFiles(files, skipped = []) {
     const unsent = sendable.filter((r) => !r.sent && !r.reason).map((r) => r.file);
     toast(sent.length ? `Upload cancelled. ${sent.length} of ${files.length} files were sent` : 'Upload cancelled', {
       sticky: true, dismiss: () => {},
-      action: { label: 'Retry', fn: () => { if (who() === user) uploadFiles(unsent); } },
+      // A refusal is a bad message, which keeps this one and with it the files.
+      action: { label: 'Retry', fn: () => { if (maySend(user)) uploadFiles(unsent); } },
     });
   } else if (rows.some((r) => r.reason)) {
     report(all, user);
@@ -247,6 +278,7 @@ const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Fi
 
 // Takes files picked or dropped anywhere; the library handles its own drops.
 export function listenForUploads(routeName) {
+  addEventListener('archive:signout', forgetPerson);
   addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
   addEventListener('dragover', (e) => { if (routeName() !== 'library' && hasFiles(e)) e.preventDefault(); });
   addEventListener('drop', (e) => {

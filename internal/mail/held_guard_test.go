@@ -303,3 +303,42 @@ func TestHeldMailDoesNotSayATrashedDocumentIsInTheArchive(t *testing.T) {
 		t.Fatalf("listed = %+v", got)
 	}
 }
+
+func TestAPartlyFiledHeldMessageIsReadOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g14@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
+	e.refuse("b.pdf")
+	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+		t.Fatal("filing did not fail")
+	}
+	filed := func() int {
+		t.Helper()
+		list, err := e.svc.ListHeld(ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("held = %+v, %v", list, err)
+		}
+		return list[0].Filed
+	}
+	if n := filed(); n != 1 {
+		t.Fatalf("filed = %d", n)
+	}
+	var sha string
+	if err := e.d.R.QueryRow(`SELECT blob_sha256 FROM held_mail`).Scan(&sha); err != nil {
+		t.Fatal(err)
+	}
+	path, err := e.svc.Files.Path(sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without the message, the count can only follow the Trash if what it held is remembered.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.d.W.Exec(`UPDATE documents SET trashed_at = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if n := filed(); n != 0 {
+		t.Errorf("filed = %d after its document went to the Trash", n)
+	}
+}

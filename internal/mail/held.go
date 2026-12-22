@@ -104,13 +104,32 @@ func (s *Service) inArchive(ctx context.Context, sha string, filed int) int {
 	if filed == 0 {
 		return 0
 	}
-	raw, err := s.heldRaw(sha)
+	list, err := s.attachmentSums(sha)
 	if err != nil {
 		return filed
 	}
+	var n int
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT sha256) FROM documents
+		WHERE trashed_at IS NULL AND sha256 IN (SELECT value FROM json_each(?))`, list).Scan(&n); err != nil {
+		slog.Warn("held mail count not read", "err", err)
+		return filed
+	}
+	return min(n, filed)
+}
+
+// attachmentSums lists, as JSON, the sha256 of each attachment of the message
+// stored under sha. A stored message never changes, so it is read once.
+func (s *Service) attachmentSums(sha string) (string, error) {
+	if list, ok := s.sums.Load(sha); ok {
+		return list.(string), nil
+	}
+	raw, err := s.heldRaw(sha)
+	if err != nil {
+		return "", err
+	}
 	e, err := readEntity(raw)
 	if err != nil {
-		return filed
+		return "", err
 	}
 	sums := []string{}
 	if _, err := eachAttachment(e, func(_ attachment, r io.Reader) error {
@@ -119,19 +138,14 @@ func (s *Service) inArchive(ctx context.Context, sha string, filed int) int {
 		sums = append(sums, hex.EncodeToString(sum.Sum(nil)))
 		return nil
 	}); err != nil {
-		return filed
+		return "", err
 	}
 	list, err := json.Marshal(sums)
 	if err != nil {
-		return filed
+		return "", err
 	}
-	var n int
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT sha256) FROM documents
-		WHERE trashed_at IS NULL AND sha256 IN (SELECT value FROM json_each(?))`, string(list)).Scan(&n); err != nil {
-		slog.Warn("held mail count not read", "err", err)
-		return filed
-	}
-	return min(n, filed)
+	s.sums.Store(sha, string(list))
+	return string(list), nil
 }
 
 // partlyMark opens the part of a note that counts documents.

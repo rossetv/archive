@@ -367,3 +367,33 @@ test('a leaving message fades where it was, and the one that stays moves into it
   const calm = await leaveOne('lower');
   expect(calm.atOnce).toBeCloseTo(calm.inTheEnd, 0);
 });
+
+test('on a short screen messages take one row over a sheet, and wait their turn', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await library(page);
+  await uploads(page, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+  expectError(502, '/api/documents');
+  await pick(page, ['a.pdf']);
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report).toBeVisible();
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    window.offered = toast('Moved', { undo: () => {} });
+    toast('b.pdf added', { action: { label: 'Open', fn: () => {} } });
+    window.stuck = toast('Upload stopped', { sticky: true });
+    toast('Copied');
+  });
+  const shown = page.locator('.toast:not(.leaving):visible');
+  for (const [width, height] of [[667, 375], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await expect(shown).toHaveCount(1);
+    for (const name of ['Retry', 'Close']) await expect(report.locator('.panel-foot').getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  }
+  await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
+  // Once the Undo is gone the next one has its turn, and none has been lost.
+  await page.evaluate(() => window.offered.close());
+  await expect(shown).toHaveText('Copied');
+  await page.keyboard.press('Escape');
+  await expect(report).toHaveCount(0);
+  await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
+});

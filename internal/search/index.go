@@ -6,12 +6,18 @@ package search
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
-// the title, sender, tags and notes, pages 1 and up hold the text.
+// the title, sender, tags and notes, pages 1 and up hold the text. The extra
+// column of either holds other spellings to be found by; it is never shown.
 const pageStride = 100000
 
 // DBTX is what reads need; both *sql.DB and *sql.Tx satisfy it.
@@ -26,14 +32,34 @@ type PageText struct {
 	Text string
 }
 
-// IndexMeta writes (or replaces) the page-0 row of a document.
+// Meta is what a document is found by besides its text. Date is YYYY-MM-DD.
+type Meta struct {
+	Title, Sender      string
+	Tags               []string
+	Notes              string
+	Type, Person, Date string
+}
+
+// IndexMeta writes (or replaces) the page-0 row of a document that has no
+// type, person or date yet.
 func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender string, tags []string, notes string) error {
+	return IndexDetails(ctx, tx, docID, Meta{Title: title, Sender: sender, Tags: tags, Notes: notes})
+}
+
+// IndexDetails writes (or replaces) the page-0 row of a document.
+func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	rid := docID * pageStride
 	if _, err := tx.ExecContext(ctx, `DELETE FROM fts WHERE rowid = ?`, rid); err != nil {
 		return fmt.Errorf("search: clear meta: %w", err)
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,?,?,?,?,'')`,
-		rid, title, sender, strings.Join(tags, " "), notes)
+	tags := strings.Join(m.Tags, " ")
+	// One field a line: words are only ever joined within a line.
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person}, "\n")), m.Type, m.Person}
+	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
+		extra = append(extra, d.Format("2006 01 1 January 02 2"))
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text, extra) VALUES (?,?,?,?,?,'',?)`,
+		rid, m.Title, m.Sender, tags, m.Notes, strings.Join(extra, " "))
 	if err != nil {
 		return fmt.Errorf("search: write meta: %w", err)
 	}
@@ -50,12 +76,60 @@ func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) 
 		if p.Page < 1 || p.Page >= pageStride {
 			return fmt.Errorf("search: page %d out of range", p.Page)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,'','','','',?)`,
-			base+int64(p.Page), p.Text); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text, extra) VALUES (?,'','','','',?,?)`,
+			base+int64(p.Page), p.Text, spellings(p.Text)); err != nil {
 			return fmt.Errorf("search: write page: %w", err)
 		}
 	}
 	return nil
+}
+
+// RespellPages rewrites the other spellings of a document's indexed pages from
+// their text.
+func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
+	base := docID * pageStride
+	rows, err := tx.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1)
+	if err != nil {
+		return fmt.Errorf("search: read pages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	extra := map[int64]string{}
+	for rows.Next() {
+		var rid int64
+		var text string
+		if err := rows.Scan(&rid, &text); err != nil {
+			return fmt.Errorf("search: read pages: %w", err)
+		}
+		if x := spellings(text); x != "" {
+			extra[rid] = x
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("search: read pages: %w", err)
+	}
+	for rid, x := range extra {
+		if _, err := tx.ExecContext(ctx, `UPDATE fts SET extra = ? WHERE rowid = ?`, x, rid); err != nil {
+			return fmt.Errorf("search: respell page: %w", err)
+		}
+	}
+	return nil
+}
+
+// Merge does one bounded step of tidying the keyword index after many rows were
+// rewritten, which slows searches until then. A negative pages starts a full
+// merge, a positive one carries it on; more is false when nothing is left.
+func Merge(ctx context.Context, tx *sql.Tx, pages int) (more bool, err error) {
+	var before, after int
+	if err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&before); err != nil {
+		return false, fmt.Errorf("search: merge: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fts (fts, rank) VALUES ('merge', ?)`, pages); err != nil {
+		return false, fmt.Errorf("search: merge: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&after); err != nil {
+		return false, fmt.Errorf("search: merge: %w", err)
+	}
+	return after-before >= 2, nil
 }
 
 // Remove deletes every FTS row and every embedding of a document.
@@ -68,4 +142,139 @@ func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 		return fmt.Errorf("search: remove embeddings: %w", err)
 	}
 	return nil
+}
+
+const (
+	// The longest run of groups joined as one number: an IBAN is printed in nine.
+	maxGroups = 10
+	// Numbers of this many digits can be found by their last four or more.
+	minNumber, maxNumber, minEnding = 6, 34, 4
+)
+
+// word is a run of letters and digits, with what stood before it.
+type word struct{ text, sep string }
+
+func splitWords(s string) []word {
+	var out []word
+	start, end := -1, 0
+	for i, r := range s {
+		in := unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)
+		switch {
+		case in && start < 0:
+			start = i
+		case !in && start >= 0:
+			out = append(out, word{s[start:i], s[end:start]})
+			start, end = -1, i
+		}
+	}
+	if start >= 0 {
+		out = append(out, word{s[start:], s[end:start]})
+	}
+	return out
+}
+
+// chains cuts ws where joined says a word does not continue the one before.
+func chains(ws []word, joined func(a, b word) bool) [][]word {
+	var out [][]word
+	for i, j := 0, 1; i < len(ws); i, j = j, j+1 {
+		for j < len(ws) && joined(ws[j-1], ws[j]) {
+			j++
+		}
+		out = append(out, ws[i:j])
+	}
+	return out
+}
+
+// punctuated reports whether b is stuck to the word before it, as in
+// Sainsbury's, e-mail, J.P. and AB/1234.
+func punctuated(_, b word) bool {
+	r, n := utf8.DecodeRuneInString(b.sep)
+	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r)
+}
+
+func hasDigit(w word) bool { return strings.ContainsFunc(w.text, unicode.IsDigit) }
+
+// numbered reports whether b may be the next group of a reference or account
+// number; letters says which words without a digit may be one.
+func numbered(letters func(string) bool) func(a, b word) bool {
+	group := func(w word) bool {
+		return hasDigit(w) || utf8.RuneCountInString(w.text) <= 4 && letters(w.text)
+	}
+	return func(a, b word) bool {
+		return (b.sep == " " || punctuated(a, b)) && group(a) && group(b)
+	}
+}
+
+func join(ws []word) string {
+	var b strings.Builder
+	for _, w := range ws {
+		b.WriteString(w.text)
+	}
+	return b.String()
+}
+
+// ibanStart reports whether s is a country code and check digits, as in GB29.
+func ibanStart(s string) bool {
+	return len(s) == 4 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z' &&
+		s[2] >= '0' && s[2] <= '9' && s[3] >= '0' && s[3] <= '9'
+}
+
+// spellings lists the other ways text may be typed: punctuated words and the
+// groups of a number written as one, and the endings of long numbers.
+func spellings(text string) string {
+	ws := splitWords(text)
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	endings := func(s string) {
+		start := -1
+		for i := 0; i <= len(s); i++ {
+			if i < len(s) && s[i] >= '0' && s[i] <= '9' {
+				if start < 0 {
+					start = i
+				}
+				continue
+			}
+			if n := i - start; start >= 0 && n >= minNumber && n <= maxNumber {
+				// A word is already found by how it starts.
+				for j := max(start, 1); j <= i-minEnding; j++ {
+					add(s[j:i])
+				}
+			}
+			start = -1
+		}
+	}
+	joined := func(run []word) {
+		if len(run) > 1 {
+			s := join(run)
+			add(s)
+			endings(s)
+		}
+	}
+	for _, w := range ws {
+		endings(w.text)
+	}
+	for _, c := range chains(ws, punctuated) {
+		joined(c)
+	}
+	upper := func(s string) bool { return strings.ToUpper(s) == s }
+	for _, run := range chains(ws, numbered(upper)) {
+		first := slices.IndexFunc(run, hasDigit)
+		if first < 0 {
+			continue
+		}
+		// A label such as IBAN may stand before the number, so it also starts
+		// at its first digit and where an IBAN does.
+		for i, w := range run {
+			if i == 0 || i == first || ibanStart(w.text) {
+				joined(run[i:min(len(run), i+maxGroups)])
+			}
+		}
+	}
+	return strings.Join(out, " ")
 }

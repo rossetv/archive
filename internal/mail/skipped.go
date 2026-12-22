@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -42,6 +43,23 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 		return
 	}
 	s.noteSkipped(ctx, ref, h, text)
+}
+
+// noteParts records what a filed message held that did not become a document
+// and has no note of its own.
+func (s *Service) noteParts(ctx context.Context, ref string, h message.Header, w walked, unread int) {
+	switch {
+	case unread == 1:
+		s.noteSkipped(ctx, ref+":unread", h, "1 attachment could not be read")
+	case unread > 1:
+		s.noteSkipped(ctx, ref+":unread", h, fmt.Sprintf("%d attachments could not be read", unread))
+	}
+	switch {
+	case w.broken:
+		s.noteSkipped(ctx, ref+":damaged", h, "The message is damaged; part of it may be missing")
+	case w.files == 0 && unread == 0:
+		s.noteSkipped(ctx, ref+":empty", h, "No attachments, so nothing was filed")
+	}
 }
 
 // noteSkipped records one skipped item; a repeat with the same ref is ignored.

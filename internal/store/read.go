@@ -75,10 +75,7 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	limit = min(limit, maxLimit)
 	empty.Sort = string(srt)
 
-	extra, hits, err := s.searchClause(ctx, p, f, true)
-	if err != nil {
-		return empty, err
-	}
+	extra := searchClause(f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 
 	resp := empty
@@ -92,48 +89,62 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	var rows []docRow
 	next := ""
 	if srt == query.SortBest {
-		rows, next, err = s.bestPage(ctx, where, args, hits, cur, limit)
+		var ranked []int64
+		if s.Search != nil {
+			if ranked, err = s.Search(ctx, p, f.Q, f); err != nil {
+				return empty, err
+			}
+		}
+		rows, next, err = s.bestPage(ctx, where, args, ranked, cur, limit)
 	} else {
 		rows, next, err = s.sortedPage(ctx, where, args, srt, cur, limit)
 	}
 	if err != nil {
 		return empty, err
 	}
+	if err := s.addMatches(ctx, f.Q, rows); err != nil {
+		return empty, err
+	}
+	resp.Documents, resp.NextCursor = apiRows(rows), next
+	return resp, nil
+}
+
+// addMatches gives each row of a searched list its matching line.
+func (s *Store) addMatches(ctx context.Context, q string, rows []docRow) error {
+	if q == "" || s.Snippet == nil || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	hits, err := s.Snippet(ctx, q, ids)
+	if err != nil {
+		return err
+	}
 	byDoc := make(map[int64]Hit, len(hits))
 	for _, h := range hits {
-		if _, ok := byDoc[h.DocumentID]; !ok {
-			byDoc[h.DocumentID] = h
-		}
+		byDoc[h.DocumentID] = h
 	}
 	for i := range rows {
 		if h, ok := byDoc[rows[i].ID]; ok {
 			rows[i].Match = &api.Match{Text: h.Text, Ranges: orEmpty(h.Ranges), Page: h.Page}
 		}
 	}
-	resp.Documents, resp.NextCursor = apiRows(rows), next
-	return resp, nil
+	return nil
 }
 
 // searchClause returns the clause that restricts a query to the documents that
-// match f.Q, which counts and facets use as they are: it covers every match,
-// however many. With rank it also asks the Search hook for the best hits
-// (capped by the hook) that order the results and give each its matching line.
-func (s *Store) searchClause(ctx context.Context, p authz.Principal, f query.Filter, rank bool) ([]query.Clause, []Hit, error) {
+// match f.Q, which lists, counts and facets share.
+func searchClause(f query.Filter) []query.Clause {
 	if f.Q == "" {
-		return nil, nil, nil
+		return nil
 	}
 	c, ok := search.MatchClause(f.Q)
 	if !ok {
 		c = query.Clause{SQL: "0 = 1"}
 	}
-	var hits []Hit
-	if rank && ok && s.Search != nil {
-		var err error
-		if hits, err = s.Search(ctx, p, f.Q, f); err != nil {
-			return nil, nil, err
-		}
-	}
-	return []query.Clause{c}, hits, nil
+	return []query.Clause{c}
 }
 
 func orEmpty(r [][2]int) [][2]int {
@@ -167,8 +178,8 @@ func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt qu
 	return rows, next, nil
 }
 
-// bestPage pages the search order by offset, keeping only hits that pass scope and filter.
-func (s *Store) bestPage(ctx context.Context, where string, args []any, hits []Hit, cur *query.Cursor, limit int) ([]docRow, string, error) {
+// bestPage pages the search order by offset, keeping only ids that pass scope and filter.
+func (s *Store) bestPage(ctx context.Context, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
 	allowed := map[int64]bool{}
 	rs, err := s.db.R.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+where, args...) //nolint:gosec // where is built by query.Where, values travel as arguments
 	if err != nil {
@@ -186,10 +197,10 @@ func (s *Store) bestPage(ctx context.Context, where string, args []any, hits []H
 		return nil, "", err
 	}
 	var order []int64
-	for _, h := range hits {
-		if allowed[h.DocumentID] {
-			order = append(order, h.DocumentID)
-			delete(allowed, h.DocumentID)
+	for _, id := range ranked {
+		if allowed[id] {
+			order = append(order, id)
+			delete(allowed, id)
 		}
 	}
 	off := 0
@@ -233,10 +244,7 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	}
 	f.Which = authz.Live
 	f.Statuses = dbStatuses(f.Statuses)
-	extra, _, err := s.searchClause(ctx, p, f, false)
-	if err != nil {
-		return out, err
-	}
+	extra := searchClause(f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err

@@ -2,9 +2,6 @@
 // list, the facet counts and keyword search all build their WHERE here, so
 // they always agree, and every one starts from authz.Visible so nothing
 // outside the person's scope is ever counted, listed or ranked.
-//
-// A document with no doc_date counts as dated by its creation day wherever a
-// year, a date range or a date sort is used.
 package query
 
 import (
@@ -59,12 +56,6 @@ type Filter struct {
 type Clause struct {
 	SQL  string
 	Args []any
-}
-
-// dateExpr is the day a document sorts by: its date, else its creation day.
-// Filters and counts use doc_date alone.
-func dateExpr(alias string) string {
-	return "COALESCE(" + alias + ".doc_date, date(" + alias + ".created_at, 'unixepoch'))"
 }
 
 // Parse reads and validates a filter from query-string values.

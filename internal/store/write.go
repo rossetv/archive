@@ -82,6 +82,7 @@ type docState struct {
 	bits       classify.Field
 	status     string
 	step       string
+	awaiting   bool // not yet shared through its collection
 }
 
 // editor does the writes of one transaction.
@@ -123,9 +124,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t, pe sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -303,10 +304,11 @@ func Reindex(ctx context.Context, tx *sql.Tx, ids []int64) error {
 
 // reindex rewrites the search row that holds a document's fields.
 func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
-	var title, note string
-	var sender sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, s.name FROM documents d LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, id).
-		Scan(&title, &note, &sender); err != nil {
+	var m search.Meta
+	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, COALESCE(s.name, ''), COALESCE(t.name, ''), COALESCE(p.name, ''), COALESCE(d.doc_date, '')
+		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
+		LEFT JOIN people p ON p.id = d.person_id WHERE d.id = ?`, id).
+		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Person, &m.Date); err != nil {
 		return err
 	}
 	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name`, id)
@@ -314,19 +316,73 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 		return err
 	}
 	defer func() { _ = rs.Close() }()
-	var names []string
 	for rs.Next() {
 		var n string
 		if err := rs.Scan(&n); err != nil {
 			return err
 		}
-		names = append(names, n)
+		m.Tags = append(m.Tags, n)
 	}
 	if err := rs.Err(); err != nil {
 		return err
 	}
 	_ = rs.Close()
-	return search.IndexMeta(ctx, tx, id, title, sender.String, names, note)
+	return search.IndexDetails(ctx, tx, id, m)
+}
+
+// One write brings staleBatch documents up to date, or merges mergePages of the
+// index, so that other writes get their turn.
+const staleBatch, mergePages = 10, 200
+
+// ReindexStale indexes again the documents whose search rows were written
+// before the index held what it holds now, until none is left or ctx ends.
+func (s *Store) ReindexStale(ctx context.Context) error {
+	worked := false
+	for done := false; !done; {
+		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, `SELECT document_id FROM fts_stale LIMIT ?`, staleBatch)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			var ids []int64
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err != nil {
+					return err
+				}
+				ids = append(ids, id)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				return err
+			}
+			for _, id := range ids {
+				if err := reindex(ctx, tx, id); err != nil {
+					return err
+				}
+				if err := search.RespellPages(ctx, tx, id); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM fts_stale WHERE document_id = ?`, id); err != nil {
+					return err
+				}
+			}
+			done = len(ids) < staleBatch
+			worked = worked || len(ids) > 0
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	for pages, more := -mergePages, worked; more; pages = mergePages {
+		if err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
+			more, err = search.Merge(ctx, tx, pages)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // edit applies r to one live document and reports whether anything changed.
@@ -362,12 +418,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	}
 	if r.Date != nil {
 		v := strings.TrimSpace(*r.Date)
-		if v != "" {
-			if _, err := time.Parse(time.DateOnly, v); err != nil {
-				return false, invalid("bad date")
-			}
-		}
+		// A date already stored is left be, so saving other fields still works.
 		if v != d.date.String {
+			if v != "" && !classify.PlausibleDate(v, time.Unix(e.now, 0)) {
+				return false, invalid("bad date: use a day from 1900 to a year from now")
+			}
 			changed = true
 			var oldJSON, newJSON, arg any
 			if d.date.Valid {
@@ -439,6 +494,13 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 		if err := e.log(id, "collection", old.json(), nv.json()); err != nil {
+			return false, err
+		}
+	}
+	// Naming the collection a waiting document is already in is a choice too.
+	if r.Collection != nil && *r.Collection == d.collection && d.awaiting && e.canSeeCollection(d.collection) {
+		changed = true
+		if err := e.setColumn(d, "collection", d.collection); err != nil {
 			return false, err
 		}
 	}

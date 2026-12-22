@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	netmail "net/mail"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/emersion/go-message"
-	_ "github.com/emersion/go-message/charset" // decode non-UTF-8 header and text parts
+	"github.com/emersion/go-message/charset" // importing it also decodes non-UTF-8 text parts
 	gomail "github.com/emersion/go-message/mail"
 
 	"github.com/rossetv/archive/internal/limits"
@@ -27,13 +30,29 @@ func readEntity(raw []byte) (*message.Entity, error) {
 	return e, nil
 }
 
-// addresses returns the lower-cased addresses in the named header fields.
+var addressParser = netmail.AddressParser{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}}
+
+var (
+	angled = regexp.MustCompile(`<([^<>]*@[^<>]*)>`)
+	// oneAngled is a header that can only mean one mailbox: a name holding no
+	// other address, quote or comment, then the address.
+	oneAngled = regexp.MustCompile(`^[^<>@"(]*<([^<>]*)>\s*$`)
+)
+
+// addresses returns the lower-cased addresses in the named header fields. A
+// field that does not parse, such as one with an unquoted comma in a name,
+// still gives what it holds in angle brackets.
 func addresses(h message.Header, keys ...string) []string {
 	var out []string
 	for _, k := range keys {
 		for f := h.FieldsByKey(k); f.Next(); {
-			list, err := netmail.ParseAddressList(f.Value())
+			list, err := addressParser.ParseList(f.Value())
 			if err != nil {
+				for _, m := range angled.FindAllStringSubmatch(f.Value(), -1) {
+					if a, err := addressParser.Parse(m[1]); err == nil {
+						out = append(out, strings.ToLower(a.Address))
+					}
+				}
 				continue
 			}
 			for _, a := range list {
@@ -57,12 +76,25 @@ func deliveredTo(h message.Header, accepted []string) string {
 	return ""
 }
 
+// fromAddress is the one sender the From header names, or "" when it names none
+// or several, or cannot be read without guessing: the sender decides who may file.
 func fromAddress(h message.Header) string {
-	a := addresses(h, "From")
-	if len(a) == 0 {
+	if h.FieldsByKey("From").Len() > 1 {
 		return ""
 	}
-	return a[0]
+	v := h.Get("From")
+	if list, err := addressParser.ParseList(v); err == nil {
+		if len(list) != 1 { // an empty group parses, to nobody
+			return ""
+		}
+		return strings.ToLower(list[0].Address)
+	}
+	if m := oneAngled.FindStringSubmatch(v); m != nil {
+		if a, err := addressParser.Parse(m[1]); err == nil {
+			return strings.ToLower(a.Address)
+		}
+	}
+	return ""
 }
 
 func subjectOf(h message.Header) string {
@@ -78,12 +110,25 @@ func messageID(h message.Header) string {
 	return strings.Trim(strings.TrimSpace(h.Get("Message-Id")), "<>")
 }
 
-// stripComments removes parenthesised comments, which may nest.
+// stripComments removes parenthesised comments, which may nest, and closes up
+// quoted strings so that each value is one word.
 func stripComments(s string) string {
 	var b strings.Builder
 	depth := 0
+	quoted, escaped := false, false
 	for _, r := range s {
 		switch {
+		case quoted:
+			if !escaped && r == '"' {
+				quoted = false
+			}
+			escaped = !escaped && r == '\\'
+			if r != ';' && !unicode.IsSpace(r) {
+				b.WriteRune(r)
+			}
+		case r == '"' && depth == 0:
+			quoted = true
+			b.WriteRune(r)
 		case r == '(':
 			depth++
 		case r == ')' && depth > 0:
@@ -144,13 +189,42 @@ func vouches(results [][]string, domain string) bool {
 	for _, r := range results {
 		switch strings.ToLower(r[0]) {
 		case "dmarc=pass":
-			return true
+			if !aboutAnotherFrom(r[1:], domain) {
+				return true
+			}
 		case "dkim=pass":
 			for _, f := range r[1:] {
-				if k, v, ok := strings.Cut(f, "="); ok && strings.EqualFold(k, "header.d") && aligned(v, domain) {
-					return true
+				k, v, ok := strings.Cut(f, "=")
+				if !ok {
+					continue
+				}
+				switch strings.ToLower(k) {
+				case "header.d":
+					if aligned(v, domain) {
+						return true
+					}
+				case "header.i": // an identity, local@domain: only the domain counts
+					if at := strings.LastIndex(v, "@"); at >= 0 && aligned(v[at+1:], domain) {
+						return true
+					}
 				}
 			}
+		}
+	}
+	return false
+}
+
+// aboutAnotherFrom reports whether a result says it was reached about a From
+// domain other than this one.
+func aboutAnotherFrom(props []string, domain string) bool {
+	for _, p := range props {
+		k, v, ok := strings.Cut(p, "=")
+		if !ok || !strings.EqualFold(k, "header.from") {
+			continue
+		}
+		v = strings.Trim(v, `"`)
+		if !strings.EqualFold(v[strings.LastIndex(v, "@")+1:], domain) {
+			return true
 		}
 	}
 	return false
@@ -188,19 +262,29 @@ type attachment struct {
 	Name  string
 }
 
-// eachAttachment calls fn for every document-like part of the message:
-// not text, and not a logo or signature (an image under the size threshold).
-// A forwarded message is opened and its parts are walked too.
-func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error) error {
-	n := 0
-	return walk(e, &n, 0, fn)
+// walked is what a pass over a message's parts found.
+type walked struct {
+	leaves int  // leaf parts, which number the ingest keys
+	files  int  // parts handed to the caller
+	unread int  // parts that could not be opened
+	broken bool // the message ends early or is malformed: some of it may be missing
+}
+
+// eachAttachment calls fn for every document-like part of the message: not
+// text, and not a logo or signature (an inline image under the size
+// threshold). A forwarded message is opened and its parts are walked too.
+// Damage to the message is reported in the result, never as an error.
+func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error) (walked, error) {
+	var w walked
+	err := w.walk(e, 0, fn)
+	return w, err
 }
 
 // maxForwardDepth bounds how many forwarded messages are opened one inside
 // another.
 const maxForwardDepth = 4
 
-func walk(e *message.Entity, n *int, depth int, fn func(a attachment, r io.Reader) error) error {
+func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.Reader) error) error {
 	if mr := e.MultipartReader(); mr != nil {
 		for {
 			p, err := mr.NextPart()
@@ -208,27 +292,31 @@ func walk(e *message.Entity, n *int, depth int, fn func(a attachment, r io.Reade
 				return nil
 			}
 			if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
-				return err
+				w.broken = true
+				return nil
 			}
-			if err := walk(p, n, depth, fn); err != nil {
+			if err := w.walk(p, depth, fn); err != nil {
 				return err
 			}
 		}
 	}
-	idx := *n
-	*n++
+	idx := w.leaves
+	w.leaves++
 	mt, params, _ := e.Header.ContentType()
 	disp, dparams, _ := e.Header.ContentDisposition()
+	body := io.Reader(&cutReader{r: e.Body, cut: &w.broken})
 	if mt == "message/rfc822" {
 		// A forwarded message: its attachments count as this message's.
 		if depth >= maxForwardDepth {
+			w.unread++
 			return nil
 		}
-		inner, err := message.Read(e.Body)
+		inner, err := message.Read(body)
 		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
-			return nil // an unreadable forward is skipped; the rest is still filed
+			w.unread++
+			return nil
 		}
-		return walk(inner, n, depth+1, fn)
+		return w.walk(inner, depth+1, fn)
 	}
 	if strings.HasPrefix(mt, "message/") || (strings.HasPrefix(mt, "text/") && disp != "attachment") {
 		return nil
@@ -237,17 +325,36 @@ func walk(e *message.Entity, n *int, depth int, fn func(a attachment, r io.Reade
 	if name == "" {
 		name = params["name"]
 	}
-	a := attachment{Index: idx, Name: name}
-	body := e.Body
 	if strings.HasPrefix(mt, "image/") {
 		head, err := io.ReadAll(io.LimitReader(body, limits.InlineImageSkipBytes))
-		if err != nil {
-			return nil // undecodable image: skip the part
-		}
-		if len(head) < limits.InlineImageSkipBytes {
+		switch {
+		case err != nil:
+			body = errReader{err} // let fn meet the error and count the part
+		case len(head) < limits.InlineImageSkipBytes && disp != "attachment":
 			return nil
 		}
 		body = io.MultiReader(bytes.NewReader(head), body)
 	}
-	return fn(a, body)
+	w.files++
+	return fn(attachment{Index: idx, Name: name}, body)
 }
+
+// cutReader ends a part the message stops in the middle of, so that what did
+// decode is kept, and notes that it was cut.
+type cutReader struct {
+	r   io.Reader
+	cut *bool
+}
+
+func (c *cutReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		*c.cut = true
+		err = io.EOF
+	}
+	return n, err
+}
+
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }

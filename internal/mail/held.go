@@ -15,8 +15,10 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-message"
 
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // ErrNotFound means no held message has that id.
@@ -41,12 +43,12 @@ type heldFile struct {
 
 // hold keeps the raw message for an admin and records the outcome in the same
 // transaction, so a resumed message is not held twice.
-func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, uv uint32, uid imap.UID) (string, error) {
+func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, box string, uv uint32, uid imap.UID) (string, error) {
 	if len(raw) > limits.HeldMailMaxBytes {
 		return "dropped: too large to hold", nil
 	}
 	atts := []heldFile{}
-	if err := eachAttachment(e, func(a attachment, r io.Reader) error {
+	if _, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		n, _ := io.Copy(io.Discard, r)
 		atts = append(atts, heldFile{Name: a.Name, Size: n})
 		return nil // an undecodable part is listed with the size read so far
@@ -74,7 +76,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, from, subjectOf(e.Header), now.Unix(), sha, size, string(meta), now.Add(limits.HeldMailTTL).Unix()); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE uidvalidity = ? AND uid = ?`, outcome, uv, uid)
+		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ?`, outcome, box, uv, uid)
 		return err
 	})
 	return outcome, err
@@ -154,7 +156,9 @@ func (s *Service) AcceptHeld(ctx context.Context, id, userID int64) (int, error)
 
 // AllowHeld files the held message as userID like AcceptHeld, and adds its
 // sender to the allow-list for that user, so later mail from them is filed
-// without being held.
+// without being held. What else is held from that sender is filed too, if it
+// passes the check their later mail will have to pass; the rest stays held. It
+// returns the number of documents all of them gave.
 func (s *Service) AllowHeld(ctx context.Context, id, userID int64) (int, error) {
 	return s.acceptHeld(ctx, id, userID, true)
 }
@@ -172,12 +176,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if err != nil {
 		return 0, err
 	}
-	f, err := s.Files.Open(sha)
-	if err != nil {
-		return 0, err
-	}
-	raw, err := io.ReadAll(f)
-	_ = f.Close()
+	raw, err := s.heldRaw(sha)
 	if err != nil {
 		return 0, err
 	}
@@ -190,12 +189,79 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 		return 0, err
 	}
 	// A forged "*@domain" sender must not allow the whole domain.
-	if allow && from != "" && !strings.Contains(from, "*") {
+	allow = allow && from != "" && !strings.Contains(from, "*")
+	if allow {
 		if _, err := s.DB.W.ExecContext(ctx, `INSERT OR REPLACE INTO mail_senders (address, user_id) VALUES (?, ?)`, strings.ToLower(from), userID); err != nil {
 			return 0, err
 		}
 	}
-	return n, s.DropHeld(ctx, id)
+	if err := s.DropHeld(ctx, id); err != nil {
+		return n, err
+	}
+	if allow {
+		n += s.fileHeldFrom(ctx, p, cfg, from)
+	}
+	return n, nil
+}
+
+// fileHeldFrom files what is held from a newly allowed sender and passes the
+// sender check. A message that fails here stays held for the admin to see.
+func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string) int {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, blob_sha256 FROM held_mail WHERE from_addr = ? COLLATE NOCASE ORDER BY id`, from)
+	if err != nil {
+		slog.Warn("held mail not listed", "err", err)
+		return 0
+	}
+	defer func() { _ = rows.Close() }()
+	type message struct {
+		id  int64
+		sha string
+	}
+	var held []message
+	for rows.Next() {
+		var m message
+		if err := rows.Scan(&m.id, &m.sha); err != nil {
+			slog.Warn("held mail not listed", "err", err)
+			return 0
+		}
+		held = append(held, m)
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("held mail not listed", "err", err)
+		return 0
+	}
+	_ = rows.Close()
+	total := 0
+	for _, m := range held {
+		raw, err := s.heldRaw(m.sha)
+		if err != nil {
+			slog.Warn("held mail not filed", "held", m.id, "err", err)
+			continue
+		}
+		e, err := readEntity(raw)
+		if err != nil || !strings.EqualFold(fromAddress(e.Header), from) ||
+			(cfg.RequireAuthenticated && !authenticated(e.Header, trustedAuthserv(cfg), fromAddress(e.Header))) {
+			continue
+		}
+		n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+strconv.FormatInt(m.id, 10))
+		if err == nil {
+			total += n
+			err = s.DropHeld(ctx, m.id)
+		}
+		if err != nil {
+			slog.Warn("held mail not filed", "held", m.id, "err", err)
+		}
+	}
+	return total
+}
+
+func (s *Service) heldRaw(sha string) ([]byte, error) {
+	f, err := s.Files.Open(sha)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
 }
 
 // DropHeld discards a held message.

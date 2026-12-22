@@ -3,12 +3,13 @@ package pipeline
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
@@ -16,10 +17,11 @@ import (
 	"github.com/rossetv/archive/internal/search"
 )
 
-// pageSource renders the pages of a stored file as JPEGs.
+// pageSource renders the pages of a stored file as JPEGs, several for a tall
+// page.
 type pageSource struct {
 	pages  int
-	render func(ctx context.Context, n int) ([]byte, error)
+	render func(ctx context.Context, n int) ([][]byte, error)
 	close  func()
 }
 
@@ -42,16 +44,16 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		if !ok {
 			return nil, "This kind of image is not supported", nil
 		}
-		data, _, _, err := imaging.ToJPEG(ctx, p.Heavy, path, kind)
+		data, err := imaging.PageJPEGs(ctx, p.Heavy, path, kind)
 		switch {
 		case errors.Is(err, imaging.ErrTooLarge):
-			return nil, "The image is too large", nil
+			return nil, "This picture is too large. Save it under 25 megapixels and add it again.", nil
 		case errors.Is(err, imaging.ErrUnsupported):
 			return nil, "This kind of image is not supported", nil
 		case err != nil:
 			return nil, "", fileProblem(err)
 		}
-		return &pageSource{pages: 1, close: func() {}, render: func(context.Context, int) ([]byte, error) { return data, nil }}, "", nil
+		return &pageSource{pages: 1, close: func() {}, render: func(context.Context, int) ([][]byte, error) { return data, nil }}, "", nil
 	}
 	doc, err := p.PDF.Open(ctx, path)
 	switch {
@@ -67,8 +69,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	return &pageSource{
 		pages: doc.Pages,
 		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
-		render: func(ctx context.Context, n int) ([]byte, error) {
-			data, _, _, err := doc.RenderPage(ctx, n)
+		render: func(ctx context.Context, n int) ([][]byte, error) {
+			data, err := doc.PageJPEGs(ctx, n)
 			if err != nil {
 				return nil, fileProblem(err)
 			}
@@ -81,6 +83,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 // reading model, a few page images per call. Pages are stored as each call
 // returns, so a retry carries on from the pages already read; a re-read stages
 // them as it goes and swaps them in together, so the old text stays until then.
+// A page that cannot be rendered or read is left without a row, unless no page
+// of the document has text.
 func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
@@ -118,6 +122,63 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			todo = append(todo, n)
 		}
 	}
+	read := func(imgs [][]byte) (texts []string, err error) {
+		err = p.withLimit(ctx, cfg.OCR.Provider, func() (err error) {
+			// Asked before every call: a long scan can be trashed half way.
+			if err := p.putOffTrashed(ctx, d.id); err != nil {
+				return err
+			}
+			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
+			return err
+		})
+		return texts, err
+	}
+	readOne := false // the model has read a page in this run
+	store := func(nums []int, texts []string) error {
+		readOne = true
+		return p.DB.Write(ctx, func(tx *sql.Tx) error {
+			if pl.Replace {
+				return p.stage(ctx, tx, d.id, nums, texts)
+			}
+			return storeOCR(ctx, tx, d.id, nums, texts)
+		})
+	}
+	// giveUp ends the job with the failure when it leaves the document with no
+	// text at all; otherwise the failed pages are only missing. A model that has
+	// refused a whole batch of pages and read none is not asked for more.
+	refused, enough := 0, false
+	giveUp := func(failure error, pages int) error {
+		n, err := p.countPages(ctx, d.id, pl.Replace)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return p.aiFailure(ctx, d.id, KindOCR, failure)
+		}
+		refused += pages
+		enough = !readOne && refused >= limits.OCRPagesPerCall
+		return nil
+	}
+	// readSliced reads one tall page, a few slices a call.
+	readSliced := func(n int, imgs [][]byte) error {
+		var parts []string
+		for len(imgs) > 0 {
+			k, size := 0, 0
+			for k < len(imgs) && k < limits.OCRPagesPerCall && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
+				size += len(imgs[k])
+				k++
+			}
+			texts, err := read(imgs[:k])
+			if refusedPage(err) {
+				return giveUp(err, 1)
+			}
+			if err != nil {
+				return p.aiFailure(ctx, d.id, KindOCR, err)
+			}
+			parts, imgs = append(parts, texts...), imgs[k:]
+		}
+		return store([]int{n}, []string{strings.TrimSpace(strings.Join(parts, "\n"))})
+	}
 	var batch [][]byte
 	var nums []int
 	size := 0
@@ -125,32 +186,61 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if len(batch) == 0 {
 			return nil
 		}
-		var texts []string
-		err := p.withLimit(ctx, cfg.OCR.Provider, func() (err error) {
-			texts, _, err = c.OCR(ctx, cfg.OCR.Model, batch)
-			return err
-		})
-		if err != nil {
+		imgs, pages := batch, nums
+		batch, nums, size = nil, nil, 0
+		texts, err := read(imgs)
+		if err == nil {
+			return store(pages, texts)
+		}
+		if !refusedPage(err) {
 			return p.aiFailure(ctx, d.id, KindOCR, err)
 		}
-		err = p.DB.Write(ctx, func(tx *sql.Tx) error {
-			if pl.Replace {
-				return p.stage(ctx, tx, d.id, nums, texts)
+		// One page may be what was refused: ask for each on its own.
+		failure, missed := err, 0
+		if len(imgs) == 1 {
+			missed = 1
+		}
+		for i := 0; len(imgs) > 1 && i < len(imgs); i++ {
+			texts, err := read(imgs[i : i+1])
+			switch {
+			case refusedPage(err):
+				failure = err
+				missed++
+				continue
+			case err != nil:
+				return p.aiFailure(ctx, d.id, KindOCR, err)
 			}
-			return storeOCR(ctx, tx, d.id, nums, texts)
-		})
-		batch, nums, size = batch[:0], nums[:0], 0
-		return err
+			if err := store(pages[i:i+1], texts); err != nil {
+				return err
+			}
+		}
+		if missed == 0 {
+			return nil
+		}
+		return giveUp(failure, missed)
 	}
+	var renderErr error
 	for _, n := range todo {
+		if enough {
+			break
+		}
 		if n > src.pages || have[n] {
 			continue
 		}
-		img, err := src.render(ctx, n)
+		imgs, err := src.render(ctx, n)
 		if err != nil {
-			return err
+			if ctx.Err() != nil || errors.Is(err, pdf.ErrClosed) {
+				return err
+			}
+			slog.Warn("could not render a page", "document", d.id, "page", n, "err", err)
+			renderErr = err
+			continue
 		}
-		if len(batch) > 0 && (len(batch) >= limits.OCRPagesPerCall || size+len(img) > limits.OCRBytesPerCall) {
+		total := 0
+		for _, img := range imgs {
+			total += len(img)
+		}
+		if len(batch) > 0 && (len(imgs) > 1 || len(batch) >= limits.OCRPagesPerCall || size+total > limits.OCRBytesPerCall) {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -158,15 +248,53 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		batch, nums, size = append(batch, img), append(nums, n), size+len(img)
+		if enough {
+			break
+		}
+		if len(imgs) == 1 {
+			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
+			continue
+		}
+		if err := readSliced(n, imgs); err != nil {
+			return err
+		}
+		if stop, err := p.stopped(ctx, d.id); err != nil || stop {
+			return err
+		}
 	}
-	if err := flush(); err != nil {
-		return err
+	if !enough {
+		if err := flush(); err != nil {
+			return err
+		}
 	}
 	if stop, err := p.stopped(ctx, d.id); err != nil || stop {
 		return err
 	}
+	if renderErr != nil {
+		if n, err := p.countPages(ctx, d.id, pl.Replace); err != nil {
+			return err
+		} else if n == 0 {
+			return renderErr
+		}
+	}
 	return p.finishOCR(ctx, d.id, pl.Replace)
+}
+
+// refusedPage reports whether the AI call failed on what it was sent, so that
+// sending other pages may still work.
+func refusedPage(err error) bool {
+	var e *ai.Error
+	return errors.As(err, &e) && e.Kind == ai.Permanent
+}
+
+// countPages counts the pages with stored text, or on a re-read staged text.
+func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int, err error) {
+	table := "pages"
+	if staged {
+		table = "reread_pages"
+	}
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE document_id = ? AND trim(text, char(9, 10, 13, 32)) <> ''`, id).Scan(&n) //nolint:gosec // fixed table names
+	return n, err
 }
 
 // storeOCR writes the text the model read for the pages in nums.
@@ -262,8 +390,9 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error 
 			if blank {
 				return p.noText(ctx, tx, id)
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ? AND page NOT IN (SELECT value FROM json_each(?))`,
-				id, intsJSON(nums)); err != nil {
+			// A page the re-read could not read keeps its old text.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ? AND page > (SELECT pages FROM documents WHERE id = ?)`,
+				id, id); err != nil {
 				return err
 			}
 			if err := storeOCR(ctx, tx, id, nums, texts); err != nil {
@@ -296,9 +425,4 @@ func (p *Pipeline) noText(ctx context.Context, tx *sql.Tx, id int64) error {
 	_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, updated_at = ? WHERE id = ?`,
 		fixRetry, "No text could be read", p.Now().Unix(), id)
 	return err
-}
-
-func intsJSON(v []int) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }

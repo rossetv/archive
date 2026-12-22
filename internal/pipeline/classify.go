@@ -13,7 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/jobs"
-	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -168,9 +168,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date                     sql.NullString
 			sender, typ, person, col sql.NullInt64
 			bits                     int64
+			unread                   bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person,
+				pages > (SELECT COUNT(*) FROM pages p WHERE p.document_id = documents.id)
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.unread)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -217,6 +219,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
+		// A date stored by an earlier reading that cannot be true goes.
+		badDate := res.BadDate && mask&classify.FieldDate == 0
+		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
+			badDate = true
+			if err := a.set("date", "doc_date", nil, strJSON(cur.date.String), nil); err != nil {
+				return err
+			}
+		}
 		for _, f := range []struct {
 			bit         classify.Field
 			field, kind string
@@ -247,7 +257,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				}
 			}
 		}
-		if err := a.reindex(); err != nil {
+		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
@@ -261,7 +271,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				step = a.fix
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, updated_at = ? WHERE id = ?`,
+		if badDate {
+			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
+		}
+		// Unread pages outrank the rest: reading them again redoes the details too.
+		if cur.unread {
+			status, step, reason = "needs_look", fixRetry, "Some pages could not be read"
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
 			status, step, reason, a.now, d.id); err != nil {
 			return err
 		}
@@ -416,23 +433,4 @@ func (a *applier) setTags(names []string) error {
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
 	return a.log("tags", string(oldJ), string(newJ))
-}
-
-// reindex rewrites the page-0 search row from the document's current details.
-func (a *applier) reindex() error {
-	var title, note string
-	var sender sql.NullString
-	if err := a.tx.QueryRowContext(a.ctx, `SELECT d.title, d.note, s.name FROM documents d LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, a.id).
-		Scan(&title, &note, &sender); err != nil {
-		return err
-	}
-	tags, err := a.tags()
-	if err != nil {
-		return err
-	}
-	names := make([]string, len(tags))
-	for i, t := range tags {
-		names[i] = t.Name
-	}
-	return search.IndexMeta(a.ctx, a.tx, a.id, title, sender.String, names, note)
 }

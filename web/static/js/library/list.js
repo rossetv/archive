@@ -1,5 +1,6 @@
 // One document as a row or card, and the rows grouped by month.
 import { h, svg, mark } from '../dom.js';
+import { showFirstPage } from '../common.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
@@ -12,7 +13,7 @@ function thumb(d, cls = '') {
       : ['Bill', 'Statement', 'Payslip'].includes(d.type && d.type.name) ? 't-bill'
         : ['ID', 'Certificate'].includes(d.type && d.type.name) ? 't-cert' : '';
   const colour = PAPER[(d.sender ? d.sender.id : d.id) % PAPER.length];
-  return h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' });
+  return showFirstPage(h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' }), d);
 }
 
 function checkBox(on, label, fn) {
@@ -31,8 +32,8 @@ export function entry(d) {
     : [
       d.sender && h('span', null, d.sender.name),
       d.person && d.person.name !== 'Household' && h('span', null, d.person.name),
-      M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', null, d.collection.name),
-    ].filter(Boolean).flatMap((x, i) => (i ? [h('span', { class: 'sep' }, '·'), x] : [x]));
+      M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', { class: 'coll' }, d.collection.name),
+    ].filter(Boolean).flatMap((x, i) => (i ? [h('span', { class: ['sep', x.className] }, '·'), x] : [x]));
   const side = d.status === 'processing'
     ? h('span', { class: 'state' }, h('span', { class: 'dot busy' }), h('span', { class: 'st-l' }, stepLabel(d)))
     : d.status === 'needs'

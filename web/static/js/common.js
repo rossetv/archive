@@ -42,7 +42,7 @@ export function steps(n) {
     STEPS.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'now' : null })));
 }
 
-// Paper thumbnails are drawn in CSS by kind; the API sends no image.
+// Paper thumbnails are drawn in CSS by kind.
 export function thumb(d, extra) {
   const type = d.type && d.type.name;
   const kind = d.status === 'processing' ? 'processing'
@@ -50,6 +50,36 @@ export function thumb(d, extra) {
       : ['Bill', 'Statement', 'Payslip'].includes(type) ? 't-bill'
         : ['ID', 'Certificate'].includes(type) ? 't-cert' : null;
   return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
+}
+
+// Whether the server has thumbnails at all: asked once per page load, so a server without them sees one request.
+let offered = null;
+let has = false;
+const shown = new Set(); // loaded before, so a redraw need not wait to come on screen
+
+function offers(src) {
+  offered ||= fetch(src, { credentials: 'same-origin' }).then(
+    (res) => (has = res.status !== 404),
+    () => { offered = null; return false; }, // unreachable says nothing either way
+  );
+  return offered;
+}
+
+// Lays the first page over a drawn thumbnail once it has loaded; until then, and if it fails, the drawing stays.
+export function showFirstPage(el, d) {
+  if (!d.id || d.status === 'processing') return el;
+  const src = `/api/documents/${d.id}/thumb`;
+  const add = () => {
+    const img = h('img', { alt: '', loading: shown.has(src) ? null : 'lazy', src });
+    const reveal = () => { shown.add(src); el.classList.add('has-image'); };
+    img.onload = reveal;
+    img.onerror = () => img.remove();
+    el.append(img);
+    if (img.complete && img.naturalWidth) reveal();
+  };
+  if (has) add();
+  else offers(src).then((yes) => yes && add());
+  return el;
 }
 
 export function addStylesheet(href) {

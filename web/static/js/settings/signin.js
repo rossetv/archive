@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
-import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, ask, reload } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
 
@@ -26,7 +26,7 @@ export async function signin(c, ctx) {
         const check = await api.post('/api/settings/signin/test', body());
         if (!check.ok) throw new Error(check.message);
       }
-      if (s.mode !== was && !(await confirmed(ctx))) return false;
+      if (s.mode !== was && !(await ask(() => confirmed(ctx)))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';

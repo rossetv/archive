@@ -165,6 +165,12 @@ export function canLeave() {
   });
 }
 
+// Nothing is being saved while the person has yet to answer.
+export async function ask(question) {
+  saving = false;
+  try { return await question(); } finally { saving = true; }
+}
+
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the
 // person changed their mind.
 export function savebar(ctx, onSave, onDiscard) {

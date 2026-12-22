@@ -115,3 +115,16 @@ test('a passkey check that fails behind a gateway offers its sign-out', async ({
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign out of the gateway' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
 });
+
+test('while the change of mode is still a question, leaving still asks and closing still warns', async ({ page }) => {
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
+  await page.goto('/#/settings/signin');
+  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByLabel('Team domain').fill('yourteam');
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog', { name: 'Change the sign-in mode?' })).toBeVisible();
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  await page.evaluate(() => { location.hash = '#/settings/account'; });
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
+});

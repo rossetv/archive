@@ -25,6 +25,16 @@ function sessionRows(ctx, list, redraw) {
 
 const STALE = 'For your safety this needs a recent sign-in. Sign out, sign in again, then try again.';
 
+// Behind a gateway only its own sign-out ends the sign-in, so an old one gets the link to it.
+function report(ctx, e, gateway) {
+  if (!gateway || e.message !== STALE) return ctx.toast(e.message, { kind: 'bad' });
+  dialog(ctx, { title: 'Sign in again', desc: 'This needs a recent sign-in. Sign out of your gateway, sign in again, then try again.' }, (close) => ({
+    body: [],
+    foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+      h('a', { class: 'btn primary', href: '/cdn-cgi/access/logout' }, 'Sign out of the gateway')],
+  }));
+}
+
 // Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
 // stands in for it; someone with no passkey has to sign in again.
 async function recently(action, call) {
@@ -40,7 +50,7 @@ async function recently(action, call) {
   }
 }
 
-function totpDialog(ctx, redraw) {
+function totpDialog(ctx, redraw, gateway) {
   recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts)).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
     const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '••••••', 'aria-label': 'Code' });
     const { note, btn } = submitter('Confirm', async () => {
@@ -58,14 +68,21 @@ function totpDialog(ctx, redraw) {
         h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
       foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };
-  })).catch((e) => ctx.toast(e.message, { kind: 'bad' }));
+  })).catch((e) => report(ctx, e, gateway));
 }
 
-function passwordDialog(ctx) {
+function passwordDialog(ctx, gateway) {
   dialog(ctx, { title: 'Set your password', desc: 'At least 12 characters. It goes with your authenticator code, and replaces any password you have. You are signed out everywhere else.' }, (close) => {
     const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
     const { note, btn } = submitter('Save', async () => {
-      await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts));
+      try {
+        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts));
+      } catch (e) {
+        if (!gateway || e.message !== STALE) throw e;
+        close();
+        report(ctx, e, gateway);
+        return;
+      }
       close();
       ctx.toast('Password saved', { kind: 'ok' });
     });
@@ -94,7 +111,7 @@ async function addPasskey(ctx, redraw, gateway) {
     await redraw();
   } catch (e) {
     // Behind a gateway a 403 means its sign-in is old, which the server's wording does not say.
-    ctx.toast(gateway && e.status === 403 ? STALE : e.message, { kind: 'bad' });
+    report(ctx, gateway && e.status === 403 ? new Error(STALE) : e, gateway);
   }
 }
 
@@ -157,12 +174,12 @@ export async function account(c, ctx) {
     if (manages && (preparing || on.password_code)) {
       c.append(sgroup('Password', 'For signing in with your email address.', h('div', { class: 'rule' },
         h('div', { class: 'body' }, 'Set or replace your password'),
-        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx) }, 'Set password')))));
+        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, preparing) }, 'Set password')))));
     }
     c.append(
       sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
         h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
-        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, async () => {}) }, 'Set up'))), code));
+        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, async () => {}, preparing) }, 'Set up'))), code));
   }
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions));
   const t = ctx.theme();

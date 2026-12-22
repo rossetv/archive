@@ -64,18 +64,32 @@ test('a sign-in change that is refused or cancelled leaves the proxies unsaved',
   expect(saved).toEqual([]);
 });
 
-test('behind a gateway a settings manager can set up their own sign-in, and nobody else is offered it', async ({ page }) => {
+test('behind a gateway a settings manager can set up their own sign-in, and nobody else is offered it', async ({ page, expectError }) => {
+  expectError(403, '/api/password');
   let manages = true;
   await page.route('**/api/me', async (route) => {
     const me = await (await route.fetch()).json();
     await route.fulfill({ json: { ...me, mode: 'sso', perms: manages ? me.perms : ['view'] } });
   });
   let sent;
-  await page.route('**/api/password', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
+  let stale = true;
+  await page.route('**/api/password', (route) => {
+    if (stale) return route.fulfill({ status: 403, json: { error: 'sign in again' } });
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
   await page.goto('/#/settings/account');
   await expect(page.getByText('for when Archive’s own sign-in is on')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
-  await expect(page.locator('.after')).toHaveCount(0);
+  // The gateway's session is not Archive's to end.
+  await expect(page.locator('div.after').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign out of the gateway' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  stale = false;
   await page.getByRole('button', { name: 'Set password' }).click();
   await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();

@@ -45,12 +45,21 @@ func strJSON(s string) any {
 	return string(b)
 }
 
-// errRulesNotAsked retries a classification that no longer fits the document.
+// errRulesNotAsked marks a classification that no longer fits the document.
 var errRulesNotAsked = errors.New("the collection was handed back to the rules during the call")
 
 // classify asks the classifying model for the document's details and applies
 // the ones no person has set, then files the document in its collection.
 func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
+	err := p.classifyOnce(ctx, job)
+	// Asked again at once, now with the rules, not after the job's wait.
+	if errors.Is(err, errRulesNotAsked) {
+		err = p.classifyOnce(ctx, job)
+	}
+	return err
+}
+
+func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
 		return err

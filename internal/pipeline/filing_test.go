@@ -1,6 +1,10 @@
 package pipeline
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/rossetv/archive/internal/classify"
+)
 
 func TestADateThatCannotBeTrueIsNotStoredAndAsksForALook(t *testing.T) {
 	for name, date := range map[string]string{"far future": "2062-01-01", "unreadable": "01/03/2026"} {
@@ -15,6 +19,29 @@ func TestADateThatCannotBeTrueIsNotStoredAndAsksForALook(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestACollectionHandedBackToTheRulesWhileFilingIsFiledAgainAtOnce(t *testing.T) {
+	// One attempt only, so that waiting for another try would fail the document.
+	e := newEnv(t, 1)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	bit := int64(classify.FieldCollection)
+	if _, err := e.db.W.Exec(`UPDATE documents SET set_by_person = ?`, bit); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.mu.Lock()
+	e.fake.duringClassify = func() {
+		_, _ = e.db.W.Exec(`UPDATE documents SET set_by_person = 0`)
+	}
+	e.fake.mu.Unlock()
+	e.rerun(t, id, "classify")
+	e.jobsIdle(t)
+	e.status(t, id, "ready")
+	if _, classified, _ := e.calls(); classified != 3 {
+		t.Errorf("%d classify calls, want one at upload and two for this run", classified)
 	}
 }
 

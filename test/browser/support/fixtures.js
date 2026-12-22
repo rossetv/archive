@@ -1,0 +1,66 @@
+// Every spec imports test and expect from here: a signed-in page on its own made-up Archive, and a
+// failure for any page error, console error, CSP violation or request that leaves the machine.
+const base = require('@playwright/test');
+const { startStandin } = require('./standin');
+
+const test = base.test.extend({
+  // Flags the stand-in starts with, e.g. test.use({ standinFlags: ['-empty'] }).
+  standinFlags: [[], { option: true, scope: 'worker' }],
+
+  // Who the page is signed in as: 'alex' (admin), 'sam' (limited), 'robin' (view only) or null.
+  user: ['alex', { option: true }],
+
+  standin: [async ({ standinFlags }, use) => {
+    const standin = await startStandin(['-docs', '12', ...standinFlags]);
+    await use(standin);
+    await standin.stop();
+  }, { scope: 'worker', timeout: 60_000 }],
+
+  baseURL: async ({ standin }, use) => use(standin.url),
+  ignoreHTTPSErrors: true,
+
+  extraHTTPHeaders: async ({ standin, user }, use) => {
+    // Behind Access the gateway's token signs the person in, not a cookie.
+    await use(user && standin.info.mode === 'access' ? { 'Cf-Access-Jwt-Assertion': standin.info[user].access_jwt } : {});
+  },
+
+  // Console errors a test provokes on purpose: expectError(status, path), one entry per error allowed.
+  expectedErrors: async ({}, use) => use([]),
+  expectError: async ({ expectedErrors }, use) => {
+    await use((status, path) => expectedErrors.push({ status, path }));
+  },
+
+  context: async ({ context, standin, user, expectedErrors }, use) => {
+    const problems = [];
+    const { hostname } = new URL(standin.url);
+
+    if (user && standin.info.mode !== 'access') {
+      await context.addCookies([{ name: '__Host-archive', value: standin.info[user].session, domain: hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    }
+    await context.exposeBinding('reportViolation', (_, text) => problems.push({ text }));
+    await context.addInitScript(() => {
+      addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
+    });
+    context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));
+    context.on('console', (m) => {
+      if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url });
+    });
+    context.on('request', (r) => {
+      const url = new URL(r.url());
+      if (!['data:', 'blob:'].includes(url.protocol) && url.hostname !== hostname) problems.push({ text: `request to another host: ${r.url()}` });
+    });
+
+    await use(context);
+
+    const unexpected = problems.filter((p) => {
+      const at = expectedErrors.findIndex((x) => p.url && new URL(p.url).pathname === x.path
+        && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`));
+      if (at < 0) return true;
+      expectedErrors.splice(at, 1);
+      return false;
+    });
+    base.expect(unexpected.map((p) => (p.url ? `${p.text} (${p.url})` : p.text))).toEqual([]);
+  },
+});
+
+module.exports = { test, expect: base.expect };

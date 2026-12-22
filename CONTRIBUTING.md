@@ -26,6 +26,26 @@ make hooks      # install a pre-push hook that runs make check and the secret sc
 
 Changing a dependency needs `go mod tidy`, with `go.mod` and `go.sum` committed.
 
+## Browser tests
+
+`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size, against a stand-in Archive: made-up documents and people, with fake AI, mail and Access, and nothing leaving the machine. It needs Node, and CI runs it on every pull request.
+
+```bash
+make browser                                   # install, then run everything
+cd test/browser && npx playwright test library # one area, once installed
+```
+
+To use the stand-in by hand:
+
+```bash
+go build -tags dev,nodynamic,wasm2go -o bin/standin ./internal/devtools/standin
+bin/standin -data "$PWD/data/standin" -port 8181
+```
+
+When it prints `ready`, `data/standin/standin.json` holds the address, the password, the people and a signed-in session for each. `bin/standin -h` lists the flags.
+
+One spec file per area. A test changes only documents it added itself (`addDocument` in `support/documents.js`), or puts back what it changed. Never sign out a seeded session: later tests use it.
+
 ## Standards
 
 Follow the conventions of the file you are editing. Comment only a why the code cannot show. New behaviour needs tests, and a bug fix a regression test. One logical change per commit and per pull request.

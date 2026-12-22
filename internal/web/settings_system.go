@@ -1139,12 +1139,15 @@ func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
 			out.Ran, out.OK, out.At = true, res.OK, res.At.UTC().Format(time.RFC3339)
 			me, _ := PrincipalFrom(r.Context())
 			for _, st := range res.Steps {
-				detail := st.Detail
-				// The counts are of the whole archive, so only for someone who holds all of it.
+				step := api.MaintenanceStep{Name: st.Name, Detail: st.Detail, Error: st.Error}
+				// Details and errors are of the whole archive, so only for someone who holds all of it.
 				if !coversEverything(&me) {
-					detail = ""
+					step.Detail = ""
+					if step.Error != "" {
+						step.Error = "This step failed. The server's log says why."
+					}
 				}
-				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: detail, Error: st.Error})
+				out.Steps = append(out.Steps, step)
 			}
 		}
 	}

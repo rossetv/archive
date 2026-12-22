@@ -7,13 +7,39 @@ import { drawMain } from './main-view.js';
 import { drawPreview } from './preview.js';
 import { pick } from './select.js';
 
-function thumb(d, cls = '') {
+function thumb(d) {
   const kind = d.status === 'processing' ? 'processing'
     : d.photo ? 't-photo'
       : ['Bill', 'Statement', 'Payslip'].includes(d.type && d.type.name) ? 't-bill'
         : ['ID', 'Certificate'].includes(d.type && d.type.name) ? 't-cert' : '';
   const colour = PAPER[(d.sender ? d.sender.id : d.id) % PAPER.length];
-  return showFirstPage(h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' }), d);
+  return h('span', { class: ['thumb', kind], style: `--tc:${colour}`, 'aria-hidden': 'true' });
+}
+
+// The width the tiles' pictures are asked for at. It only rises: a sharper one had is good for a smaller tile.
+let tileWidth = 240;
+
+// A tile's width is known only once it is on the page, so its picture is put in after it. So is the height a
+// tile out of sight stands at: its page, and about 100 px of words and padding.
+export function tilePictures(within = T.main) {
+  const boxes = [...within?.querySelectorAll('.cards .thumb') ?? []];
+  if (!boxes.length) return;
+  const width = boxes[0].offsetWidth;
+  boxes[0].closest('.cards').style.setProperty('--tile-height', `${Math.round(width * 1.4142) + 100}px`);
+  if (width * devicePixelRatio > 240) tileWidth = 480;
+  for (const box of boxes) {
+    if (!box.dataset.width) showFirstPage(box, box.doc, tileWidth);
+    else if (Number(box.dataset.width) < tileWidth) sharpen(box);
+  }
+}
+
+// The picture on screen stays until the sharper one has come.
+function sharpen(box) {
+  box.dataset.width = tileWidth;
+  const old = box.querySelector('img');
+  if (!old) return;
+  const img = h('img', { alt: '', src: `/api/documents/${box.doc.id}/thumb` });
+  img.onload = () => old.replaceWith(img);
 }
 
 function checkBox(on, label, fn) {
@@ -55,13 +81,17 @@ export function entry(d, tile = false) {
     sideText = whole(items);
   }
   side = h('span', { class: 'side', title: tile && sideText }, side);
+  const box = thumb(d);
+  // A row's picture is 44 px wide: the small one covers it on every screen.
+  if (tile) box.doc = d;
+  else showFirstPage(box, d, 240);
   const el = h('div', {
     class: ['entry', T.current === d.id && 'current', picked && 'picked'], role: 'link', tabindex: '0',
     'data-id': String(d.id), 'aria-label': title(d),
     onclick: (e) => rowClick(d, e),
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el && !selectionOn()) { e.preventDefault(); open(d); } },
   },
-  h('span', { class: 'thumbwrap' }, thumb(d), canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
+  h('span', { class: 'thumbwrap' }, box, canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
   h('span', { class: 'text' },
     h('span', { class: ['ttl', !d.title && 'untitled'], title: title(d) }, title(d)),
     tile ? [metaLine([from].filter(Boolean)), side, metaLine(who)] : metaLine([from, ...who].filter(Boolean)),
@@ -77,6 +107,7 @@ export function patchRow(d) {
     const at = document.activeElement;
     const focus = at === old ? fresh : old.contains(at) ? fresh.querySelector('.check') : null;
     old.replaceWith(fresh);
+    tilePictures();
     focus?.focus({ preventScroll: true });
   }
 }

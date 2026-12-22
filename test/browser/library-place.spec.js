@@ -17,7 +17,7 @@ async function longList(page) {
   const all = Array.from({ length: 130 }, (_, i) => (documents[i]
     || { ...documents[i % documents.length], id: 1000 + i, title: `Letter ${i}`, status: 'ready' }));
   // The made-up ones have no file: they are answered as a document with no picture is.
-  await page.route(/\/api\/documents\/1\d{3}\/thumb$/, (route) => route.fulfill({ status: 204 }));
+  await page.route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/documents\?/, (route) => {
     const q = new URL(route.request().url()).searchParams;
     const from = Number(q.get('cursor') || 0);

@@ -5,7 +5,7 @@ import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
 import { clearFacet, clearAll, changed } from './filters.js';
-import { entry, groups } from './list.js';
+import { entry, groups, tilePictures } from './list.js';
 import { list, chipFor, activeChips } from './rail.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
@@ -101,6 +101,7 @@ function paint(main) {
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
   put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  tilePictures(main);
   placeBar();
   drawBarCount();
 }

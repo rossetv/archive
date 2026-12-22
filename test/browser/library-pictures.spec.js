@@ -37,6 +37,73 @@ async function showAll(page, count) {
   }
 }
 
+test('a row asks for the small picture, once, and none for a locked file', async ({ page }) => {
+  const asked = await pictures(page);
+  await madeUp(page, 3, (i) => (i === 1 ? { status: 'needs', cause: 'locked' } : {}));
+  await page.goto('/#/library');
+  await expect(page.locator('#results .thumb.has-image')).toHaveCount(2);
+  expect(thumbs(asked).filter((u) => u.startsWith('100')).sort()).toEqual(['1000/thumb?w=240', '1002/thumb?w=240']);
+});
+
+for (const [density, width] of [[1, '?w=240'], [2, '']]) {
+  test.describe(`at density ${density}`, () => {
+    test.use({ deviceScaleFactor: density, viewport: { width: 1440, height: 900 } });
+
+    test('a tile asks for the picture that covers it', async ({ page }) => {
+      const asked = await pictures(page);
+      await madeUp(page, 3);
+      await page.goto('/#/library?view=grid');
+      await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(3);
+      expect(widths(asked)).toEqual([width]);
+      expect(thumbs(asked)).toHaveLength(3);
+    });
+  });
+}
+
+test.describe('a window that grows', () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 1440, height: 900 } });
+
+  test('tiles ask again only for a sharper picture', async ({ page }) => {
+    const asked = await pictures(page);
+    await madeUp(page, 2);
+    await page.goto('/#/library?view=grid');
+    await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(2);
+    // One tile to a line is wider than 240.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expect.poll(() => widths(asked)).toEqual(['?w=240', '']);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'List' }).click();
+    await page.getByRole('button', { name: 'Grid' }).click();
+    await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(2);
+    expect(thumbs(asked).filter((u) => u === '1000/thumb?w=240')).toHaveLength(1);
+  });
+
+  test('the preview asks for the page at the width it shows', async ({ page }) => {
+    const asked = await pictures(page);
+    const pages = () => asked.filter((u) => u.includes('/pages/'));
+    await madeUp(page, 2);
+    await page.goto('/#/library');
+    await expect(page.getByRole('complementary', { name: 'Preview' }).getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
+    expect(pages()).toEqual(['1000/pages/1?w=480']);
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    await page.evaluate(() => dispatchEvent(new Event('resize')));
+    expect(pages()).toEqual(['1000/pages/1?w=480']);
+  });
+});
+
+test.describe('the preview on a dense screen', () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 2560, height: 1440 } });
+
+  test('asks for one large page and no small picture first', async ({ page }) => {
+    const asked = await pictures(page);
+    await madeUp(page, 1);
+    await page.goto('/#/library?view=grid');
+    await expect(page.getByRole('complementary', { name: 'Preview' }).getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
+    await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(1);
+    expect(asked.filter((u) => u.startsWith('1000/')).sort()).toEqual(['1000/pages/1?w=1200', '1000/thumb']);
+  });
+});
+
 test('a long list comes back with its pages asked for side by side', async ({ page }) => {
   await pictures(page);
   const { answer } = await madeUp(page, 420);

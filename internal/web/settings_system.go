@@ -217,17 +217,33 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
-		what := "Changed the " + field + " of " + title
-		if field == "confirmed" {
-			what = "Marked " + title + " as looking right"
-		}
-		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: what, For: who})
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: claudeDid(field, title), For: who})
 	}
 	if err := rows.Err(); err != nil {
 		settingsFail(w, err)
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// claudeWords is the sentence around a title for each history field that is not
+// simply one of the document's details.
+var claudeWords = map[string][2]string{
+	"person":     {"Changed the person on ", ""},
+	"trash":      {"Moved ", " to the Trash"},
+	"reread":     {"Asked for ", " to be read again"},
+	"reclassify": {"Asked for ", " to be filed again"},
+	"confirmed":  {"Marked ", " as looking right"},
+	"created":    {"Added ", ""},
+}
+
+// claudeDid says in the past tense what one of Claude's history entries did.
+func claudeDid(field, title string) string {
+	w, ok := claudeWords[field]
+	if !ok {
+		w = [2]string{"Changed the " + field + " of ", ""}
+	}
+	return w[0] + title + w[1]
 }
 
 func (s *settingsAPI) revokeClient(w http.ResponseWriter, r *http.Request) {

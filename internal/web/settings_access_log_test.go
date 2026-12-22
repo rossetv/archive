@@ -16,6 +16,24 @@ func TestProxyAddressesInIPv6FormAreReadAsTheIPv4TheyAre(t *testing.T) {
 	}
 }
 
+func TestClaudesActivityReadsAsSentences(t *testing.T) {
+	e := newSettingsEnv(t)
+	for i, field := range []string{"title", "person", "tags", "trash", "reread", "reclassify", "confirmed"} {
+		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, ?, ?, 1, ?)`, e.f.AlexDoc, 1700000000-i, e.f.Alex, field); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := e.ok(t, 200, "GET", "/api/connector", "")
+	for _, want := range []string{
+		"Changed the title of ", "Changed the person on ", "Changed the tags of ",
+		"to the Trash", "to be read again", "to be filed again", "as looking right",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
 func TestAnEmptyActivityBadgeIsSentAsZero(t *testing.T) {
 	e := newDocsEnv(t)
 	rec := e.call(e.Robin, "GET", "/api/arrivals", nil)

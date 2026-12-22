@@ -128,7 +128,12 @@ export function redrawMain(keep) {
   const main = T.main;
   const at = main.contains(document.activeElement) ? document.activeElement : null;
   const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
-  const before = scrollY > 0 ? tops(main) : [];
+  // The first row in view that is the same as it was: one that was moved or refiled would take the page with it.
+  const read = scrollY > 0 && listRows(main).find((r) => {
+    const box = r.getBoundingClientRect();
+    return keep.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+  });
+  const top = read && read.getBoundingClientRect().top;
   drawMain();
   for (const fresh of main.querySelectorAll('.entry')) {
     const was = old.get(fresh.dataset.id);
@@ -137,16 +142,12 @@ export function redrawMain(keep) {
   }
   // An old row put back takes its focus again.
   if (at?.isConnected) at.focus({ preventScroll: true });
-  const after = new Map(tops(main));
-  // The middle one of how far the rows in view went: one that was itself moved or refiled does not speak for the rest.
-  const shifts = before.filter(([, top]) => top < innerHeight).map(([id, top]) => after.get(id) - top)
-    .filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
-  if (shifts.length) scrollBy(0, shifts[shifts.length >> 1]);
+  const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);
+  if (now) scrollBy(0, now.getBoundingClientRect().top - top);
 }
 
-// The list's rows from the first one not scrolled past. The arrivals card's come and go on their own.
-const tops = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'))
-  .map((r) => [r.dataset.id, r.getBoundingClientRect()]).filter(([, box]) => box.bottom > 0).map(([id, box]) => [id, box.top]);
+// The arrivals card's rows come and go on their own.
+const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
 function sortMenu(e) {
   const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; changed(); } }));

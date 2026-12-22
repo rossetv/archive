@@ -347,3 +347,27 @@ test('a filtered list asks for itself again only when something finished, and re
   await expect(page.locator('#results .entry .state .dot.busy')).toHaveCount(0);
   expect(await chips.evaluate((el) => el.scrollLeft)).toBe(100);
 });
+
+for (const [view, where] of [['list', 'just below'], ['grid', 'above']]) {
+  test(`coming back holds the row being read in the ${view}, when a document came in ${where} it`, async ({ page }) => {
+    const all = await longList(page);
+    const now = { processing: [{ ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 }] };
+    await arrivals(page, now);
+    await page.goto(`/#/library?view=${view}`);
+    await showAll(page, 131);
+    // In a grid, the last of its row: one more document above pushes it on to the next.
+    const at = view === 'list' ? 30 : await rows(page).evaluateAll((els) => els.findIndex((el, i) => i > 30
+      && els[i + 1].getBoundingClientRect().top > el.getBoundingClientRect().top + 50));
+    const id = view === 'list' ? all[at].id : Number(await rows(page).nth(at).getAttribute('data-id'));
+    const read = page.locator(`#results .entry[data-id="${id}"]`);
+    await read.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY + 1));
+    const top = () => read.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    all.splice(view === 'list' ? 31 : 5, 0, { ...all[30], id: 1999, title: 'Just in' });
+    now.processing = [];
+    await hidden(page, false);
+    await expect(row(page, 'Just in')).toHaveCount(1);
+    // In a grid it is now a row further down, and the page has gone with it.
+    expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  });
+}

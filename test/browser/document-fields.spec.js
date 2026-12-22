@@ -82,7 +82,7 @@ test('a typed date is saved on Enter, and only with a full year', async ({ page,
     await input.dispatchEvent('keydown', { key: '2' });
     await input.fill(date);
   };
-  await type('0202-04-01');
+  await type('0002-04-01');
   await input.press('Enter');
   await expect(page.getByText('Not saved: type the full year')).toBeVisible();
   await page.getByRole('button', { name: 'Discard' }).click();
@@ -642,4 +642,33 @@ test('a year typed with two digits is this century\'s, as in the filters', async
   const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
   await page.getByRole('button', { name: 'Set date' }).click();
   expect((await sent).postDataJSON()).toEqual({ date: '2025-05-02' });
+});
+
+test('a year half typed is said and kept, never finished for the person', async ({ page, standin }) => {
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { note } = await open(page, standin);
+  const sent = changes(page);
+  const input = page.getByLabel('Date', { exact: true });
+  const problem = page.getByText('Not saved: type the full year');
+  const discard = page.getByRole('button', { name: 'Discard' });
+  const type = async (date) => {
+    await page.getByRole('button', { name: /^Date:/ }).click();
+    await input.dispatchEvent('keydown', { key: '2' });
+    await input.fill(date);
+  };
+  // 2 and 20 are both on the way to 2026, and 19 to 1999.
+  await type('0002-12-20');
+  await note.click();
+  await expect(problem).toBeVisible();
+  await discard.click();
+  for (const half of ['0019-12-20', '0020-12-20']) {
+    await type(half);
+    const asked = page.waitForEvent('dialog', { timeout: 5000 });
+    const left = page.locator('.bar.doc a[href="#/library"]').click();
+    await (await asked).dismiss();
+    await left;
+    await expect(problem).toBeVisible();
+    await discard.click();
+  }
+  expect(sent).toEqual([]);
 });

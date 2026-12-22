@@ -3,8 +3,9 @@ import { h } from './dom.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// A date box writes a year typed with two digits as 00xx: it is this century's.
-export const thisCentury = (date) => (date.startsWith('00') ? '20' + date.slice(2) : date);
+// A date box writes a year typed short as 00xx. Two digits are this century's, but one digit, 19 and 20 may
+// be a year half typed.
+export const thisCentury = (date) => (/^00(?!19|20)[1-9]/.test(date) ? '20' + date.slice(2) : date);
 
 export function fmtDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');

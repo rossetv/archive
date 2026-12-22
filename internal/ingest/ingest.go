@@ -48,6 +48,8 @@ type Input struct {
 	Source            string
 	SourceDetail      string
 	ReceivedAtAddress string
+	// VerifiedFrom is the mail's From address when the mail server vouched for it.
+	VerifiedFrom string
 	// IngestKey, when set, makes the call idempotent: a repeat of the same file
 	// returns the document the first call made. A different file under a used
 	// key is another document.
@@ -174,15 +176,15 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 		if err != nil {
 			return Result{}, err
 		}
-		doc := collections.Doc{ReceivedAt: in.ReceivedAtAddress, BroughtBy: p.UserID}
+		doc := collections.Doc{ReceivedAt: in.ReceivedAtAddress, BroughtBy: p.UserID, From: in.VerifiedFrom}
 		coll, setByPerson, awaiting = rules.Resolve(doc, nil), 0, len(rules.Candidates(doc)) > 0
 	}
 	name := cleanName(in.Filename)
 	now := s.Now().Unix()
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
-			source, source_detail, received_at_address, ingest_key, set_by_person, awaiting_rules, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
-		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, key,
+			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
+		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, key,
 		int64(setByPerson), awaiting, now, now)
 	if err != nil {
 		return Result{}, err

@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, reload } from './ui.js';
 
-const RULE_KINDS = [['recipient', 'Received at an address'], ['uploader', 'Uploaded by'], ['ai', 'The AI checks a plain-language rule']];
+const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Uploaded by'], ['ai', 'The AI checks a plain-language rule']];
 
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
 
@@ -124,6 +124,10 @@ function ruleRow(r, i, target, note, acts) {
 
 function describeRule(r) {
   if (r.kind === 'recipient') return ['Received at ', h('span', { class: 'mono' }, r.value)];
+  if (r.kind === 'sender') {
+    const domain = /^\*?@(.*)$/.exec(r.value)?.[1];
+    return [domain ? 'Email from anyone at ' : 'Email from ', h('span', { class: 'mono' }, domain || r.value)];
+  }
   if (r.kind === 'uploader') return ['Uploaded by ', h('strong', null, r.user?.name || 'a removed person')];
   return `“${r.value}”`;
 }
@@ -132,23 +136,34 @@ function dialogFor(ctx, rule, targets, people, onsave) {
   dialog(ctx, { title: rule ? 'Edit rule' : 'Add rule' }, (close) => {
     let kind = rule ? rule.kind : 'recipient';
     const value = h('input', { class: 'field', value: rule ? rule.value : '', 'aria-label': 'Value' });
-    // Only people who manage users can list them; anyone else sees who an existing rule names.
+    // Without that list, an existing rule still shows who it names.
     const named = rule?.kind === 'uploader';
     const who = people.length
       ? select([['', 'Choose a person'], ...people.map((p) => [p.id, p.name])], named && !rule.removed ? rule.user.id : '', { class: 'field auto', 'aria-label': 'Person' })
       : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
     const valueLabel = h('span', { class: 'label' });
-    const valueRow = h('label', null, valueLabel, value);
+    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender.');
+    const valueRow = h('label', null, valueLabel, value, senderHint);
     const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who, !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
     const target = select(targets, rule ? rule.collection : targets[0][0], { 'aria-label': 'Collection' });
     const paint = () => {
       valueRow.hidden = kind === 'uploader';
       whoRow.hidden = kind !== 'uploader';
-      valueLabel.textContent = kind === 'recipient' ? 'Address received at' : 'Rule, in plain language';
-      value.placeholder = kind === 'recipient' ? 'name@archive.example' : 'Payslips for Alex are private to Alex.';
+      const [label, placeholder] = {
+        recipient: ['Address received at', 'name@archive.example'],
+        sender: ['Sent from', 'billing@example.com'],
+      }[kind] || ['Rule, in plain language', 'Payslips for Alex are private to Alex.'];
+      valueLabel.textContent = label;
+      value.placeholder = placeholder;
+      senderHint.hidden = kind !== 'sender';
+      if (kind === 'sender') value.setAttribute('aria-describedby', senderHint.id);
+      else value.removeAttribute('aria-describedby');
     };
-    const kinds = RULE_KINDS.filter(([k]) => k !== 'uploader' || people.length || named);
+    // Only people who manage users can list who there is to choose from.
+    const noPeople = !people.length && !named;
+    const kinds = RULE_KINDS.map(([k, label]) => [k, k === 'uploader' && noPeople ? `${label} (needs someone who manages people)` : label]);
     const type = select(kinds, kind, { 'aria-label': 'Kind', onchange: (e) => { kind = e.target.value; paint(); } });
+    type.querySelector('[value="uploader"]').disabled = noPeople;
     paint();
     const { note, btn } = submitter('Save rule', async () => {
       const collection = Number(target.value);

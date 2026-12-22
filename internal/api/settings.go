@@ -222,8 +222,9 @@ type CollectionsRequest struct {
 }
 
 // CollectionRule sends documents to a collection. Kind is "recipient" (Value
-// is the address received at), "uploader" (User set) or "ai" (Value is the
-// plain-language rule). Rules are checked in order; the first match wins.
+// is the address received at), "uploader" (User set), "ai" (Value is the
+// plain-language rule) or "sender" (Value is the mail's From address, or
+// "*@domain"). Rules are checked in order; the first match wins.
 type CollectionRule struct {
 	Kind       string `json:"kind"`
 	Value      string `json:"value,omitempty"`

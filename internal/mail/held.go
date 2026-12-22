@@ -184,7 +184,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if err != nil {
 		return 0, err
 	}
-	n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+strconv.FormatInt(id, 10))
+	n, err := s.file(ctx, p, raw, cfg, "held/"+strconv.FormatInt(id, 10))
 	if err != nil {
 		return 0, err
 	}
@@ -243,7 +243,7 @@ func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg setti
 			(cfg.RequireAuthenticated && !authenticated(e.Header, trustedAuthserv(cfg), fromAddress(e.Header))) {
 			continue
 		}
-		n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+strconv.FormatInt(m.id, 10))
+		n, err := s.file(ctx, p, raw, cfg, "held/"+strconv.FormatInt(m.id, 10))
 		if err == nil {
 			total += n
 			err = s.DropHeld(ctx, m.id)

@@ -159,3 +159,38 @@ test('someone who does not see every collection can rename a tag or sender but n
   await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
   await expect(page.getByRole('menuitem')).toHaveCount(1);
 });
+
+async function addSenderRule(page, value) {
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'From an email address' });
+  await expect(dialog).toContainText('*@example.com');
+  await dialog.getByRole('textbox', { name: 'Value' }).fill(value);
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
+test('a rule by sender is read back in words, and a bad address is refused by name', async ({ page, expectError }) => {
+  await open(page, 'collections', 'Collections');
+  expectError(400, '/api/collection-rules');
+  await addSenderRule(page, 'example.org');
+  await expect(page.getByText('the sender rule "example.org" is not an address').first()).toBeVisible();
+  await page.reload();
+  await addSenderRule(page, '@Example.org');
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+  await expect(page.getByText('Email from anyone at example.org')).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('someone who cannot manage people is told why a rule by uploader is not offered', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    me.perms = me.perms.filter((p) => p !== 'manage_users');
+    await route.fulfill({ response: res, json: me });
+  });
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await expect(page.getByRole('option', { name: 'Uploaded by (needs someone who manages people)' })).toBeDisabled();
+});

@@ -1,7 +1,7 @@
 // Package collections decides which collection a new document belongs to.
 //
-// Rules run in the order an admin set. Received-at and brought-by rules are
-// matched here; plain-language rules are put to the classifier as candidates.
+// Rules run in the order an admin set. Received-at, brought-by and sender rules
+// are matched here; plain-language rules are put to the classifier as candidates.
 // The first rule that matches by position wins, else the default collection.
 package collections
 
@@ -20,12 +20,14 @@ const (
 	ReceivedAt = "received_at"
 	BroughtBy  = "brought_by"
 	AI         = "ai"
+	Sender     = "sender"
 )
 
 // ErrNoDefault means no collection is marked as the default.
 var ErrNoDefault = errors.New("collections: no default collection")
 
-// Rule is one collection rule. For BroughtBy, Value is a user id.
+// Rule is one collection rule. For BroughtBy, Value is a user id; for Sender,
+// an address or "*@domain".
 type Rule struct {
 	ID           int64
 	Kind         string
@@ -43,6 +45,7 @@ type Set struct {
 type Doc struct {
 	ReceivedAt string // address the mail came in on, empty if not mail
 	BroughtBy  int64  // user who uploaded or sent it, 0 if unknown
+	From       string // proven From address of the mail, empty if not mail or not proven
 }
 
 // Candidate is a plain-language rule the classifier is asked about.
@@ -85,6 +88,9 @@ func (r Rule) fixedMatch(d Doc) bool {
 	case BroughtBy:
 		id, err := strconv.ParseInt(v, 10, 64)
 		return err == nil && d.BroughtBy != 0 && id == d.BroughtBy
+	case Sender:
+		at := strings.LastIndex(d.From, "@")
+		return at > 0 && (strings.EqualFold(v, d.From) || strings.EqualFold(v, "*"+d.From[at:]))
 	}
 	return false
 }

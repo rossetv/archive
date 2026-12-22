@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -147,7 +149,7 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 	if p.Admin() {
 		rows, err := s.DB.R.QueryContext(ctx, `SELECT c.id, g.name FROM collections c JOIN groups g
 			ON g.all_collections = 1 OR EXISTS (SELECT 1 FROM group_collections gc WHERE gc.group_id = g.id AND gc.collection_id = c.id)
-			ORDER BY c.id, g.name COLLATE NOCASE`)
+			ORDER BY c.id, g.name COLLATE `+db.Natural)
 		if err != nil {
 			return out, err
 		}
@@ -184,7 +186,7 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 			}
 		}
 	}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, is_default FROM collections ORDER BY name COLLATE NOCASE`)
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, is_default FROM collections ORDER BY name COLLATE `+db.Natural)
 	if err != nil {
 		return out, err
 	}
@@ -336,7 +338,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	s.getCollections(w, r)
 }
 
-var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI}
+var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI, "sender": collections.Sender}
 
 func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT r.kind, r.value, c.id, c.name, COALESCE(u.id, CAST(r.value AS INTEGER)), COALESCE(u.name, ''), COALESCE(u.disabled, 1)
@@ -363,6 +365,8 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 			cr.Kind, cr.Value = "recipient", value
 		case collections.BroughtBy:
 			cr.Kind, cr.User, cr.UserRemoved = "uploader", &api.Ref{ID: uid, Name: uname}, removed
+		case collections.Sender:
+			cr.Kind, cr.Value = "sender", value
 		default:
 			cr.Kind, cr.Value = "ai", value
 		}
@@ -413,6 +417,16 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		}
 		if kind == collections.ReceivedAt {
 			value = strings.ToLower(value)
+		}
+		if kind == collections.Sender {
+			value = strings.ToLower(value)
+			if strings.HasPrefix(value, "@") {
+				value = "*" + value
+			}
+			if !validSender(value) {
+				settingsFail(w, settingsBad(fmt.Sprintf(`the sender rule "%s" is not an address; use name@example.com, or *@example.com for a whole domain`, strings.TrimSpace(in.Value))))
+				return
+			}
 		}
 		if ok, err := s.collectionsExist(ctx, []int64{in.CollectionID}); err != nil {
 			settingsFail(w, err)

@@ -679,7 +679,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, messageRef(mailboxKey(cfg), uv, uid))
+			n, err := s.file(ctx, p, raw, cfg, messageRef(mailboxKey(cfg), uv, uid))
 			if err != nil {
 				return "", err
 			}
@@ -776,7 +776,7 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 
 // file ingests each attachment of raw as a document filed as p. fallback
 // names the message when it has no Message-ID.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, fallback string) (int, error) {
+func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg settings.Mail, fallback string) (int, error) {
 	e, err := readEntity(raw)
 	if err != nil {
 		return 0, nil
@@ -786,7 +786,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		base = fallback
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
-	to := deliveredTo(e.Header, accepted)
+	to := deliveredTo(e.Header, cfg.AcceptAddresses)
+	proven := provenSender(e.Header, trustedAuthserv(cfg))
 	n, unread := 0, 0
 	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
@@ -796,7 +797,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		tr := &trackReader{r: r}
 		_, err := s.Ingest.Ingest(ctx, p, ingest.Input{
 			Reader: tr, Filename: name, Source: "email", SourceDetail: detail,
-			ReceivedAtAddress: to, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
+			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
 		case errors.Is(err, ingest.ErrUnsupported):

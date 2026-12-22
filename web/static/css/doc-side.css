@@ -4,3 +4,12 @@
 .field.auto { width: auto; }
 .picker { display: contents; }
 .tag-add .field { width: 170px; border-radius: 999px; }
+.doc-title:not(:focus) { max-height: calc(4lh + 2 * var(--space-4)); }
+h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }
+.chip .t { overflow: hidden; text-overflow: ellipsis; line-height: var(--line-height-body); }
+.chip .x { flex: none; }
+.unsaved { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-4); color: var(--colour-bad); font-size: var(--font-size-callout); }
+.awaiting { padding: var(--space-8) 0; border-bottom: 1px solid var(--colour-line); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.history .what { overflow-wrap: anywhere; }
+.history .ev > div { min-width: 0; }

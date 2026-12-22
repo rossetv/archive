@@ -12,9 +12,10 @@ export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
   const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: page > 1 && q ? page : 0, q, editing: null, addingTag: false, pill: null, timer: null, observer: null });
+  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: page > 1 && q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
   const mine = st;
   addEventListener('resize', placeBar);
+  document.addEventListener('visibilitychange', onVisibility);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
   if (st === mine) await load();
 }
@@ -22,6 +23,7 @@ export async function render(root, params, ctx) {
 export function destroy() {
   if (!st) return;
   removeEventListener('resize', placeBar);
+  document.removeEventListener('visibilitychange', onVisibility);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -29,21 +31,50 @@ export function destroy() {
   setState(null);
 }
 
+export async function canLeave() {
+  const mine = st;
+  const field = typing();
+  field?.commit?.();
+  field?.blur();
+  // Only what was typed is worth waiting for.
+  if (Object.values(mine.drafts).some((d) => !d.failed)) await mine.queue;
+  if (st !== mine || !Object.values(mine.drafts).some((d) => d.failed)) return true;
+  return confirm('A change was not saved. Leave and lose it?');
+}
+
+function onVisibility() {
+  if (document.hidden) clearTimeout(st.timer);
+  else if (st.doc) load();
+}
+
 export async function load() {
   const mine = st;
+  clearTimeout(mine.timer);
+  const { writes } = mine;
   let doc;
   try {
     doc = await mine.ctx.api.get(url());
   } catch (e) {
     if (st !== mine) return;
-    return missing(e.status === 404 || e.status === 403 ? null : e.message);
+    const gone = e.status === 404 || e.status === 403;
+    if (mine.doc && !gone) return poll();
+    return missing(gone ? null : e.message);
   }
   if (st !== mine) return;
-  st.doc = doc;
-  st.page = Math.min(st.page, Math.max(1, doc.pages));
-  draw();
+  // A reply that crossed a save may be older than what the save brought back.
+  if (mine.writes === writes && !mine.pending && JSON.stringify(doc) !== JSON.stringify(mine.doc)) {
+    st.doc = doc;
+    st.page = Math.min(st.page, Math.max(1, doc.pages));
+    draw();
+  }
+  poll();
+}
+
+function poll() {
   clearTimeout(st.timer);
-  if (doc.status === 'processing') st.timer = setTimeout(load, 3000);
+  if (st.doc.status !== 'processing' || st.doc.in_trash) { st.since = 0; return; }
+  st.since ||= Date.now();
+  if (!document.hidden) st.timer = setTimeout(load, Date.now() - st.since < 60_000 ? 3000 : 30_000);
 }
 
 function missing(problem) {
@@ -54,15 +85,56 @@ function missing(problem) {
   clear(st.ctx.barHost);
 }
 
+// The field being typed in, unless it has already handed its value over.
+function typing() {
+  const el = document.activeElement;
+  return el?.matches('.doc-side :is(input, textarea, select)') && !el.dataset.done ? el : null;
+}
+
 export function draw() {
   const { root, doc } = st;
   const y = scrollY;
-  st.pill = h('span', { id: 'savepill' });
-  if (st.observer) st.observer.disconnect();
-  clear(root).append(h('div', { class: 'docframe' },
-    h('div', { class: 'reader' }, reader(), strip()),
-    h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList())));
+  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList());
+  let frame = root.querySelector('.docframe');
+  const field = typing();
+  // A picker stays whole: its field fills the suggestions that sit beside it.
+  if (frame) sync(frame.lastChild, side, field?.closest('.picker') || field);
+  else {
+    frame = h('div', { class: 'docframe' }, h('div', { class: 'reader' }), side);
+    clear(root).append(frame);
+    st.shown = '';
+  }
+  const shown = JSON.stringify([st.mode, st.page, doc.status, doc.step, doc.pages, doc.photo]);
+  if (shown !== st.shown) {
+    st.shown = shown;
+    if (st.observer) st.observer.disconnect();
+    clear(frame.firstChild).append(...[reader(), strip()].filter(Boolean));
+  }
   drawBar();
   document.title = (doc.title || doc.file) + ' · Archive';
   scrollTo(0, y);
+}
+
+const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset?.key;
+
+// Brings old up to next, leaving alone what has not changed, so that a click in progress still lands, and
+// never touching keep, so that typing goes on.
+function sync(old, next, keep) {
+  if (old === keep) return;
+  const a = [...old.childNodes];
+  const b = [...next.childNodes];
+  const paired = old.nodeName === next.nodeName && a.length === b.length && a.every((n, i) => like(n, b[i]));
+  if (old.contains(keep)) {
+    if (paired) { a.forEach((n, i) => sync(n, b[i], keep)); return; }
+    const mine = a.find((n) => n.contains(keep));
+    const theirs = b.find((n) => like(mine, n));
+    if (!theirs) return;
+    const at = b.indexOf(theirs);
+    a.filter((n) => n !== mine).forEach((n) => n.remove());
+    mine.before(...b.slice(0, at));
+    mine.after(...b.slice(at + 1));
+    sync(mine, theirs, keep);
+  } else if (paired && a.length && !old.matches('input, textarea, select') && old.cloneNode(false).isEqualNode(next.cloneNode(false))) {
+    a.forEach((n, i) => sync(n, b[i], keep));
+  } else if (!old.isEqualNode(next) || old.value !== next.value) old.replaceWith(next);
 }

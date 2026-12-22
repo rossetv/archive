@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -117,12 +120,45 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	if name, err = cleanName(name); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO "+k.table+" (name) VALUES (?) ON CONFLICT(name) DO NOTHING", name); err != nil { //nolint:gosec // table names come from a fixed map
+	id, err := named(ctx, tx, k, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	r, err := tx.ExecContext(ctx, "INSERT INTO "+k.table+" (name) VALUES (?)", name) //nolint:gosec // table names come from a fixed map
+	if err != nil {
 		return 0, err
 	}
+	return r.LastInsertId()
+}
+
+// named is the value other than except with this name in any capitals, or
+// sql.ErrNoRows.
+func named(ctx context.Context, tx *sql.Tx, k kindInfo, name string, except int64) (int64, error) {
 	var id int64
-	err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ?", name).Scan(&id)
-	return id, err
+	err := tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, except).Scan(&id) //nolint:gosec // table names come from a fixed map
+	// SQLite ignores the case of ASCII letters only.
+	if !errors.Is(err, sql.ErrNoRows) || !strings.ContainsFunc(name, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return id, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, name FROM "+k.table+" WHERE id <> ? ORDER BY id", except) //nolint:gosec // table names come from a fixed map
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	want := norm.NFC.String(name)
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&id, &other); err != nil {
+			return 0, err
+		}
+		if strings.EqualFold(norm.NFC.String(other), want) {
+			return id, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return 0, sql.ErrNoRows
 }
 
 // Values lists values attached to live documents p can see, most used first,
@@ -291,8 +327,7 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
-		var other int64
-		err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
+		other, err := named(ctx, tx, k, name, id)
 		switch {
 		case err == nil:
 			if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {

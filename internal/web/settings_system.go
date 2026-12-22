@@ -211,9 +211,9 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 	for _, u := range blocked {
 		unknown = unknown || next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE host = '' AND user_id = "+strconv.FormatInt(u, 10)) > 0
 	}
-	if unknown && cur.Mode == next.Mode && !movedHost {
+	if unknown && !movedHost {
 		loses := false
-		if cur.PasswordCode && !next.PasswordCode && cur.Passkeys {
+		if cur.Mode == next.Mode && cur.PasswordCode && !next.PasswordCode && cur.Passkeys {
 			for _, u := range people {
 				has, err := s.canSignIn(ctx, u, true, "")
 				if err != nil {
@@ -225,10 +225,7 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 				return nil
 			}
 		}
-		if !ok {
-			return settingsBad("Sign in once with your passkey, then save again")
-		}
-		return settingsBad("someone with every permission and every collection has to sign in once with their passkey, then save again")
+		return settingsBad(showPasskeyWorks(cur, next, ok))
 	}
 	switch {
 	case ok:
@@ -236,9 +233,26 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 	case movedHost:
 		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
 	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0:
-		return settingsBad("your passkey is not known to work at this address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
+		return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
 	}
 	return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
+}
+
+// showPasskeyWorks says how a passkey of unknown host gets its host recorded:
+// by a sign-in, or behind a gateway by the check made before adding another.
+// saverOK means it is another owner's passkey that is in question.
+func showPasskeyWorks(cur, next settings.SignIn, saverOK bool) string {
+	who, theirs := "", "your"
+	if saverOK {
+		who, theirs = "someone with every permission and every collection has to ", "their"
+	}
+	switch {
+	case cur.Mode != next.Mode:
+		return who + "press Add a passkey under Your account and pass the check with " + theirs + " existing passkey, which records that it works here, then save again"
+	case !cur.Passkeys:
+		return "save with passkeys and passwords both on first, then " + who + "sign in with " + theirs + " passkey, then turn passwords off"
+	}
+	return who + "sign in once with " + theirs + " passkey, then save again"
 }
 
 // owners lists the enabled accounts with every permission and every collection.

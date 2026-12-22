@@ -235,7 +235,7 @@ func TestAPasskeyMadeForAnotherAddressIsNoWayIn(t *testing.T) {
 	givePasskeyFor(t, e, e.f.Alex, "old.example.com")
 	givePassword(t, e, e.f.Alex)
 	off := `{"mode":"own","passkeys":true,"password_code":false}`
-	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "not known to work at this address") {
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "another address") {
 		t.Errorf("refusal does not say why: %s", out)
 	}
 	// Back at its own address, the passkey is a way in again.
@@ -278,7 +278,37 @@ func TestAPasskeyNotYetUsedAtAnyAddressIsNotCountedAndRefusesOnlyALoss(t *testin
 	e.ok(t, 200, "PUT", "/api/settings/signin", off)
 	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true}`)
 	givePassword(t, e, e.f.Alex)
-	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "Sign in once with your passkey") {
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "sign in once with your passkey") {
 		t.Errorf("refusal: %s", out)
+	}
+}
+
+func TestTheRefusalForAPasskeyOfUnknownHostSaysHowToShowItWorks(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePasskeyFor(t, e, e.f.Alex, "")
+	// Behind a gateway nobody signs in with a passkey; the check before adding one still records it.
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web-aud", SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.call(&http.Cookie{Name: SessionCookie, Value: tok}, "", "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`)
+	if !strings.Contains(out, "Add a passkey") || strings.Contains(out, "remove it") {
+		t.Errorf("leaving the gateway: %s", out)
+	}
+	// With passkeys off there is no signing in with one yet.
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeDirect, PasswordCode: true, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	givePassword(t, e, e.f.Alex)
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`); !strings.Contains(out, "both on first") {
+		t.Errorf("turning passkeys on: %s", out)
 	}
 }

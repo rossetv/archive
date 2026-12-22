@@ -212,7 +212,9 @@ func TestTheHostNameMovesOnlyWithAPasswordAndCode(t *testing.T) {
 	move := `{"mode":"own","passkeys":true,"password_code":true,"public_url":"https://docs.example.com"}`
 	e.ok(t, 400, "PUT", "/api/settings/signin", move)
 	// Another port keeps the host name, and the passkey with it.
-	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"public_url":"http://localhost:9090"}`)
+	if code, out := e.from("http://localhost:9090", "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"public_url":"http://localhost:9090"}`); code != 200 {
+		t.Errorf("another port: %d %s", code, out)
+	}
 	givePassword(t, e, e.f.Alex)
 	e.ok(t, 200, "PUT", "/api/settings/signin", move)
 }
@@ -239,7 +241,9 @@ func TestAPasskeyMadeForAnotherAddressIsNoWayIn(t *testing.T) {
 		t.Errorf("refusal does not say why: %s", out)
 	}
 	// Back at its own address, the passkey is a way in again.
-	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://old.example.com"}`)
+	if code, out := e.from("https://old.example.com", "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://old.example.com"}`); code != 200 {
+		t.Errorf("back at the old address: %d %s", code, out)
+	}
 }
 
 func TestCheckingTheSavedGatewayStillChecksTheRequest(t *testing.T) {
@@ -333,5 +337,38 @@ func TestARecoverySessionThroughTheGatewayPutsAWrongAudienceRight(t *testing.T) 
 	code, out := e.call(rc, token("alex@example.com", "web-aud"), "PUT", "/api/settings/signin", ssoBody(lockTeam, "web-aud", ""))
 	if cfg, _ := e.f.Settings.SignIn(ctx); code != 200 || cfg.WebAudience != "web-aud" {
 		t.Errorf("%d %s, saved %q", code, out, cfg.WebAudience)
+	}
+}
+
+// from calls as Alex on a page at origin.
+func (e *settingsEnv) from(origin, method, path, body string) (int, string) {
+	r := e.f.as(e.f.Alex, method, path, strings.NewReader(body))
+	r.Header.Set("Origin", origin)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	return rec.Code, rec.Body.String()
+}
+
+// A wrong port keeps every passkey and has each one refused.
+func TestWithPasskeysOnlyAnotherPortOrSchemeIsSavedFromThereOnly(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	const saved, moved = "https://docs.example.com:8443", "https://docs.example.com:9443"
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, saved); err != nil {
+		t.Fatal(err)
+	}
+	givePasskey(t, e, e.f.Alex)
+	to := func(address string) string {
+		return `{"mode":"own","passkeys":true,"password_code":false,"session_days":7,"public_url":"` + address + `"}`
+	}
+	// Leaving the address as it is asks for no proof, from anywhere.
+	if code, out := e.from("http://192.168.1.20:8080", "PUT", "/api/settings/signin", to(saved)); code != 200 {
+		t.Errorf("saving something else: %d %s", code, out)
+	}
+	if code, out := e.from(saved, "PUT", "/api/settings/signin", to(moved)); code != 400 || !strings.Contains(out, moved) {
+		t.Errorf("another port, saved from the old one: %d %s", code, out)
+	}
+	if code, out := e.from(moved, "PUT", "/api/settings/signin", to(moved)); code != 200 {
+		t.Errorf("another port, saved from there: %d %s", code, out)
 	}
 }

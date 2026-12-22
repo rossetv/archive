@@ -454,3 +454,17 @@ func TestAPasskeyAtAnotherAddressDoesNotSendSomeoneWithNoWayInToSignInThere(t *t
 		t.Errorf("at another address: %d %s", rec.Code, body)
 	}
 }
+
+func TestAPasskeyAtAnotherPortIsRefusedByName(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	rec := e.postFrom(authTestURL+":9443", "/api/login/passkey/begin", "")
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) || !strings.Contains(body, "archive recover") {
+		t.Errorf("another port: %d %s", rec.Code, body)
+	}
+	// A browser never writes the default port.
+	if err := e.Settings.Put(ctx, "public_url", authTestURL+":443"); err != nil {
+		t.Fatal(err)
+	}
+	authWantStatus(t, e.postFrom(authTestURL, "/api/login/passkey/begin", ""), http.StatusOK)
+}

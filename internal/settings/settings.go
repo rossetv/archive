@@ -66,6 +66,23 @@ func (s *Store) Put(ctx context.Context, key string, v any) error {
 	return err
 }
 
+// Origin is the scheme, host and port of an address as a browser writes them in
+// an Origin header, which leaves out a default port; "" when it names none.
+func Origin(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
+}
+
 // SignIn modes.
 const (
 	ModeCloudflare = "cloudflare"

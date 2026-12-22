@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -119,19 +118,18 @@ func (d *AuthDeps) passkeyFinish(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// otherAddress returns the public address when the page asking is at another host
-// than it, where the browser turns a passkey down and says only that it failed.
+// otherAddress returns the public address when the page asking is at another
+// one, where the browser or the check turns a passkey down and says only that it failed.
 func (d *AuthDeps) otherAddress(r *http.Request) string {
 	raw, err := d.Settings.PublicURL(r.Context())
 	if err != nil {
 		return "" // passkeyFail answers for it
 	}
-	pub, perr := url.Parse(raw)
-	origin, oerr := url.Parse(r.Header.Get("Origin"))
-	if perr != nil || oerr != nil || pub.Hostname() == "" || origin.Hostname() == "" || strings.EqualFold(pub.Hostname(), origin.Hostname()) {
+	at, from := settings.Origin(raw), settings.Origin(r.Header.Get("Origin"))
+	if at == "" || from == "" || from == at {
 		return ""
 	}
-	return pub.Scheme + "://" + pub.Host
+	return at
 }
 
 // refuseAddress names the address passkeys work at and what this person can do about it.

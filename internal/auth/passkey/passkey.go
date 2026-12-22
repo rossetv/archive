@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 var (
@@ -108,7 +109,7 @@ func (s *Service) webauthn(ctx context.Context) (*webauthn.WebAuthn, error) {
 	wa, err := webauthn.New(&webauthn.Config{
 		RPID:          u.Hostname(),
 		RPDisplayName: "Archive",
-		RPOrigins:     []string{u.Scheme + "://" + u.Host},
+		RPOrigins:     []string{settings.Origin(raw)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errHost, err)

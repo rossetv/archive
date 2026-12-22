@@ -127,7 +127,34 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 	if newPub == "" {
 		newPub = curPub
 	}
-	return c, s.ownLockout(ctx, cur, c.next, curPub, newPub)
+	if err := s.ownLockout(ctx, cur, c.next, curPub, newPub); err != nil {
+		return c, err
+	}
+	return c, s.unprovenAddress(r, cur, c.next, curPub, newPub)
+}
+
+// passwordFirst is how to get the second way in that a change of address can need.
+func passwordFirst(passwordsOn bool) string {
+	if passwordsOn {
+		return "set a password and 6-digit code under Your account"
+	}
+	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Your account"
+}
+
+// unprovenAddress refuses a new address sent from elsewhere when passkeys would be the
+// only way in: a wrong port or scheme keeps each passkey and has every one refused.
+func (s *settingsAPI) unprovenAddress(r *http.Request, cur, next settings.SignIn, curPub, newPub string) error {
+	to := settings.Origin(newPub)
+	if !next.Passkeys || curPub == "" || settings.Origin(curPub) == to || settings.Origin(r.Header.Get("Origin")) == to {
+		return nil
+	}
+	id, _ := IdentityFrom(r.Context())
+	ok, err := s.canSignIn(r.Context(), id.Principal.UserID, next.PasswordCode, "")
+	if err != nil || ok {
+		return err
+	}
+	return settingsBad("passkeys would be your only way in, and from here Archive can’t tell that they will work at " + to +
+		": open Archive there and save the address from there, or first " + passwordFirst(cur.PasswordCode))
 }
 
 // gatewayLockout refuses a gateway that would not let this very request back

@@ -132,7 +132,8 @@ function draw() {
   const sections = [
     health(),
     data.processing.length ? [coming, needs] : [needs, coming],
-    ctx.isAdmin() && keyed(held(), 'held', data.held),
+    // Held mail is in no collection yet, so only someone who sees them all is shown it.
+    ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held),
     keyed(h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Recently added'),
       data.recent.length ? h('div', null, data.recent.map(recentRow)) : h('p', { class: 't2' }, 'Nothing has been filed yet.')), 'recent', data.recent),
   ];

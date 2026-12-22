@@ -42,7 +42,8 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
-	if d.Mail != nil && p.Admin() {
+	// Held mail is in no collection yet: it is for those who may decide on it.
+	if d.Mail != nil && p.Admin() && p.AllCollections {
 		held, err := d.Mail.ListHeld(ctx)
 		if err != nil {
 			docsFail(w, err)

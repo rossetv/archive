@@ -679,13 +679,16 @@ func TestDocsActivity(t *testing.T) {
 	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Recent) != 1 || got.Recent[0].ID != e.AlexDoc {
 		t.Errorf("activity: %+v", got)
 	}
-	if len(got.Held) != 1 || got.Held[0].From != "bills@example.com" || len(got.Warnings) != 1 {
-		t.Errorf("held and warnings: %+v", got)
+	if len(got.Warnings) != 1 {
+		t.Errorf("warnings: %+v", got)
 	}
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
 	seesEverything(t, e.sweepFixture, e.Alex)
+	if held := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held; len(held) != 1 || held[0].From != "bills@example.com" {
+		t.Errorf("held mail: %+v", held)
+	}
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"documents_filed":1}` {
 		t.Errorf("accept: %d %s", rec.Code, rec.Body)
 	}

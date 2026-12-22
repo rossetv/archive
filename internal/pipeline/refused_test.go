@@ -23,15 +23,15 @@ func refuseCalls(e *env, t *testing.T, refused func(call, images int) bool) {
 
 func TestPagesRefusedFirstDoNotStopTheOnesReadableAfter(t *testing.T) {
 	e := newEnv(t, 0)
-	refuseCalls(e, t, func(call, _ int) bool { return call < 5 }) // the first batch and each of its pages
+	refuseCalls(e, t, func(call, _ int) bool { return call < 3 }) // the first batch and two of its pages
 	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 8)...))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if got := e.stoppedAs(t, id); got != "0|Pages 1, 2, 3 and 4 could not be read" {
+	if got := e.stoppedAs(t, id); got != "0|Pages 1 and 2 could not be read" {
 		t.Errorf("document %q, want it filed naming the pages missing", got)
 	}
-	if got := e.pageNumbers(t, id); got != "5,6,7,8" {
-		t.Errorf("pages with text %q, want the last four", got)
+	if got := e.pageNumbers(t, id); got != "3,4,5,6,7,8" {
+		t.Errorf("pages with text %q, want all but the first two", got)
 	}
 }
 
@@ -79,5 +79,20 @@ func TestATallPageTrashedHalfWayIsFinishedBeforeItWaits(t *testing.T) {
 	ocr, _, _ := e.calls()
 	if len(ocr) < 2 || e.ocrImages() != 6 {
 		t.Errorf("images per call %v, want each of the 6 slices once over several calls", ocr)
+	}
+}
+
+func TestAModelThatRefusesEveryCallIsNotAskedForEveryPageOfAScan(t *testing.T) {
+	e := newEnv(t, 0)
+	calls := 0
+	refuseCalls(e, t, func(call, _ int) bool { calls = call + 1; return true })
+	id := e.upload(t, "scans.pdf", mixedPDF(append([]string{billText}, slices.Repeat([]string{scanPage}, 12)...)...))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "Pages 2, 3, 4, 5, 6, 7, 8, 9 and 4 more could not be read" {
+		t.Errorf("reason %q", got)
+	}
+	if n := e.counted(&calls); n != 4 {
+		t.Errorf("%d reading calls, want the first pages and then one further on", n)
 	}
 }

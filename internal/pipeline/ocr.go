@@ -123,6 +123,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			todo = append(todo, n)
 		}
 	}
+	// refused counts the calls refused while nothing has been read at all.
+	anyRead, refused := len(have) > 0, 0
 	// newPage is false for the later calls of a tall page: parking between them
 	// would lose what was read of it, to be paid for again.
 	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
@@ -136,6 +138,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
 			return err
 		})
+		switch {
+		case err == nil:
+			anyRead = true
+		case refusedPage(err):
+			refused++
+		}
 		return texts, err
 	}
 	store := func(nums []int, texts []string) error {
@@ -147,18 +155,51 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		})
 	}
 	// A refused page is left out and the rest are still asked for, unless the
-	// answer says the model takes no request at all.
+	// model turns out to be no use.
 	var failure error
-	noModel := false
+	giveUp, probed := false, false
 	refuse := func(err error) {
 		var e *ai.Error
-		failure, noModel = err, errors.As(err, &e) && e.NoModel
+		failure = err
+		giveUp = giveUp || errors.As(err, &e) && e.NoModel
+	}
+	// After a few refusals with nothing read, one page further on than after is
+	// tried: if that is refused too, no more is asked.
+	probe := func(after int) error {
+		if anyRead || probed || giveUp || refused < 3 {
+			return nil
+		}
+		for i := len(todo) - 1; i >= 0 && todo[i] > after; i-- {
+			n := todo[i]
+			if n > src.pages {
+				continue
+			}
+			imgs, err := src.render(ctx, n)
+			if err != nil {
+				continue
+			}
+			probed = true
+			texts, err := read(imgs[:1], true)
+			switch {
+			case refusedPage(err):
+				refuse(err)
+				giveUp = true
+			case err != nil:
+				giveUp = true
+				return p.aiFailure(ctx, d.id, KindOCR, err)
+			case len(imgs) == 1:
+				have[n] = true
+				return store([]int{n}, texts)
+			}
+			return nil
+		}
+		return nil
 	}
 	// readSliced reads one tall page, a few slices a call.
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
 		most, newPage := limits.OCRPagesPerCall, true
-		for len(imgs) > 0 {
+		for len(imgs) > 0 && !giveUp {
 			k, size := 0, 0
 			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
 				size += len(imgs[k])
@@ -168,7 +209,10 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			newPage = false
 			if refusedPage(err) {
 				refuse(err)
-				if k == 1 || noModel {
+				if err := probe(n); err != nil {
+					return err
+				}
+				if k == 1 || giveUp {
 					return nil
 				}
 				// Refused or cut off with several slices: one at a time may get through.
@@ -199,12 +243,19 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return p.aiFailure(ctx, d.id, KindOCR, err)
 		}
 		refuse(err)
+		last := pages[len(pages)-1]
+		if err := probe(last); err != nil {
+			return err
+		}
 		// One page may be what was refused: ask for each on its own.
-		for i := 0; len(imgs) > 1 && !noModel && i < len(imgs); i++ {
+		for i := 0; len(imgs) > 1 && !giveUp && i < len(imgs); i++ {
 			texts, err := read(imgs[i:i+1], true)
 			switch {
 			case refusedPage(err):
 				refuse(err)
+				if err := probe(last); err != nil {
+					return err
+				}
 				continue
 			case err != nil:
 				return p.aiFailure(ctx, d.id, KindOCR, err)
@@ -217,7 +268,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	var renderErr error
 	for _, n := range todo {
-		if noModel {
+		if giveUp {
 			break
 		}
 		if n > src.pages || have[n] {
@@ -244,8 +295,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		if noModel {
+		if giveUp {
 			break
+		}
+		// The page tried ahead of its turn is this one.
+		if have[n] {
+			continue
 		}
 		if len(imgs) == 1 {
 			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
@@ -258,7 +313,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 	}
-	if !noModel {
+	if !giveUp {
 		if err := flush(); err != nil {
 			return err
 		}

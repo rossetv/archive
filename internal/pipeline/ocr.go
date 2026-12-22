@@ -83,8 +83,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 // reading model, a few page images per call. Pages are stored as each call
 // returns, so a retry carries on from the pages already read; a re-read stages
 // them as it goes and swaps them in together, so the old text stays until then.
-// A page that cannot be rendered or read is left without a row, unless no page
-// of the document can be.
+// A page that cannot be rendered or read is left without a row, unless the
+// model has not read a single page of those sent to it.
 func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
@@ -133,7 +133,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		})
 		return texts, err
 	}
+	readOne := false // the model has read a page in this run
 	store := func(nums []int, texts []string) error {
+		readOne = true
 		return p.DB.Write(ctx, func(tx *sql.Tx) error {
 			if pl.Replace {
 				return p.stage(ctx, tx, d.id, nums, texts)
@@ -141,12 +143,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return storeOCR(ctx, tx, d.id, nums, texts)
 		})
 	}
-	// giveUp ends the job with the failure when it left the document with no
-	// page at all; otherwise the failed page is only missing.
+	// giveUp ends the job with the failure when the model has read nothing, as
+	// with a wrong model, which refuses every page; otherwise the failed page is
+	// only missing. Pages with their own text say nothing about the model.
 	giveUp := func(failure error) error {
-		n, err := p.countPages(ctx, d.id, pl.Replace)
-		if err != nil || n > 0 {
-			return err
+		if readOne {
+			return nil
 		}
 		return p.aiFailure(ctx, d.id, KindOCR, failure)
 	}

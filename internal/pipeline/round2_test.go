@@ -453,3 +453,31 @@ func TestAPageSlowAtABusyMomentIsFiledByTheNextTry(t *testing.T) {
 		})
 	}
 }
+
+func TestTriesLostToAnOutageDoNotUseUpThoseOfASlowPage(t *testing.T) {
+	e := newEnv(t, 0)
+	images, slow := e.p.pageImages, new(atomic.Bool)
+	e.p.pageImages = func(d *pdf.Doc, ctx context.Context, n int) ([][]byte, error) {
+		if n == 2 && slow.CompareAndSwap(true, false) {
+			return nil, pdf.ErrTooSlow
+		}
+		return images(d, ctx, n)
+	}
+	e.setProviderStatus(http.StatusServiceUnavailable)
+	id := e.upload(t, "scan.pdf", mixedPDF(scanPage, scanPage))
+	reach := func(q, want string) {
+		t.Helper()
+		var got string
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != want; time.Sleep(10 * time.Millisecond) {
+			e.wake(t)
+			got = e.str(t, q, id)
+		}
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	reach(`SELECT COALESCE(MAX(attempts >= 4), 0) FROM jobs WHERE document_id = ? AND kind = 'ocr'`, "1")
+	slow.Store(true)
+	e.setProviderStatus(0)
+	reach(`SELECT status || ' ' || missed_pages FROM documents WHERE id = ?`, "ready []")
+}

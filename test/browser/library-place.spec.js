@@ -184,6 +184,20 @@ async function arrivals(page, now) {
   }));
 }
 
+test('the arrivals dot moves only while something is being processed', async ({ page }) => {
+  const [doc] = await longList(page);
+  const card = { processing: [], needs_look: [{ ...doc, status: 'needs' }] };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { ...card, processing_total: card.processing.length, needs_look_total: card.needs_look.length },
+  }));
+  const dot = page.locator('#results .arrivals-head .dot');
+  await page.goto('/#/library');
+  await expect(dot).toHaveCSS('animation-name', 'none');
+  card.processing = [{ ...doc, id: 5001, status: 'processing', step: 1 }];
+  await hidden(page, false);
+  await expect(dot).toHaveCSS('animation-name', 'pulse');
+});
+
 test('a document that a later page repeats is listed once', async ({ page }) => {
   const all = await longList(page);
   // As after a document was added above: the next page starts one row early.

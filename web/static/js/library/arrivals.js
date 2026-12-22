@@ -18,7 +18,7 @@ export function arrivalsCard() {
   T.carded = new Set(rows.map((d) => d.id));
   const rest = a.processing_total + a.needs_look_total - rows.length;
   return h('section', { class: 'card arrivals', 'aria-label': 'Arriving and needing a look' },
-    h('div', { class: 'arrivals-head' }, h('span', { class: 'dot busy' }),
+    h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', a.processing_total ? 'busy' : 'warn'] }),
       h('span', null, arrivalsWords(a.processing_total, a.needs_look_total)),
       h('a', { href: '#/activity', class: 'row-flex', style: 'gap:2px;flex-wrap:nowrap' }, 'Activity', icon('chevron-right', 's'))),
     rows.map((d) => entry(d)),

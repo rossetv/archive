@@ -88,6 +88,8 @@ type docState struct {
 	status     string
 	step       string
 	awaiting   bool // not yet shared through its collection
+	doubt      bool // waiting because the AI was unsure of its details
+	reason     string
 }
 
 // editor does the writes of one transaction.
@@ -129,9 +131,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t, pe sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -253,7 +255,9 @@ func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
 const fieldSettled = "settled"
 
 // logSettled records that the newest history entry of field settled the document.
-func (e *editor) logSettled(doc int64, field string) error {
+// doubt is the reason it was waiting when a correction of the AI's doubt settled
+// it, else nil.
+func (e *editor) logSettled(doc int64, field string, doubt any) error {
 	var hid sql.NullInt64
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?", doc, field).Scan(&hid); err != nil {
 		return err
@@ -261,8 +265,8 @@ func (e *editor) logSettled(doc int64, field string) error {
 	if !hid.Valid {
 		return nil
 	}
-	_, err := e.tx.ExecContext(e.ctx, "INSERT INTO history (document_id, at, user_id, via_claude, field, new) VALUES (?, ?, NULL, 0, ?, ?)",
-		doc, e.now, fieldSettled, hid.Int64)
+	_, err := e.tx.ExecContext(e.ctx, "INSERT INTO history (document_id, at, user_id, via_claude, field, old, new) VALUES (?, ?, NULL, 0, ?, ?, ?)",
+		doc, e.now, fieldSettled, doubt, hid.Int64)
 	return err
 }
 
@@ -397,6 +401,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	}
 	changed := false
 	var gaveDate, gaveSender, gaveCollection bool
+	var corrected []string // changed fields that can answer the AI's doubt
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
 		if in == nil {
 			return nil
@@ -409,6 +414,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return nil
 		}
 		changed = true
+		if field == "title" {
+			corrected = append(corrected, field)
+		}
 		if err := e.setColumn(d, field, v); err != nil {
 			return err
 		}
@@ -435,6 +443,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if v != "" {
 				newJSON, arg = jsonString(v), v
 				gaveDate = true
+				corrected = append(corrected, "date")
 			}
 			if err := e.setColumn(d, "date", arg); err != nil {
 				return false, err
@@ -470,6 +479,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 		changed = true
+		if f.field != "person" && nv.ID != 0 {
+			corrected = append(corrected, f.field)
+		}
 		var arg any
 		if nv.ID != 0 {
 			arg = nv.ID
@@ -482,10 +494,14 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		}
 	}
 	// Naming the collection a waiting document is already in is a choice too.
-	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting && e.canSeeCollection(d.collection)) {
-		if !e.canSeeCollection(*r.Collection) {
-			return false, invalid("unknown collection")
-		}
+	// One the caller may not see reads as 0, so 0 sent back leaves it where it is.
+	if r.Collection != nil && *r.Collection == 0 && !e.canSeeCollection(d.collection) {
+		r.Collection = nil
+	}
+	if r.Collection != nil && !e.canSeeCollection(*r.Collection) {
+		return false, invalid("unknown collection")
+	}
+	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting) {
 		nv, err := e.resolve("collections", api.SetRef{ID: *r.Collection})
 		if err != nil {
 			return false, err
@@ -539,13 +555,24 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	// An edit settles a document waiting on a date or sender only by supplying that field.
+	// An edit settles a document waiting on a date, sender or collection only by supplying
+	// that field, and one the AI doubted by correcting what it could have got wrong,
+	// on this document alone: a bulk change says nothing about its other details.
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}
-		if err := e.logSettled(id, d.step); err != nil {
+		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
+		}
+	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && e.batch == "" {
+		if err := e.markReady(id); err != nil {
+			return false, err
+		}
+		for _, field := range corrected {
+			if err := e.logSettled(id, field, jsonString(d.reason)); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, e.finish(d)
@@ -582,7 +609,7 @@ func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.Do
 		if err := e.log(id, "date", nil, jsonString(noDateMark)); err != nil {
 			return err
 		}
-		if err := e.logSettled(id, "date"); err != nil {
+		if err := e.logSettled(id, "date", nil); err != nil {
 			return err
 		}
 		return e.finish(d)

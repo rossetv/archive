@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth/passkey"
@@ -12,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/pipeline"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (d *Docs) document(r *Registry) {
@@ -22,6 +24,7 @@ func (d *Docs) document(r *Registry) {
 	r.Handle("PATCH", "/api/documents/{id}", authz.Edit, d.edit)
 	r.Handle("POST", "/api/documents/{id}/rerun", authz.Edit, d.rerun)
 	r.Handle("POST", "/api/documents/{id}/no-date", authz.Edit, d.noDate)
+	r.Handle("POST", "/api/documents/{id}/confirm", authz.Edit, d.confirm)
 	r.Handle("POST", "/api/documents/{id}/trash", authz.Trash, d.trashOne)
 	r.Handle("POST", "/api/documents/{id}/restore", authz.Restore, d.restoreOne)
 	r.Handle("DELETE", "/api/documents/{id}", authz.EmptyTrash, d.deleteForever)
@@ -122,6 +125,25 @@ func (d *Docs) noDate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc, err := d.Store.NoDate(r.Context(), docsPrincipal(r), id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) confirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	doc, err := d.Store.Confirm(r.Context(), docsPrincipal(r), id)
+	// Confirm's refusals are written for the reader.
+	if errors.Is(err, store.ErrInvalid) {
+		Error(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+		return
+	}
 	if err != nil {
 		docsFail(w, err)
 		return

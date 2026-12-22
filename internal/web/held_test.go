@@ -22,6 +22,7 @@ func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed,
 
 func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	e := newDocsEnv(t)
+	seesEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"mails_filed":2,"documents_filed":3,"held_unverified":1}` {
 		t.Fatalf("allow: %d %s", rec.Code, rec.Body)

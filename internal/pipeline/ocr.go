@@ -347,7 +347,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	if text == 0 {
 		if failure != nil {
-			return p.aiFailure(ctx, d.id, KindOCR, failure)
+			return p.readingFailed(ctx, d.id, pl.Restore, failure)
 		}
 		if renderErr != nil {
 			return renderErr
@@ -498,6 +498,11 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 				blank = blank && strings.TrimSpace(t.Text) == ""
 			}
 			if blank {
+				if was != nil {
+					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
+						return err
+					}
+				}
 				return p.noText(ctx, tx, id)
 			}
 			// A page the re-read could not read keeps its old text.
@@ -524,7 +529,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 			return err
 		}
 		if was != nil {
-			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was); err != nil || restored {
+			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
 				return err
 			}
 		}

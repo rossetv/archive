@@ -5,13 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/query"
@@ -268,5 +271,239 @@ func TestRenamingOntoANameUsedOnlyOnHiddenDocumentsSaysTheNameCannotBeUsed(t *te
 	text, isErr := call(t, f.session(t, f.Alex), "rename_value", m{"kind": "sender", "id": f.AlexSender, "name": "Hidden Supplier"})
 	if !isErr || text != "that name can't be used" {
 		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
+func ok[T any](t *testing.T, cs *sdk.ClientSession, name string, args m) T {
+	t.Helper()
+	text, isErr := call(t, cs, name, args)
+	if isErr {
+		t.Fatalf("%s: %s", name, text)
+	}
+	return decode[T](t, text)
+}
+
+func TestUndoTakesBackAWholeBatchAndOneHistoryEntry(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	tags := func() []getOut {
+		return []getOut{ok[getOut](t, cs, "get_documents", m{"ids": []int64{f.SamDoc}, "include_history": true})}
+	}
+	batch := ok[api.BulkResponse](t, cs, "bulk_edit", m{"ids": []int64{f.SamDoc}, "op": "add_tag", "value": m{"name": "Receipts"}})
+	if got := ok[api.BulkResponse](t, cs, "undo", m{"batch": batch.Batch}); got.Count != 1 {
+		t.Fatalf("batch undo %+v", got)
+	}
+	if n := len(tags()[0].Documents[0].Document.Tags); n != 0 {
+		t.Fatalf("%d tags left after undo", n)
+	}
+	for _, args := range []m{{"batch": batch.Batch}, {"batch": "never-was"}} {
+		if text, isErr := call(t, cs, "undo", args); !isErr || !strings.Contains(text, "nothing to undo") {
+			t.Errorf("%v: %v %q", args, isErr, text)
+		}
+	}
+
+	ok[any](t, cs, "edit_document", m{"id": f.SamDoc, "title": "Renamed"})
+	entry := tags()[0].Documents[0].Document.History[0]
+	out := ok[struct{ Document api.DocumentResponse }](t, cs, "undo", m{"history_id": entry.ID})
+	if out.Document.Title != "Sam water bill" {
+		t.Fatalf("title %q after undo", out.Document.Title)
+	}
+}
+
+func TestUndoWantsExactlyOneTargetAndStaysInScope(t *testing.T) {
+	f := newFixture(t)
+	alex, sam := f.session(t, f.Alex), f.session(t, f.Sam)
+	batch := ok[api.BulkResponse](t, alex, "bulk_edit", m{"ids": []int64{f.AlexDoc}, "op": "add_tag", "value": m{"name": "Receipts"}})
+	var hid int64
+	if err := f.DB.R.QueryRow(`SELECT id FROM history WHERE batch = ?`, batch.Batch).Scan(&hid); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []m{{}, {"batch": batch.Batch, "history_id": hid}} {
+		if text, isErr := call(t, alex, "undo", args); !isErr || !strings.Contains(text, "history_id") {
+			t.Errorf("%v: %v %q", args, isErr, text)
+		}
+	}
+	hidden, isErr := call(t, sam, "undo", m{"history_id": hid})
+	if missing, _ := call(t, sam, "undo", m{"history_id": 987654}); !isErr || hidden != missing {
+		t.Errorf("hidden entry answered %q, missing %q", hidden, missing)
+	}
+	if text, isErr := call(t, sam, "undo", m{"batch": batch.Batch}); !isErr {
+		t.Errorf("another person's batch was undone: %s", text)
+	}
+	var live int
+	if err := f.DB.R.QueryRow(`SELECT COUNT(*) FROM history WHERE batch = ? AND undone_at IS NULL`, batch.Batch).Scan(&live); err != nil || live != 1 {
+		t.Fatalf("entries left %d %v", live, err)
+	}
+}
+
+func TestListDocumentsShowsOnlyTheTrashThePersonMaySee(t *testing.T) {
+	f := newFixture(t)
+	alex, sam := f.session(t, f.Alex), f.session(t, f.Sam)
+	ok[okOut](t, alex, "move_to_trash", m{"id": f.AlexDoc})
+	ok[okOut](t, sam, "move_to_trash", m{"id": f.SamDoc})
+
+	out := ok[trashOut](t, sam, "list_documents", m{"trash": true})
+	if out.Total != 1 || len(out.Documents) != 1 || out.Documents[0].ID != f.SamDoc || out.Documents[0].MovedAt == "" || out.NextCursor != "" {
+		t.Fatalf("sam's trash %+v", out)
+	}
+	for _, args := range []m{{"trash": true, "years": []int{2024}}, {"trash": true, "sort": "title"}} {
+		if text, isErr := call(t, sam, "list_documents", args); !isErr || !strings.Contains(text, "trash") {
+			t.Errorf("%v: %v %q", args, isErr, text)
+		}
+	}
+	none := f.Sam
+	none.Perms = authz.View
+	if text, isErr := call(t, f.session(t, none), "list_documents", m{"trash": true}); !isErr || text != "not allowed for this account" {
+		t.Errorf("without trash rights: %v %q", isErr, text)
+	}
+}
+
+func TestTrashListingPagesWithACursor(t *testing.T) {
+	f := newFixture(t)
+	f.Alex.AllCollections = true
+	cs := f.session(t, f.Alex)
+	ok[okOut](t, cs, "move_to_trash", m{"id": f.AlexDoc})
+	ok[okOut](t, cs, "move_to_trash", m{"id": f.SamDoc})
+	first := ok[trashOut](t, cs, "list_documents", m{"trash": true, "limit": 1})
+	second := ok[trashOut](t, cs, "list_documents", m{"trash": true, "limit": 1, "cursor": first.NextCursor})
+	if first.Total != 2 || first.NextCursor == "" || second.NextCursor != "" ||
+		len(first.Documents) != 1 || len(second.Documents) != 1 || first.Documents[0].ID == second.Documents[0].ID {
+		t.Fatalf("pages %+v then %+v", first, second)
+	}
+}
+
+func TestTrashPagesReachEveryDocumentWhileSomeAreRestored(t *testing.T) {
+	f := newFixture(t)
+	const n = 1002 // more than the web's listing holds, trashed in only three different seconds
+	if _, err := f.DB.W.Exec(`WITH RECURSIVE i(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM i WHERE i < ?)
+		INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, pages, source, created_at, updated_at, trashed_at)
+		SELECT ?, ?, 'old bill', 'ready', 'bill.pdf', 'application/pdf', printf('%064d', i), 1, 'upload', 1, 1, 1000 + i % 3 FROM i`,
+		n, f.SamCol, f.Sam.UserID); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	seen := map[int64]bool{}
+	for cursor, page := "", 0; page == 0 || cursor != ""; page++ {
+		out := ok[trashOut](t, cs, "list_documents", m{"trash": true, "limit": 50, "cursor": cursor})
+		for _, d := range out.Documents {
+			if seen[d.ID] {
+				t.Fatalf("document %d listed twice", d.ID)
+			}
+			seen[d.ID] = true
+		}
+		// The last row of a page is what the cursor was taken from.
+		for _, d := range []int{0, len(out.Documents) - 1} {
+			ok[okOut](t, cs, "restore_from_trash", m{"id": out.Documents[d].ID})
+		}
+		cursor = out.NextCursor
+	}
+	if len(seen) != n {
+		t.Fatalf("saw %d of %d", len(seen), n)
+	}
+}
+
+func TestTrashRefusesACursorThatNamesNoDocument(t *testing.T) {
+	f := newFixture(t)
+	old := query.Cursor{Offset: 20}.Encode()
+	text, isErr := call(t, f.session(t, f.Sam), "list_documents", m{"trash": true, "cursor": old})
+	if !isErr || !strings.Contains(text, "without a cursor") {
+		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
+func TestEmptyModeAndSortAreTheDefaults(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	ok[listOut](t, cs, "search_documents", m{"query": "water", "mode": ""})
+	ok[listOut](t, cs, "list_documents", m{"sort": ""})
+	ok[trashOut](t, cs, "list_documents", m{"trash": true, "sort": ""})
+}
+
+func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	named := ok[uploadOut](t, cs, "create_upload_link", m{"filename": "scan.pdf"})
+	if !strings.Contains(named.Instructions, "--fail-with-body") || strings.Contains(named.Instructions, "?filename=") {
+		t.Errorf("named: %s", named.Instructions)
+	}
+	bare := ok[uploadOut](t, cs, "create_upload_link", m{})
+	if !strings.Contains(bare.Instructions, bare.URL+"?filename=") {
+		t.Errorf("unnamed link's command sends no name: %s", bare.Instructions)
+	}
+}
+
+func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Alex)
+	id := ok[struct{ ID int64 }](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}).ID
+	ok[any](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}) // nothing new, nothing logged
+	ok[any](t, cs, "rename_value", m{"kind": "tag", "id": id, "name": "Receipts"})
+	other := ok[struct{ ID int64 }](t, cs, "create_value", m{"kind": "tag", "name": "Bills"}).ID
+	ok[any](t, cs, "merge_values", m{"kind": "tag", "from_id": id, "into_id": other})
+	ok[any](t, cs, "delete_value", m{"kind": "tag", "id": other})
+	if text, isErr := call(t, cs, "delete_value", m{"kind": "tag", "id": 987654}); !isErr {
+		t.Fatal(text)
+	}
+
+	entries, _, err := seclog.New(f.DB).List(context.Background(), 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range slices.Backward(entries) {
+		d := e.Detail
+		if e.Kind != seclog.SettingChanged || d["setting"] != "taxonomy" || d["kind"] != "tag" || d["actor"] != "Claude" ||
+			e.UserID == nil || *e.UserID != f.Alex.UserID {
+			t.Errorf("entry %+v", e)
+		}
+		from, _ := d["from"].(string)
+		into, _ := d["into"].(string)
+		got = append(got, fmt.Sprintf("%v %s>%v>%s", d["action"], from, d["name"], into))
+	}
+	want := []string{"create >Recipts>", "rename Recipts>Receipts>", "create >Bills>", "merge >Receipts>Bills", "delete >Bills>"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("logged %q, want %q", got, want)
+	}
+}
+
+func TestUndoingABatchNamesWhatItLeft(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	batch := ok[api.BulkResponse](t, cs, "bulk_edit", m{"ids": []int64{f.SamDoc}, "op": "add_tag", "value": m{"name": "Receipts"}})
+	ok[any](t, cs, "edit_document", m{"id": f.SamDoc, "add_tags": []m{{"name": "Water"}}})
+	got := ok[struct {
+		Count   int
+		Skipped []struct {
+			ID  int64
+			Why string
+		}
+	}](t, cs, "undo", m{"batch": batch.Batch})
+	if got.Count != 0 || len(got.Skipped) != 1 || got.Skipped[0].ID != f.SamDoc || got.Skipped[0].Why == "" {
+		t.Errorf("undo answered %+v", got)
+	}
+}
+
+func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
+	f := newFixture(t)
+	// Sam sees Alex's upload through its collection, until the rules are asked to file it again.
+	if _, err := f.DB.W.Exec(`UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, f.Alex.UserID, f.SamCol, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, field, old, new)
+		VALUES (?, 1, ?, 'collection', json_object('id', ?, 'name', 'Sam household', 'waiting', json('true')), json_object('id', ?, 'name', 'Sam household'))`,
+		f.SamDoc, f.Alex.UserID, f.SamCol, f.SamCol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := call(t, f.session(t, f.Sam), "undo", m{"history_id": hid})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "no longer yours to see") {
+		t.Fatalf("undo: %v %s", isErr, text)
+	}
+	if strings.Contains(text, `"document":`) || strings.Contains(text, "#/doc/") {
+		t.Errorf("answered with a document: %s", text)
 	}
 }

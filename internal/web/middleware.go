@@ -207,7 +207,7 @@ func (s *Server) identity(ctx context.Context, userID int64, id Identity) (Ident
 var linkRoutes = map[string]bool{
 	"GET /api/me": true, "POST /api/logout": true, "GET /api/passkeys": true,
 	"POST /api/passkeys/begin": true, "POST /api/passkeys/finish": true,
-	"POST /api/totp/begin": true, "POST /api/totp/confirm": true,
+	"POST /api/totp/begin": true, "POST /api/totp/confirm": true, "PUT /api/password": true,
 }
 
 // guard wraps a route's handler with sign-in and permission checks.
@@ -243,7 +243,7 @@ func (s *Server) guard(rt Route) http.Handler {
 			return
 		}
 		if ok && id.Link && !rt.Public && !linkRoutes[rt.Method+" "+rt.Pattern] {
-			Error(w, http.StatusForbidden, "this link only lets you add a passkey or set up an authenticator")
+			Error(w, http.StatusForbidden, "this link only lets you set up how you sign in")
 			return
 		}
 		if ok && !rt.Public && !id.Principal.Has(rt.Perm) {

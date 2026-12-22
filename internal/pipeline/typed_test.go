@@ -65,7 +65,7 @@ func TestWithoutAKeyTheTypedTextIsStoredAndTheScanReadOnceOneIsSet(t *testing.T)
 		t.Errorf("page 2 text %q, want the typed footer", got)
 	}
 	e.noKey.Store(false)
-	e.save(t)
+	e.tested(t)
 	e.status(t, id, "ready")
 	if n := e.ocrImages(); n != 1 {
 		t.Errorf("%d pages read once the key was set, want the scanned one", n)

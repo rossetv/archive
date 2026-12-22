@@ -87,7 +87,7 @@ func TestCloudflareModeAcceptsOnlyAMCPAudienceTokenOfAnEnabledUser(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.f.app.Auth.UpdateUser(ctx, jo, "Jo", true); err != nil {
+	if _, err := e.f.app.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, jo); err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {

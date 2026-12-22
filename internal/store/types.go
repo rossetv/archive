@@ -55,6 +55,9 @@ const (
 	arrivalsMax = 50
 )
 
+// otherCollection stands for a collection the reader may not see, with no id.
+const otherCollection = "another collection"
+
 // statusNeeds is the status name the API uses where the database says needs_look.
 const statusNeeds = "needs"
 

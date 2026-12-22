@@ -52,7 +52,18 @@ Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the p
 
 At first-run setup the public address is required for passkey sign-in and optional for password sign-in. Setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain HTTP at any other address, so Archive refuses setup there. Reach it at `http://localhost:8080` through an ssh tunnel (`ssh -L 8080:localhost:8080 <host>`) or a port published on localhost, finish setup, then set the HTTPS address in Settings, Sign-in.
 
-If a proxy sits in front, set its address under trusted proxies in Settings, so Archive logs and rate-limits real client addresses.
+### Behind a proxy or tunnel
+
+Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in trusted proxies in Settings:
+
+| Field | Fill in |
+|---|---|
+| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
+| Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+
+Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
+
+Do not name a header the proxy passes through untouched: anyone could forge it.
 
 ## Sign-in modes
 
@@ -70,6 +81,8 @@ Once an admin exists, `recover` prints a fresh one-time admin sign-in link (befo
 ```sh
 docker exec archive /archive recover
 ```
+
+At least one person always keeps every permission and every collection. If an older install has nobody like that, `recover` gives its administrator full access and says so.
 
 If the hostname changed, give the new address with `--base`. It changes only the printed link:
 

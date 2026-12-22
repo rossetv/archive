@@ -57,12 +57,13 @@ func (c *fakeClaude) RevokeClient(_ context.Context, id int64) error {
 }
 
 type settingsEnv struct {
-	f      *sweepFixture
-	deps   SettingsDeps
-	h      http.Handler
-	mail   *fakeMail
-	claude *fakeClaude
-	health *health.Registry
+	f        *sweepFixture
+	deps     SettingsDeps
+	h        http.Handler
+	mail     *fakeMail
+	claude   *fakeClaude
+	health   *health.Registry
+	restarts int // calls to the restart of the stopped documents
 }
 
 const badKey = "sk-bad-key-0000"
@@ -90,7 +91,8 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 	e.deps = SettingsDeps{
 		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB},
 		Mail: e.mail, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
-		NewAI: func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
+		NewAI:   func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
+		Restart: func(context.Context) { e.restarts++ },
 	}
 	e.h = newSweepServer(f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	return e
@@ -173,10 +175,12 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 	for _, rt := range Routes(Areas{Settings: SettingsArea(e.deps)}).Routes() {
 		want := authz.ManageSettings
 		switch {
-		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), rt.Pattern == "/api/invites":
+		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), strings.HasPrefix(rt.Pattern, "/api/invites"):
 			want = authz.ManageUsers
 		case rt.Key() == "GET /api/collections":
 			want = authz.View
+		case strings.HasPrefix(rt.Pattern, "/api/me/"):
+			want = 0 // everyone's own
 		}
 		if rt.Perm != want || rt.Public {
 			t.Errorf("%s: perm %v public %v, want %v", rt.Key(), rt.Perm, rt.Public, want)
@@ -186,6 +190,7 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 
 func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	ctx := context.Background()
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":993,"login":"archive@example.net","password":"mail-pass","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"Archive/Processed","require_authenticated_sender":true,"trusted_authserv_id":"mail.example.net","senders":[{"address":"alex@example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
@@ -331,13 +336,13 @@ func TestLastAdminGuardIsSurfacedAs409(t *testing.T) {
 func TestUsersGroupsAndInvites(t *testing.T) {
 	e := newSettingsEnv(t)
 	e.f.Settings.Put(context.Background(), "public_url", "https://archive.example")
-	g := e.ok(t, 201, "POST", "/api/groups", `{"name":"Helpers","perms":["view","upload"],"all_collections":false,"collection_ids":[`+itoa(e.f.SamCol)+`]}`)
+	g := e.ok(t, 201, "POST", "/api/groups", `{"name":"Helpers","perms":["view","upload"],"all_collections":false,"collection_ids":[`+itoa(e.f.AlexCol)+`]}`)
 	var grp struct {
 		ID          int64
 		Perms       []string
 		Collections []struct{ Name string }
 	}
-	if err := json.Unmarshal([]byte(g), &grp); err != nil || len(grp.Perms) != 2 || grp.Collections[0].Name != "Sam household" {
+	if err := json.Unmarshal([]byte(g), &grp); err != nil || len(grp.Perms) != 2 || grp.Collections[0].Name != alexCol {
 		t.Fatalf("group: %s %v", g, err)
 	}
 	if e.do(e.f.Alex, "POST", "/api/groups", `{"name":"helpers","perms":[]}`).Code != 409 {
@@ -433,6 +438,7 @@ func TestTaxonomyRenameMergeDeleteWithImpact(t *testing.T) {
 
 func TestMailSettingsRoundTripAndPasswordIsReplaceOnly(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	put := func(pw string) string {
 		return e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":143,"login":"a@example.net"`+pw+`,"accept_for":"In@Archive.example, other@archive.example","read_folder":"INBOX","processed_folder":"Done","require_authenticated_sender":false,"trusted_authserv_id":"mx.example.net","senders":[{"address":"Alex@Example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	}
@@ -494,6 +500,7 @@ func TestMailTestReportsTheOutcome(t *testing.T) {
 
 func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	var rules struct {
 		Builtin []struct {
 			ID      string
@@ -543,6 +550,7 @@ func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
 
 func TestCollectionsPutCreatesRenamesAndRefusesToDropOneWithDocuments(t *testing.T) {
 	e := newSettingsEnv(t)
+	seesEverything(t, e.f, e.f.Alex)
 	other := e.f.SamCol
 	// Alex's collection holds a document, so leaving it out is refused.
 	body := `{"collections":[{"id":` + itoa(other) + `,"name":"Sam only"}],"default_id":` + itoa(other) + `}`
@@ -607,6 +615,7 @@ func TestConnectorListsAndRevokesClients(t *testing.T) {
 
 func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
 	e := newSettingsEnv(t)
+	makeOwner(t, e)
 	ctx := context.Background()
 	for _, bad := range []string{
 		`{"mode":"sso","gateway":{"team_name":"not a host","audiences":["aud"]}}`,

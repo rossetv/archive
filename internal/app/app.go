@@ -181,7 +181,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
-	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, Now: a.now}
+	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,
@@ -193,6 +193,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas.Auth = web.AuthArea(authDeps)
 	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy,
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
+		Restart: a.Pipeline.RestartStopped,
 		Reindex: func(ctx context.Context) (bool, int) {
 			r, err := a.Pipeline.ReindexStatus(ctx)
 			if err != nil {
@@ -207,7 +208,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: cfaccess.NewVerifier(), log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
-		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
+		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)
 	mux.Handle("/mcp", mcpHandler)
@@ -512,40 +513,45 @@ func (a *App) SetupLink(ctx context.Context, cfg Config) (string, error) {
 	return linkBase(ctx, a.Settings, cfg.Addr) + "/#/setup/" + tok, nil
 }
 
-// Recover issues a fresh one-time admin link for the
-// install in cfg and returns its address. It opens its own connection, so it
-// works while the server runs against the same data folder.
-func Recover(ctx context.Context, cfg Config) (string, error) {
+// Recover issues a fresh one-time admin link for the install in cfg and returns
+// its address, and whether that admin had to be given full access because nobody
+// held it. It opens its own connection, so it works while the server runs
+// against the same data folder.
+func Recover(ctx context.Context, cfg Config) (link string, restored bool, err error) {
 	dbPath := filepath.Join(cfg.Data, "archive.db")
 	if _, err := os.Stat(dbPath); err != nil {
-		return "", fmt.Errorf("no archive in %s: %w", cfg.Data, err)
+		return "", false, fmt.Errorf("no archive in %s: %w", cfg.Data, err)
 	}
 	d, err := db.Open(ctx, dbPath)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { _ = d.Close() }()
 	base := ""
 	if cfg.Base != "" {
 		u, err := url.Parse(cfg.Base)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return "", fmt.Errorf("base %q is not an absolute http(s) URL", cfg.Base)
+			return "", false, fmt.Errorf("base %q is not an absolute http(s) URL", cfg.Base)
 		}
 		base = strings.TrimRight(cfg.Base, "/")
 	}
 	svc := &auth.Service{DB: d}
-	tok, err := svc.IssueRecovery(ctx)
+	restored, err = svc.RestoreFullAccess(ctx)
+	var tok string
+	if err == nil {
+		tok, err = svc.IssueRecovery(ctx)
+	}
 	if errors.Is(err, auth.ErrNotFound) {
-		return "", errors.New("no admin exists yet: open the setup link from the server log")
+		return "", false, errors.New("no admin exists yet: open the setup link from the server log")
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	_ = seclog.New(d).Write(ctx, seclog.RecoveryLink, nil, "", map[string]any{"actor": "system/CLI"})
 	if base == "" {
 		base = linkBase(ctx, settings.New(d), cfg.Addr)
 	}
-	return base + "/#/recover/" + tok, nil
+	return base + "/#/recover/" + tok, restored, nil
 }
 
 // linkBase is the public URL, else the local listen address.

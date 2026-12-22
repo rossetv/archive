@@ -33,13 +33,20 @@ export function theme() {
   return chosenTheme() || 'dark';
 }
 
+// The server renders the Claude connection page, which runs no script, so it reads the theme here.
+function rememberTheme(t) {
+  document.cookie = `theme=${t}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+}
+
 export function applyTheme() {
   document.documentElement.dataset.theme = theme();
+  rememberTheme(theme());
 }
 
 export function setTheme(t) {
   try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode: lasts until reload */ }
   document.documentElement.dataset.theme = t;
+  rememberTheme(t);
 }
 
 /* ---------- menus ---------- */

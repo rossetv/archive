@@ -1,6 +1,9 @@
 package app
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -28,5 +31,23 @@ func TestFloodingNewAddressesDoesNotResetACallerAtItsLimit(t *testing.T) {
 	}
 	if len(l.hits) > rateMaxKeys {
 		t.Fatalf("limiter holds %d callers", len(l.hits))
+	}
+}
+
+func TestTooManyTriesAnswersInTheShapeTheCallerReads(t *testing.T) {
+	h := newLimiter(0, time.Now).limited(http.NotFoundHandler())
+	for path, field := range map[string]string{"/api/auth/login": "error", "/oauth/token": "error_description"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != 429 || rec.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s: %d %q %v", path, rec.Code, rec.Body, err)
+		}
+		if body[field] != "too many tries; wait a minute and try again" {
+			t.Errorf("%s: %v", path, body)
+		}
+		if field == "error_description" && body["error"] != "temporarily_unavailable" {
+			t.Errorf("%s: %v", path, body)
+		}
 	}
 }

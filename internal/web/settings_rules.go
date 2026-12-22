@@ -239,7 +239,12 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, _ := PrincipalFrom(ctx)
 	vis, vargs := visibleDocs(p, "d")
+	var added, removed, renamed, newDefault []logCollection
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var oldDefault int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(id), 0) FROM collections WHERE is_default = 1`).Scan(&oldDefault); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
 		if err != nil {
 			return err
@@ -267,6 +272,11 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] {
 			return settingsBad("the default must be one of the collections")
 		}
+		if !p.AllCollections {
+			if err := keepsFiling(ctx, tx, req.DefaultID, kept); err != nil {
+				return err
+			}
+		}
 		for id, docs := range existing {
 			if kept[id] {
 				continue
@@ -281,6 +291,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				}
 				return err
 			}
+			removed = append(removed, logCollection{ID: id, Name: exName[id]})
 		}
 		// Park names first so a swap of two names does not collide.
 		for _, c := range req.Collections {
@@ -296,8 +307,21 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		for _, c := range req.Collections {
 			if c.ID != 0 {
 				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = ? WHERE id = ?`, c.Name, c.ID == req.DefaultID, c.ID)
+				if c.Name != exName[c.ID] {
+					renamed = append(renamed, logCollection{ID: c.ID, Name: c.Name, From: exName[c.ID]})
+				}
+				if c.ID == req.DefaultID && c.ID != oldDefault {
+					newDefault = []logCollection{{ID: c.ID, Name: c.Name}}
+				}
 			} else {
-				_, err = tx.ExecContext(ctx, `INSERT INTO collections (name) VALUES (?)`, c.Name)
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, `INSERT INTO collections (id, name)
+					VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'collections'), ?)`, c.Name)
+				if err == nil {
+					var id int64
+					id, err = res.LastInsertId()
+					added = append(added, logCollection{ID: id, Name: c.Name})
+				}
 			}
 			if err != nil {
 				return err
@@ -310,8 +334,36 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collections"})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collections", "added_collections": added,
+		"removed_collections": removed, "renamed_collections": renamed, "default_collection": newDefault})
 	s.getCollections(w, r)
+}
+
+// keepsFiling refuses a new default, or the removal of a collection that rules file into.
+func keepsFiling(ctx context.Context, tx *sql.Tx, defaultID int64, kept map[int64]bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM collections WHERE is_default = 1 UNION SELECT collection_id FROM collection_rules`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if !kept[id] {
+			return errNeedsAllCollections
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var same bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collections WHERE id = ? AND is_default = 1)`, defaultID).Scan(&same)
+	if err == nil && !same {
+		err = errNeedsAllCollections
+	}
+	return err
 }
 
 var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI}
@@ -353,6 +405,10 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
+	if p, _ := PrincipalFrom(r.Context()); !p.AllCollections {
+		settingsFail(w, errNeedsAllCollections)
+		return
+	}
 	var req api.CollectionRulesRequest
 	if !settingsDecode(w, r, &req) {
 		return

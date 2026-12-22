@@ -35,11 +35,12 @@ type MailAdmin interface {
 type ClaudeClients interface {
 	Clients(ctx context.Context) ([]oauth.Client, error)
 	RevokeClient(ctx context.Context, id int64) error
+	RevokeUserClient(ctx context.Context, clientRowID, userID int64) error
 	RevokeAll(ctx context.Context) error
 }
 
-// SettingsDeps is what the settings routes need. Log, Health, NewAI and
-// Reindex are optional.
+// SettingsDeps is what the settings routes need. Log, Health, NewAI, Restart
+// and Reindex are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
@@ -56,6 +57,8 @@ type SettingsDeps struct {
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
+	// Restart starts the documents the AI stopped again.
+	Restart func(ctx context.Context)
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time
@@ -64,7 +67,7 @@ type SettingsDeps struct {
 type settingsAPI struct{ SettingsDeps }
 
 // SettingsArea registers the settings routes. Settings need manage_settings,
-// users and groups need manage_users.
+// users and groups need manage_users, and one's own Claude needs neither.
 func SettingsArea(d SettingsDeps) Area {
 	s := &settingsAPI{d}
 	return func(r *Registry) {
@@ -83,7 +86,10 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("POST", "/api/groups", mu, s.createGroup)
 		r.Handle("PATCH", "/api/groups/{id}", mu, s.updateGroup)
 		r.Handle("DELETE", "/api/groups/{id}", mu, s.deleteGroup)
+		r.Handle("GET", "/api/invites", mu, s.listInvites)
 		r.Handle("POST", "/api/invites", mu, s.invite)
+		r.Handle("DELETE", "/api/invites/{id}", mu, s.cancelInvite)
+		r.Handle("POST", "/api/invites/{id}/renew", mu, s.renewInvite)
 
 		r.Handle("GET", "/api/settings/ai", ms, s.getAI)
 		r.Handle("PUT", "/api/settings/ai", ms, s.putAI)
@@ -114,6 +120,10 @@ func SettingsArea(d SettingsDeps) Area {
 
 		r.Handle("GET", "/api/connector", ms, s.connector)
 		r.Handle("DELETE", "/api/connector/clients/{id}", ms, s.revokeClient)
+		r.Handle("DELETE", "/api/connector/clients/{id}/users/{user}", ms, s.revokeUserClient)
+		// Everyone's own connections, so no permission is asked.
+		r.Handle("GET", "/api/me/claude", 0, s.myClaude)
+		r.Handle("DELETE", "/api/me/claude/{id}", 0, s.disconnectMyClaude)
 		r.Handle("GET", "/api/security-log", ms, s.securityLog)
 		r.Handle("GET", "/api/health", ms, s.health)
 	}
@@ -136,7 +146,7 @@ func settingsFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
-	case errors.Is(err, auth.ErrLastAdmin):
+	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):
 		Error(w, http.StatusConflict, err.Error())
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, mail.ErrNotFound), errors.Is(err, taxonomy.ErrBadKind):
 		Error(w, http.StatusNotFound, "not found")

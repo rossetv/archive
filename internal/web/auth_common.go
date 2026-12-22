@@ -104,6 +104,12 @@ func (d *AuthDeps) startSession(w http.ResponseWriter, r *http.Request, uid int6
 	if err != nil {
 		return err
 	}
+	return d.signedIn(w, r, uid, kind, tok)
+}
+
+// signedIn hands the browser a session already made.
+func (d *AuthDeps) signedIn(w http.ResponseWriter, r *http.Request, uid int64, kind, tok string) error {
+	ctx := r.Context()
 	ttl, err := d.Auth.SessionLifetime(ctx, kind)
 	if err != nil {
 		return err
@@ -113,10 +119,10 @@ func (d *AuthDeps) startSession(w http.ResponseWriter, r *http.Request, uid int6
 	return nil
 }
 
-// startLinkSession signs in the short session a passkey link starts.
-func (d *AuthDeps) startLinkSession(w http.ResponseWriter, r *http.Request, uid int64) error {
+// startLinkSession spends a passkey link and signs in the short session it starts.
+func (d *AuthDeps) startLinkSession(w http.ResponseWriter, r *http.Request, link string) error {
 	ctx := r.Context()
-	tok, err := d.Auth.CreateLinkSession(ctx, uid, ClientIP(ctx), r.UserAgent())
+	tok, uid, err := d.Auth.UsePasskeyLink(ctx, link, ClientIP(ctx), r.UserAgent())
 	if err != nil {
 		return err
 	}

@@ -75,10 +75,15 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		out.ProcessingTotal, out.NeedsLookTotal, err = d.Store.ArrivalCounts(r.Context(), p)
 	}
+	held := 0
+	if err == nil {
+		held, err = heldCount(r.Context(), d.DB, p)
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
+	out.ActivityCount = out.ProcessingTotal + out.NeedsLookTotal + held
 	JSON(w, http.StatusOK, out)
 }
 

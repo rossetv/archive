@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"testing"
-
-	"github.com/rossetv/archive/internal/settings"
 )
 
 // refuseEveryPage is a reading model that does not exist; it counts the calls.
@@ -106,7 +104,7 @@ func TestSavingTheSettingsReadsThePagesAWrongModelLeftMissing(t *testing.T) {
 	e.fake.mu.Lock()
 	wrong = false
 	e.fake.mu.Unlock()
-	e.save(t)
+	e.tested(t)
 	e.status(t, id, "ready")
 	if got := e.pageNumbers(t, id); got != "1,2" {
 		t.Errorf("pages with text %q", got)
@@ -135,7 +133,7 @@ func TestRestartsThatReadNothingSpendNothingBeyondTheReading(t *testing.T) {
 		e.fake.mu.Lock()
 		status = answer
 		e.fake.mu.Unlock()
-		e.p.SettingsChanged(context.Background(), settings.KeyAI)
+		e.p.RestartStopped(context.Background())
 		e.jobsIdle(t)
 		if got := e.str(t, `SELECT status || '|' || step || '|' || reason FROM documents WHERE id = ?`, id); got != "needs_look|retry|Page 2 could not be read" {
 			t.Fatalf("document %q after a restart that read nothing", got)

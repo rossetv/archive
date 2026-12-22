@@ -15,6 +15,9 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 		docsNotFound(w)
 		return
 	}
+	if !mayDecideHeld(w, r) {
+		return
+	}
 	var req api.AllowHeldRequest
 	if !docsDecode(w, r, &req) {
 		return

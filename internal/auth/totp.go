@@ -46,7 +46,7 @@ func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code st
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret_enc = ?, totp_last_step = ? WHERE id = ?`, sealed, step, userID)
+		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret_enc = ?, totp_last_step = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, sealed, step, userID)
 		if err != nil {
 			return err
 		}

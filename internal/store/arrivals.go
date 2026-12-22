@@ -17,7 +17,7 @@ func (s *Store) Arrivals(ctx context.Context, p authz.Principal) (api.ArrivalsRe
 	}
 	for status, dst := range map[string]*[]api.DocumentRow{"processing": &out.Processing, "needs_look": &out.NeedsLook} {
 		where, args := query.Where(p, query.Filter{Which: authz.Live, Statuses: []string{status}}, "d", query.FacetNone)
-		rows, err := s.queryRows(ctx, "SELECT "+rowSelect+rowFrom+" WHERE "+where+
+		rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+
 			" ORDER BY d.created_at DESC, d.id DESC LIMIT ?", append(args, arrivalsMax), false)
 		if err != nil {
 			return out, err

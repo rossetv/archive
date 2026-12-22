@@ -35,11 +35,13 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // GroupsResponse answers GET /api/groups. POST /api/groups (GroupRequest)
 // answers Group; PATCH /api/groups/{id} (GroupRequest) answers Group;
-// DELETE /api/groups/{id} answers 204.
+// DELETE /api/groups/{id} answers 204, or InvitesEndedResponse.
 type GroupsResponse struct {
 	Groups []Group `json:"groups"`
 }
@@ -64,11 +66,20 @@ type ManagedUser struct {
 	Signin     string `json:"signin"`
 	Invited    bool   `json:"invited"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
+}
+
+// InvitesEndedResponse says how many pending invites a removal ended; they stay
+// listed and can be renewed.
+type InvitesEndedResponse struct {
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // UsersResponse answers GET /api/users. POST /api/users and
 // PATCH /api/users/{id} (UserRequest) answer ManagedUser; DELETE
-// /api/users/{id} answers 204 (the last admin is refused with 409). A person
+// /api/users/{id} answers 204, or InvitesEndedResponse (the last admin is
+// refused with 409). A person
 // who owns documents is disabled instead of erased: they can no longer sign
 // in or appear in lists, and their documents stay.
 type UsersResponse struct {
@@ -359,7 +370,8 @@ type ConnectorActivity struct {
 }
 
 // ConnectorResponse answers GET /api/connector (perm manage_settings).
-// DELETE /api/connector/clients/{id} revokes one (204).
+// DELETE /api/connector/clients/{id} revokes one, and
+// DELETE /api/connector/clients/{id}/users/{user} one person's use of it (204).
 type ConnectorResponse struct {
 	// URL is empty until a public address is saved; the page then offers its own origin.
 	URL      string              `json:"url"`
@@ -370,6 +382,14 @@ type ConnectorResponse struct {
 	Recent []ConnectorRecent `json:"recent,omitempty"`
 }
 
+// MyClaudeResponse answers GET /api/me/claude: the caller's own connections.
+// DELETE /api/me/claude/{id} ends one (204).
+type MyClaudeResponse struct {
+	// Mode is "sso" when a gateway signs Claude in; Archive then holds no connections.
+	Mode    string            `json:"mode,omitempty"`
+	Clients []ConnectorClient `json:"clients"`
+}
+
 // ConnectorRecent is a person Claude recently acted for.
 type ConnectorRecent struct {
 	User Ref    `json:"user"`
@@ -377,13 +397,16 @@ type ConnectorRecent struct {
 }
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
-// upload_links, trash or claude.
+// upload_links, trash or claude. Subject is who or what was acted on, followed
+// by what changed where the change is to what someone or something may reach.
 type LogEntry struct {
-	At    string `json:"at"`
-	Who   string `json:"who"`
-	What  string `json:"what"`
-	Kind  string `json:"kind"`
-	Where string `json:"where"`
+	At       string `json:"at"`
+	Who      string `json:"who"`
+	What     string `json:"what"`
+	Kind     string `json:"kind"`
+	Where    string `json:"where"`
+	Subject  string `json:"subject,omitempty"`
+	ByClaude bool   `json:"by_claude,omitempty"`
 }
 
 // SecurityLogResponse answers GET /api/security-log?kind&cursor&limit (perm
@@ -398,9 +421,16 @@ type SecurityLogResponse struct {
 // trusted to state the client address (prefixes such as 192.0.2.0/24 or a
 // single address), and Header names the header they send it in. Empty CIDRs
 // means the remote address is used as is, and then Header is empty too.
+// The answer also says how the caller appears: Peer is the address that
+// connected, ClientIP what Archive takes the caller's address to be under this
+// setting, and Forwarded the address headers present on the request. A PUT
+// ignores these three.
 type ProxySettings struct {
-	CIDRs  []string `json:"cidrs"`
-	Header string   `json:"header"`
+	CIDRs     []string          `json:"cidrs"`
+	Header    string            `json:"header"`
+	Peer      string            `json:"peer,omitempty"`
+	ClientIP  string            `json:"client_ip,omitempty"`
+	Forwarded map[string]string `json:"forwarded,omitempty"`
 }
 
 // MaintenanceStep is one step of a nightly maintenance run.

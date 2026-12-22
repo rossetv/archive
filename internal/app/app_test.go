@@ -322,7 +322,7 @@ func TestRecoverIssuesALinkThatSignsInWhileTheServerRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	if _, err := Recover(ctx, Config{Data: dir}); err == nil {
+	if _, _, err := Recover(ctx, Config{Data: dir}); err == nil {
 		t.Fatal("recover with no admin should fail")
 	}
 	tok, _, err := a.Auth.EnsureSetupLink(ctx)
@@ -333,7 +333,7 @@ func TestRecoverIssuesALinkThatSignsInWhileTheServerRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link, err := Recover(ctx, Config{Data: dir, Addr: ":9999"})
+	link, _, err := Recover(ctx, Config{Data: dir, Addr: ":9999"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,12 +387,12 @@ func TestRecoverBaseOverridesTheLinkAndMustBeAbsoluteHTTP(t *testing.T) {
 	if _, err := a.Auth.CompleteSetup(ctx, tok, "alex@example.com", "Alex"); err != nil {
 		t.Fatal(err)
 	}
-	link, err := Recover(ctx, Config{Data: dir, Base: "https://new.example.com/"})
+	link, _, err := Recover(ctx, Config{Data: dir, Base: "https://new.example.com/"})
 	if err != nil || !strings.HasPrefix(link, "https://new.example.com/#/recover/") {
 		t.Fatalf("link = %q, %v", link, err)
 	}
 	for _, bad := range []string{"new.example.com", "/relative", "ftp://example.com", "javascript:alert(1)"} {
-		if _, err := Recover(ctx, Config{Data: dir, Base: bad}); err == nil {
+		if _, _, err := Recover(ctx, Config{Data: dir, Base: bad}); err == nil {
 			t.Errorf("base %q accepted", bad)
 		}
 	}
@@ -421,5 +421,34 @@ func TestCloudflareModeChecksTheAccessAssertionBeforeTheBearer(t *testing.T) {
 	}
 	if g := call(); g != "Bearer access-jwt" {
 		t.Fatalf("cloudflare mode Authorization = %q", g)
+	}
+}
+
+func TestRecoverGivesAnAdminFullAccessWhenNobodyHoldsIt(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	a, err := New(ctx, Config{Data: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	tok, _, err := a.Auth.EnsureSetupLink(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := a.Auth.CompleteSetup(ctx, tok, "alex@example.com", "Alex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0`, int64(authz.ManageSettings|authz.ManageUsers)); err != nil {
+		t.Fatal(err)
+	}
+	_, restored, err := Recover(ctx, Config{Data: dir})
+	if err != nil || !restored {
+		t.Fatalf("restored %v, %v", restored, err)
+	}
+	p, err := a.Auth.PrincipalFor(ctx, id)
+	if err != nil || p.Perms != auth.EveryPerm || !p.AllCollections {
+		t.Fatalf("principal = %+v %v", p, err)
 	}
 }

@@ -42,7 +42,11 @@ type asked struct {
 	joined string   // the term for them written as one, if there is more than one
 	forms  []form   // every token the words look for
 	whole  []form   // and those for them written as one
+	split  []split  // the words that are also looked for as two
 }
+
+// split is one word's terms as typed, and as the two words it may be printed as.
+type split struct{ word, halves string }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
 // a prefix when it is the one being typed or a word long enough to mean
@@ -76,7 +80,8 @@ func parse(q string) []asked {
 					fs = append(fs, forms(one, i+2 == len(ws))...)
 				}
 			}
-			for _, two := range halved(w.text) {
+			if two := halved(w.text); two != "" {
+				a.split = append(a.split, split{t, two})
 				t += " OR " + two
 			}
 			a.words = append(a.words, t)
@@ -95,18 +100,24 @@ func letters(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return !indexed(r) || unicode.IsNumber(r) })
 }
 
-// halved is w as two words side by side, cut wherever three letters or more are
-// left on each side. A longer string than any compound word is left alone.
-func halved(w string) []string {
+// halved is the terms for w as two whole words side by side, or "". Short words
+// cut in two read as others ("car pet", "not ice"), so w is left alone unless it
+// has seven letters before any plural, and longer strings than any compound are
+// too.
+func halved(w string) string {
 	rs := []rune(w)
-	if len(rs) > 30 || !letters(w) {
-		return nil
+	if len(rs) > 1 && (rs[len(rs)-1] == 's' || rs[len(rs)-1] == 'S') {
+		rs = rs[:len(rs)-1]
+	}
+	if len(rs) < 7 || len(rs) > 30 || !letters(w) {
+		return ""
 	}
 	var out []string
 	for i := 3; i <= len(rs)-3; i++ {
-		out = append(out, `"`+string(rs[:i])+" "+string(rs[i:])+`"*`)
+		two := string(rs[:i]) + " " + string(rs[i:])
+		out = append(out, `"`+two+`"`, `"`+two+`s"`)
 	}
-	return out
+	return strings.Join(out, " OR ")
 }
 
 // joinedNumbers matches the rows holding a number of q written as one, or "".
@@ -315,7 +326,8 @@ func MatchClause(q string) (c query.Clause, ok bool) {
 
 // Rank orders every document p may see that matches f (including f.Q) by
 // relevance, best first. The title weighs most; a number typed is worth more
-// whole than in parts, and of equal matches the newest comes first.
+// whole than in parts, a word as typed more than split in two, and of equal
+// matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
 	c, ok := MatchClause(f.Q)
 	if !ok {
@@ -330,6 +342,22 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 			UNION SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
 		first = "d.id IN (SELECT did FROM w) DESC,"
 		all = append(all, n, n)
+	}
+	holding := func(name, terms string) {
+		whole += fmt.Sprintf(`, %s AS MATERIALIZED (SELECT rowid / %[2]d AS did FROM fts WHERE fts MATCH ?
+			UNION SELECT rowid / %[2]d FROM fts_extra WHERE fts_extra MATCH ?)`, name, pageStride)
+		all = append(all, terms, terms)
+	}
+	n := 0
+	for _, a := range parse(f.Q) {
+		for _, s := range a.split {
+			halves, word := fmt.Sprintf("h%d", n), fmt.Sprintf("o%d", n)
+			holding(halves, s.halves)
+			holding(word, s.word)
+			// Only its halves, so below every document with the word itself.
+			first += fmt.Sprintf("d.id IN (SELECT did FROM %s) AND d.id NOT IN (SELECT did FROM %s),", halves, word)
+			n++
+		}
 	}
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (%s),
@@ -455,7 +483,37 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 			hits[id] = h
 		}
 	}
+	for id, h := range hits {
+		h.Text, h.Ranges = mended(h.Text, h.Ranges)
+		hits[id] = h
+	}
 	return hits, nil
+}
+
+// mended takes out the character PDFium puts where a word was broken over two
+// lines, with the line break after it, and moves the ranges to match.
+func mended(text string, ranges [][2]int) (string, [][2]int) {
+	if !strings.ContainsRune(text, '\x02') {
+		return text, ranges
+	}
+	var b strings.Builder
+	// at[i] is where rune i of text lands.
+	var at []int
+	n, broken := 0, false
+	for _, r := range text {
+		at = append(at, n)
+		broken = r == '\x02' || broken && (r == '\r' || r == '\n')
+		if !broken {
+			b.WriteRune(r)
+			n++
+		}
+	}
+	at = append(at, n)
+	out := make([][2]int, len(ranges))
+	for i, r := range ranges {
+		out[i] = [2]int{at[r[0]], at[r[1]]}
+	}
+	return b.String(), out
 }
 
 // markDetails is h, or the detail that holds a word of q in other letters than
@@ -525,10 +583,11 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 	case err != nil:
 		return "", nil, err
 	case len(spans) > 0:
-		t, rg := excerpt(text, "", "", 0, len(text), spans)
+		t, rg := mended(excerpt(text, "", "", 0, len(text), spans))
 		return t, rg, nil
 	case len(ranges) > 0:
-		return marked, ranges, nil
+		t, rg := mended(marked, ranges)
+		return t, rg, nil
 	}
 	return "", nil, nil
 }

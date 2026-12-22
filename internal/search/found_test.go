@@ -67,7 +67,7 @@ func TestAWordBrokenAtTheEndOfALineIsFoundAndMarked(t *testing.T) {
 		for q, want := range map[string]int{"insurance": 1, "home insurance": 2} {
 			text, ranges, err := search.PageRanges(ctx, d.R, 1, i+1, q)
 			got := marked(text, ranges)
-			if err != nil || len(got) != want || got[len(got)-1] != p[10:len(p)-6] {
+			if err != nil || len(got) != want || got[len(got)-1] != strings.Replace(p[10:len(p)-6], "\x02", "", 1) {
 				t.Errorf("page %d, %q marks %q, %v", i+1, q, got, err)
 			}
 		}
@@ -98,5 +98,45 @@ func TestTheFileNameAndTheMailSubjectStillFindAFiledDocument(t *testing.T) {
 	hits, err := find(ctx, d.R, alex, query.Filter{Q: "boiler"}, 10, 0)
 	if err != nil || len(hits) != 1 || !slices.Equal(marked(hits[0].Text, hits[0].Ranges), nil) {
 		t.Fatalf("an unseen field is shown: %+v %v", hits, err)
+	}
+}
+
+func TestAWordIsSplitOnlyWhereItCannotPassForOthersAndRanksBelowItself(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Note", "car petrol, for estimated work, not ice")
+		addDoc(t, tx, 2, 1, 1, false, "Note", "car pet, for est, not ices")
+		addDoc(t, tx, 3, 1, 1, false, "Note", "carpet in the forest, notice the carpets")
+		addDoc(t, tx, 4, 1, 1, false, "Note", "pay slips pay slip pay slip")
+		addDoc(t, tx, 5, 1, 1, false, "Note", "a payslip, with a great many other words said around it to weigh it down")
+		addDoc(t, tx, 6, 1, 1, false, "Note", "pay slipway")
+	})
+	finds(t, d, map[string][]int64{
+		"carpet": {3}, "carpets": {3}, "forest": {3}, "notice": {3},
+		"payslip": {5, 4}, "payslips": {5, 4},
+	})
+}
+
+func TestAnAmountIsFoundWithoutItsPence(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "Miete 1.234,00 EUR")
+		addDoc(t, tx, 2, 1, 1, false, "Letter", "rent 5 678,56 EUR")
+	})
+	finds(t, d, map[string][]int64{"1234 miete": {1}, "1234 eur": {1}, "5678 rent": {2}, "5678,56": {2}})
+}
+
+func TestASnippetOfAWordBrokenOverTwoLinesShowsItWhole(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) { addDoc(t, tx, 1, 1, 1, false, "Letter", "Your home insur\x02\r\nance cover") })
+	for q, want := range map[string][]string{"insurance": {"insurance"}, "home cover": {"home", "cover"}} {
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		if err != nil || len(hits) != 1 || hits[0].Text != "Your home insurance cover" || !slices.Equal(marked(hits[0].Text, hits[0].Ranges), want) {
+			t.Errorf("%q: %+v %v", q, hits, err)
+		}
+		text, ranges, err := search.PageRanges(ctx, d.R, 1, 1, q)
+		if err != nil || text != "Your home insurance cover" || !slices.Equal(marked(text, ranges), want) {
+			t.Errorf("%q: PageRanges %q %v, %v", q, text, ranges, err)
+		}
 	}
 }

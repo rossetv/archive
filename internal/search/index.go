@@ -378,24 +378,34 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 			yield(day, ws[i:i+1])
 		}
 	}
-	for _, c := range chains(ws, punctuated) {
-		joined(c)
+	// An amount may be typed without its pence, so numbers are also joined short
+	// of them.
+	pence := []bool{false, true}
+	upTo := func(without bool, f func(a, b word) bool) func(a, b word) bool {
+		return func(a, b word) bool { return f(a, b) && !(without && decimal(a, b)) }
+	}
+	for _, without := range pence {
+		for _, c := range chains(ws, upTo(without, punctuated)) {
+			joined(c)
+		}
 	}
 	// An amount may be typed without its pence.
 	for _, c := range chains(ws, thousands) {
 		joined(c)
 	}
 	upper := func(s string) bool { return strings.ToUpper(s) == s }
-	for _, run := range chains(ws, numbered(upper)) {
-		first := slices.IndexFunc(run, hasDigit)
-		if first < 0 {
-			continue
-		}
-		// A label such as IBAN may stand before the number, so it also starts
-		// at its first digit and where an IBAN does.
-		for i, w := range run {
-			if i == 0 || i == first || ibanStart(w.text) {
-				joined(run[i:min(len(run), i+maxGroups)])
+	for _, without := range pence {
+		for _, run := range chains(ws, upTo(without, numbered(upper))) {
+			first := slices.IndexFunc(run, hasDigit)
+			if first < 0 {
+				continue
+			}
+			// A label such as IBAN may stand before the number, so it also starts
+			// at its first digit and where an IBAN does.
+			for i, w := range run {
+				if i == 0 || i == first || ibanStart(w.text) {
+					joined(run[i:min(len(run), i+maxGroups)])
+				}
 			}
 		}
 	}

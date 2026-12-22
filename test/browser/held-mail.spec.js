@@ -13,7 +13,7 @@ async function holds(page, rows) {
   });
 }
 
-test('a stranger’s mail is shown as plain text and Drop is sent once', async ({ page, standin }) => {
+test('a stranger’s mail is shown as plain text and Discard is sent once', async ({ page, standin }) => {
   const subject = `<img src=x onerror=alert(1)> ${Date.now()}`;
   await standin.control('/mail', { from: 'robin@example.net', subject });
   await expect.poll(async () => (await (await page.request.get('/api/activity')).json()).held.map((m) => m.subject)).toContain(subject);
@@ -31,12 +31,12 @@ test('a stranger’s mail is shown as plain text and Drop is sent once', async (
   await expect(mail).toContainText('robin@example.net');
   await expect(mail.locator('img')).toHaveCount(0);
   await expect(button(mail, 'Preview')).toBeVisible();
-  await button(mail, 'Drop').click();
-  await expect(button(mail, 'Drop')).toBeDisabled();
+  await button(mail, 'Discard').click();
+  await expect(button(mail, 'Discard')).toBeDisabled();
   await expect(button(mail, 'File once')).toBeDisabled();
   release();
   await expect(mail).toHaveCount(0);
-  await expect(page.locator('.toast')).toContainText('Message dropped');
+  await expect(page.locator('.toast')).toContainText('Message discarded');
   await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
   expect(drops).toBe(1);
 });
@@ -74,7 +74,7 @@ test('a drop the server can take back offers Undo', async ({ page }) => {
   await page.route('**/api/held/9000/drop', (route) => { dropped = true; return route.fulfill({ json: { undo: true } }); });
   await page.route('**/api/held/9000/undrop', (route) => { dropped = false; return route.fulfill({ status: 204 }); });
   await page.goto('/#/activity');
-  await button(row(page, 'Come back'), 'Drop').click();
+  await button(row(page, 'Come back'), 'Discard').click();
   await expect(row(page, 'Come back')).toHaveCount(0);
   await button(page.locator('.toast'), 'Undo').click();
   await expect(row(page, 'Come back')).toBeVisible();
@@ -116,10 +116,10 @@ test('a second drop keeps the first one’s Undo, by keyboard too', async ({ pag
   });
   await page.goto('/#/activity');
   for (const subject of ['First', 'Second']) {
-    await button(row(page, subject), 'Drop').press('Enter');
+    await button(row(page, subject), 'Discard').press('Enter');
     await expect(row(page, subject)).toHaveCount(0);
   }
-  await expect(page.locator('.toast')).toContainText('2 messages dropped');
+  await expect(page.locator('.toast')).toContainText('2 messages discarded');
   await page.keyboard.press('Control+z');
   await expect(row(page, 'First')).toBeVisible();
   await expect(row(page, 'Second')).toBeVisible();
@@ -134,12 +134,12 @@ test('Undo brings back what it can and says how much that was', async ({ page, e
   expectError(404, '/api/held/9000/undrop');
   await page.goto('/#/activity');
   for (const subject of ['First', 'Second']) {
-    await button(row(page, subject), 'Drop').click();
+    await button(row(page, subject), 'Discard').click();
     await expect(row(page, subject)).toHaveCount(0);
   }
   await button(page.locator('.toast'), 'Undo').click();
   await expect(row(page, 'Second')).toBeVisible();
-  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer dropped.']);
+  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer discarded.']);
 });
 
 test('mail someone else has dealt with is said to be gone and leaves the list', async ({ page, expectError }) => {
@@ -148,7 +148,7 @@ test('mail someone else has dealt with is said to be gone and leaves the list', 
   await page.route('**/api/held/9000/drop', (route) => { gone = true; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
   expectError(404, '/api/held/9000/drop');
   await page.goto('/#/activity');
-  await button(row(page, 'Taken'), 'Drop').click();
+  await button(row(page, 'Taken'), 'Discard').click();
   await expect(page.locator('.toast')).toContainText('already gone');
   await expect(row(page, 'Taken')).toHaveCount(0);
 });
@@ -164,7 +164,7 @@ test('allowing a sender and filing once say only what happens', async ({ page })
 
   // "File as" follows the text at once: nothing else is said in between.
   await button(row(page, 'Hello'), 'File once').click();
-  await expect(dialog).toContainText('File this mail once?Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to the allow-list.File as');
+  await expect(dialog).toContainText('File this mail once?Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to Who may send in.File as');
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('The message gave no document to file, so it stays held');
   await button(row(page, 'Hello'), 'File once').click();

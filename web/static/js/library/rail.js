@@ -229,6 +229,9 @@ const zeroed = (f) => ({
   ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0, held: v.count > 0 }))])),
 });
 
+// Whether the answer holds a choice that would widen or move the list: a ready status is offered nowhere.
+const offers = (f) => FACETS.some((k) => f[k]?.some((v) => v.count && v.value !== 'ready' && !S.f[k].has(v.value)));
+
 // Over the choices of an earlier list, only what takes a filter off answers a press.
 function idle(rail, nothing) {
   const filtered = filterCount() > 0;
@@ -248,9 +251,9 @@ export function drawRail() {
   }
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
-    // What finds nothing has no choices of its own: the last list's stay, dimmed.
+    // What offers no choice of its own shows the last list's, dimmed.
     const last = drawnRail.kept || T.all;
-    const nothing = Boolean(foundNothing() && last);
+    const nothing = Boolean(foundNothing() && last && !offers(T.facets));
     if (T.matches) drawnRail.kept = T.facets;
     const focused = rail.contains(document.activeElement);
     drawnRail.draw(nothing ? zeroed(last) : T.facets);
@@ -299,8 +302,23 @@ export function openFilters() {
   const foot = h('div', { class: 'panel-foot' });
   const content = h('div', { class: 'filters' }, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
   const draw = facetGroups(body, true);
+  // Fewer choices must not pull the list, or the sheet, from under the finger: empty room takes their place.
+  const room = h('div', { hidden: true });
+  // Or it is squeezed to what fits, which is what it is there to prevent.
+  room.style.flexShrink = '0';
+  body.append(room);
   const fill = () => keepFocus(content, () => {
+    const at = body.scrollTop;
+    const seen = body.clientHeight;
     draw(T.facets);
+    // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
+    room.style.height = '0';
+    room.hidden = !at;
+    if (at) {
+      const end = room.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      room.style.height = `${Math.max(0, at + seen - end)}px`;
+      body.scrollTop = at;
+    }
     put(foot,
       // The page's own message is behind the sheet.
       T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),

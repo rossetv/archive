@@ -672,3 +672,14 @@ test('a year half typed is said and kept, never finished for the person', async 
   }
   expect(sent).toEqual([]);
 });
+
+test('opening the sender selects the old name, so that typing replaces it', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const sender = page.getByRole('combobox', { name: 'Sender' });
+  for (const name of ['First Water', 'Acme']) {
+    await page.locator('.drow[data-key="sender"] .edit').click();
+    await sender.pressSequentially(name);
+    await sender.press('Enter');
+    await expect.poll(async () => (await saved(page, id)).sender?.name).toBe(name);
+  }
+});

@@ -1,14 +1,18 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+import { plural, holdHere, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
+const HEADERS = ['CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP'];
+// The server answers with its own capitals: X-Real-Ip.
+const written = (name) => HEADERS.find((n) => n.toLowerCase() === name.toLowerCase()) || name;
 
 export async function signin(c, ctx) {
   const s = await api.get('/api/settings/signin');
   // A recovery session may fix sign-in and nothing else.
   const proxies = ctx.me().recovery ? null : await api.get('/api/settings/proxies');
+  if (proxies) proxies.header = written(proxies.header);
   const was = s.mode;
   // Passkeys are tied to the host name they were made at.
   const host = (address) => { try { return new URL(address.trim()).hostname; } catch { return ''; } };
@@ -89,8 +93,9 @@ export async function signin(c, ctx) {
     const header = text(proxies.header, 'Address header', (v) => { proxies.header = v; dirty(); }, { placeholder: 'X-Forwarded-For' });
     const use = () => {
       proxies.cidrs = [proxies.peer];
-      // Cloudflare's header names one visitor; the others can name every hop.
-      proxies.header = ['CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP'].find((n) => proxies.forwarded[n]);
+      // Cloudflare's header names one visitor, but other proxies pass it on untouched: theirs is X-Real-IP.
+      const { forwarded: sent } = proxies;
+      proxies.header = sent['CF-Connecting-IP'] && sent['X-Real-IP'] ? 'X-Real-IP' : HEADERS.find((n) => sent[n]);
       addresses.value = proxies.peer;
       header.value = proxies.header;
       dirty();
@@ -109,7 +114,7 @@ export async function signin(c, ctx) {
 
   const draw = () => {
     c.replaceChildren(head('Sign-in', 'How people prove who they are. Changing the mode signs everyone else out.'));
-    const pick = (mode) => { s.mode = mode; mark(); draw(); };
+    const pick = (mode) => { s.mode = mode; mark(); holdHere(); draw(); };
     const choice = (v, title, sub) => {
       const b = h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(s.mode === v) },
         h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, sub)));
@@ -121,7 +126,7 @@ export async function signin(c, ctx) {
       'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.', 'wide')));
     c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
-      choice('sso', 'Single sign-on through a gateway', 'Your organisation’s gateway in front of Archive signs people in; Archive trusts it.'))));
+      choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'))));
     if (s.mode === 'sso') {
       c.append(gatewayGroup());
     } else {

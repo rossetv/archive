@@ -21,7 +21,7 @@ var (
 	ErrDisabled           = errors.New("user is disabled")
 	ErrNotFound           = errors.New("not found")
 	ErrLastAdmin          = errors.New("this would leave no enabled user who can manage settings")
-	ErrFullAccess         = errors.New("At least one person must keep every permission and every collection. Give somebody full access in a way this change leaves alone, then try again.") //nolint:staticcheck,revive // shown to people as written
+	ErrFullAccess         = errors.New("At least one person must keep full access. Give somebody else every permission and every collection first.") //nolint:staticcheck,revive // shown to people as written
 	ErrSetupDone          = errors.New("setup is already done")
 	ErrTOTPCode           = errors.New("invalid code")
 	// ErrTOTPLost means the stored authenticator secret cannot be read, as

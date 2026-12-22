@@ -363,3 +363,47 @@ test('a tick made from the keyboard is said', async ({ page }) => {
   await page.keyboard.press('x');
   await expect(page.locator('#barhost [role="status"]')).toHaveText('1 selected');
 });
+
+test('a search only other types match leaves those types to be pressed, with their counts', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  const all = await (await page.request.get('/api/documents?limit=60')).json();
+  const letter = all.documents.find((d) => d.type?.name === 'Letter');
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await rail.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search' }).fill(letter.title);
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await rail.getByRole('button', { name: /^Letter\s*[1-9]\d*$/ }).click({ timeout: 2000 });
+  await expect(rows(page).first()).toBeVisible();
+});
+
+test('the row the pane shows is marked as it is drawn, with nothing fading in', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await page.addInitScript(() => {
+    window.faded = 0;
+    addEventListener('transitionrun', (e) => { if (e.target.classList?.contains('entry')) window.faded++; }, true);
+  });
+  await open(page);
+  await expect(page.locator('#results .entry.current')).toHaveCount(1);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await page.evaluate(() => window.faded)).toBe(0);
+});
+
+test('a filter that leaves fewer choices keeps the place the filter sheet was scrolled to', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await open(page);
+  await page.getByRole('button', { name: 'Filters' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filters' });
+  const bill = sheet.getByRole('button', { name: /^Bill\s*\d+$/ });
+  const body = sheet.locator('.panel-body');
+  const at = () => body.evaluate((el) => el.scrollTop);
+  // By key, as a press would be aimed by scrolling again. Further down than the shorter list alone could go.
+  await bill.focus();
+  await body.evaluate((el) => { el.scrollTop = 150; });
+  expect(await at()).toBe(150);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
+  await expect(bill).toBeFocused();
+  expect(await at()).toBe(150);
+});

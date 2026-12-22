@@ -128,7 +128,7 @@ func TestAnOwnerWhoCanSignInAlwaysRemains(t *testing.T) {
 				h.token = h.signs("alex@example.com")
 			}
 			if c.enough != nil {
-				if code, out := c.change(t, h); code != http.StatusBadRequest || !strings.Contains(out, "Give another admin a way to sign in first") {
+				if code, out := c.change(t, h); code != http.StatusBadRequest || !strings.Contains(out, "a way to sign in first") {
 					t.Fatalf("with nobody left who can sign in: %d %s, want a refusal", code, out)
 				}
 				c.enough(t, h)

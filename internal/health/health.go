@@ -88,7 +88,7 @@ func Explanation(part, fault string) string {
 	if m, ok := explanations[part]; ok {
 		return m
 	}
-	return "Open the part's settings page to see what is wrong."
+	return "Open its page in Settings to see what is wrong."
 }
 
 // Registry is safe for concurrent use.

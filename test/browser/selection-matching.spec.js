@@ -208,6 +208,27 @@ test('ticks on documents the arrivals card leaves out still count', async ({ pag
   await expect(page.getByRole('region', { name: 'Arriving and needing a look' })).toContainText(`${far.length + 4} need a look`);
   await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
   expect(await reached(page)).toHaveLength(far.length);
+  // A request still in the route when the page closes would fail the test.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('ids that arrive after the filters have changed leave the actions usable', async ({ page, standin }) => {
+  await openTagged(page, standin);
+  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await rows(page).nth(0).getByRole('checkbox').click();
+  const held = await holdIds(page);
+  await bar(page).getByRole('button', { name: '1 selected' }).click();
+  await expect.poll(() => held.length).toBe(1);
+  const loaded = page.waitForResponse((r) => r.url().includes('/api/arrivals'));
+  await page.getByRole('button', { name: 'Remove Batch' }).click();
+  await loaded;
+  await expect(page.locator('.active-chips')).toHaveCount(0);
+  await held[0].continue();
+  await expect(page.getByRole('menuitem', { name: 'Clear selection' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await rows(page).nth(1).getByRole('checkbox').click();
+  await expect(bar(page)).toContainText('2 selected');
+  await toolButtons(page, 'false');
 });
 
 test('redrawing the list never drops the keyboard focus', async ({ page, standin }) => {

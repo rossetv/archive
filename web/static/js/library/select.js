@@ -185,7 +185,12 @@ async function selectMenu(e) {
   let all = null;
   const listed = T.docs;
   if (T.next && !noIds) {
-    try { all = T.matched = await fetchMatched(S.sort); } catch (err) {
+    try {
+      all = await fetchMatched(S.sort);
+      // Ids for filters that have changed since would leave the actions waiting.
+      if (all.query === String(filterParams())) T.matched = all;
+      else all = null;
+    } catch (err) {
       if (err.status === 404) noIds = true;
       else M.ctx.toast(err.message, { kind: 'bad' });
     }

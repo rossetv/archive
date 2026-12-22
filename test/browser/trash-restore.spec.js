@@ -15,6 +15,60 @@ async function addTrashed(page, standin, count) {
 
 const inTrash = async (page, id) => Boolean((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash);
 
+async function holdRestores(page, failing = []) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/documents/*/restore', async (route) => {
+    await held;
+    const id = Number(route.request().url().split('/').at(-2));
+    if (failing.includes(id)) await route.fulfill({ status: 500, json: { error: 'Something broke' } });
+    else await route.continue();
+  });
+  return release;
+}
+
+async function fakePasskey(page) {
+  await page.addInitScript(() => {
+    const bytes = new ArrayBuffer(1);
+    const get = async () => ({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes } });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+  });
+  await page.route('**/api/stepup/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { challenge: 'AAAA' } } } }));
+  await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
+  const deletes = [];
+  await page.route('**/api/trash/empty', (route) => {
+    deletes.push(route.request().url());
+    return route.fulfill({ json: { count: 0 } });
+  });
+  return deletes;
+}
+
+test('Restore selected works again after it has been used', async ({ page, standin }) => {
+  const [one, two] = await addTrashed(page, standin, 2);
+  await page.goto('/#/trash');
+  for (const { id, title } of [one, two]) {
+    await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+    await page.getByRole('button', { name: 'Restore 1 selected' }).click();
+    await expect(page.locator('.li', { hasText: title })).toHaveCount(0);
+    expect(await inTrash(page, id)).toBe(false);
+  }
+});
+
+test('a failed Restore can be pressed again and has its icon back', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  await page.route(`**/api/documents/${id}/restore`, (route) => route.fulfill({ status: 500, json: { error: 'Something broke' } }), { times: 1 });
+  expectError(500, `/api/documents/${id}/restore`);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const restore = row.getByRole('button', { name: 'Restore' });
+  await restore.click();
+  await expect(page.locator('.toast .msg')).toContainText('Something broke');
+  await expect(restore).not.toHaveAttribute('aria-busy');
+  await expect(restore.locator('.i')).toBeVisible();
+  await restore.click();
+  await expect(row).toHaveCount(0);
+});
+
 test('a double tap on Restore asks once', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin, 1);
   let asked = 0;

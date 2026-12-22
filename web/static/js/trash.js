@@ -53,7 +53,10 @@ function working(button, on) {
     button.setAttribute('aria-busy', 'true');
     button.setAttribute('aria-disabled', 'true');
     button.prepend(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
-  } else button.removeAttribute('aria-disabled');
+  } else {
+    button.removeAttribute('aria-busy');
+    button.removeAttribute('aria-disabled');
+  }
 }
 
 // Restores one at a time; a document already on its way is left to the request that has it.

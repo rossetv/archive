@@ -839,8 +839,19 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	collections := plural(s.count(ctx, `SELECT count(*) FROM collections`), "collection", "collections")
-	if n := s.count(ctx, `SELECT count(*) FROM collection_rules`); n > 0 {
+	// What is filed is counted as far as this person's groups see it.
+	me, _ := PrincipalFrom(ctx)
+	colCount, ruleCount := `SELECT count(*) FROM collections`, `SELECT count(*) FROM collection_rules`
+	if !me.AllCollections {
+		var mine []string
+		for _, c := range me.Collections {
+			mine = append(mine, strconv.FormatInt(c, 10))
+		}
+		in := " IN (" + strings.Join(mine, ",") + ")"
+		colCount, ruleCount = colCount+" WHERE id"+in, ruleCount+" WHERE collection_id"+in
+	}
+	collections := plural(s.count(ctx, colCount), "collection", "collections")
+	if n := s.count(ctx, ruleCount); n > 0 {
 		collections += ", " + plural(n, "rule", "rules")
 	}
 	rules := strconv.Itoa(len(classify.Builtins())) + " built-in"
@@ -848,11 +859,10 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		rules += ", " + strconv.Itoa(n) + " of your own"
 	}
 	var lists []string
-	if n := s.count(ctx, `SELECT count(*) FROM senders`); n > 0 {
-		lists = append(lists, plural(n, "sender", "senders"))
-	}
-	if n := s.count(ctx, `SELECT count(*) FROM tags`); n > 0 {
-		lists = append(lists, plural(n, "tag", "tags"))
+	for _, kind := range []string{"sender", "tag"} {
+		if vs, err := s.Taxonomy.List(ctx, me, kind); err == nil && len(vs) > 0 {
+			lists = append(lists, plural(len(vs), kind, kind+"s"))
+		}
 	}
 	taxonomy := "No senders or tags yet"
 	if len(lists) > 0 {

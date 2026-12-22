@@ -397,13 +397,15 @@ test('a filter that leaves fewer choices keeps the place the filter sheet was sc
   const sheet = page.getByRole('dialog', { name: 'Filters' });
   const bill = sheet.getByRole('button', { name: /^Bill\s*\d+$/ });
   const body = sheet.locator('.panel-body');
-  const at = () => body.evaluate((el) => el.scrollTop);
+  // Where the choice stands under the sheet's top edge: what is above it may go, and it is not to move.
+  const place = () => bill.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.panel-body').getBoundingClientRect().top));
   // By key, as a press would be aimed by scrolling again. Further down than the shorter list alone could go.
   await bill.focus();
   await body.evaluate((el) => { el.scrollTop = 150; });
-  expect(await at()).toBe(150);
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(150);
+  const before = await place();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
   await expect(bill).toBeFocused();
-  expect(await at()).toBe(150);
+  expect(await place()).toBe(before);
 });

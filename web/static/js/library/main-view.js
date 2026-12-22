@@ -168,11 +168,14 @@ function picturesInSight() {
   return at;
 }
 
-// Each picture seen before and after moves from its old place to its new one; words and newcomers fade in.
+// Each picture seen before and after moves from its old place to its new one; words and newcomers fade in once
+// the pictures have all but landed, and in the same time.
 function glide(from) {
   const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const move = { duration: parseFloat(token('--duration-sheet')), easing: token('--easing-spring') };
-  const fade = { duration: parseFloat(token('--duration-standard')), easing: token('--easing-out') };
+  const quick = parseFloat(token('--duration-quick'));
+  // Held unseen until their turn.
+  const fade = { duration: quick, delay: move.duration - quick, easing: token('--easing-out'), fill: 'backwards' };
   for (const [id, { row, thumb, box }] of picturesInSight()) {
     const old = from.get(id);
     if (!old) {

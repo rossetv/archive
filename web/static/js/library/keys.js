@@ -10,7 +10,7 @@ export function onKey(e) {
   const t = e.target;
   const typing = t.closest && t.closest('input,textarea,select,[contenteditable="true"]');
   // A menu or sheet that this same key has just closed is still leaving.
-  if (document.querySelector('.menu,.overlay,.leaving:not(.toast)')) return;
+  if (document.querySelector('.menu,.overlay,.leaving:not(.toast, .bar)')) return;
   const rows = [...T.main.querySelectorAll('.entry')];
   if (typing) {
     if (t.id !== 'q' || e.isComposing) return;

@@ -72,7 +72,7 @@ function build() {
 
 // The bar is kept and updated, so that it neither blinks nor drops the focus.
 export function selectionBar() {
-  if (!el || !T.barHost.contains(el)) el = build();
+  if (!el || el.inert || !T.barHost.contains(el)) el = build();
   const n = T.picked.size;
   const can = sendable().length;
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -141,7 +141,7 @@ export function pick(id, range = shift) {
 // that place, else Select.
 function keepKeyboard(at) {
   if (document.activeElement !== document.body) return;
-  if (el.isConnected) return parts.count.focus({ preventScroll: true });
+  if (el.isConnected && !el.inert) return parts.count.focus({ preventScroll: true });
   const all = rows();
   (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
 }

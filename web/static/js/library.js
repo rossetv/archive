@@ -8,6 +8,7 @@ import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview, loadShot, markShown } from './library/preview.js';
 import { tilePictures, markStuck } from './library/list.js';
 import { searchBar, drawBarCount } from './library/search.js';
+import { releaseCard } from './library/arrivals.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
@@ -38,7 +39,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false,
+    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -56,7 +57,7 @@ export async function render(root, params, c) {
   listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
-  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); });
+  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); releaseCard(); });
   listen(window, 'scroll', markStuck, { passive: true });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);

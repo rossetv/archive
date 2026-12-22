@@ -10,7 +10,7 @@ const value = (ctx, label, text) => h('div', { class: 'value' }, h('span', { cla
 
 export async function claude(c, ctx) {
   const k = await api.get('/api/connector');
-  const connected = h('div');
+  const connected = h('div', { class: 'connected' });
   const recent = k.recent || [];
   const end = async (path, gone) => {
     await api.del(path);

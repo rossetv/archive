@@ -647,3 +647,23 @@ func TestNewSessionsLastSessionDaysAndOldOnesKeepTheirOwnLength(t *testing.T) {
 		t.Fatal("expired session revived")
 	}
 }
+
+func TestANewAuthenticatorCodeClearsTheLock(t *testing.T) {
+	s, c := newSvc(t)
+	id := adminSetup(t, s)
+	loginUser(t, s, c, id)
+	for range limits.LoginFailuresBeforeLock {
+		_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
+	}
+	secret, _, err := s.BeginTOTP(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now())); err != nil {
+		t.Fatal(err)
+	}
+	c.add(time.Minute)
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
+		t.Fatalf("still locked: %v", err)
+	}
+}

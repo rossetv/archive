@@ -7,7 +7,8 @@ const leaving = new Map();
 let stack, live, failures = 0;
 
 // One region announces every message; the boxes themselves are silent, so a running count is not read out.
-function host() {
+// Made at mount: a screen reader may miss what a region says in the moment it appears.
+export function host() {
   if (stack) return;
   stack = h('div', { class: 'toasts' });
   live = h('div', { class: 'vh', role: 'status' });

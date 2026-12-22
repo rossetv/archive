@@ -11,10 +11,10 @@ test('an invite link offers a way to sign in', async ({ page, standin, expectErr
   await expect(page.getByRole('radio').first()).toBeVisible();
 });
 
-test('a recovery link signs in and lands on the settings', async ({ page, standin, expectError }) => {
+test('a recovery link signs in and lands on your own sign-in', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   await page.goto(await link(standin, 'recovery'));
-  await expect(page).toHaveURL(/#\/settings\/signin$/);
+  await expect(page).toHaveURL(/#\/settings\/account$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(200);
 });

@@ -83,6 +83,11 @@ test('a second Undo pressed while the first still works is done too', async ({ p
   await expect(undo).toHaveCount(0);
 });
 
+test('the region that reads messages out is there before the first one', async ({ page }) => {
+  await library(page);
+  await expect(page.locator('body > .vh[role="status"]')).toHaveCount(1);
+});
+
 test('a running upload warns before the page is left, and Cancel keeps what was sent', async ({ page }) => {
   await library(page);
   const warns = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));

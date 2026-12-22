@@ -6,7 +6,7 @@ import { navigate } from './router.js';
 import { reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet } from './sheet.js';
-import { toast } from './toast.js';
+import { toast, host as messageHost } from './toast.js';
 import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
@@ -232,6 +232,7 @@ export function mount(app) {
   parts.entryMain = h('main', { class: 'entry-col rise-in', tabindex: '-1' });
   parts.entry.append(parts.entryMain);
   app.append(parts.chrome, parts.page, parts.entry, parts.barHost);
+  messageHost();
   addEventListener('keydown', onKey);
   listenForUploads(() => state.route.name);
   loadStyles('shell');

@@ -241,3 +241,27 @@ func TestAPasskeyMadeForAnotherAddressIsNoWayIn(t *testing.T) {
 	// Back at its own address, the passkey is a way in again.
 	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://old.example.com"}`)
 }
+
+func TestCheckingTheSavedGatewayStillChecksTheRequest(t *testing.T) {
+	e, token := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web-aud", SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &http.Cookie{Name: SessionCookie, Value: tok}
+	same := ssoBody(lockTeam, "web-aud", "")
+	for name, gw := range map[string]string{"no token": "", "another application's": token("alex@example.com", "other-aud")} {
+		if code, out := e.call(rc, gw, "POST", "/api/settings/signin/test", same); code != 200 || !strings.Contains(out, `"ok":false`) {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+	// Saving what is already saved takes nothing away, so it still needs no token.
+	if code, out := e.call(rc, "", "PUT", "/api/settings/signin", same); code != 200 {
+		t.Errorf("saving: %d %s", code, out)
+	}
+}

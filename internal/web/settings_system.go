@@ -73,8 +73,9 @@ type signinChange struct {
 	pub       string // "" keeps the saved public address
 }
 
-// judgeSignin checks a change to sign-in without saving it.
-func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings) (signinChange, error) {
+// judgeSignin checks a change to sign-in without saving it. checking is the
+// person asking whether it would work, which takes nothing on trust.
+func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, checking bool) (signinChange, error) {
 	var c signinChange
 	ctx := r.Context()
 	if req.SessionDays < 0 || req.SessionDays > maxSessionDays {
@@ -120,7 +121,7 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings) (sign
 		return c, &apiErr{http.StatusForbidden, "only someone with every permission and every collection can change the sign-in mode, the gateway or the public address"}
 	}
 	if c.next.Mode == settings.ModeCloudflare {
-		return c, s.gatewayLockout(r, cur, c.next)
+		return c, s.gatewayLockout(r, cur, c.next, checking)
 	}
 	newPub := c.pub
 	if newPub == "" {
@@ -131,8 +132,10 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings) (sign
 
 // gatewayLockout refuses a gateway that would not let this very request back
 // in. The connector's audience is on no request from a browser, so it goes unchecked.
-func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn) error {
-	if cur.Mode == next.Mode && cur.CFTeamDomain == next.CFTeamDomain && cur.WebAudience == next.WebAudience {
+// Saving the gateway as it already is takes nothing away, so only a check verifies that.
+func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn, checking bool) error {
+	saved := cur.Mode == next.Mode && cur.CFTeamDomain == next.CFTeamDomain && cur.WebAudience == next.WebAudience
+	if saved && !checking {
 		return nil
 	}
 	ctx := r.Context()
@@ -155,7 +158,7 @@ func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn)
 	if err != nil && !errors.Is(err, auth.ErrDisabled) {
 		return err
 	}
-	if err != nil || !coversEverything(&p) {
+	if err != nil || !saved && !coversEverything(&p) {
 		return settingsBad("the gateway knows you as " + claims.Email + ", who does not have every permission and every collection here")
 	}
 	return nil
@@ -249,7 +252,7 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	c, err := s.judgeSignin(r, req)
+	c, err := s.judgeSignin(r, req, false)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -329,7 +332,7 @@ func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
 
 // testTypedSignin answers what saving these values would, and saves nothing.
 func (s *settingsAPI) testTypedSignin(w http.ResponseWriter, r *http.Request, req api.SigninSettings) {
-	c, err := s.judgeSignin(r, req)
+	c, err := s.judgeSignin(r, req, true)
 	var refused *apiErr
 	switch {
 	case errors.As(err, &refused) && refused.status == http.StatusBadRequest:

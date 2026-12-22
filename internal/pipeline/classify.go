@@ -440,7 +440,7 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64, waiting bool) e
 
 func (a *applier) tags() ([]ref, error) {
 	rows, err := a.tx.QueryContext(a.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id)
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id) //nolint:gosec // a fixed collation name
 	if err != nil {
 		return nil, err
 	}

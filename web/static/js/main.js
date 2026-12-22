@@ -2,6 +2,7 @@ import { h } from './dom.js';
 import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
 import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
+import { forgetOthers } from './library/context.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -30,7 +31,10 @@ function setMe(me) {
     location.reload();
     return new Promise(() => {});
   }
-  if (me) person = me.user.id;
+  if (me) {
+    person = me.user.id;
+    forgetOthers(person);
+  }
   shell.setMe(me);
   return undefined;
 }

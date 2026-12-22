@@ -6,7 +6,7 @@
 //   gives the next ones; total counts every match. Whoever fetches more calls setList again with all ids.
 // getList(): the same object, or null when there is none for whoever is signed in.
 // clearList(): forgets it.
-import { session, ENTRY } from '../api.js';
+import { session } from '../api.js';
 import { me } from '../shell.js';
 
 const LIST = 'archive-list';
@@ -33,9 +33,15 @@ export const clearList = () => session.drop(LIST);
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 
-// Signing out and a session that has ended both end up on an entry page.
-addEventListener('hashchange', () => {
-  if (!ENTRY.test(location.hash)) return;
+// Drops what was kept for anyone but this person.
+export function forgetOthers(person) {
+  for (const key of [LIST, PLACE]) {
+    const text = session.get(key);
+    if (text && JSON.parse(text).person !== person) session.drop(key);
+  }
+}
+
+addEventListener('archive:signout', () => {
   clearList();
   session.drop(PLACE);
 });

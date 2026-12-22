@@ -25,7 +25,7 @@ test('an invite can name what its person sees, and can be renewed and cancelled'
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Nora');
   await dialog.getByRole('textbox', { name: 'Email' }).fill('nora@example.com');
   const collection = (await (await page.request.get('/api/groups')).json()).collections[0];
-  await dialog.locator('div', { has: page.getByText('Can see', { exact: true }) }).last()
+  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
     .getByRole('checkbox', { name: collection.name }).click();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByRole('dialog', { name: 'Invite link' }).getByRole('button', { name: 'Done' }).click();
@@ -51,7 +51,7 @@ test('a refused invite leaves no group behind', async ({ page, expectError }) =>
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Twin');
   await dialog.getByRole('textbox', { name: 'Email' }).fill('alex@example.com');
   const before = (await (await page.request.get('/api/groups')).json());
-  await dialog.locator('div', { has: page.getByText('Can see', { exact: true }) }).last()
+  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
     .getByRole('checkbox', { name: before.collections[0].name }).click();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();

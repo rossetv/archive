@@ -30,7 +30,7 @@ func dbStatuses(in []string) []string {
 	return out
 }
 
-func (s *Store) queryRows(ctx context.Context, sqlText string, args []any, withKey bool) ([]docRow, error) {
+func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
 	rs, err := s.db.R.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
@@ -41,6 +41,9 @@ func (s *Store) queryRows(ctx context.Context, sqlText string, args []any, withK
 		r, err := scanRow(rs, withKey)
 		if err != nil {
 			return nil, err
+		}
+		if !query.SeesCollection(p, r.Collection.ID) {
+			r.Collection = api.Ref{Name: otherCollection}
 		}
 		rows = append(rows, r)
 	}
@@ -95,9 +98,9 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 				return empty, err
 			}
 		}
-		rows, next, err = s.bestPage(ctx, where, args, ranked, cur, limit)
+		rows, next, err = s.bestPage(ctx, p, where, args, ranked, cur, limit)
 	} else {
-		rows, next, err = s.sortedPage(ctx, where, args, srt, cur, limit)
+		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit)
 	}
 	if err != nil {
 		return empty, err
@@ -154,7 +157,7 @@ func orEmpty(r [][2]int) [][2]int {
 	return r
 }
 
-func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
+func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
 	cc, cargs, err := query.CursorClause("d", srt, cur)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -165,7 +168,7 @@ func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt qu
 	}
 	q := "SELECT " + rowSelect + ", CAST(" + query.KeyExpr("d", srt) + " AS TEXT)" + rowFrom +
 		" WHERE " + where + " ORDER BY " + query.OrderBy("d", srt) + " LIMIT ?"
-	rows, err := s.queryRows(ctx, q, append(slices.Clone(args), limit+1), true)
+	rows, err := s.queryRows(ctx, p, q, append(slices.Clone(args), limit+1), true)
 	if err != nil {
 		return nil, "", err
 	}
@@ -179,7 +182,7 @@ func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt qu
 }
 
 // bestPage pages the search order by offset, keeping only ids that pass scope and filter.
-func (s *Store) bestPage(ctx context.Context, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
+func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
 	allowed := map[int64]bool{}
 	rs, err := s.db.R.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+where, args...) //nolint:gosec // where is built by query.Where, values travel as arguments
 	if err != nil {
@@ -217,7 +220,7 @@ func (s *Store) bestPage(ctx context.Context, where string, args []any, ranked [
 	for _, id := range page {
 		pargs = append(pargs, id)
 	}
-	rows, err := s.queryRows(ctx, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id IN ("+marks+")", pargs, false)
+	rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id IN ("+marks+")", pargs, false)
 	if err != nil {
 		return nil, "", err
 	}
@@ -323,7 +326,7 @@ func (s *Store) find(ctx context.Context, p authz.Principal, id int64) (docRow, 
 			break
 		}
 		where, args := query.Where(p, query.Filter{Which: which}, "d", query.FacetNone)
-		rows, err := s.queryRows(ctx, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
+		rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
 		if err != nil {
 			return docRow{}, err
 		}

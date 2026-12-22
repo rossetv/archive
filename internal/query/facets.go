@@ -2,6 +2,7 @@ package query
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -24,6 +25,10 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 		from, id, name = "documents d JOIN people x ON x.id = d.person_id", "x.id", "x.name"
 	case FacetCollection:
 		from, id, name = "documents d JOIN collections x ON x.id = d.collection_id", "x.id", "x.name"
+		if !p.AllCollections {
+			seen := Clause{SQL: "x.id IN (" + marks(len(p.Collections)) + ")", Args: ids(p.Collections)}
+			extra = append(slices.Clone(extra), seen)
+		}
 	case FacetTag:
 		from, id, name = "documents d JOIN document_tags dt ON dt.document_id = d.id JOIN tags x ON x.id = dt.tag_id", "x.id", "x.name"
 	case FacetStatus:

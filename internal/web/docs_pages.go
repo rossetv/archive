@@ -73,6 +73,15 @@ func (d *Docs) pageImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
+// PageJPEG returns page n of a document p may see, as a JPEG.
+func (d *Docs) PageJPEG(ctx context.Context, p authz.Principal, id int64, n int) ([]byte, error) {
+	b, err := d.pageBlob(ctx, p, id, n)
+	if err != nil {
+		return nil, err
+	}
+	return d.pageData(ctx, b, n)
+}
+
 // pageBlob checks that p may see page n of document id and returns its stored file.
 func (d *Docs) pageBlob(ctx context.Context, p authz.Principal, id int64, n int) (docsBlob, error) {
 	doc, err := d.Store.Get(ctx, p, id)

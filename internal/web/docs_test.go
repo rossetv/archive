@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -21,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (e *docsEnv) count(t *testing.T, q string, args ...any) int {
@@ -451,6 +453,27 @@ func TestDocsPagesInTheTrashAreForThoseWhoMaySeeIt(t *testing.T) {
 	e.exec(t, `DELETE FROM documents WHERE id = ?`, id)
 	if code := page(e.Alex); code != 404 {
 		t.Errorf("purged: %d", code)
+	}
+}
+
+func TestDocsPageJPEGIsScoped(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("8", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	alex := authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}
+	if got, err := e.D.PageJPEG(context.Background(), alex, id, 1); err != nil || string(got) != "page" {
+		t.Errorf("own page: %q %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		p authz.Principal
+		n int
+	}{"someone else": {authz.Principal{UserID: e.Sam, Perms: authz.View}, 1}, "page zero": {alex, 0}, "past the last": {alex, 2}} {
+		if _, err := e.D.PageJPEG(context.Background(), c.p, id, c.n); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

@@ -453,6 +453,14 @@ test('a save refused while the question is open leaves the keyboard in the quest
   await expect(page.getByText('no room left').first()).toBeVisible();
 });
 
+test('a save that lands while the leave question is open names the page saved', async ({ page }) => {
+  const release = await heldSave(page);
+  await elsewhere(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  release({ json: {} });
+  await expect(page.getByText('Saved: Classification rules. Recorded in the security log.').first()).toBeVisible();
+});
+
 test('adding a sender is not offered to someone who cannot see every collection', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

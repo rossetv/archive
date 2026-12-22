@@ -288,3 +288,29 @@ func TestListsAndCountsAreAnsweredByTheirIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestASearchThatMatchesEveryDocumentCountsThemAll(t *testing.T) {
+	t.Parallel()
+	s := manyKinds(t)
+	for _, q := range []string{
+		`DELETE FROM documents`,
+		`DELETE FROM fts`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= 5000)
+			INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, status, created_at, updated_at)
+			SELECT i, 1, 3, 't', printf('%064d', 0), 'upload', 'ready', 1, 1 FROM n`,
+		`INSERT INTO fts (rowid, text) SELECT id*100000+1, 'gamma' FROM documents`,
+	} {
+		if _, err := s.db.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range readers {
+		got, err := s.Facets(context.Background(), p, query.Filter{Q: "gamma"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Total != fewMatches+1 || len(got.Status) != 1 || got.Status[0].Count != fewMatches+1 {
+			t.Errorf("user %d: total %d, by status %+v", p.UserID, got.Total, got.Status)
+		}
+	}
+}

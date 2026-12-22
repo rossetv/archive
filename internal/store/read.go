@@ -193,7 +193,11 @@ func (s *Store) countClause(ctx context.Context, p authz.Principal, f query.Filt
 // The + makes the list a filter on whichever index the query reads, where
 // SQLite would otherwise open every listed row.
 func idClause(in string, ids []int64) ([]query.Clause, error) {
-	list, err := json.Marshal(slices.Concat([]int64{}, ids))
+	// JSON null is not an empty list: nothing is NOT IN it.
+	if ids == nil {
+		ids = []int64{}
+	}
+	list, err := json.Marshal(ids)
 	return []query.Clause{{SQL: "+d.id " + in + " (SELECT value FROM json_each(?))", Args: []any{string(list)}}}, err
 }
 

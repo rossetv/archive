@@ -52,33 +52,24 @@ export function thumb(d, extra) {
   return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
 }
 
-// Whether the server has thumbnails at all: asked once per page load, so a server without them sees one request.
-let offered = null;
-let has = false;
-const shown = new Set(); // loaded before, so a redraw need not wait to come on screen
+const shown = new Set(); // pictures this page load has had, which come back without a fade
+const none = new Set(); // documents whose file gives no picture
 
-function offers(src) {
-  offered ||= fetch(src, { credentials: 'same-origin' }).then(
-    (res) => (has = res.status !== 404),
-    () => { offered = null; return false; }, // unreachable says nothing either way
-  );
-  return offered;
-}
-
-// Lays the first page over a drawn thumbnail once it has loaded; until then, and if it fails, the drawing stays.
+// Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d) {
-  if (!d.id || d.status === 'processing') return el;
   const src = `/api/documents/${d.id}/thumb`;
-  const add = () => {
-    const img = h('img', { alt: '', loading: shown.has(src) ? null : 'lazy', src });
-    const reveal = () => { shown.add(src); el.classList.add('has-image'); };
-    img.onload = reveal;
-    img.onerror = () => img.remove();
-    el.append(img);
-    if (img.complete && img.naturalWidth) reveal();
+  if (!d.id || d.status === 'processing' || none.has(src)) return el;
+  const img = h('img', { alt: '', decoding: 'async', loading: shown.has(src) ? null : 'lazy', src });
+  const reveal = () => {
+    if (!shown.has(src)) img.classList.add('fresh');
+    shown.add(src);
+    el.classList.add('has-image');
+    el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
   };
-  if (has) add();
-  else offers(src).then((yes) => yes && add());
+  img.onload = reveal;
+  img.onerror = () => { none.add(src); img.remove(); };
+  el.append(img);
+  if (img.complete && img.naturalWidth) reveal();
   return el;
 }
 

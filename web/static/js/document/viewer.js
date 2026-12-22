@@ -28,9 +28,11 @@ export function openViewer({ page, pages, onClose }) {
   const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', fit); onClose(n); } });
   view.panel.classList.add('viewer-panel');
 
-  // The width at which the whole page is on screen.
-  const whole = () => Math.min(stage.clientWidth, stage.clientHeight * img.naturalWidth / img.naturalHeight);
-  // A tall receipt that fits is narrow: let it zoom to twice the screen's width at least.
+  // The width at which the whole page is on screen. A receipt would be a thin strip there, so it is
+  // shown by a comfortable reading width and scrolled.
+  const whole = () => (2 * img.naturalHeight > 5 * img.naturalWidth
+    ? Math.min(stage.clientWidth, img.naturalWidth, 640)
+    : Math.min(stage.clientWidth, stage.clientHeight * img.naturalWidth / img.naturalHeight));
   const most = () => Math.max(4, 2 * stage.clientWidth / whole());
 
   function fit() {

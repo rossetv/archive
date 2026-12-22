@@ -8,6 +8,7 @@
 .photo-stage:not(.ready) { min-height: 60vh; }
 .photo-stage > div:first-child { display: grid; justify-items: center; width: 100%; }
 .paper.scan img, .photo-stage img { cursor: zoom-in; }
+.photo-stage img.tall { width: min(86%, 480px); max-width: none; max-height: none; }
 .open-full { position: absolute; top: var(--space-8); right: var(--space-8); display: grid; place-items: center; width: var(--size-touch); height: var(--size-touch); border-radius: var(--radius-pill); background: var(--colour-scrim); color: var(--colour-paper); }
 .photo-stage img { display: block; max-width: 86%; max-height: 80vh; height: auto; box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
 .page-wait, .page-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-20); text-align: center; }

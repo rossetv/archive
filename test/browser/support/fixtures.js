@@ -67,8 +67,6 @@ const test = base.test.extend({
     await use(context);
 
     const unexpected = problems.filter((p) => {
-      // A server without thumbnails answers 404, and the page draws its own.
-      if (p.url && /\/api\/documents\/\d+\/thumb$/.test(p.url) && p.text.includes('status of 404')) return false;
       const at = expectedErrors.findIndex((x) => p.url && new URL(p.url).pathname === x.path
         && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`));
       if (at < 0) return true;

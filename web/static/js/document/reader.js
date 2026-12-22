@@ -45,7 +45,11 @@ export function picture(frame, box, src, alt, had, loaded) {
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
     clear(box).append(node);
-    if (ok) loaded?.(node);
+    if (ok) {
+      // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
+      node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
+      loaded?.(node);
+    }
   };
   if (had?.getAttribute('src') === src) { settle(true, had); return; }
   const img = h('img', { alt, decoding: 'async' });

@@ -110,3 +110,20 @@ test('the upload results stay where they are when a message arrives', async ({ p
   await expect(page.locator('.toast')).toBeVisible();
   expect(await top()).toBe(before);
 });
+
+test('the drop sign fades away, and goes at once where motion is reduced', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  // Read in the same breath as the file leaves, before the sign is taken out.
+  const leaving = () => page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'a.pdf'));
+    for (const type of ['dragenter', 'dragleave']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }));
+    const sign = document.querySelector('.drop-veil');
+    return sign && { display: getComputedStyle(sign).display, motion: sign.getAnimations().map((a) => a.animationName) };
+  });
+  expect((await leaving()).motion).toContain('fade-out');
+  await expect(page.locator('.drop-veil')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await leaving()).display).toBe('none');
+});

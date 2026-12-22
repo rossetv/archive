@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { api } from './api.js';
 import { can, me, setMe } from './shell.js';
 import { navigate } from './router.js';
-import { sheet } from './sheet.js';
+import { sheet, leave } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
 
 let picker;
@@ -342,7 +342,7 @@ const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Fi
 function dropSign() {
   let depth = 0;
   let veil = null;
-  const hide = () => { depth = 0; veil?.remove(); veil = null; };
+  const hide = () => { depth = 0; if (veil) leave(veil); veil = null; };
   addEventListener('dragenter', (e) => {
     if (!can('upload') || !hasFiles(e)) return;
     e.preventDefault();

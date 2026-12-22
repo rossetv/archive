@@ -104,13 +104,22 @@ func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) 
 	return nil
 }
 
+// CountPages is how many pages of a document are indexed.
+func CountPages(ctx context.Context, tx *sql.Tx, docID int64) (n int, err error) {
+	base := docID * pageStride
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1).Scan(&n); err != nil {
+		return 0, fmt.Errorf("search: count pages: %w", err)
+	}
+	return n, nil
+}
+
 // RespellPages rewrites the other spellings of a document's indexed pages from
-// their text and reports how many pages it has.
-func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) (int, error) {
+// their text.
+func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
 	rows, err := tx.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1)
 	if err != nil {
-		return 0, fmt.Errorf("search: read pages: %w", err)
+		return fmt.Errorf("search: read pages: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	extra := map[int64]string{}
@@ -118,22 +127,22 @@ func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) (int, error) {
 		var rid int64
 		var text string
 		if err := rows.Scan(&rid, &text); err != nil {
-			return 0, fmt.Errorf("search: read pages: %w", err)
+			return fmt.Errorf("search: read pages: %w", err)
 		}
 		extra[rid] = spellings(text)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, fmt.Errorf("search: read pages: %w", err)
+		return fmt.Errorf("search: read pages: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
-		return 0, fmt.Errorf("search: respell pages: %w", err)
+		return fmt.Errorf("search: respell pages: %w", err)
 	}
 	for rid, x := range extra {
 		if err := writeExtra(ctx, tx, rid, x); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	return len(extra), nil
+	return nil
 }
 
 // Remove deletes every FTS row and every embedding of a document.

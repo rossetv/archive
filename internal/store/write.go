@@ -334,8 +334,8 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 	return search.IndexDetails(ctx, tx, id, m)
 }
 
-// One write brings at most staleBatch documents up to date, and stops early
-// once they make stalePages pages, so that other writes get their turn.
+// One write brings at most staleBatch documents and stalePages pages up to date,
+// so that other writes get their turn; a longer document has a write to itself.
 const staleBatch, stalePages = 10, 50
 
 // ReindexStale indexes again the documents whose search rows were written
@@ -360,19 +360,22 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 				return err
 			}
 			pages := 0
-			for _, id := range ids {
+			for i, id := range ids {
+				n, err := search.CountPages(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				if pages += n; i > 0 && pages > stalePages {
+					break
+				}
 				if err := reindex(ctx, tx, id); err != nil {
 					return err
 				}
-				n, err := search.RespellPages(ctx, tx, id)
-				if err != nil {
+				if err := search.RespellPages(ctx, tx, id); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, `DELETE FROM fts_stale WHERE document_id = ?`, id); err != nil {
 					return err
-				}
-				if pages += n; pages >= stalePages {
-					break
 				}
 			}
 			done = len(ids) == 0

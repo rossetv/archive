@@ -43,12 +43,40 @@ test('Show on the filing message lists the new documents first, from a search an
     return added;
   };
   const ids = await add();
-  await expect(page).toHaveURL(/#\/library\?sort=added$/);
+  await expect(page).toHaveURL(/#\/library\?sort=added&once=1$/);
   await expect(page.locator('#q')).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));
   await add();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  const sort = (name) => page.getByRole('button', { name: `Sort: ${name}` });
+  // A document and back is the same visit; another section ends it.
+  await page.locator(`#results .entry[data-id="${ids[0]}"]`).click();
+  if (!await page.getByRole('link', { name: 'Library', exact: true }).first().isVisible()) await page.locator(`#results .entry[data-id="${ids[0]}"]`).click();
+  await page.getByRole('link', { name: 'Library', exact: true }).first().click();
+  await expect(sort('Recently added')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(sort('Newest')).toBeVisible();
+});
+
+test('Show on the filing message closes the filter sheet and shows the new files', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filters' });
+  await sheet.getByRole('button', { name: /^Bill/ }).click();
+  await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library\?sort=added&once=1$/);
+  await expect(page.getByRole('button', { name: 'Sort: Recently added' })).toBeVisible();
+  await expect(page.locator('#results .page-head .sub')).not.toContainText(' of ');
 });
 
 // Pasting as the browser reports it, with a file or with words.

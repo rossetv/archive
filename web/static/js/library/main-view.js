@@ -230,7 +230,7 @@ export function redrawMain(keep) {
 const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
 function sortMenu(e) {
-  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; changed(); } }));
-  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => { S.sort = null; changed(); } });
+  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; S.sortBefore = undefined; changed(); } }));
+  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => { S.sort = null; S.sortBefore = undefined; changed(); } });
   M.ctx.menu(e.currentTarget, items);
 }

@@ -21,6 +21,7 @@ const MOST = 200;
 function addressQuery() {
   const p = filterParams();
   if (S.sort) p.set('sort', S.sort);
+  if (S.sortBefore !== undefined) p.set('once', '1');
   if (S.view === 'grid') p.set('view', 'grid');
   return p.toString();
 }
@@ -34,6 +35,8 @@ function readAddress(text) {
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
+  if (!p.has('once')) S.sortBefore = undefined;
+  else if (S.sortBefore === undefined) S.sortBefore = S.sort;
   S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : null;
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }

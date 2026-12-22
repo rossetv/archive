@@ -84,8 +84,9 @@ type filed struct {
 
 // restoreIfNothingRead gives the document back what it had when the restart
 // has read none of its missed pages, so that nothing more is spent on it. An
-// accepted one stays accepted while no page has any text.
-func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int64, was *filed) (bool, error) {
+// accepted one stays accepted while no page has any text. read says the pages
+// were asked for and answered, not refused.
+func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int64, was *filed, read bool) (bool, error) {
 	missed, err := missedPages(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -98,7 +99,7 @@ func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int6
 		}
 		// Pages read as blank are not paid for again.
 		status, blocked = "ready", 0
-		if len(missed) > 0 {
+		if !read || len(missed) > 0 {
 			blocked = stoppedByAI
 		}
 		// Nothing replaced the acceptance, so it can be undone again.
@@ -129,7 +130,7 @@ func (p *Pipeline) readingFailed(ctx context.Context, id int64, was *filed, err 
 	}
 	restored := false
 	if werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
-		restored, werr = p.restoreIfNothingRead(ctx, tx, id, was)
+		restored, werr = p.restoreIfNothingRead(ctx, tx, id, was, false)
 		return werr
 	}); werr != nil || restored {
 		return werr

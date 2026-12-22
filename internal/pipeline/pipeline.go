@@ -197,7 +197,7 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
 		restored := false
 		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
-			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore)
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false)
 			return werr
 		})
 		if werr == nil && restored {

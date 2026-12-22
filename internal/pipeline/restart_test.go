@@ -315,3 +315,23 @@ func TestARestartDoesNotPayForBlankPagesAgain(t *testing.T) {
 		t.Errorf("images per call on Retry %v, want both pages", got)
 	}
 }
+
+func TestAnAcceptedScanStaysToBeReadAfterARefusedReadOfItsBlankPages(t *testing.T) {
+	e := newEnv(t, 0)
+	answerPages(e, t, " ")
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	e.p.Client = func(context.Context, string) (*ai.Client, error) { return nil, ErrNoKey }
+	e.rerun(t, id, "text")
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
+		t.Fatal(err)
+	}
+	e.p.RestartStopped(context.Background())
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|1" {
+		t.Errorf("document %q, want it accepted and still to be read", got)
+	}
+}

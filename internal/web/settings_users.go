@@ -12,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 const inviteTTL = 7 * 24 * time.Hour
@@ -93,6 +94,20 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 		}
 	}
 	m.Invited = m.Signin == "none"
+	if m.Invited {
+		cfg, err := s.Store.SignIn(ctx)
+		if err != nil {
+			return m, err
+		}
+		// Behind a gateway there is nothing to set up, so only the log tells who has been here.
+		// Only entries since the account was made are its own.
+		if cfg.Mode == settings.ModeCloudflare {
+			if err := s.DB.R.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM security_log
+				WHERE user_id = ? AND at >= ? AND kind IN (?, ?))`, u.ID, u.CreatedAt, seclog.SignIn, seclog.ClaudeConnected).Scan(&m.Invited); err != nil {
+				return m, err
+			}
+		}
+	}
 	var seen *int64
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&seen); err != nil {
 		return m, err

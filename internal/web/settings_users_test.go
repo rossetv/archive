@@ -4,13 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func groupsAs(t *testing.T, e *settingsEnv, user int64) (api.GroupsResponse, string) {
@@ -107,5 +113,43 @@ func TestRemovingAPersonDropsTheRulesAboutTheirUploads(t *testing.T) {
 	}
 	if rules != 0 {
 		t.Fatalf("%d rules still name the removed person", rules)
+	}
+}
+
+// Behind a gateway nobody has a passkey or password, so only having signed in tells a person from an invite.
+func TestBehindAGatewaySomeoneWhoSignedInIsNotAnInvite(t *testing.T) {
+	verifier := claimsVerifier(func(tok string) cfaccess.Claims {
+		return cfaccess.Claims{Email: tok, Subject: tok, IssuedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
+	})
+	e := newFixEnv(t, nil, verifier)
+	ctx := context.Background()
+	if err := e.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: "acme.cloudflareaccess.com", WebAudience: "aud"}); err != nil {
+		t.Fatal(err)
+	}
+	robin, err := e.Auth.AddUser(ctx, "robin@example.com", "Robin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Older than Robin's account, so not Robin's.
+	if _, err := e.DB.W.Exec(`INSERT INTO security_log (at, user_id, kind) VALUES (1, ?, ?)`, robin, seclog.SignIn); err != nil {
+		t.Fatal(err)
+	}
+	get := func(email, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set(cfaccess.Header, email)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		return rec
+	}
+	get("sam@example.com", "/api/me")
+	var got api.UsersResponse
+	authDecodeInto(t, get("alex@example.com", "/api/users"), &got)
+	invited := map[string]bool{}
+	for _, u := range got.Users {
+		invited[u.Email] = u.Invited
+	}
+	want := map[string]bool{"alex@example.com": false, "sam@example.com": false, "robin@example.com": true}
+	if !maps.Equal(invited, want) {
+		t.Errorf("invited = %v, want %v", invited, want)
 	}
 }

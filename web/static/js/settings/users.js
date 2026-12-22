@@ -28,7 +28,7 @@ export async function users(c, ctx) {
   await draw();
 }
 
-const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Not set up', needs_setup: 'Password, code lost' };
+const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Gateway', needs_setup: 'Password, code lost' };
 
 const sees = (g) => (g.all_collections ? 'all collections' : g.collections.map((x) => x.name).join(', ') || 'no collections');
 

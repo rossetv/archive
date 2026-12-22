@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
@@ -117,8 +118,13 @@ func TestLooksRightSettlesADocumentThatNeedsALook(t *testing.T) {
 		if _, err := f.DB.W.Exec(`UPDATE documents SET status = 'needs_look', step = ?, reason = 'check it' WHERE id = ?`, step, f.SamDoc); err != nil {
 			t.Fatal(err)
 		}
-		if out := ok[documentOut](t, cs, "looks_right", args); out.Document.Status != "ready" || out.Document.URL == "" {
+		out := ok[documentOut](t, cs, "looks_right", args)
+		if out.Document.Status != "ready" || out.Document.URL == "" {
 			t.Errorf("%s: %+v", step, out.Document)
+		}
+		undated := slices.ContainsFunc(out.Document.History, func(h api.HistoryEntry) bool { return h.What == "Marked as having no date" })
+		if undated != (step == "date") {
+			t.Errorf("%s: history %+v", step, out.Document.History)
 		}
 	}
 	if text, isErr := call(t, cs, "looks_right", m{"id": f.SamDoc}); !isErr || !strings.Contains(text, "does not need a look") {

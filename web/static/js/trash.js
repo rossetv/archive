@@ -346,5 +346,5 @@ function row(r) {
       h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
-      st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete forever…')));
+      st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete for good…')));
 }

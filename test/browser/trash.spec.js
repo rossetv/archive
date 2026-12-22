@@ -34,7 +34,7 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: {}, user: { id: 'AAAA' }, challenge: 'AAAA' } } } }));
   await page.route('**/api/passkeys/finish', (route) => route.fulfill({ status: 204 }));
   await page.goto('/#/trash');
-  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete forever…' }).click();
+  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
   await page.getByRole('link', { name: 'Add a passkey' }).click();
   await expect(page).toHaveURL(/#\/settings\/account$/);

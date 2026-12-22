@@ -149,7 +149,7 @@ test('two queued presses on a delete open one dialog', async ({ page, standin })
     return document.querySelectorAll('.sheet-layer').length;
   });
   for (const button of [
-    page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete forever…' }),
+    page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }),
     page.getByRole('button', { name: 'Empty Trash…' }),
   ]) {
     expect(await twice(button)).toBe(1);

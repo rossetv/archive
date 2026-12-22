@@ -2,7 +2,14 @@
 .paper.scan { padding: 0; isolation: isolate; touch-action: pan-y pinch-zoom; }
 /* The sheet keeps a page's shape until the picture gives its own. */
 .paper.scan.ready { aspect-ratio: auto; }
-.paper.scan img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
+.paper.scan img { display: block; width: 100%; height: auto; }
+/* The box multiplies, not its pictures: two stacked while one fades in would print the ink twice. */
+.paper.scan > div { display: grid; align-items: start; mix-blend-mode: multiply; }
+.paper.scan:has(.page-soft) { aspect-ratio: auto; }
+.paper.scan > div > *, .photo-stage > div > * { grid-area: 1 / 1; }
+.page-soft { filter: blur(2px); pointer-events: none; }
+.photo-stage img.page-soft { width: 86%; object-fit: contain; object-position: top; }
+.page-in { animation: fade-in var(--duration-standard) var(--easing-out) both; }
 .paper.waiting { display: grid; place-items: center; background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }
 .photo-stage { position: relative; }
 .photo-stage:not(.ready) { min-height: 60vh; }

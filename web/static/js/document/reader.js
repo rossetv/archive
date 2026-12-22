@@ -1,6 +1,6 @@
 // The pages or the text of the document.
 import { h, clear, mark } from '../dom.js';
-import { pageSrc, pageWidth, sharpen, stepLabel, thumb } from '../common.js';
+import { loadedThumb, pageSrc, pageWidth, sharpen, stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
@@ -49,7 +49,11 @@ function fit(frame, box) {
   if (!st?.doc || !box.clientWidth) return;
   const n = st.doc.photo ? 1 : st.page;
   if (!box.dataset.want) show(frame, box, n);
-  else if (box.firstElementChild?.tagName === 'IMG') sharpen(box.firstElementChild, room(box), () => fit(frame, box));
+  else {
+    // Not the stand-in under it, which comes in no other width.
+    const img = box.querySelector(':scope > img:not(.page-soft)');
+    if (img) sharpen(img, room(box), () => fit(frame, box));
+  }
 }
 
 // Height over width of each page seen, so that it is asked for at its own shape the next time.
@@ -66,6 +70,8 @@ function show(frame, box, n) {
   const mine = st;
   const had = mine.img?.getAttribute('src').startsWith(pageSrc(mine.doc.id, n, '')) ? mine.img : null;
   const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
+  const soft = n === 1 && !had && !box.querySelector('img') && loadedThumb(mine.doc.id);
+  if (soft) box.append(h('img', { class: 'page-soft', alt: '', src: soft }));
   picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
     mine.img = img;
     keepShape(mine, n, img);
@@ -83,7 +89,13 @@ export function picture(frame, box, src, alt, had, loaded) {
     if (box.dataset.want !== src) return;
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
-    clear(box).append(node);
+    const soft = box.querySelector('.page-soft');
+    if (ok && soft && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      box.querySelector('.page-wait')?.remove();
+      node.classList.add('page-in');
+      node.onanimationend = () => { node.classList.remove('page-in'); soft.remove(); };
+      box.append(node);
+    } else clear(box).append(node);
     if (ok) {
       // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
       node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);

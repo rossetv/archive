@@ -96,6 +96,9 @@ addEventListener('online', () => {
   for (const el of document.querySelectorAll('.thumb[data-lost]')) showFirstPage(el, { id: el.dataset.lost });
 });
 
+// The address of a first page already loaded here, to stand in for it at no cost.
+export const loadedThumb = (id) => [`/api/documents/${id}/thumb?w=240`, `/api/documents/${id}/thumb`].findLast((src) => shown.has(src));
+
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   const path = `/api/documents/${d.id}/thumb`;

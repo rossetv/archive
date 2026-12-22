@@ -31,6 +31,32 @@ test('the tick box keeps the focus when its row is redrawn', async ({ page }) =>
   await expect(row(page, first.id)).toContainText('Renamed letter');
 });
 
+test('a tile keeps the whole text of a line it cuts within reach', async ({ page }) => {
+  const [first] = docs;
+  const name = 'The Very Long Named Mutual Friendly Society of Homeowners and Tenants';
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await patch(page, { ...first, status: 'ready', sender: { id: 1, name }, date: '2026-11-18', type: { id: 1, name: 'Statement' } });
+  await expect(row(page, first.id).getByTitle(name, { exact: true })).toBeVisible();
+  await expect(row(page, first.id).getByTitle('18 Nov 2026 · Statement', { exact: true })).toBeVisible();
+});
+
+test('a touch screen shows no tick box until selecting', async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, 'with a mouse the box shows on hover');
+  await page.getByRole('button', { name: 'Grid' }).click();
+  const tile = page.locator('#results .cards .entry').first();
+  // A tapped row stays hovered on a touch screen.
+  await tile.hover();
+  const box = tile.getByRole('checkbox');
+  await box.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await expect(box).toHaveCSS('opacity', '0');
+});
+
+test('the tick box shows when its row has the keyboard focus', async ({ page }) => {
+  const [first] = docs;
+  await row(page, first.id).focus();
+  await expect(row(page, first.id).getByRole('checkbox')).toHaveCSS('opacity', '1');
+});
+
 const thumbs = '**/api/documents/*/thumb';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 

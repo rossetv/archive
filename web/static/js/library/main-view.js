@@ -60,7 +60,7 @@ export function drawMain() {
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
-    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
+    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
     h('div', { class: 'lib-tools' },

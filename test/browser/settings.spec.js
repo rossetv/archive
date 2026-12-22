@@ -7,13 +7,12 @@ const PAGES = {
   taxonomy: 'Tags, types and senders', claude: 'Claude connector', log: 'Security log',
 };
 
-test('every settings page opens for an admin', async ({ page, isMobile }) => {
+test('every settings page opens for an admin', async ({ page }) => {
   for (const [name, heading] of Object.entries(PAGES)) {
     await test.step(name, async () => {
       await page.goto(`/#/settings/${name}`);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-      // The people list and the mail page do not fit a phone yet.
-      if (!(isMobile && ['users', 'email'].includes(name))) await noSidewaysScroll(page);
+      await noSidewaysScroll(page);
     });
   }
 });

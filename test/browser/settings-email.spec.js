@@ -1,0 +1,45 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+const open = async (page) => {
+  await page.goto('/#/settings/email');
+  await expect(page.getByRole('heading', { level: 1, name: 'Email inbox' })).toBeVisible();
+};
+
+test('long addresses, names and subjects fit the window', async ({ page }) => {
+  const long = 'averyveryverylongunbrokenmailboxnameindeed'.repeat(3);
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.senders = [{ address: `${long}@example.com`, user: { id: 1, name: long } }];
+    body.recent_skipped = [{ at: '2026-03-01T12:00:00Z', from: `${long}@example.com`, subject: long, outcome: 'held' }];
+    await route.fulfill({ response: res, json: body });
+  });
+  await open(page);
+  await expect(page.getByRole('textbox', { name: 'Sender address' })).toHaveValue(`${long}@example.com`);
+  await expect(page.getByRole('combobox', { name: 'Files as' })).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+// Nothing here is saved, so the other tests' stand-in keeps its mailbox.
+test('Test connection tries what is on the page before it is saved', async ({ page }) => {
+  await open(page);
+  const button = page.getByRole('button', { name: 'Test connection' });
+  const result = page.locator('.mail-status [role="status"]');
+  await button.click();
+  await expect(result).toContainText('Connected to the mailbox.');
+  await page.getByRole('textbox', { name: 'Read folder' }).fill('Nowhere');
+  await button.click();
+  await expect(result).toContainText('folder could not be opened');
+});
+
+test('a new server asks for the password again and the port follows the security', async ({ page }) => {
+  await open(page);
+  const port = page.getByRole('spinbutton', { name: 'Port' });
+  await port.fill('993');
+  await page.getByRole('combobox', { name: 'Security' }).selectOption('starttls');
+  await expect(port).toHaveValue('143');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Server' }).fill('imap.example.org');
+  await expect(page.getByRole('alert')).toContainText('enter the password again');
+});

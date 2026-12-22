@@ -58,6 +58,13 @@ func logWords(e seclog.Entry) (group, what string) {
 		if w, ok := userWords[str("action")]; ok {
 			what = w
 		}
+	case seclog.HeldAccepted:
+		if kept, _ := e.Detail["kept"].(bool); kept {
+			what = "Tried to file held mail, but nothing was filed"
+			if allowed, _ := e.Detail["allowed_sender"].(bool); allowed {
+				what = "Allowed a sender, but nothing was filed from the held mail"
+			}
+		}
 	case seclog.SignIn:
 		if str("kind") == auth.KindRecovery {
 			what = "Signed in with a recovery link"

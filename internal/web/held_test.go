@@ -146,3 +146,26 @@ func TestHeldMailIsLeftToSomeoneWhoSeesEveryCollection(t *testing.T) {
 		t.Errorf("held mail was decided on: %+v", h)
 	}
 }
+
+func TestFilingHeldMailThatGivesNothingIsNotLoggedAsAccepted(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	e.D.SecLog = seclog.New(e.DB)
+	e.Held.givesNothing = true
+	said := func(path string) string {
+		t.Helper()
+		if rec := e.json(e.Alex, "POST", path, api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		_, what := logWords(e.entryOf(t, seclog.HeldAccepted))
+		if _, err := e.DB.W.Exec(`DELETE FROM security_log`); err != nil {
+			t.Fatal(err)
+		}
+		return what
+	}
+	for _, path := range []string{"/api/held/7/accept", "/api/held/7/allow"} {
+		if what := said(path); strings.Contains(what, "Accepted") || !strings.Contains(what, "nothing was filed") {
+			t.Errorf("%s logged as %q", path, what)
+		}
+	}
+}

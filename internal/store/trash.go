@@ -26,7 +26,10 @@ func (e *editor) moveToTrash(id int64) error {
 	}
 	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, updated_at = ? WHERE id = ?",
 		e.now, by, e.p.ViaClaude, e.now, id)
-	return err
+	if err != nil {
+		return err
+	}
+	return e.log(id, fieldTrash, nil, jsonString("trashed"))
 }
 
 // MoveToTrash puts a live document in the Trash; Restore brings it back.

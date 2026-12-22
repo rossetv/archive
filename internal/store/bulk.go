@@ -104,9 +104,8 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 			var changed bool
 			var err error
 			if req.Op == "trash" {
-				if err = e.moveToTrash(id); err == nil {
-					changed, err = true, e.log(id, fieldTrash, nil, jsonString("trashed"))
-				}
+				err = e.moveToTrash(id)
+				changed = err == nil
 			} else {
 				changed, err = e.edit(id, patch)
 			}

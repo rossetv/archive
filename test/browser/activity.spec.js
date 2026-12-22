@@ -7,7 +7,7 @@ test('a recently added document opens from Activity', async ({ page, standin }) 
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await noSidewaysScroll(page);
-  await page.getByRole('link', { name: title, exact: true }).click();
+  await page.getByRole('link', { name: title }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 

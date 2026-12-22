@@ -184,3 +184,53 @@ func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
 		t.Errorf("pages per OCR call %v after restoring", ocr)
 	}
 }
+
+func TestAnAcceptedScanStaysAcceptedWhileARestartReadsNothing(t *testing.T) {
+	for name, refusal := range map[string]int{"key still refused": 401, "every page refused": 400} {
+		t.Run(name, func(t *testing.T) {
+			e, r := refusingEnv(t)
+			r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+			id := e.upload(t, "scan.pdf", pdfOf("", ""))
+			e.status(t, id, "needs_look")
+			e.jobsIdle(t)
+			st := store.New(e.db)
+			if _, err := st.Confirm(context.Background(), e.alex, id); err != nil {
+				t.Fatal(err)
+			}
+
+			r.set(refusal, "", `{"error":{"message":"no"}}`)
+			e.save(t)
+			e.jobsIdle(t)
+			doc, err := st.Get(context.Background(), e.alex, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Status != "ready" || len(doc.History) == 0 || doc.History[0].Field != "confirmed" || !doc.History[0].CanUndo {
+				t.Errorf("status %q, history %+v", doc.Status, doc.History)
+			}
+
+			r.set(0, "", "")
+			e.save(t)
+			e.until(t, `SELECT status || '|' || (SELECT COUNT(*) FROM pages WHERE document_id = documents.id) FROM documents WHERE id = ?`,
+				[]any{id}, "ready|2")
+		})
+	}
+}
+
+func TestAnAcceptedScanReadAsBlankStaysAcceptedAndIsNotReadAgain(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
+		t.Fatal(err)
+	}
+	answerPages(e, t, " ")
+	r.set(0, "", "")
+	e.save(t)
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|0" {
+		t.Errorf("document %q", got)
+	}
+}

@@ -433,19 +433,25 @@ func (p *Pipeline) restartBlocked(ctx context.Context) error {
 		for _, d := range docs {
 			// Reading it replaces the acceptance, which must not be undone after.
 			if d.accepted {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, d.id, p.Now().Unix()); err != nil {
+				res, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, d.id, p.Now().Unix())
+				if err != nil {
 					return err
 				}
+				if d.was.Entry, err = res.LastInsertId(); err != nil {
+					return err
+				}
+				d.was.Accepted = true
 			}
 			kind, step, _, payload, err := p.rerunPlan(ctx, tx, d.id, "retry")
 			if err != nil {
 				return err
 			}
-			if d.blocked == pagesLeftByAI && kind == KindExtract && payload == nil {
+			if kind == KindExtract && (d.accepted || d.blocked == pagesLeftByAI && payload == nil) {
 				if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
 					return err
 				}
-				payload = extractPayload{Restore: &d.was}
+				// A payload here asks for a forced read that was left unfinished.
+				payload = extractPayload{ForceOCR: payload != nil, Restore: &d.was}
 			}
 			if err := p.requeue(ctx, tx, d.id, kind, step, payload); err != nil {
 				return err

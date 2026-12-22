@@ -102,7 +102,7 @@ func (s *settingsAPI) refusedKey(ctx context.Context, u api.SecretUpdate, p prov
 		if ae.Fault == health.FaultKey {
 			why = p.id.Name() + " refused the key; check that all of it was copied."
 		}
-		return settingsBad(why + " Nothing was changed.")
+		return settingsBad(why + " Any saved key is unchanged.")
 	}
 	return nil
 }

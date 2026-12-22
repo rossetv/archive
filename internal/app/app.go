@@ -181,7 +181,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
-	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, Now: a.now}
+	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,

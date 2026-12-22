@@ -15,6 +15,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ type Service struct {
 	// auth.Service.PrincipalFor does.
 	PrincipalFor func(ctx context.Context, userID int64) (authz.Principal, error)
 	Now          func() time.Time
+	// PublicURL is Archive's address as people reach it, empty while unset.
+	PublicURL func(ctx context.Context) (string, error)
 	// MaxBytes caps one upload; zero means limits.MaxUploadBytes.
 	MaxBytes int64
 }
@@ -194,6 +197,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		// The file is in: a failed read must not turn that into an error.
 		slog.Error("upload link answer failed", "err", err)
+	}
+	if s.PublicURL != nil {
+		base, err := s.PublicURL(r.Context())
+		if err != nil {
+			slog.Error("upload link answer: read public address", "err", err)
+		} else if base != "" {
+			out["url"] = strings.TrimRight(base, "/") + "/#/doc/" + strconv.FormatInt(res.DocumentID, 10)
+		}
 	}
 	reply(w, http.StatusOK, out)
 }

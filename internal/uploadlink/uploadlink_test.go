@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,6 +98,30 @@ func TestUploadFilesDocumentForCreatorAsClaude(t *testing.T) {
 	}
 	if owner != 1 || source != "claude" {
 		t.Fatalf("owner=%d source=%s", owner, source)
+	}
+}
+
+func TestAnswerCarriesTheDocumentsAddressOnceOneIsSet(t *testing.T) {
+	e := setup(t)
+	base := ""
+	e.s.PublicURL = func(context.Context) (string, error) { return base, nil }
+	var out struct {
+		DocumentID int64  `json:"document_id"`
+		URL        string `json:"url"`
+	}
+	for i, want := range []string{"", "https://archive.example.com/#/doc/"} {
+		rec := e.post(e.link(t), pdf(strconv.Itoa(i)))
+		out.URL = ""
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != 200 {
+			t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+		}
+		if want != "" {
+			want += strconv.FormatInt(out.DocumentID, 10)
+		}
+		if out.URL != want {
+			t.Errorf("url %q, want %q", out.URL, want)
+		}
+		base = "https://archive.example.com/"
 	}
 }
 

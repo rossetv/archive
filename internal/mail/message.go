@@ -81,6 +81,9 @@ func deliveredTo(h message.Header, accepted []string) string {
 func fromAddress(h message.Header) string {
 	v := h.Get("From")
 	if list, err := addressParser.ParseList(v); err == nil {
+		if len(list) == 0 { // an empty group parses, to nobody
+			return ""
+		}
 		return strings.ToLower(list[0].Address)
 	}
 	if m := oneAngled.FindStringSubmatch(v); m != nil {

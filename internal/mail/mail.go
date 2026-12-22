@@ -15,6 +15,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -394,7 +396,13 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			read++
 			continue
 		}
-		herr := s.handle(ctx, c, cfg, uv, uid)
+		handle := func() error { return s.handle(ctx, c, cfg, uv, uid) }
+		herr := guard(uid, handle)
+		if errors.Is(herr, errPanic) {
+			if herr = s.setAside(ctx, box, uv, uid); herr == nil {
+				herr = guard(uid, handle)
+			}
+		}
 		if herr == nil {
 			read++
 			fresh++
@@ -405,11 +413,51 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			return fmt.Errorf("message %d: %w", uid, herr)
 		}
 		failed = append(failed, fmt.Errorf("message %d: %w", uid, herr))
-		s.fail(ctx, c, cfg, uv, uid, herr)
+		// Holding a message that keeps failing reads it too.
+		if err := guard(uid, func() error { s.fail(ctx, c, cfg, uv, uid, herr); return nil }); err != nil {
+			if err := s.setAside(ctx, box, uv, uid); err != nil {
+				return err
+			}
+		}
 	}
 	_ = c.Logout().Wait()
 	if len(failed) > 0 {
 		return filingError{errors.Join(failed...)}
+	}
+	return nil
+}
+
+var errPanic = errors.New("mail: panic over a message")
+
+// guard keeps a panic over one message from ending the program. A panic's value
+// may quote the message, so only a runtime error is logged in full.
+func guard(uid imap.UID, fn func() error) (err error) {
+	defer func() {
+		v := recover()
+		if v == nil {
+			return
+		}
+		what := fmt.Sprintf("%T", v)
+		if re, ok := v.(runtime.Error); ok {
+			what = re.Error()
+		}
+		slog.Error("mail message caused a panic", "uid", uid, "panic", what, "stack", string(debug.Stack()))
+		err = errPanic
+	}()
+	return fn()
+}
+
+// setAside gives a message the outcome of mail that cannot be read, so it is
+// not tried again. Its headers are not read: that may be what panicked.
+func (s *Service) setAside(ctx context.Context, box string, uv uint32, uid imap.UID) error {
+	r, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, ?, ?, 'pending', 'skipped: unreadable message', ?)
+		ON CONFLICT (mailbox, uidvalidity, uid) DO UPDATE SET outcome = excluded.outcome WHERE mail_seen.outcome = ''`,
+		box, uv, uid, s.Now().Unix())
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n > 0 {
+		s.noteSkippedFrom(ctx, messageRef(box, uv, uid), "", "", "Message could not be read")
 	}
 	return nil
 }

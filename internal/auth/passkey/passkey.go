@@ -105,12 +105,19 @@ func (s *Service) webauthn(ctx context.Context) (*webauthn.WebAuthn, error) {
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, ErrNoPublicURL
 	}
-	return webauthn.New(&webauthn.Config{
+	wa, err := webauthn.New(&webauthn.Config{
 		RPID:          u.Hostname(),
 		RPDisplayName: "Archive",
 		RPOrigins:     []string{u.Scheme + "://" + u.Host},
 	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errHost, err)
+	}
+	return wa, nil
 }
+
+// errHost marks a public address that no passkey can be made for, such as an IP.
+var errHost = errors.New("passkeys do not work at this address")
 
 // waUser adapts a user row and its passkeys to webauthn.User.
 type waUser struct {
@@ -626,7 +633,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Passkey, error) {
 	switch wa, err := s.webauthn(ctx); {
 	case err == nil:
 		here = strings.ToLower(wa.Config.RPID)
-	case !errors.Is(err, ErrNoPublicURL):
+	case !errors.Is(err, ErrNoPublicURL) && !errors.Is(err, errHost):
 		return nil, err
 	}
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, created_at, COALESCE(last_used, 0), host FROM passkeys WHERE user_id = ? ORDER BY id`, userID)

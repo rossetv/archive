@@ -530,3 +530,19 @@ func TestAPasskeyForAnotherAddressIsMarkedAndDoesNotBlockANewOne(t *testing.T) {
 		t.Fatalf("after adding: %+v, %v", list, err)
 	}
 }
+
+func TestAnIPPublicAddressStillListsPasskeys(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	enroll(t, s, uid, Authorization{Fresh: true})
+	for _, address := range []string{"https://192.168.1.5", "http://127.0.0.1"} {
+		s.PublicURL = func(context.Context) (string, error) { return address, nil }
+		if list, err := s.List(ctx, uid); err != nil || len(list) != 1 || list[0].OtherAddress {
+			t.Fatalf("%s: list = %+v, %v", address, list, err)
+		}
+		if _, _, err := s.BeginLogin(ctx); err == nil {
+			t.Fatalf("%s: a passkey sign-in began", address)
+		}
+	}
+}

@@ -31,6 +31,9 @@ const (
 	jobThumb job = "thumb" // the top, small
 )
 
+// jobWidth, followed by the width, is for the screen at that width.
+const jobWidth = "width="
+
 type answer struct {
 	Images        [][]byte // JPEGs
 	Width, Height int      // of an image that comes alone

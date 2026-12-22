@@ -292,7 +292,7 @@ func (w *worker) do(q request) (a answer, err error) {
 		a.Box, a.Found, err = find(w.inst, pg, q.Find)
 	default:
 		// pdfium is sound, so a page it will not draw never will be.
-		if a, err = w.draw(q.Op, pg); err != nil && !broke(err) {
+		if a, err = w.draw(q, pg); err != nil && !broke(err) {
 			err = fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 	}
@@ -445,8 +445,8 @@ func multiply(a, b [6]float64) [6]float64 {
 	}
 }
 
-// draw draws a page as the pictures op asks for.
-func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
+// draw draws a page as the pictures q asks for.
+func (w *worker) draw(q request, pg requests.Page) (a answer, err error) {
 	points, err := w.inst.GetPageSize(&requests.GetPageSize{Page: pg})
 	if err != nil {
 		return a, fmt.Errorf("pdf: page size: %w", err)
@@ -454,7 +454,7 @@ func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
 	if points.Width <= 0 || points.Height <= 0 {
 		return a, errors.New("the page has no size")
 	}
-	width, height, tall := drawSize(op, points.Width, points.Height)
+	width, height, tall := drawSize(q, points.Width, points.Height)
 	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height,
 		// Without it every image of the page is kept decoded until all are drawn.
 		RenderFlags: enums.FPDF_RENDER_FLAG_RENDER_LIMITEDIMAGECACHE})
@@ -468,7 +468,7 @@ func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
 	switch {
 	case tall:
 		a.Images, err = imaging.Slices(img, b.Dx())
-	case op == opThumb:
+	case q.Op == opThumb:
 		if sub, ok := img.(interface {
 			SubImage(image.Rectangle) image.Image
 		}); ok {
@@ -489,12 +489,16 @@ func (w *worker) draw(op op, pg requests.Page) (a answer, err error) {
 
 // drawSize is the size in pixels to draw a page of pw x ph points at, and
 // whether it is to be cut into slices.
-func drawSize(op op, pw, ph float64) (w, h int, tall bool) {
-	switch op {
+func drawSize(q request, pw, ph float64) (w, h int, tall bool) {
+	if q.Width > 0 {
+		w, h = imaging.WidthSize(pw, ph, q.Width)
+		return w, h, false
+	}
+	switch q.Op {
 	case opThumb:
 		// The area bound keeps a page a few points wide and metres long small.
-		s := min(limits.ThumbWidth/pw, math.Sqrt(limits.PageLargePixels/(pw*ph)))
-		return max(1, int(pw*s+0.5)), max(1, int(ph*s+0.5)), false
+		w, h = imaging.WidthSize(pw, ph, limits.ThumbWidth)
+		return w, h, false
 	case opRead:
 		// Hundredths of a point keep the shape when rounded to whole numbers.
 		if w, h := int(pw*100), int(ph*100); w > 0 && imaging.Tall(w, h) {

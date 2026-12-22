@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
-	_ "image/jpeg"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,5 +130,50 @@ func TestThumbComesSmallForAListRowAndInNoOtherSize(t *testing.T) {
 	broken := e.addFile(t, "application/pdf", []byte("%PDF-1.4\nnot a pdf"))
 	if rec := e.call(e.Alex, "GET", docPath(broken, "/thumb?w=240"), nil); rec.Code != http.StatusNoContent {
 		t.Errorf("no picture: %d", rec.Code)
+	}
+}
+
+func TestAPageComesAtTheWidthAskedForAndInNoOther(t *testing.T) {
+	e := newDocsEnv(t)
+	sheet := e.addFile(t, "application/pdf", onePagePDF(595, 842))
+	receipt := e.addFile(t, "application/pdf", onePagePDF(200, 1540))
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 1000, 600)), nil); err != nil {
+		t.Fatal(err)
+	}
+	picture := e.addFile(t, "image/jpeg", photo.Bytes())
+	etags := map[string]bool{}
+	for _, c := range []struct {
+		id         int64
+		ask        int
+		wide, high int
+	}{
+		{sheet, 480, 480, 679}, {sheet, 800, 800, 1132}, {sheet, 1200, 1200, 1698}, {sheet, 1600, 1600, 2264},
+		// The most pixels a page is drawn with stops short of 2400.
+		{sheet, 2400, 2378, 3365},
+		{receipt, 800, 800, 6160},
+		{picture, 480, 480, 288}, {picture, 2400, 1000, 600},
+	} {
+		path := docPath(c.id, fmt.Sprintf("/pages/1?w=%d", c.ask))
+		rec := e.call(e.Alex, "GET", path, nil)
+		etag := rec.Header().Get("ETag")
+		if etags[etag] || rec.Header().Get("Cache-Control") != "private, no-cache" {
+			t.Errorf("w=%d: etag %q, cache %q", c.ask, etag, rec.Header().Get("Cache-Control"))
+		}
+		etags[etag] = true
+		if w, h := imageSize(t, rec); w != c.wide || h != c.high {
+			t.Errorf("document %d, w=%d: %dx%d, want %dx%d", c.id, c.ask, w, h, c.wide, c.high)
+		}
+		if again := e.call(e.Alex, "GET", path, nil, "If-None-Match", etag); again.Code != http.StatusNotModified {
+			t.Errorf("revalidation of w=%d: %d", c.ask, again.Code)
+		}
+		if other := e.call(e.Sam, "GET", path, nil); other.Code != http.StatusNotFound {
+			t.Errorf("another person's document, w=%d: %d", c.ask, other.Code)
+		}
+	}
+	for _, w := range []string{"", "0", "240", "801", "100000", "-480", "x"} {
+		if rec := e.call(e.Alex, "GET", docPath(sheet, "/pages/1?w="+w), nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("w=%q: %d", w, rec.Code)
+		}
 	}
 }

@@ -292,6 +292,17 @@ func (d *Doc) ViewPage(ctx context.Context, n int, large bool) ([]byte, error) {
 	return a.image(), err
 }
 
+// ViewPageAt renders page n for the screen, sized by imaging.WidthSize.
+func (d *Doc) ViewPageAt(ctx context.Context, n, width int) ([]byte, error) {
+	op := opView
+	// A wide page is as slow as a zoomed one, and rests as one.
+	if width > limits.PageRenderLongSide {
+		op = opLarge
+	}
+	a, err := d.use(ctx, request{Op: op, Page: n, Width: width})
+	return a.image(), err
+}
+
 // Close closes the document. It is safe to call after the engine closed.
 func (d *Doc) Close(context.Context) error {
 	d.shut.Store(true)

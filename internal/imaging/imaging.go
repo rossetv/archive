@@ -15,6 +15,8 @@ import (
 	"math"
 	"os"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/limits"
@@ -252,6 +254,19 @@ func ViewSize(w, h float64, large bool) (int, int) {
 	return max(1, int(w*s)), max(1, int(h*s))
 }
 
+// WidthSize is the size a page of w by h is drawn at to be width wide, short of
+// that where it would take more pixels than limits.PageLargePixels.
+func WidthSize(w, h float64, width int) (int, int) {
+	s := min(float64(width)/w, math.Sqrt(limits.PageLargePixels/(w*h)))
+	return max(1, int(w*s+0.5)), max(1, int(h*s+0.5))
+}
+
+// WidthJPEG is ViewJPEG at a width of the caller's choosing, sized by WidthSize.
+func WidthJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, width int) ([]byte, error) {
+	a, err := run(ctx, heavy, path, kind, job(jobWidth+strconv.Itoa(width)))
+	return a.image(), err
+}
+
 // ViewJPEG is ToJPEG for showing a photo on screen, sized by ViewSize and
 // never enlarged.
 func ViewJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, large bool) ([]byte, error) {
@@ -307,7 +322,17 @@ func render(f *os.File, kind Kind, j job) (a answer, err error) {
 	}
 	b := src.Bounds()
 	var data []byte
+	asked, byWidth := strings.CutPrefix(string(j), jobWidth)
 	switch {
+	case byWidth:
+		width, err := strconv.Atoi(asked)
+		if err != nil {
+			return a, err
+		}
+		w, h := WidthSize(float64(b.Dx()), float64(b.Dy()), min(width, b.Dx()))
+		data, err = encode(scaleRows(src, w, h, 0, h))
+		a.Images = [][]byte{data}
+		return a, err
 	case j == jobThumb:
 		w := min(b.Dx(), limits.ThumbWidth)
 		h := max(1, int(int64(b.Dy())*int64(w)/int64(b.Dx())))

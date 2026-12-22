@@ -22,8 +22,8 @@ type confirmation struct {
 	Blocked bool   `json:"blocked"`
 }
 
-// Confirm settles a document waiting for a person by accepting it as it is.
-// One that was never read is refused: there is nothing to accept.
+// Confirm settles a document waiting for a person by accepting it as it is,
+// also one that could not be read.
 func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.DocumentResponse, error) {
 	if err := need(p, authz.Edit); err != nil {
 		return api.DocumentResponse{}, err
@@ -41,12 +41,14 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		if d.awaiting {
 			return invalid("choose a collection first")
 		}
-		var hasText bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE document_id = ? AND TRIM(text) <> '')", id).Scan(&hasText); err != nil {
+		// A file with no text may never have any, but not while a job is on it.
+		var reading bool
+		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM pages WHERE document_id = ? AND TRIM(text) <> '')
+			AND EXISTS (SELECT 1 FROM jobs WHERE document_id = ? AND state IN ('queued', 'running'))`, id, id).Scan(&reading); err != nil {
 			return err
 		}
-		if !hasText {
-			return invalid("this document has no text yet, so read it again instead")
+		if reading {
+			return invalid("this document is still being read, so try again when that has finished")
 		}
 		if err := e.markReady(id); err != nil {
 			return err

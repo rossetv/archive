@@ -54,3 +54,17 @@ func TestAConfirmationRecordsWhatTheDocumentWaitedFor(t *testing.T) {
 		t.Errorf("recorded %s", got)
 	}
 }
+
+func TestAFileWithNoTextCanBeAcceptedOnceNoJobIsLeft(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "DELETE FROM pages WHERE document_id = 1")
+	exec(t, s, "INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (1, 'ocr', 1, 1)")
+	if _, err := s.Confirm(context.Background(), boss, 1); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "still being read") {
+		t.Fatalf("with a job queued: %v", err)
+	}
+	exec(t, s, "UPDATE jobs SET state = 'failed' WHERE document_id = 1")
+	doc, err := s.Confirm(context.Background(), boss, 1)
+	if err != nil || doc.Status != "ready" {
+		t.Fatalf("with no job left: %q, %v", doc.Status, err)
+	}
+}

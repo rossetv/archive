@@ -122,7 +122,7 @@ export function restore() {
 // A kept list that could not be confirmed is not left up, nor kept for later.
 function dropKept() {
   setAnswer('', null);
-  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null });
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, card: null, late: false });
   for (const el of [T.rail, T.main, T.preview]) clear(el);
   drawBarCount();
 }

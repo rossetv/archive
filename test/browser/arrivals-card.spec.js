@@ -84,3 +84,45 @@ for (const needs of [8, 0]) {
     await stillThere();
   });
 }
+
+test('a card that has settled holds its place, and takes what arrives next without moving a row', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const arriving = documents.slice(-2).map((d) => ({ ...d, status: 'processing' }));
+  const now = { processing: arriving };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: now.processing, processing_total: now.processing.length, needs_look: [], needs_look_total: 0 },
+  }));
+  await page.goto('/#/library');
+  const card = page.locator('#results .arrivals');
+  await expect(card.locator('.entry')).toHaveCount(2);
+  const row = page.locator('#results section.group .entry').first();
+  const before = await row.evaluate((el) => el.getBoundingClientRect().top);
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  for (const [processing, words] of [[[], 'All settled'], [arriving, '2 arriving']]) {
+    now.processing = processing;
+    await look();
+    await expect(card).toContainText(words);
+    expect(await row.evaluate((el) => el.getBoundingClientRect().top)).toBe(before);
+  }
+});
+
+test('coming back to what needs a look since shows the card, as one line', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const now = { needs: 0 };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: now.needs ? [{ ...documents.at(-1), status: 'processing' }] : [], processing_total: now.needs ? 1 : 0,
+      needs_look: documents.slice(-4, -1).slice(0, now.needs).map((d) => ({ ...d, status: 'needs' })), needs_look_total: now.needs,
+    },
+  }));
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/settings/account'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  now.needs = 3;
+  await page.goBack();
+  const card = page.locator('#results .arrivals');
+  await expect(card).toContainText('1 arriving · 3 need a look');
+  await expect(card.getByRole('button', { name: 'Review 3' })).toBeVisible();
+  await expect(card.locator('.entry')).toHaveCount(0);
+});

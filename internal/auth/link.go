@@ -76,6 +76,8 @@ const liveLink = `SELECT id, kind, user_id, payload, expires_at FROM links
 // PasskeyIssuer is the payload of a passkey link made by another person.
 type PasskeyIssuer struct {
 	By int64 `json:"by"`
+	// Via, on a link somebody made for themselves, is whose link their own session goes back to.
+	Via int64 `json:"via,omitempty"`
 }
 
 // PeekLink reads a live link without using it.
@@ -615,7 +617,7 @@ func (s *Service) giveEverything(ctx context.Context, tx *sql.Tx, userID int64) 
 	if err != nil {
 		return err
 	}
-	return s.changeGroups(ctx, tx, userID, append(ids, gid))
+	return s.changeGroups(EndingWaysIn(ctx), tx, userID, append(ids, gid))
 }
 
 // grantGrace keeps an unused step-up grant past its expiry for as long as a

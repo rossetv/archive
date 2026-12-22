@@ -148,7 +148,10 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 // fail answers for err, naming the cases settings code raises.
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
+	var ends auth.ErrNewSignIn
 	switch {
+	case errors.As(err, &ends):
+		JSON(w, http.StatusConflict, map[string]any{"error": endsSignIn(ends.Names), "new_sign_in": true})
 	case errors.Is(err, errStale):
 		JSON(w, errStale.status, map[string]any{"error": errStale.msg, "stale": true})
 	case errors.As(err, &ae):

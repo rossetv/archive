@@ -97,11 +97,11 @@ func (s *Service) SetPassword(ctx context.Context, userID int64, password string
 	if err != nil {
 		return err
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return setHashTx(ctx, tx, userID, h) })
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return setHashTx(ctx, tx, userID, h, 0) })
 }
 
-func setHashTx(ctx context.Context, tx *sql.Tx, userID int64, hash string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, userID)
+func setHashTx(ctx context.Context, tx *sql.Tx, userID int64, hash string, by int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_by = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, by, userID)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,11 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password, code, ip,
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrInvalidCredentials
 		}
-		session, err = s.insertSession(ctx, tx, Session{UserID: id, Kind: KindNormal, IP: ip, UserAgent: ua}, ttl, true)
+		var by int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(password_by, 0), code_by) FROM users WHERE id = ?`, id).Scan(&by); err != nil {
+			return err
+		}
+		session, err = s.insertSession(ctx, tx, Session{UserID: id, Kind: KindNormal, LinkBy: by, IP: ip, UserAgent: ua}, ttl, true)
 		return err
 	})
 	if err != nil {

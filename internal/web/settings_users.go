@@ -296,8 +296,13 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, errNoName)
 		return
 	}
-	ended, err := s.endingInvites(r.Context(), func() error {
-		return s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
+	ctx, err := s.mayEndSignIn(r.Context(), req.EndSignIn)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	ended, err := s.endingInvites(ctx, func() error {
+		return s.Auth.EditUser(ctx, id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
 			old, err := v.UserGroups(id)
 			return slices.Concat(old, gids), err
 		}), s.keepsAnOwnerIn(r), personUnchanged(id, gids, req.Version))
@@ -326,6 +331,26 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.writeUser(w, r, id, http.StatusOK, names, ended, deleted...)
+}
+
+// mayEndSignIn is ctx for a change that may end ways to sign in: when the request says
+// so, and behind a gateway, where nobody signs in with them.
+func (s *settingsAPI) mayEndSignIn(ctx context.Context, asked bool) (context.Context, error) {
+	cfg, err := s.Store.SignIn(ctx)
+	if asked || err == nil && cfg.Mode == settings.ModeCloudflare {
+		ctx = auth.EndingWaysIn(ctx)
+	}
+	return ctx, err
+}
+
+// endsSignIn says what a change that needs EndSignIn does to the people it names.
+func endsSignIn(names []string) string {
+	who := names[0]
+	if n := len(names) - 1; n > 0 {
+		who = strings.Join(names[:n], ", ") + " and " + names[n]
+	}
+	return who + " set up signing in through a link from somebody who has less access than this gives. " +
+		"Saving ends that way to sign in. They are signed out, Claude is disconnected from their account, and they need a new recovery link from you to get back in."
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -560,8 +585,13 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 	}
 	var tok string
 	if err == nil {
-		p, _ := PrincipalFrom(r.Context())
-		tok, err = s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, auth.PasskeyIssuer{By: p.UserID}, passkeyLinkTTL, mayActAs(r, id)...)
+		who, _ := IdentityFrom(r.Context())
+		p := who.Principal
+		var via int64
+		if p.UserID == id {
+			via = who.LinkBy
+		}
+		tok, err = s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, auth.PasskeyIssuer{By: p.UserID, Via: via}, passkeyLinkTTL, mayActAs(r, id)...)
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -769,10 +799,14 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		old, err = s.group(r, id)
 	}
+	ctx := r.Context()
+	if err == nil {
+		ctx, err = s.mayEndSignIn(ctx, req.EndSignIn)
+	}
 	var ended int
 	if err == nil {
-		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version), s.keepsAnOwnerIn(r))
+		ended, err = s.endingInvites(ctx, func() error {
+			return s.Auth.UpdateGroup(ctx, g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version), s.keepsAnOwnerIn(r))
 		})
 	}
 	if err != nil {

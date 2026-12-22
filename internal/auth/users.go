@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -269,6 +270,7 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 	if err := keepAccess(ctx, tx, change); err != nil {
 		return err
 	}
+	var renew []string
 	for i, id := range users {
 		after, err := holdings(ctx, tx, id)
 		if err != nil {
@@ -278,12 +280,21 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 			if err := s.endUserLinks(ctx, tx, id); err != nil {
 				return err
 			}
+			var ends ErrNewSignIn
+			if err := s.endOutgrown(ctx, tx, after); errors.As(err, &ends) {
+				renew = append(renew, ends.Names...)
+			} else if err != nil {
+				return err
+			}
 		}
 		if before[i].Has(authz.ManageUsers) && !after.Has(authz.ManageUsers) {
 			if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 				return err
 			}
 		}
+	}
+	if len(renew) > 0 {
+		return ErrNewSignIn{Names: renew}
 	}
 	return s.endOutgrownInvites(ctx, tx)
 }

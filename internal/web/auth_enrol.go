@@ -109,7 +109,7 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.log(r.Context(), seclog.FirstAdmin, uid, nil)
-	d.enrol(w, r, uid, req.Method, req.Password)
+	d.enrol(w, r, uid, req.Token, req.Method, req.Password)
 }
 
 // plainHTTPOffLoopback reports whether the browser reached Archive over plain
@@ -236,7 +236,7 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	d.enrol(w, r, uid, req.Method, req.Password)
+	d.enrol(w, r, uid, token, req.Method, req.Password)
 }
 
 // enrol signs the new person in and starts the chosen method; the browser
@@ -249,16 +249,24 @@ func inviteeName(name, email string) string {
 	return emailName(email)
 }
 
-func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, method, password string) {
+func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, link, method, password string) {
 	ctx := r.Context()
 	// Sign in first: the link is already spent, so a failed method must leave a session to add one from.
-	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+	tok, err := d.Auth.EnrolSession(ctx, uid, link, ClientIP(ctx), r.UserAgent())
+	if err == nil {
+		err = d.signedIn(w, r, uid, auth.KindNormal, tok)
+	}
+	var sess auth.Session
+	if err == nil {
+		sess, err = d.Auth.LookupSession(ctx, tok)
+	}
+	if err != nil {
 		Fail(w, err)
 		return
 	}
 	var out api.EnrolResponse
 	if method == "password" {
-		if err := d.Auth.SetPassword(ctx, uid, password); err != nil {
+		if err := d.Auth.ChangePassword(ctx, uid, password, sess.ID, ""); err != nil {
 			Fail(w, err)
 			return
 		}
@@ -269,7 +277,7 @@ func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, meth
 		}
 		out.TOTP = &t
 	} else {
-		opts, ceremony, err := d.Passkeys.BeginRegistration(ctx, uid, passkey.Authorization{Fresh: true})
+		opts, ceremony, err := d.Passkeys.BeginRegistration(ctx, uid, passkey.Authorization{Fresh: true, SessionID: sess.ID})
 		if err != nil {
 			passkeyFail(w, err)
 			return
@@ -335,6 +343,10 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "that code is not right")
 		return
 	}
+	if errors.Is(err, auth.ErrNoSession) {
+		Error(w, http.StatusUnauthorized, "sign in required")
+		return
+	}
 	if err != nil {
 		Fail(w, err)
 		return
@@ -371,7 +383,10 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	uid := id.Principal.UserID
 	// The store checks the token itself, and taken from here it stays apart from anything about passwords.
 	linkToken := r.URL.Query().Get("link")
-	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, linkToken); err != nil {
+	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, linkToken); errors.Is(err, auth.ErrNoSession) {
+		Error(w, http.StatusUnauthorized, "sign in required")
+		return
+	} else if err != nil {
 		Fail(w, err)
 		return
 	}

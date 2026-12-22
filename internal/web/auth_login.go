@@ -150,8 +150,12 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	uid, err := d.Passkeys.FinishLogin(ctx, req.Ceremony, req.Credential)
-	if errors.Is(err, passkey.ErrCeremony) || errors.Is(err, passkey.ErrVerify) || errors.Is(err, auth.ErrDisabled) {
+	uid, kid, err := d.Passkeys.FinishLogin(ctx, req.Ceremony, req.Credential)
+	var tok string
+	if err == nil {
+		tok, err = d.Auth.PasskeySession(ctx, uid, kid, ClientIP(ctx), r.UserAgent())
+	}
+	if errors.Is(err, passkey.ErrCeremony) || errors.Is(err, passkey.ErrVerify) || errors.Is(err, auth.ErrDisabled) || isInvalidCreds(err) {
 		d.logFailed(ctx, "passkey")
 		Error(w, http.StatusUnauthorized, "passkey sign-in failed")
 		return
@@ -160,7 +164,7 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		passkeyFail(w, err)
 		return
 	}
-	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+	if err := d.signedIn(w, r, uid, auth.KindNormal, tok); err != nil {
 		Fail(w, err)
 		return
 	}

@@ -75,6 +75,8 @@ type GroupRequest struct {
 	// Version is the one the group was read with: a PATCH naming another is
 	// refused. Without it a PATCH may not take a collection away.
 	Version string `json:"version,omitempty"`
+	// EndSignIn is as on UserRequest.
+	EndSignIn bool `json:"end_sign_in,omitempty"`
 }
 
 // ManagedUser is a person on the users page. Signin is "passkey",
@@ -125,6 +127,10 @@ type UserRequest struct {
 	// Version is the one the person was read with: a PATCH naming another is
 	// refused. Without it a PATCH may not take a group away.
 	Version string `json:"version,omitempty"`
+	// EndSignIn allows a PATCH to end ways to sign in that have to be set up
+	// anew after it. Without it such a PATCH is refused with 409, "new_sign_in"
+	// true and an error that names the people.
+	EndSignIn bool `json:"end_sign_in,omitempty"`
 }
 
 // InviteRequest is the body of POST /api/invites.

@@ -30,7 +30,7 @@ type Session struct {
 	FreshUntil int64 // zero when not fresh
 	// Link marks a session an admin's passkey link started.
 	Link bool
-	// LinkBy is who made that link, zero when nobody did.
+	// LinkBy is who made that link, or the one the way in used was set up through; zero when nobody did.
 	LinkBy    int64
 	IP        string
 	UserAgent string
@@ -77,6 +77,43 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, kind, ip, ua 
 	return plain, err
 }
 
+// EnrolSession starts the first session of somebody who has just used link to set up or join.
+func (s *Service) EnrolSession(ctx context.Context, userID int64, link, ip, ua string) (string, error) {
+	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(tx *sql.Tx) (by int64, err error) {
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(payload, '$.by'), 0) FROM links WHERE token_hash = ?`, hashToken(link)).Scan(&by)
+		return by, err
+	})
+}
+
+// PasskeySession starts a session for somebody who has just signed in with a passkey,
+// unless that passkey has been removed meanwhile.
+func (s *Service) PasskeySession(ctx context.Context, userID, passkeyID int64, ip, ua string) (string, error) {
+	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(tx *sql.Tx) (by int64, err error) {
+		err = tx.QueryRowContext(ctx, `SELECT made_by FROM passkeys WHERE id = ? AND user_id = ?`, passkeyID, userID).Scan(&by)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrInvalidCredentials
+		}
+		return by, err
+	})
+}
+
+// startSession makes a fresh normal session that goes back to the link of whoever maker says.
+func (s *Service) startSession(ctx context.Context, x Session, maker func(*sql.Tx) (int64, error)) (plain string, err error) {
+	x.Kind = KindNormal
+	ttl, err := s.SessionLifetime(ctx, x.Kind)
+	if err != nil {
+		return "", err
+	}
+	err = s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		if x.LinkBy, err = maker(tx); err != nil {
+			return err
+		}
+		plain, err = s.insertSession(ctx, tx, x, ttl, true)
+		return err
+	})
+	return plain, err
+}
+
 // UsePasskeyLink spends a passkey link and starts, in the same transaction, the
 // short recovery session it gives.
 func (s *Service) UsePasskeyLink(ctx context.Context, link, ip, ua string) (session string, userID int64, err error) {
@@ -101,7 +138,7 @@ func (s *Service) UsePasskeyLink(ctx context.Context, link, ip, ua string) (sess
 			return ErrInvalidLink
 		}
 		userID = l.UserID
-		session, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: KindRecovery, Link: true, LinkBy: p.By, IP: ip, UserAgent: ua}, ttl, false)
+		session, err = s.insertSession(ctx, tx, Session{UserID: userID, Kind: KindRecovery, Link: true, LinkBy: p.maker(), IP: ip, UserAgent: ua}, ttl, false)
 		return err
 	})
 	if err != nil {
@@ -264,7 +301,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if err := setHashTx(ctx, tx, userID, h); err != nil {
+		by, err := s.changeMaker(ctx, tx, userID, keep, linkToken)
+		if err != nil {
+			return err
+		}
+		if err := setHashTx(ctx, tx, userID, h, by); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
@@ -296,9 +337,30 @@ func (s *Service) spendOwnLink(ctx context.Context, tx *sql.Tx, userID, keep int
 	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE id = ?`, now.Unix(), l.ID); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ? WHERE id = ? AND user_id = ?`,
-		now.Add(limits.FreshSignIn).Unix(), keep, userID)
+	var p PasskeyIssuer
+	if err := json.Unmarshal(l.Payload, &p); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ?, link_by = ? WHERE id = ? AND user_id = ?`,
+		now.Add(limits.FreshSignIn).Unix(), p.maker(), keep, userID)
 	return err
+}
+
+// changeMaker is whose link a password or code is being set through: linkToken when
+// it is a live one of the person's own, else the one the session keep goes back to.
+func (s *Service) changeMaker(ctx context.Context, tx *sql.Tx, userID, keep int64, linkToken string) (int64, error) {
+	if linkToken != "" {
+		l, err := liveLinkFor(ctx, tx, LinkPasskey, linkToken, s.now().Unix())
+		if err == nil && l.UserID == userID {
+			var p PasskeyIssuer
+			err := json.Unmarshal(l.Payload, &p)
+			return p.maker(), err
+		}
+		if err != nil && !errors.Is(err, ErrInvalidLink) {
+			return 0, err
+		}
+	}
+	return s.SessionMaker(ctx, tx, keep, userID)
 }
 
 // ClaudeConnections counts the Claude clients that can still act as the person.

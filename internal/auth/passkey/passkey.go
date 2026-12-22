@@ -95,6 +95,8 @@ type Authorization struct {
 	LinkToken string
 	Grant     string
 	Nonce     string
+	// SessionID is the session that asks, 0 for none. It must still be there at the finish.
+	SessionID int64
 }
 
 func (s *Service) webauthn(ctx context.Context) (*webauthn.WebAuthn, error) {
@@ -230,7 +232,7 @@ func descriptors(creds []webauthn.Credential) []protocol.CredentialDescriptor {
 }
 
 // storeCeremony saves session data under a fresh random key and returns the key.
-func (s *Service) storeCeremony(ctx context.Context, kind string, userID int64, action string, sd *webauthn.SessionData) (string, error) {
+func (s *Service) storeCeremony(ctx context.Context, kind string, userID, sessionID int64, action string, sd *webauthn.SessionData) (string, error) {
 	data, err := json.Marshal(sd)
 	if err != nil {
 		return "", err
@@ -245,17 +247,18 @@ func (s *Service) storeCeremony(ctx context.Context, kind string, userID int64, 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM passkey_ceremonies WHERE expires_at <= ?`, now.Unix()); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO passkey_ceremonies (key_hash, kind, user_id, action, data, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			hash, kind, uid, action, string(data), now.Add(ceremonyTTL).Unix())
+		_, err := tx.ExecContext(ctx, `INSERT INTO passkey_ceremonies (key_hash, kind, user_id, session_id, action, data, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			hash, kind, uid, sessionID, action, string(data), now.Add(ceremonyTTL).Unix())
 		return err
 	})
 	return key, err
 }
 
 type ceremony struct {
-	userID int64
-	action string
-	data   webauthn.SessionData
+	userID    int64
+	sessionID int64
+	action    string
+	data      webauthn.SessionData
 }
 
 const (
@@ -276,8 +279,8 @@ func (s *Service) takeCeremony(ctx context.Context, kind, key string) (ceremony,
 			data    string
 			expires int64
 		)
-		err := tx.QueryRowContext(ctx, `SELECT user_id, action, data, expires_at FROM passkey_ceremonies WHERE key_hash = ? AND kind = ?`, hash, kind).
-			Scan(&uid, &c.action, &data, &expires)
+		err := tx.QueryRowContext(ctx, `SELECT user_id, session_id, action, data, expires_at FROM passkey_ceremonies WHERE key_hash = ? AND kind = ?`, hash, kind).
+			Scan(&uid, &c.sessionID, &c.action, &data, &expires)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrCeremony
 		}
@@ -323,7 +326,7 @@ func (s *Service) BeginRegistration(ctx context.Context, userID int64, a Authori
 	if err != nil {
 		return nil, "", err
 	}
-	key, err := s.storeCeremony(ctx, kindRegister, userID, proof, sd)
+	key, err := s.storeCeremony(ctx, kindRegister, userID, a.SessionID, proof, sd)
 	return opts, key, err
 }
 
@@ -414,6 +417,22 @@ func (s *Service) useProof(ctx context.Context, tx *sql.Tx, proof string, userID
 	return nil
 }
 
+// maker is whose link a passkey is being added through, 0 for nobody's.
+func (s *Service) maker(ctx context.Context, tx *sql.Tx, c ceremony) (int64, error) {
+	if h, ok := strings.CutPrefix(c.action, proofLink); ok {
+		hash, err := hex.DecodeString(h)
+		if err != nil {
+			return 0, ErrNotAuthorized
+		}
+		return s.Auth.LinkMaker(ctx, tx, hash, c.userID)
+	}
+	by, err := s.Auth.SessionMaker(ctx, tx, c.sessionID, c.userID)
+	if errors.Is(err, auth.ErrNoSession) {
+		err = ErrNotAuthorized
+	}
+	return by, err
+}
+
 // FinishRegistration verifies the browser's attestation (the raw JSON body)
 // and stores the new passkey under name.
 func (s *Service) FinishRegistration(ctx context.Context, userID int64, ceremonyID, name string, response []byte) (Passkey, error) {
@@ -453,9 +472,13 @@ func (s *Service) FinishRegistration(ctx context.Context, userID int64, ceremony
 		if err := s.useProof(ctx, tx, c.action, userID, wa.Config.RPID); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, cred.ID, cred.PublicKey, cred.Authenticator.SignCount, p.Name, p.CreatedAt,
-			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID))
+		by, err := s.maker(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host, made_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, cred.ID, cred.PublicKey, cred.Authenticator.SignCount, p.Name, p.CreatedAt,
+			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID), by)
 		if err != nil {
 			return err
 		}
@@ -486,24 +509,24 @@ func (s *Service) BeginLogin(ctx context.Context) (*protocol.CredentialAssertion
 	if err != nil {
 		return nil, "", err
 	}
-	key, err := s.storeCeremony(ctx, kindLogin, 0, "", sd)
+	key, err := s.storeCeremony(ctx, kindLogin, 0, 0, "", sd)
 	return opts, key, err
 }
 
-// FinishLogin verifies the assertion and returns the user id; the caller
-// creates the session. A disabled user is refused.
-func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, response []byte) (int64, error) {
+// FinishLogin verifies the assertion and returns the user and passkey ids; the
+// caller creates the session. A disabled user is refused.
+func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, response []byte) (userID, passkeyID int64, err error) {
 	c, err := s.takeCeremony(ctx, kindLogin, ceremonyID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	wa, err := s.webauthn(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrVerify, err)
+		return 0, 0, fmt.Errorf("%w: %v", ErrVerify, err)
 	}
 	var found *waUser
 	handler := func(_, handle []byte) (webauthn.User, error) {
@@ -516,12 +539,12 @@ func (s *Service) FinishLogin(ctx context.Context, ceremonyID string, response [
 	}
 	_, cred, err := wa.ValidatePasskeyLogin(handler, c.data, parsed)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrVerify, err)
+		return 0, 0, fmt.Errorf("%w: %v", ErrVerify, err)
 	}
 	if found.disabled {
-		return 0, auth.ErrDisabled
+		return 0, 0, auth.ErrDisabled
 	}
-	return found.id, s.recordUse(ctx, found, cred, wa.Config.RPID)
+	return found.id, found.rowIDs[string(cred.ID)], s.recordUse(ctx, found, cred, wa.Config.RPID)
 }
 
 // recordUse refuses a cloned authenticator (a sign counter that did not
@@ -576,7 +599,7 @@ func (s *Service) BeginStepUp(ctx context.Context, userID int64, action string) 
 	if err != nil {
 		return nil, "", err
 	}
-	nonce, err := s.storeCeremony(ctx, kindStepUp, userID, action, sd)
+	nonce, err := s.storeCeremony(ctx, kindStepUp, userID, 0, action, sd)
 	return opts, nonce, err
 }
 

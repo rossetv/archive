@@ -34,8 +34,10 @@ type Identity struct {
 	SessionID int64
 	Recovery  bool
 	// Link is a recovery session an admin's passkey link started.
-	Link  bool
-	Fresh bool
+	Link bool
+	// LinkBy is whose link the session goes back to; 0 when nobody's.
+	LinkBy int64
+	Fresh  bool
 	// CookieTTL is the session's new length when this request slid it; zero otherwise.
 	CookieTTL time.Duration
 }
@@ -164,7 +166,7 @@ func (s *Server) resolve(r *http.Request, mode settings.SignIn) (Identity, bool,
 		case err == nil:
 			// In Cloudflare mode only a recovery session stands in for the Access token.
 			if mode.Mode != settings.ModeCloudflare || sess.Kind == auth.KindRecovery {
-				return s.identity(ctx, sess.UserID, Identity{SessionID: sess.ID, Recovery: sess.Kind == auth.KindRecovery, Link: sess.Link, Fresh: sess.Fresh(s.now()), CookieTTL: slidTTL(sess)})
+				return s.identity(ctx, sess.UserID, Identity{SessionID: sess.ID, Recovery: sess.Kind == auth.KindRecovery, Link: sess.Link, LinkBy: sess.LinkBy, Fresh: sess.Fresh(s.now()), CookieTTL: slidTTL(sess)})
 			}
 		case !errors.Is(err, auth.ErrNoSession):
 			return Identity{}, false, err

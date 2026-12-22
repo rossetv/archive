@@ -426,3 +426,18 @@ test('a size refused by something in front of Archive is said in words, and the 
   await expect(report).toContainText('Something in front of Archive refused a file of this size');
   await expect(report.getByRole('button', { name: 'Retry' })).toBeVisible();
 });
+
+test('a document moved to Trash while watched is no longer called still being read', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let id = 300;
+  await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
+  let asked = 0;
+  // The first answer shows both; after that 301 is in Trash, which the list leaves out.
+  await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
+    json: { documents: (asked++ ? [302] : [301, 302]).map((d) => ({ id: d, status: 'processing' })) },
+  }));
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(message(page)).toHaveText('2 files added');
+  await comesTo(page, '2 not confirmed yet');
+});

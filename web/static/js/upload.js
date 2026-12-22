@@ -146,14 +146,21 @@ async function watch(ids, user, said) {
       docs = waiting.size === 1
         ? [await api.get(`/api/documents/${[...waiting][0]}`)]
         : (await api.get('/api/documents?sort=added&limit=100')).documents;
-    } catch { continue; }
+    } catch (e) {
+      if (e.status === 404) reading.clear();
+      continue;
+    }
+    // Only what this answer shows: a document moved to Trash or out of sight is not known to be read any more.
+    reading.clear();
     for (const d of docs) {
-      if (d.status === 'processing') reading.add(d.id);
+      if (d.in_trash) waiting.delete(d.id);
+      else if (d.status === 'processing') reading.add(d.id);
       else if (waiting.delete(d.id)) done.push(d);
     }
     if (!waiting.size) break;
   }
   if (who() !== user) return;
+  if (!waiting.size && !done.length) return;
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
   const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;

@@ -1,0 +1,30 @@
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { expect } = require('@playwright/test');
+
+// A sample PDF no other test has: the bytes after its end change its fingerprint, not its pages.
+function newPDF(standin) {
+  const sample = fs.readFileSync(path.join(standin.info.samples, 'born-digital-1page.pdf'));
+  return { name: `letter-${randomUUID().slice(0, 8)}.pdf`, mimeType: 'application/pdf', buffer: Buffer.concat([sample, Buffer.from(`\n%${randomUUID()}\n`)]) };
+}
+
+async function filed(page, id) {
+  await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).status).not.toBe('processing');
+  return (await page.request.get(`/api/documents/${id}`)).json();
+}
+
+// A filed document of the test's own, under a title nothing else has, for tests that change one.
+async function addDocument(page, standin) {
+  const headers = { 'X-Archive': '1', Origin: standin.url };
+  const added = await page.request.post('/api/documents', { headers, multipart: { files: newPDF(standin) } });
+  expect(added.ok(), await added.text()).toBe(true);
+  const [{ document_id: id }] = (await added.json()).results;
+  await filed(page, id);
+  const title = `Own letter ${randomUUID().slice(0, 8)}`;
+  const renamed = await page.request.patch(`/api/documents/${id}`, { headers, data: { title } });
+  expect(renamed.ok(), await renamed.text()).toBe(true);
+  return { id, title };
+}
+
+module.exports = { newPDF, filed, addDocument };

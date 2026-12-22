@@ -1,6 +1,7 @@
 /* Signing in, and waiting: what the shared entry styles in app.css do not cover. */
 .entry-form .form-note:empty { display: none; }
 .entry-form .hint.centred { text-align: center; }
+.lede strong { overflow-wrap: anywhere; }
 .entry-form .actions .btn { min-width: 96px; }
 
 /* Asking again over the page. */

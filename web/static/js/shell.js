@@ -80,6 +80,9 @@ function askToStop(going, lost) {
   });
 }
 
+// The gateway's own sign-out; only there behind one.
+export const GATEWAY_SIGN_OUT = '/cdn-cgi/access/logout';
+
 // The message about a sign-out that failed: one at a time.
 let failure;
 
@@ -102,8 +105,8 @@ export async function signOut(then = '#/login') {
   dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();
-  // Behind a gateway a fresh page is signed straight back in, past the sign-in page.
-  if (gateway) navigate(then);
+  // Behind a gateway, ending only our session would sign the person straight back in.
+  if (gateway) location.assign(GATEWAY_SIGN_OUT);
   else await reloadAt(then);
 }
 

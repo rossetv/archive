@@ -1,9 +1,9 @@
 // Sign-in: a passkey, or email and password followed by a 6-digit code. The same pieces ask again, over the
-// page, when a session ends.
+// page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, session, takeReturn } from './api.js';
-import { loadStyles } from './shell.js';
+import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
 import { lock } from './steps.js';
 
 // The ticket from the password step lives only in memory, for the code step that follows.
@@ -48,8 +48,8 @@ async function finish(ctx) {
 // Which methods the admin left on; if the call fails, offer both and let the server refuse.
 async function methods() {
   try {
-    const { passkeys, password_code: passwordCode } = await api.get('/api/login/next');
-    return { passkeys, passwordCode };
+    const { mode, passkeys, password_code: passwordCode, gateway_email: stranger } = await api.get('/api/login/next');
+    return { mode, passkeys, passwordCode, stranger };
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
@@ -153,6 +153,28 @@ function codeForm({ back, onDone }) {
   return form;
 }
 
+function gateway(root, stranger) {
+  if (stranger) {
+    const out = h('a', { class: 'btn primary large wide', href: GATEWAY_SIGN_OUT }, 'Sign out of the gateway');
+    root.append(
+      h('p', { class: 'eyebrow' }, 'Signed in at the gateway'),
+      h('h1', { class: 'entry-title' }, 'You’re not a user here'),
+      h('p', { class: 'lede' }, 'The gateway let you in as ', h('strong', null, stranger), ', but that address can’t use this Archive.'),
+      h('div', { class: 'entry-form' }, out,
+        h('p', { class: 'hint centred' }, 'Ask whoever looks after this Archive to add you, or sign out and use another address.')));
+    out.focus();
+    return;
+  }
+  const again = h('button', { type: 'button', class: 'btn primary large wide', onclick: () => location.reload() }, 'Reload');
+  root.append(
+    h('p', { class: 'eyebrow' }, 'Sign-in gateway'),
+    h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
+    h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
+    h('div', { class: 'entry-form' }, again,
+      h('p', { class: 'hint centred' }, 'Locked out? The recover command on the server gives a one-time link.')));
+  again.focus();
+}
+
 function start(root, ctx, on) {
   const options = [];
   if (on.passkeys) options.push(...passkeyParts(() => finish(ctx)));
@@ -197,9 +219,11 @@ export async function render(root, params, ctx) {
   const wanted = nextParam();
   if (wanted) session.set('archive-next', wanted);
   if (ctx.me()) return onward(ctx);
-  if (params.step === 'password') password(root, ctx);
+  const on = await methods();
+  if (on.mode === 'sso') gateway(root, on.stranger);
+  else if (params.step === 'password') password(root, ctx);
   else if (params.step === 'code') code(root, ctx);
-  else start(root, ctx, await methods());
+  else start(root, ctx, on);
 }
 
 /* ---------- over the page, when a session ends ---------- */

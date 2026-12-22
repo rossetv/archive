@@ -147,13 +147,15 @@ test('a failed sign-out stays signed in with one message, and can be tried again
   await expect(reauth(page)).toHaveCount(0);
 });
 
-test('signing out behind a gateway ends on the sign-in page', async ({ page }) => {
+test('signing out behind a gateway ends the gateway’s session too', async ({ page }) => {
   await behindAGateway(page);
-  await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
+  let ended = false;
+  await page.route('**/api/logout', (route) => { ended = true; return route.fulfill({ status: 204 }); });
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
   await page.goto('/#/library');
   await signOutFromMenu(page);
-  await expect(signInHeading(page)).toBeVisible();
-  await expect(page).toHaveURL(/#\/login$/);
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+  expect(ended).toBe(true);
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {

@@ -280,3 +280,15 @@ func TestTheSenderCheckReadsAHeldMessageOncePerSetting(t *testing.T) {
 		t.Errorf("with another trusted server: %+v, %v", other, err)
 	}
 }
+
+func TestAMessageThatCouldNotBeHeldIsKnownToTheCleanUp(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON held_mail BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	e.deliver(msg("stranger@example.net", acceptAddr, "g9@example.net", netAuth, pdfAtt("a.pdf", "a")))
+	_ = e.svc.Poll(context.Background())
+	if n := e.n(`SELECT count(*) FROM cleanable_files`); n != 1 {
+		t.Errorf("%d files recorded, want 1", n)
+	}
+}

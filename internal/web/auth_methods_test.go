@@ -306,3 +306,15 @@ func TestAnInviteAcceptedBehindAGatewayMakesThePersonAndNoSession(t *testing.T) 
 	}
 	authWantStatus(t, e.do("POST", "/api/invites/"+token+"/accept", `{}`), http.StatusNotFound)
 }
+
+func TestSetupRefusesAnEmailThatLooksMistyped(t *testing.T) {
+	e := newAuthEnv(t)
+	token, _, err := e.auth.EnsureSetupLink(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, email := range []string{"alex@exmaple", "alex@example.", "alex@.com"} {
+		body := `{"token":"` + token + `","name":"Alex","email":"` + email + `","method":"passkey","public_url":"https://archive.example.com"}`
+		authWantStatus(t, e.do("POST", "/api/setup", body), http.StatusBadRequest)
+	}
+}

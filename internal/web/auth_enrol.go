@@ -74,6 +74,11 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "a name and a valid email are required")
 		return
 	}
+	// Nobody can change an email later, so one missing its ending is caught here.
+	if _, domain, _ := strings.Cut(req.Email, "@"); !strings.Contains(strings.Trim(domain, "."), ".") {
+		Error(w, http.StatusBadRequest, "check the email: after the @ there is no ending such as .com")
+		return
+	}
 	if !validEnrol(w, req.Method, req.Password) {
 		return
 	}

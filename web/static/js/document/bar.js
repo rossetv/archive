@@ -8,6 +8,9 @@ import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
+// The most matches the server names at once.
+const WHOLE = 500;
+
 function actions() {
   const d = st.doc;
   const items = [];
@@ -31,21 +34,56 @@ function place() {
   return at < 0 ? null : { list, at };
 }
 
+// The list with what follows its last document, each document once.
+async function longer(api, list) {
+  // A search is paged by position, which skips one when a correction moves another: its order is asked for
+  // whole, as far as the server gives it.
+  const asked = new URLSearchParams(list.query);
+  const whole = asked.has('q') && !asked.has('sort') && list.total <= WHOLE;
+  const r = await api.get(whole ? `/api/documents/ids?${list.query}` : `/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
+  const ids = [...new Set(list.ids.concat(whole ? r.ids : r.documents.map((d) => d.id)))];
+  return { ...list, ids, cursor: whole ? '' : r.next_cursor || '' };
+}
+
+// Deleted, trashed or moved out of sight since the list was made.
+async function gone(api, id) {
+  try {
+    return (await api.get(`/api/documents/${id}`)).in_trash;
+  } catch (e) {
+    if (e.status === 404 || e.status === 403) return true;
+    throw e;
+  }
+}
+
 async function walk(by) {
   const mine = st;
   const here = place();
-  if (!here) return;
+  if (!here || mine.walking) return;
+  mine.walking = true;
+  const { api } = mine.ctx;
   let { list } = here;
-  const to = here.at + by;
-  if (to >= list.ids.length && list.cursor) {
-    try {
-      const more = await st.ctx.api.get(`/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
-      list = { ...list, ids: list.ids.concat(more.documents.map((d) => d.id)), cursor: more.next_cursor || '' };
+  let to = here.at + by;
+  try {
+    for (;;) {
+      if (to >= list.ids.length && list.cursor) {
+        list = await longer(api, list);
+      } else {
+        const id = list.ids[to];
+        if (id === undefined) return drawBar();
+        const passed = await gone(api, id);
+        if (st !== mine) return;
+        if (!passed) return await stepTo(id);
+        list = { ...list, ids: list.ids.filter((other) => other !== id), total: list.total - 1 };
+        if (by < 0) to--;
+      }
+      if (st !== mine) return;
       setList(list);
-    } catch (e) { return st === mine && fail(e); }
-    if (st !== mine) return;
+    }
+  } catch (e) {
+    if (st === mine) fail(e);
+  } finally {
+    mine.walking = false;
   }
-  if (list.ids[to] !== undefined) await stepTo(list.ids[to]);
 }
 
 // Puts another document in this one's place in history, so that Back returns to the list.
@@ -60,9 +98,11 @@ async function stepTo(id) {
 }
 
 function documents({ list, at }) {
+  // A list fetched to its end is as long as it is; before that, the count the server gave.
+  const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
   return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
     h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous document', disabled: at <= 0, onclick: () => walk(-1) }, icon('chevron-left', 's')),
-    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${Math.max(list.total || 0, list.ids.length)}`),
+    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'Next document', disabled: at >= list.ids.length - 1 && !list.cursor, onclick: () => walk(1) }, icon('chevron-right', 's')));
 }
 

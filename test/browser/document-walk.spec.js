@@ -43,3 +43,43 @@ test('a change that was not saved is asked about once before stepping', async ({
   await onDocument(page, second);
   expect(asked).toBe(2);
 });
+
+// A list of the seeded documents, stored as the Library stores one, with the first of them opened.
+async function walkList(page, list) {
+  await page.goto('/#/library');
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (list) => (await window.appModule('library/context.js')).setList(list), list);
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, list.ids[0]);
+  await expect(next(page)).toBeVisible();
+}
+
+// The list was in the order a b c d; a correction has since moved a behind c.
+for (const [name, query, total] of [['searched', 'q=a', 4], ['sorted', 'sort=newest', 4]]) {
+  test(`a ${name} list is walked once through after a correction moves a document in it`, async ({ page }) => {
+    const [a, b, c, d] = await seeded(page);
+    const rows = (...ids) => ids.map((id) => ({ id }));
+    await page.route(/\/api\/documents\/ids\?/, (route) => route.fulfill({ json: { ids: [b, c, a, d], total } }));
+    await page.route(/\/api\/documents\?.*cursor=/, (route) => route.fulfill({ json: query.startsWith('q=')
+      // Paged by position, c has moved up past where the last page ended.
+      ? { documents: rows(a, d), next_cursor: '' }
+      : { documents: rows(c, a, d), next_cursor: '' } }));
+    await walkList(page, { ids: [a, b], query, cursor: 'x', total });
+    for (const [i, id] of [b, c, d].entries()) {
+      await next(page).click();
+      await onDocument(page, id);
+      await expect(bar(page)).toContainText(`${i + 2} of 4`);
+    }
+    await expect(next(page)).toBeDisabled();
+  });
+}
+
+test('a document that has gone is passed over', async ({ page, expectError }) => {
+  const [a, b] = await seeded(page);
+  expectError(404, '/api/documents/999999');
+  await walkList(page, { ids: [a, 999999, b], query: '', cursor: '', total: 3 });
+  await next(page).click();
+  await onDocument(page, b);
+  await expect(bar(page)).toContainText('2 of 2');
+  await bar(page).getByRole('button', { name: 'Previous document' }).click();
+  await onDocument(page, a);
+});

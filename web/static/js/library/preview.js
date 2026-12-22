@@ -51,7 +51,8 @@ export function drawPreview() {
   const d = previewDoc();
   if (!d) return clear(box);
   const page = d.match && d.match.page ? d.match.page : 1;
-  const sub = [d.sender && d.sender.name, d.date && fmtDate(d.date), d.type && d.type.name].filter(Boolean).join(' · ');
+  const sub = [d.sender && d.sender.name, d.date && fmtDate(d.date), d.type && d.type.name].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   put(box, h('div', { class: 'reader', style: 'gap:var(--space-16)' },
     d.status === 'processing' ? h('div', { class: 'thumb processing big' }) : sheet(box, `/api/documents/${d.id}/pages/${page}`, 'Page ' + page + ' of ' + title(d), page === 1 && d),
     h('div', null, h('h2', { class: 'title-2', style: 'font-size:var(--font-size-title-3)' }, title(d)), h('p', { class: 'sub' }, sub)),

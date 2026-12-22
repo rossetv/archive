@@ -112,12 +112,13 @@ function draw() {
 }
 
 function row(r) {
-  const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean).join(' · ');
+  const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   const who = r.days_left == null
     ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), `Claude, for ${r.moved_by}`), ' waits for you']
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' }, thumb({ photo: r.photo, type: r.type }),
-    h('div', { class: 'grow' }, h('div', { class: 't' }, r.title), meta && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, who)),
+    h('div', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, who)),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn small', onclick: () => restore(r) }, icon('restore', 's'), 'Restore'),
       st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete forever…')));

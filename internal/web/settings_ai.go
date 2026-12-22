@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,10 +149,11 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 	}
 	if !keysOnly {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
-		if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
-			settingsFail(w, err)
-			return
-		}
+	}
+	// Saved even when unchanged: saving is what restarts the documents the AI stopped.
+	if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
+		settingsFail(w, err)
+		return
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "ai"})
 	out, err := s.aiResponse(ctx)
@@ -207,10 +209,21 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		res.Message = aiMessage(err)
 	}
-	if s.Health != nil && p.part != "" {
+	// Listing models proves nothing about credit, so only a real call ends that warning.
+	if s.Health != nil && p.part != "" && (!res.OK || !s.outOfCredit(p.part)) {
 		s.Health.Set(p.part, res.OK, res.Message)
 	}
+	// As saving does, so that topping up an account needs no change to save.
+	if res.OK && s.Store.OnChange != nil {
+		s.Store.OnChange(r.Context(), settings.KeyAI)
+	}
 	JSON(w, http.StatusOK, res)
+}
+
+func (s *settingsAPI) outOfCredit(part string) bool {
+	return slices.ContainsFunc(s.Health.Warnings(), func(st health.Status) bool {
+		return st.Part == part && st.Fault == health.FaultBilling
+	})
 }
 
 func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {

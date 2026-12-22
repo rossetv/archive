@@ -191,7 +191,7 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/rules", `{"builtin":[],"own":["Write in British English."]}`)
 	e.mail.status = mail.Status{State: "ok", CheckedAt: time.Date(2026, 12, 21, 9, 44, 0, 0, time.UTC), MessagesToday: 3,
-		RecentSkipped: []mail.Skipped{{At: time.Date(2026, 12, 21, 8, 10, 0, 0, time.UTC), From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}}
+		RecentSkipped: []mail.Skipped{{At: time.Date(2026, 12, 21, 8, 10, 0, 0, time.UTC), From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}, SkippedMore: 3}
 	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000, LastUsed: 1700001000}}
 	e.health.Set(health.Mail, true, "")
 	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {

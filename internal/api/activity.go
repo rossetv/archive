@@ -32,7 +32,16 @@ type AcceptHeldRequest struct {
 
 // AllowHeldRequest is the body of POST /api/held/{id}/allow (perm
 // manage_settings): file the held mail as that user and add its sender to the
-// allow-list for that user. It answers 204.
+// allow-list for that user. It answers AllowHeldResponse.
 type AllowHeldRequest struct {
 	UserID int64 `json:"user_id"`
+}
+
+// AllowHeldResponse says how much held mail from the sender was filed, the
+// chosen message included, and how much stays held because the sender check did
+// not vouch for it.
+type AllowHeldResponse struct {
+	MailsFiled     int `json:"mails_filed,omitempty"`
+	DocumentsFiled int `json:"documents_filed,omitempty"`
+	HeldUnverified int `json:"held_unverified,omitempty"`
 }

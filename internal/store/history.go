@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 )
 
 // fieldTrash is the history field of a bulk move to the Trash.
@@ -86,12 +90,15 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 	switch field {
 	case fieldTrash:
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, updated_at = ? WHERE id = ?", e.now, d.id)
-		return err
+		return e.untrash(d.id)
 	case "tags":
 		var list []nameRef
 		if err := json.Unmarshal([]byte(old.String), &list); err != nil {
 			return invalid("bad history entry")
+		}
+		list, err := e.followTags(d.id, list)
+		if err != nil {
+			return err
 		}
 		out := make([]nameRef, 0, len(list))
 		for _, t := range list {
@@ -115,19 +122,12 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 			return err
 		}
 	case "date":
-		var arg any
-		if old.Valid {
-			var v string
-			if err := json.Unmarshal([]byte(old.String), &v); err != nil {
-				return invalid("bad history entry")
-			}
-			arg = v
-		}
-		if err := e.setColumn(d, field, arg); err != nil {
+		if err := e.restoreDate(d, old); err != nil {
 			return err
 		}
 	default:
 		var arg any
+		waiting := false
 		if old.Valid {
 			var t nameRef
 			if err := json.Unmarshal([]byte(old.String), &t); err != nil {
@@ -141,9 +141,17 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				if err != nil {
 					return err
 				}
-				arg = r.ID
+				arg, waiting = r.ID, t.Waiting
 			} else {
-				r, err := e.again(specs[field].table, t)
+				to, err := e.follow(specs[field].table, t)
+				if err != nil {
+					return err
+				}
+				// Following must not leave the document as it already is.
+				if cur := d.ids[field]; cur.Valid && to.ID == cur.Int64 {
+					to = t
+				}
+				r, err := e.again(specs[field].table, to)
 				if err != nil {
 					return err
 				}
@@ -153,8 +161,165 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		if err := e.setColumn(d, field, arg); err != nil {
 			return err
 		}
+		if waiting {
+			if err := e.waitAgain(d); err != nil {
+				return err
+			}
+		}
 	}
 	return e.finish(d)
+}
+
+// waitAgain hands a document's collection back to the rules, filing it at once
+// when no plain-language rule is left to end the wait.
+func (e *editor) waitAgain(d *docState) error {
+	d.bits &^= classify.FieldCollection
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET awaiting_rules = 1 WHERE id = ?", d.id); err != nil {
+		return err
+	}
+	if err := collections.ReleaseWaiting(e.ctx, e.tx, time.Unix(e.now, 0)); err != nil {
+		return err
+	}
+	return e.askForCollection(d.id)
+}
+
+// askForCollection flags a waiting document that no job is going to file, so
+// that it cannot stay unshared unnoticed.
+func (e *editor) askForCollection(doc int64) error {
+	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'collection', reason = 'Choose a collection'
+		WHERE id = ? AND awaiting_rules = 1 AND status <> 'needs_look'
+		AND NOT EXISTS (SELECT 1 FROM jobs WHERE document_id = documents.id AND kind IN ('extract', 'ocr', 'classify') AND state IN ('queued', 'running'))`, doc)
+	return err
+}
+
+// restoreDate puts an earlier date back. One that cannot be true stays out:
+// the document is flagged instead, as a new reading would.
+func (e *editor) restoreDate(d *docState, old sql.NullString) error {
+	if !old.Valid {
+		return e.setColumn(d, "date", nil)
+	}
+	var v string
+	if err := json.Unmarshal([]byte(old.String), &v); err != nil {
+		return invalid("bad history entry")
+	}
+	if classify.PlausibleDate(v, time.Unix(e.now, 0)) {
+		return e.setColumn(d, "date", v)
+	}
+	if err := e.setColumn(d, "date", nil); err != nil {
+		return err
+	}
+	d.bits &^= classify.FieldDate
+	// Unread pages outrank a bad date, and a running job sets its own status.
+	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date on this document could not be used'
+		WHERE id = ? AND status IN ('ready', 'needs_look') AND step <> 'retry'`, d.id)
+	return err
+}
+
+// follow returns what a recorded value was renamed or merged into, if the
+// caller may see that value, else the value as recorded.
+func (e *editor) follow(table string, t nameRef) (nameRef, error) {
+	if t.Now == nil {
+		return t, nil
+	}
+	var name string
+	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.Now.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
+	if errors.Is(err, sql.ErrNoRows) || err == nil && name != t.Now.Name {
+		return t, nil
+	}
+	if err != nil {
+		return nameRef{}, err
+	}
+	ok, err := e.usable(table, t.Now.ID)
+	if err != nil || !ok {
+		return t, err
+	}
+	return *t.Now, nil
+}
+
+// followTags follows each tag of a recorded list, unless that would leave the
+// document with the tags it already has.
+func (e *editor) followTags(doc int64, list []nameRef) ([]nameRef, error) {
+	cur, err := e.tags(doc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]nameRef, len(list))
+	ids := map[int64]bool{}
+	for i, t := range list {
+		if out[i], err = e.follow("tags", t); err != nil {
+			return nil, err
+		}
+		ids[out[i].ID] = true
+	}
+	if len(ids) == len(cur) && !slices.ContainsFunc(cur, func(t nameRef) bool { return !ids[t.ID] }) {
+		return list, nil
+	}
+	return out, nil
+}
+
+// Renamed notes on the history entries of field that the value one id and name
+// held is now another, leaving what they recorded as it was. It matches on both,
+// since ids are reused.
+func Renamed(ctx context.Context, tx *sql.Tx, field string, fromID int64, from string, toID int64, to string) error {
+	key, err := json.Marshal(nameRef{ID: fromID, Name: from})
+	if err != nil {
+		return err
+	}
+	rs, err := tx.QueryContext(ctx, "SELECT id, old FROM history WHERE field = ? AND instr(old, ?) > 0",
+		field, strings.TrimSuffix(string(key), "}"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rs.Close() }()
+	olds := map[int64]string{}
+	for rs.Next() {
+		var id int64
+		var old string
+		if err := rs.Scan(&id, &old); err != nil {
+			return err
+		}
+		olds[id] = old
+	}
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
+		return err
+	}
+	point := func(v *nameRef) {
+		cur := *v
+		if v.Now != nil {
+			cur = *v.Now
+		}
+		if cur.ID != fromID || cur.Name != from {
+			return
+		}
+		v.Now = nil
+		if v.ID != toID || v.Name != to {
+			v.Now = &nameRef{ID: toID, Name: to}
+		}
+	}
+	for id, old := range olds {
+		var out any
+		if field == "tags" {
+			var list []nameRef
+			if err := json.Unmarshal([]byte(old), &list); err != nil {
+				continue // an unreadable entry cannot be undone anyway
+			}
+			for i := range list {
+				point(&list[i])
+			}
+			out = tagsJSON(list)
+		} else {
+			var v nameRef
+			if err := json.Unmarshal([]byte(old), &v); err != nil {
+				continue
+			}
+			point(&v)
+			out = v.json()
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE history SET old = ? WHERE id = ?", out, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // again finds a value by its stored id when that id still carries the recorded
@@ -172,7 +337,8 @@ func (e *editor) again(table string, t nameRef) (nameRef, error) {
 	return e.upsert(table, t.Name)
 }
 
-// Undo reverses one edit from a document's history and returns the document.
+// Undo reverses one edit from a document's history and returns the document, or
+// the zero response when the caller can no longer see it.
 func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (api.DocumentResponse, error) {
 	if !p.Has(authz.View) {
 		return api.DocumentResponse{}, ErrNotFound
@@ -185,5 +351,11 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if err != nil {
 		return api.DocumentResponse{}, err
 	}
-	return s.Get(ctx, p, doc)
+	s.wake()
+	out, err := s.Get(ctx, p, doc)
+	// The undo may have hidden the document from its caller; it has still applied.
+	if errors.Is(err, ErrNotFound) {
+		return api.DocumentResponse{}, nil
+	}
+	return out, err
 }

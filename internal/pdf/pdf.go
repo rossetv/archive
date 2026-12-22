@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"log/slog"
 	"math"
@@ -44,7 +45,10 @@ var (
 
 const (
 	jpegQuality = 80
-	startWait   = 30 * time.Second
+	// tallPageWidth is the width an upright A4 page renders at, the width its
+	// text is read at, kept for a page too tall to hold its long side.
+	tallPageWidth = 1130
+	startWait     = 30 * time.Second
 	// memoryLimitPages caps pdfium's WebAssembly memory at 256 MiB (64 KiB
 	// pages): a 2000 px render needs tens of MiB, and a hostile PDF must not
 	// grow it towards 4 GiB inside the 768 MB container.
@@ -440,12 +444,58 @@ func multiply(a, b [6]float64) [6]float64 {
 // RenderPage renders page n (1-based) as a JPEG whose long side is
 // limits.PageRenderLongSide pixels, whatever the page's physical size.
 func (d *Doc) RenderPage(ctx context.Context, n int) (data []byte, w, h int, err error) {
-	err = d.use(ctx, n, func(p pdfium.Pdfium, pg requests.Page) error {
-		size, err := p.GetPageSize(&requests.GetPageSize{Page: pg})
+	err = d.render(ctx, n, fitPage, func(img image.Image) error {
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+			return fmt.Errorf("pdf: encode: %w", err)
+		}
+		data, w, h = buf.Bytes(), img.Bounds().Dx(), img.Bounds().Dy()
+		return nil
+	})
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return data, w, h, nil
+}
+
+// PageJPEGs is RenderPage for reading: a tall page comes as slices, top to
+// bottom.
+func (d *Doc) PageJPEGs(ctx context.Context, n int) (slices [][]byte, err error) {
+	var tall bool
+	size := func(pw, ph float64) (int, int) {
+		// Hundredths of a point keep the shape when rounded to whole numbers.
+		w, h := int(pw*100), int(ph*100)
+		if tall = w > 0 && imaging.Tall(w, h); tall {
+			return imaging.SliceSize(w, h, tallPageWidth)
+		}
+		return fitPage(pw, ph)
+	}
+	err = d.render(ctx, n, size, func(img image.Image) error {
+		if tall {
+			slices, err = imaging.Slices(img, img.Bounds().Dx())
+			return err
+		}
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+			return fmt.Errorf("pdf: encode: %w", err)
+		}
+		slices = [][]byte{buf.Bytes()}
+		return nil
+	})
+	return slices, err
+}
+
+func fitPage(pw, ph float64) (int, int) { return fitLongSide(pw, ph, limits.PageRenderLongSide) }
+
+// render draws page n at the size that size gives for its size in points, and
+// hands the picture, valid only during the call, to draw.
+func (d *Doc) render(ctx context.Context, n int, size func(pw, ph float64) (int, int), draw func(image.Image) error) error {
+	return d.use(ctx, n, func(p pdfium.Pdfium, pg requests.Page) error {
+		points, err := p.GetPageSize(&requests.GetPageSize{Page: pg})
 		if err != nil {
 			return fmt.Errorf("pdf: page size: %w", err)
 		}
-		w, h = fitLongSide(size.Width, size.Height, limits.PageRenderLongSide)
+		w, h := size(points.Width, points.Height)
 		if w == 0 {
 			return fmt.Errorf("%w: page %d has no size", ErrInvalid, n)
 		}
@@ -454,19 +504,8 @@ func (d *Doc) RenderPage(ctx context.Context, n int) (data []byte, w, h int, err
 			return fmt.Errorf("pdf: render: %w", err)
 		}
 		defer r.Cleanup()
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, r.Result.RenderedImage, &jpeg.Options{Quality: jpegQuality}); err != nil {
-			return fmt.Errorf("pdf: encode: %w", err)
-		}
-		data = buf.Bytes()
-		b := r.Result.RenderedImage.Bounds()
-		w, h = b.Dx(), b.Dy()
-		return nil
+		return draw(r.Result.RenderedImage)
 	})
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return data, w, h, nil
 }
 
 // fitLongSide scales a page of pw x ph points so its long side is side pixels.

@@ -272,7 +272,11 @@ async function noDate() {
 async function undo(entry) {
   setPill('saving');
   try {
-    st.doc = await st.ctx.api.post(`/api/history/${entry.id}/undo`);
+    const doc = await st.ctx.api.post(`/api/history/${entry.id}/undo`);
+    st.ctx.refreshMe();
+    // No document back: the undo applied and it is no longer ours to see.
+    if (!doc) { st.ctx.toast('Undone'); st.ctx.navigate('#/library'); return; }
+    st.doc = doc;
     draw();
     setPill('saved');
   } catch (e) { fail(e); }
@@ -371,6 +375,12 @@ function callout() {
       } }, 'Set date'), h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
     } else if (can('rerun')) {
       fix = h('button', { type: 'button', class: 'btn primary small', onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now');
+    }
+    // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
+    const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
+    if (keep) {
+      fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: () => patch({ collection: keep.id }).then((ok) => ok && st && st.ctx.refreshMe()) },
+        icon('check', 's'), h('span', null, `Keep in ${keep.name}`)), can('rerun') && h('button', { type: 'button', class: 'btn small', onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now')];
     }
     return h('div', { class: 'callout', role: 'status' }, icon('warning'), h('div', null,
       h('strong', null, 'Needs a look.'), ' ' + (d.reason || ''), fix && h('div', { class: 'c-actions' }, fix)));

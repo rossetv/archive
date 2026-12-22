@@ -106,6 +106,10 @@ func (d *Docs) undo(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	if doc.ID == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	JSON(w, http.StatusOK, doc)
 }
 

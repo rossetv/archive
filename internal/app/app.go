@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -64,8 +65,6 @@ type Config struct {
 }
 
 const (
-	// searchHitCap bounds how many ranked documents one text search returns.
-	searchHitCap = 1000
 	// publicRatePerMinute caps the unauthenticated endpoints per caller address.
 	publicRatePerMinute = 60
 	// jobWorkers is how many jobs run at once; the AI limiter and the shared
@@ -118,6 +117,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := classify.FileUnread(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
 	a, err := wire(ctx, d, cfg, key)
 	if err != nil {
 		_ = d.Close()
@@ -147,7 +150,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
 	a.Store = store.New(d)
-	a.Store.Search = searchFunc(d)
+	a.Store.Wake = a.Queue.Wake
+	a.Store.Search, a.Store.Snippet = searchFunc(d), snippetFunc(d)
 	a.Taxonomy = &taxonomy.Service{DB: d, Now: a.now, Reindex: store.Reindex}
 
 	if err := ensureDefaultCollection(ctx, d); err != nil {
@@ -167,6 +171,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 
 	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now}
+	if err := a.Mail.Claim(ctx); err != nil {
+		return nil, err
+	}
 	a.OAuth = &oauth.Server{DB: d, Auth: a.Auth, Settings: a.Settings, Log: seclogs, Now: a.now,
 		Session:    a.webSession,
 		SignInPath: "/#/login",
@@ -458,7 +465,7 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	}
 	var out []api.HealthPart
 	for _, s := range a.Health.Warnings() {
-		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part), Fault: s.Fault, Link: "#/settings"})
+		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part, s.Fault), Fault: s.Fault, Link: "#/settings"})
 	}
 	return out
 }
@@ -470,7 +477,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -480,6 +487,14 @@ func (a *App) Run(ctx context.Context) error {
 	err := a.runner.Run(ctx)
 	wg.Wait()
 	return err
+}
+
+// reindexStale brings the search index of older documents up to date. What an
+// earlier stop left is carried on at the next start.
+func (a *App) reindexStale(ctx context.Context) {
+	if err := a.Store.ReindexStale(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("could not update the search index", "err", err)
+	}
 }
 
 // Close stops pdfium and closes the database. Stop Run first.
@@ -545,18 +560,25 @@ func linkBase(ctx context.Context, s *settings.Store, addr string) string {
 	return "http://localhost:" + port
 }
 
-// searchFunc adapts the keyword search to the store's hook; a match on the
-// title or other details keeps page 0.
+// searchFunc adapts the keyword ranking to the store's hook.
 func searchFunc(d *db.DB) store.SearchFunc {
-	return func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]store.Hit, error) {
+	return func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]int64, error) {
 		f.Q = q
-		hits, err := search.Search(ctx, d.R, p, f, searchHitCap, 0)
+		return search.Rank(ctx, d.R, p, f)
+	}
+}
+
+// snippetFunc adapts the keyword snippets to the store's hook; a match only on
+// the title or other details keeps page 0.
+func snippetFunc(d *db.DB) store.SnippetFunc {
+	return func(ctx context.Context, q string, ids []int64) ([]store.Hit, error) {
+		found, err := search.Snippets(ctx, d.R, q, ids)
 		if err != nil {
 			return nil, err
 		}
-		out := make([]store.Hit, len(hits))
-		for i, h := range hits {
-			out[i] = store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges}
+		out := make([]store.Hit, 0, len(found))
+		for _, h := range found {
+			out = append(out, store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges})
 		}
 		return out, nil
 	}

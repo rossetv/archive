@@ -161,5 +161,8 @@ func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) 
 		}
 		return nil
 	})
+	if err == nil {
+		s.wake()
+	}
 	return out, err
 }

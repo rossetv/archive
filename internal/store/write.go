@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -27,6 +28,10 @@ const (
 type nameRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on the old value of a collection entry when the document was still waiting for the rules.
+	Waiting bool `json:"waiting,omitempty"`
+	// What the value was renamed or merged into since. Only undo reads it.
+	Now *nameRef `json:"now,omitempty"`
 }
 
 func (r nameRef) json() any {
@@ -82,6 +87,7 @@ type docState struct {
 	bits       classify.Field
 	status     string
 	step       string
+	awaiting   bool // not yet shared through its collection
 }
 
 // editor does the writes of one transaction.
@@ -123,9 +129,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t, pe sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -211,8 +217,9 @@ func (e *editor) refFor(table string, id sql.NullInt64) (nameRef, error) {
 }
 
 func (e *editor) tags(id int64) ([]nameRef, error) {
+	//nolint:gosec // a fixed collation name
 	rs, err := e.tx.QueryContext(e.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, id)
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -303,30 +310,83 @@ func Reindex(ctx context.Context, tx *sql.Tx, ids []int64) error {
 
 // reindex rewrites the search row that holds a document's fields.
 func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
-	var title, note string
-	var sender sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, s.name FROM documents d LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, id).
-		Scan(&title, &note, &sender); err != nil {
+	var m search.Meta
+	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, COALESCE(s.name, ''), COALESCE(t.name, ''), COALESCE(p.name, ''), COALESCE(d.doc_date, '')
+		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
+		LEFT JOIN people p ON p.id = d.person_id WHERE d.id = ?`, id).
+		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Person, &m.Date); err != nil {
 		return err
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name`, id)
+	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id) //nolint:gosec // a fixed collation name
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rs.Close() }()
-	var names []string
 	for rs.Next() {
 		var n string
 		if err := rs.Scan(&n); err != nil {
 			return err
 		}
-		names = append(names, n)
+		m.Tags = append(m.Tags, n)
 	}
 	if err := rs.Err(); err != nil {
 		return err
 	}
 	_ = rs.Close()
-	return search.IndexMeta(ctx, tx, id, title, sender.String, names, note)
+	return search.IndexDetails(ctx, tx, id, m)
+}
+
+// One write brings at most staleBatch documents and stalePages pages up to date,
+// so that other writes get their turn; a longer document has a write to itself.
+const staleBatch, stalePages = 10, 50
+
+// ReindexStale indexes again the documents whose search rows were written
+// before the index held what it holds now, until none is left or ctx ends.
+func (s *Store) ReindexStale(ctx context.Context) error {
+	for done := false; !done; {
+		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, `SELECT document_id FROM fts_stale LIMIT ?`, staleBatch)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			var ids []int64
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err != nil {
+					return err
+				}
+				ids = append(ids, id)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				return err
+			}
+			pages := 0
+			for i, id := range ids {
+				n, err := search.CountPages(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				if pages += n; i > 0 && pages > stalePages {
+					break
+				}
+				if err := reindex(ctx, tx, id); err != nil {
+					return err
+				}
+				if err := search.RespellPages(ctx, tx, id); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM fts_stale WHERE document_id = ?`, id); err != nil {
+					return err
+				}
+			}
+			done = len(ids) == 0
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // edit applies r to one live document and reports whether anything changed.
@@ -336,7 +396,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, err
 	}
 	changed := false
-	var gaveDate, gaveSender bool
+	var gaveDate, gaveSender, gaveCollection bool
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
 		if in == nil {
 			return nil
@@ -362,12 +422,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	}
 	if r.Date != nil {
 		v := strings.TrimSpace(*r.Date)
-		if v != "" {
-			if _, err := time.Parse(time.DateOnly, v); err != nil {
-				return false, invalid("bad date")
-			}
-		}
+		// A date already stored is left be, so saving other fields still works.
 		if v != d.date.String {
+			if v != "" && !classify.PlausibleDate(v, time.Unix(e.now, 0)) {
+				return false, invalid("bad date: use a day from 1900 to a year from now")
+			}
 			changed = true
 			var oldJSON, newJSON, arg any
 			if d.date.Valid {
@@ -422,7 +481,8 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	}
-	if r.Collection != nil && *r.Collection != d.collection {
+	// Naming the collection a waiting document is already in is a choice too.
+	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting && e.canSeeCollection(d.collection)) {
 		if !e.canSeeCollection(*r.Collection) {
 			return false, invalid("unknown collection")
 		}
@@ -434,7 +494,12 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		changed = true
+		old.Waiting = d.awaiting
+		// Unnamed when nothing moves, so the entry reads as setting the collection.
+		if nv.ID == d.collection {
+			old.Name = ""
+		}
+		changed, gaveCollection = true, true
 		if err := e.setColumn(d, "collection", nv.ID); err != nil {
 			return false, err
 		}
@@ -458,11 +523,12 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			}
 		}
 		if len(after) != len(before) || !slices.EqualFunc(after, before, func(a, b nameRef) bool { return a.ID == b.ID }) {
-			slices.SortFunc(after, func(a, b nameRef) int {
-				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-			})
 			changed = true
 			if err := e.setTags(d, after); err != nil {
+				return false, err
+			}
+			// Read back, so that the entry lists them in the order a reader sees.
+			if after, err = e.tags(id); err != nil {
 				return false, err
 			}
 			if err := e.log(id, "tags", tagsJSON(before), tagsJSON(after)); err != nil {
@@ -474,7 +540,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, nil
 	}
 	// An edit settles a document waiting on a date or sender only by supplying that field.
-	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender) {
+	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}
@@ -486,8 +552,10 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 }
 
 func (e *editor) markReady(id int64) error {
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id)
-	return err
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id); err != nil {
+		return err
+	}
+	return e.askForCollection(id)
 }
 
 // noDateMark is the history value of "this document has no date".

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ const (
 	skippedKeep = 7 * 24 * time.Hour
 	// skippedShown caps the list an admin sees.
 	skippedShown = 20
+	// noAttachments is the one note that reports no loss.
+	noAttachments = "No attachments, so nothing was filed"
 )
 
 // Skipped is a message, or part of one, that was seen but not filed.
@@ -44,6 +47,23 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 	s.noteSkipped(ctx, ref, h, text)
 }
 
+// noteParts records what a filed message held that did not become a document
+// and has no note of its own.
+func (s *Service) noteParts(ctx context.Context, ref string, h message.Header, w walked, unread int) {
+	switch {
+	case unread == 1:
+		s.noteSkipped(ctx, ref+":unread", h, "1 attachment could not be read")
+	case unread > 1:
+		s.noteSkipped(ctx, ref+":unread", h, fmt.Sprintf("%d attachments could not be read", unread))
+	}
+	switch {
+	case w.broken:
+		s.noteSkipped(ctx, ref+":damaged", h, "The message is damaged; part of it may be missing")
+	case w.files == 0 && unread == 0:
+		s.noteSkipped(ctx, ref+":empty", h, noAttachments)
+	}
+}
+
 // noteSkipped records one skipped item; a repeat with the same ref is ignored.
 func (s *Service) noteSkipped(ctx context.Context, ref string, h message.Header, outcome string) {
 	s.noteSkippedFrom(ctx, ref, fromAddress(h), subjectOf(h), outcome)
@@ -66,10 +86,11 @@ func shorten(s string) string {
 	return string([]rune(s)[:119]) + "…"
 }
 
-// RecentSkipped returns what was left unfiled in the last week, newest first.
+// RecentSkipped returns what was left unfiled in the last week: losses first,
+// then mail with nothing attached, each newest first.
 func (s *Service) RecentSkipped(ctx context.Context) ([]Skipped, error) {
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT at, from_addr, subject, outcome FROM mail_skipped
-		WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?`, s.Now().Add(-skippedKeep).Unix(), skippedShown)
+		WHERE at >= ? ORDER BY outcome = ?, at DESC, id DESC LIMIT ?`, s.Now().Add(-skippedKeep).Unix(), noAttachments, skippedShown)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +106,12 @@ func (s *Service) RecentSkipped(ctx context.Context) ([]Skipped, error) {
 		out = append(out, k)
 	}
 	return out, rows.Err()
+}
+
+// skippedMore counts what the list of the last week leaves out.
+func (s *Service) skippedMore(ctx context.Context) (n int, err error) {
+	err = s.DB.R.QueryRowContext(ctx, `SELECT max(count(*) - ?, 0) FROM mail_skipped WHERE at >= ?`, skippedShown, s.Now().Add(-skippedKeep).Unix()).Scan(&n)
+	return n, err
 }
 
 func (s *Service) pruneSkipped(ctx context.Context) error {

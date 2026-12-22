@@ -95,7 +95,7 @@ type ArrivalsResponse struct {
 	NeedsLookTotal  int `json:"needs_look_total"`
 	// ActivityCount is the Activity badge: both totals, plus held mail for
 	// those who see it.
-	ActivityCount int `json:"activity_count,omitempty"`
+	ActivityCount int `json:"activity_count"`
 }
 
 // UploadResult is the outcome for one uploaded file: DocumentID when it was

@@ -43,6 +43,8 @@ type DocumentRow struct {
 	Via        Via    `json:"via"`
 	AddedAt    string `json:"added_at"`
 	Match      *Match `json:"match,omitempty"`
+	// URL is the document's web address, set only in answers to Claude.
+	URL string `json:"url,omitempty"`
 }
 
 // DocumentsResponse answers GET /api/documents (perm view; scoped to the

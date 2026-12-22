@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/pipeline"
@@ -28,6 +29,7 @@ import (
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 	"github.com/rossetv/archive/internal/uploadlink"
+	"github.com/rossetv/archive/internal/web"
 )
 
 type fixture struct {
@@ -165,6 +167,14 @@ func newFixture(t *testing.T) *fixture {
 		},
 		PublicURL: func(context.Context) (string, error) { return "https://archive.example.com/", nil },
 	}
+	// The real page route's scope check, with the pages already in its cache.
+	blobs := files.New(t.TempDir())
+	for _, sha := range []string{"a", "b"} {
+		for page := 1; page <= 3; page++ {
+			must(blobs.CachePage(strings.Repeat(sha, 64), page, []byte("jpeg "+sha)))
+		}
+	}
+	f.Deps.Pages = (&web.Docs{Store: s, DB: d, Files: blobs}).PageJPEG
 	return f
 }
 
@@ -225,6 +235,8 @@ func sweepRows(f *fixture) map[string]m {
 		"delete_value":       {"kind": "person", "id": f.AlexPers},
 		"create_upload_link": {"filename": "x.pdf"},
 		"get_health":         {},
+		"looks_right":        {"id": a},
+		"get_page_image":     {"id": a, "page": 1},
 	}
 }
 
@@ -487,7 +499,7 @@ func TestRerunReportsEachOutcomeAndNeverStopsPartWay(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out != (rerunOut{Count: 0, Busy: 1, NotFound: 3}) {
+	if out.Count != 0 || out.Busy != 1 || out.NotFound != 3 {
 		t.Fatalf("outcomes %+v", out)
 	}
 }

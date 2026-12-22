@@ -32,6 +32,7 @@
 .pager-strip .thumb.has-page::before, .pager-strip .thumb.has-page::after { display: none; }
 /* A page's shape comes with its picture, so the strip below waits for the first one. */
 .reader:has(> .paper.scan[aria-busy]:not(.ready)) > .pager-strip { visibility: hidden; }
+.paper .text-body.t2, .paper .text-body .t3 { color: var(--colour-ink-secondary); }
 .reader, .text-page, .paper.text-mode mark { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
 .text-page + .text-page { margin-top: var(--space-4); }
 .text-page.loading { aspect-ratio: 1 / var(--paper-ratio); }

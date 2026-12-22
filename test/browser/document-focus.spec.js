@@ -27,6 +27,39 @@ test('the keyboard stays with the tags through adding and removing them, and sav
   await expect(page.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
 });
 
+test('Enter keeps the keyboard in the title, and a note left by Tab keeps it where it went', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await title.fill('Roof survey');
+  await title.press('Enter');
+  await expect(page.locator('.history')).toContainText('Roof survey');
+  await expect(title).toBeFocused();
+  await title.press('End');
+  await title.pressSequentially(' draft');
+  await title.press('Escape');
+  await expect(title).toHaveValue('Roof survey');
+  await expect(title).toBeFocused();
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.continue();
+  });
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('In the blue folder');
+  await note.press('Tab');
+  const place = () => page.evaluate(() => [document.activeElement.nodeName, document.activeElement.closest('[data-key]')?.dataset.key]);
+  const went = await place();
+  expect(went[0]).toBe('BUTTON');
+  const entries = page.locator('.history .ev');
+  const before = await entries.count();
+  release();
+  await expect(entries).toHaveCount(before + 1);
+  expect(await place()).toEqual(went);
+});
+
 test('after the callout’s button has done its work the keyboard is on the page, not on nothing', async ({ page }) => {
   const { id } = (await seeded(page))[0];
   let doc;

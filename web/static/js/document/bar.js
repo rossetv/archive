@@ -30,13 +30,20 @@ function actions() {
   return items;
 }
 
+// The pages or their text, at the page being read.
+function view(mode) {
+  if (mode === 'text') st.jump = st.page;
+  st.mode = mode;
+  draw();
+}
+
 // What a phone's bar has no room for, which its menu holds instead.
 function barItems() {
   const d = st.doc;
   const items = [];
   if (!beingRead(d)) {
     const text = st.mode === 'text';
-    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => { st.mode = text ? 'page' : 'text'; draw(); } });
+    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => view(text ? 'page' : 'text') });
   }
   if (can('download')) items.push({ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() });
   return items;
@@ -149,7 +156,7 @@ export function drawBar() {
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
-      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => { st.mode = m; draw(); } },
+      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
     h('span', { class: 'sep' }),
     can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),

@@ -57,7 +57,6 @@ function textField(key, el) {
     e.preventDefault();
     if (st.drafts[key]?.failed) delete st.drafts[key];
     el.value = value(key, saved());
-    el.blur();
     draw();
   });
   return el;
@@ -79,12 +78,18 @@ export function head() {
   if (canEdit()) {
     title = grow(textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' })));
     title.addEventListener('blur', () => { title.scrollTop = 0; });
-    title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
+    // Saved without leaving the box, which would drop the keyboard onto nothing.
+    title.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      title.value = title.value.trim();
+      title.dispatchEvent(new Event('change'));
+    });
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
   return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'),
-    h('div', { class: 'byline' }, h('span', { id: 'savepill', role: 'status' }, pill())));
+    h('span', { id: 'savepill', role: 'status' }, pill()));
 }
 
 const collections = () => (st.ctx.me() || {}).collections || [];
@@ -365,6 +370,7 @@ function together(history) {
 
 export function historyList() {
   const d = st.doc;
+  if (!d.history.length) return null;
   // The next Undo down, or the folded row that holds it, or where the list starts.
   const undoAt = (i) => {
     const button = st.root.querySelectorAll('.history .ev > button')[i];

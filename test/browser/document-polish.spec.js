@@ -92,6 +92,23 @@ test('a document the AI could not read offers to try again or to file it as it i
   expect((await sent).postDataJSON().confirm).toBe(true);
 });
 
+test('the text opens at the page being read', async ({ page }) => {
+  const { id } = await paged(page);
+  await page.goto(`/#/doc/${id}?page=4`);
+  await expect(page.getByRole('img', { name: 'Page 4 of 12' })).toBeVisible();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.locator('.text-page').nth(3)).toBeInViewport();
+  await expect(page.locator('.text-page').first()).not.toBeInViewport();
+});
+
+test('a document nothing has happened to has no History heading', async ({ page }) => {
+  const { id } = (await seeded(page))[0];
+  await changed(page, id, { history: [] });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('heading', { name: 'Note' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'History' })).toHaveCount(0);
+});
+
 test('what Archive did at once is one row of the history, which opens to each entry', async ({ page }) => {
   const { id } = (await seeded(page))[0];
   const entry = (n, who, at, extra) => ({ id: n, kind: 'edit', what: `Change ${n}`, who, by_claude: false, at, undone: false, can_undo: true, ...extra });

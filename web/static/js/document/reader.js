@@ -241,7 +241,8 @@ async function jump(target, above, load, whenSeen) {
   if (!to) return;
   const bars = parseFloat(getComputedStyle(to).scrollMarginTop) || 0;
   const r = to.getBoundingClientRect();
-  if (r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
+  // A search leaves a match that is on screen where it is; a switch from the pages starts at the page read.
+  if (!mine.q || r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 export function strip() {

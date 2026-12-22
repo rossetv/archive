@@ -53,8 +53,8 @@ export async function render(root, params, ctx) {
   addEventListener('beforeunload', beforeUnload);
   window.visualViewport?.addEventListener('resize', onKeyboard);
   gestures($('.rv-stage'), {
-    active: () => R && !R.ended && R.pos >= 0 && !unsent(),
-    canBack: () => R.pos > 0,
+    active: () => R && !R.ended && R.pos >= 0,
+    canBack: () => R.pos > 0 || unsent(),
     next: () => forward('next'),
     back: () => backward(),
     tap: (point) => { if (!cur().key) R.zoomed = frame(sheet(), doubt(), barHeight(), { smooth: true, point: R.zoomed ? false : point }); },
@@ -203,8 +203,7 @@ function forward(how) {
   // While a save is on its way the screen stays where it is.
   const filed = how === 'filed';
   if (!from || (R.saving && !filed)) return;
-  // The page stays while the field holds something not sent.
-  if (!filed && unsent()) return $('#rv-input').focus();
+  if (!filed && unsent()) return turn(1);
   // After going back, forward returns to where the person was.
   if (R.pos < R.trail.length - 1 && !filed) { R.pos++; visit(cur(), 'next'); return; }
   if (!filed && !from.done) from.skips++;
@@ -218,7 +217,7 @@ function forward(how) {
 
 function backward() {
   if (R.saving) return;
-  if (unsent()) return $('#rv-input').focus();
+  if (unsent()) return turn(-1);
   if (R.ended) {
     if (R.pos >= 0) visit(cur(), 'back');
     return;
@@ -226,6 +225,17 @@ function backward() {
   if (R.pos < 1) return;
   R.pos--;
   visit(cur(), 'back');
+}
+
+// While the field holds something not sent, a turn goes through this document's pages, so the text stays.
+function turn(by) {
+  const el = sheet();
+  el.style.transform = '';
+  const tops = [...el.querySelectorAll('.rv-page')].map((p) => p.offsetTop - 4);
+  const to = by > 0 ? tops.find((t) => t > el.scrollTop + 1) : tops.findLast((t) => t < el.scrollTop - 1);
+  if (to === undefined) return;
+  R.scrolled = true;
+  el.scrollTo({ top: Math.max(0, to), behavior: calm() ? 'auto' : 'smooth' });
 }
 
 function leave() {

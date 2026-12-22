@@ -379,17 +379,40 @@ function dialogs(page, answer) {
   return asked;
 }
 
-test('a turn of the page keeps what is typed in the open field', async ({ page, standin }) => {
-  const [first, second] = await waiting(page, standin, 2);
-  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
-  await page.goto(`/#/review/${second}`);
-  const field = await typeTitle(page, 'Typed, not filed');
-  await button(bar(page), 'Cancel').focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft');
-  await expect(field).toHaveValue('Typed, not filed');
-  await expect(field).toBeFocused();
-  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+// A finger moved across the middle of the screen, as a phone reports it.
+async function swipe(page, from, to) {
+  const touch = await page.context().newCDPSession(page);
+  const send = (type, x) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 300 }] });
+  await send('touchStart', from);
+  for (let i = 1; i <= 4; i++) await send('touchMove', from + ((to - from) * i) / 4);
+  await send('touchEnd');
+}
+
+test.describe('with something typed and not sent', () => {
+  test.use({ hasTouch: true });
+  const scrolled = (page) => sheet(page).evaluate((el) => el.scrollTop);
+
+  test('a swipe or an arrow turns this document’s pages and leaves the field as it was', async ({ page, standin, browserName }) => {
+    const id = await longDocument(page, standin, ONE_FIELD);
+    await page.goto(`/#/review/${id}`);
+    await loaded(page, 1);
+    const field = await typeTitle(page, 'Typed, not filed');
+    await field.press('ArrowLeft');
+    expect(await scrolled(page)).toBe(0);
+    if (browserName === 'chromium') {
+      await swipe(page, 300, 60);
+      await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+      await expect(field).toBeFocused();
+      await swipe(page, 60, 300);
+      await expect.poll(() => scrolled(page)).toBe(0);
+    }
+    await button(bar(page), 'Cancel').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+    await expect(field).toHaveValue('Typed, not filed');
+    await expect(button(bar(page), 'Cancel')).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  });
 });
 
 test('the field is read-only while its save runs', async ({ page, standin }) => {

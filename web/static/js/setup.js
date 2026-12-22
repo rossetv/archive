@@ -425,7 +425,8 @@ async function setup(root, token, ctx) {
           if (!r.ok) {
             // A key that does not work must not stay saved; it stays in the field to be put right.
             if (!had) await api.put('/api/settings/ai', { [picked + '_key']: null });
-            return say(false, r.message || 'The key didn’t work.');
+            const why = r.message || 'The key didn’t work.';
+            return say(false, had ? why : `${why} The key was not saved: paste it again in a few minutes, or skip for now and add it in Settings.`);
           }
           await chooseSteps(picked);
           key.value = '';

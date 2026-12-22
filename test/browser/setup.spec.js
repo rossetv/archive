@@ -98,6 +98,12 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(page.locator('#app').getByRole('status')).not.toBeEmpty();
   await expect.poll(stored).toEqual([false, false]);
+  await standin.control('/ai', { mode: 'error500' });
+  await key.fill('made-up-key');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.locator('#app').getByRole('status')).toContainText('was not saved');
+  await expect.poll(stored).toEqual([false, false]);
+  await standin.control('/ai', { mode: 'ok' });
   await key.fill('made-up-key');
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();

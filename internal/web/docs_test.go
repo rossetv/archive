@@ -280,7 +280,12 @@ func TestDocsEmptyTrashNeedsAGrantAndCounts(t *testing.T) {
 		t.Fatalf("grant for another action: %d", rec.Code)
 	}
 	hdr := e.stepUp(e.Robin, "tok-empty", "empty_trash")
-	rec := e.call(e.Robin, "POST", "/api/trash/empty", nil, hdr...)
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil, TrashSeenHeader, "1")).Seen
+	rec := e.json(e.Robin, "POST", "/api/trash/empty", api.EmptyTrashRequest{Seen: seen})
+	if rec.Code != 403 {
+		t.Fatalf("no grant: %d", rec.Code)
+	}
+	rec = e.call(e.Robin, "POST", "/api/trash/empty", strings.NewReader(`{"seen":"`+seen+`"}`), hdr...)
 	if rec.Code != 200 || decodeInto[api.EmptyTrashResponse](t, rec).Count != 2 {
 		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
 	}

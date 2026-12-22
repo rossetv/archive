@@ -12,7 +12,7 @@ export const restoring = (id) => busy.has(id);
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
-  st = { root, ctx, rows: [], total: 0, query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
+  st = { root, ctx, rows: [], total: 0, seen: '', query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
   if (!ctx.can('restore')) {
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
       h('h2', null, 'Trash isn’t available to you'), h('p', null, 'Ask an admin if a document needs removing.'))));
@@ -28,10 +28,11 @@ export function destroy() {
 async function load() {
   const mine = st;
   try {
-    const r = await mine.ctx.api.get('/api/trash');
+    const r = await mine.ctx.api.get('/api/trash', { headers: { 'X-Archive-Trash-Seen': '1' } });
     if (st !== mine) return;
     st.rows = r.documents;
     st.total = r.total || r.documents.length;
+    st.seen = r.seen;
     const ids = new Set(st.rows.map((d) => d.id));
     for (const id of st.picked) if (!ids.has(id)) st.picked.delete(id);
     draw();
@@ -148,25 +149,36 @@ export function emptyWords(total, shown, waiting) {
   return `${moved.join(', and ')}. ${all}`;
 }
 
-async function emptyTrash() {
+// since says why the question is being asked a second time.
+async function emptyTrash(since) {
   const mine = st;
   const ctx = mine.ctx;
   if (mine.asking || busy.size) return;
   mine.asking = true;
-  const n = mine.total;
+  const { total: n, seen } = mine;
   const waiting = mine.rows.filter((r) => r.days_left == null).length;
   let deleted = n;
+  let grew = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
-    what: emptyWords(n, mine.rows.length, waiting),
+    what: [since, emptyWords(n, mine.rows.length, waiting)].filter(Boolean).join(' '),
     run: async (token) => {
       if (busy.size) throw new Error(RESTORING);
-      deleted = (await sendStepup('POST', '/api/trash/empty', token)).count;
+      try {
+        deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
+      } catch (e) {
+        if (!e.stale) throw e;
+        grew = true;
+      }
     },
   });
   mine.asking = false;
-  if (done && st === mine) {
+  if (done && st === mine && grew) {
+    await load();
+    // Without the new list there is nothing new to ask about; load has said why.
+    if (st === mine && mine.seen !== seen) await emptyTrash('More came into the Trash since you were asked, so nothing was deleted.');
+  } else if (done && st === mine) {
     ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
     ctx.refreshMe();
     await load();
@@ -297,7 +309,7 @@ function draw() {
   };
   if (ctx.can('empty_trash')) {
     ui.emptyLabel = h('span');
-    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: emptyTrash }, icon('trash', 's'), ui.emptyLabel);
+    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), ui.emptyLabel);
   }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
   const filter = h('input', { class: 'field compact', type: 'search', value: st.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });

@@ -428,21 +428,67 @@ func TestDeleteForeverNeedsStepUpAndRemovesEverything(t *testing.T) {
 func TestEmptyTrashIsScopedAndNeedsStepUp(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if _, err := s.EmptyTrash(ctx, boss, false); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, boss, "", false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("no step-up: %v", err)
 	}
-	if _, err := s.EmptyTrash(ctx, alex, true); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, alex, "", true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("no perm: %v", err)
 	}
 	if err := s.MoveToTrash(ctx, alex, 2); err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.EmptyTrash(ctx, boss, true)
+	n, err := s.EmptyTrash(ctx, boss, mark(t, s, boss), true)
 	if err != nil || n != 2 {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
 	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (2, 8)") != 0 || one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 7") != 1 {
 		t.Error("wrong documents deleted")
+	}
+}
+
+func mark(t *testing.T, s *Store, p authz.Principal) string {
+	t.Helper()
+	m, err := s.TrashMark(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// The store's clock stands still, so what arrives here arrives within the same second.
+func TestEmptyTrashRefusesWhatArrivedSinceTheListing(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	trash := func(id int64) {
+		t.Helper()
+		if err := s.MoveToTrash(ctx, alex, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trash(1)
+	shown := mark(t, s, boss)
+	// As many as before, but not the same ones.
+	if err := s.Restore(ctx, boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	trash(2)
+	var grew *TrashGrewError
+	if _, err := s.EmptyTrash(ctx, boss, shown, true); !errors.As(err, &grew) || grew.Now != 2 {
+		t.Fatalf("after a swap: %v", err)
+	}
+	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (2, 8)") != 2 {
+		t.Fatal("a refused emptying deleted something")
+	}
+	shown = mark(t, s, boss)
+	// Fewer than listed, and one that boss may not see moved after the listing: neither is in the way.
+	if err := s.Restore(ctx, boss, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveToTrash(ctx, authz.Principal{UserID: 2, Collections: []int64{2}, Perms: authz.View | authz.Trash}, 6); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.EmptyTrash(ctx, boss, shown, true); err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
 	}
 }
 
@@ -454,7 +500,7 @@ func TestClaudeCannotEmptyTrashOrDeleteForever(t *testing.T) {
 	if err := s.DeleteForever(ctx, c, 8, true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("delete forever: %v", err)
 	}
-	if _, err := s.EmptyTrash(ctx, c, true); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, c, "", true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("empty trash: %v", err)
 	}
 	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 8") != 1 {

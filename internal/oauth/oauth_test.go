@@ -901,3 +901,16 @@ func TestProtectedResourceMetadataAlsoAtThePathSuffixedAddress(t *testing.T) {
 		t.Fatalf("suffixed = %d %s", b.Code, b.Body)
 	}
 }
+
+func TestAConnectionSaysWhenItWasLastUsed(t *testing.T) {
+	e := newEnv(t)
+	_, tk := e.connect()
+	ctx := context.Background()
+	if _, err := e.s.Verify(ctx, tk.Access); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := e.s.Clients(ctx)
+	if err != nil || len(cs) != 1 || cs[0].LastUsed != e.now.Unix() {
+		t.Errorf("after a use: %+v, %v", cs, err)
+	}
+}

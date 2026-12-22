@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -143,5 +146,51 @@ func TestAPersonIsToldWhereToConnectClaudeOnlyOnceItIsSetUp(t *testing.T) {
 	put(settings.KeySignIn, gateway)
 	if g := got(); !g.SetUp || g.URL != "https://archive.example.com/mcp" || g.Mode != "sso" {
 		t.Errorf("behind a gateway: %+v", g)
+	}
+}
+
+func TestChangingTheSignInModeForgetsWhoUsedClaude(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	e.deps.Verifier = gatewayTokens{}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	used := func() (n int) {
+		t.Helper()
+		if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM claude_use`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2)`, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true}`)
+	if used() != 1 {
+		t.Fatal("saving the same mode forgot who used Claude")
+	}
+	r := e.f.as(e.f.Alex, "PUT", "/api/settings/signin", strings.NewReader(
+		`{"mode":"sso","gateway":{"team_name":"house.cloudflareaccess.com","audiences":["aud-web"]}}`))
+	r.Header.Set(cfaccess.Header, "alex@example.com")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch = %d %s", rec.Code, rec.Body)
+	}
+	if used() != 0 {
+		t.Error("the change of mode kept who used Claude")
+	}
+}
+
+func TestADisabledPersonIsNotListedAsConnected(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO claude_use (user_id, since, last_used) VALUES (?, 1, 2), (?, 1, 3)`, e.f.Alex, e.f.Sam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
+		t.Fatal(err)
+	}
+	got, err := (&settingsAPI{e.deps}).claudePeople(t.Context())
+	if err != nil || len(got) != 1 || got[0].User.ID != e.f.Alex {
+		t.Errorf("listed %+v (%v)", got, err)
 	}
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -357,6 +358,14 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
+		// Who had connected was through the way of signing in that has gone.
+		if err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM claude_use`)
+			return err
+		}); err != nil {
+			settingsFail(w, err)
+			return
+		}
 		if s.OAuth != nil {
 			if err := s.OAuth.RevokeAll(ctx); err != nil {
 				settingsFail(w, err)
@@ -459,7 +468,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	}
 	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"
-		if out.Recent, err = s.claudeRecent(ctx); err != nil {
+		if out.Recent, err = s.claudePeople(ctx); err != nil {
 			settingsFail(w, err)
 			return
 		}
@@ -642,25 +651,6 @@ func joinNames(list []string) string {
 	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
 }
 
-// claudeRecent lists the people Claude acted for in the last 30 days, latest first.
-func (s *settingsAPI) claudeRecent(ctx context.Context) ([]api.ConnectorRecent, error) {
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT u.id, u.name, max(h.at) AS at FROM history h JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.at > ? GROUP BY u.id ORDER BY at DESC, u.id`, s.now().Add(-30*24*time.Hour).Unix())
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []api.ConnectorRecent
-	for rows.Next() {
-		var id, at int64
-		var name string
-		if err := rows.Scan(&id, &name, &at); err != nil {
-			return nil, err
-		}
-		out = append(out, api.ConnectorRecent{User: api.Ref{ID: id, Name: name}, At: settingsTime(at)})
-	}
-	return out, rows.Err()
-}
-
 func mayAddSenders(ctx context.Context) bool {
 	p, _ := PrincipalFrom(ctx)
 	return p.AllCollections && p.Has(authz.ManageUsers)
@@ -768,20 +758,27 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 
 	claudeCard := card("claude", "Claude connector", "info", "Nobody has connected yet")
-	if cs, err := s.OAuth.Clients(ctx); err == nil && len(cs) > 0 {
-		var who []string
+	// Behind a gateway Archive holds no connections, only who Claude has come for.
+	signIn, _ := s.Store.SignIn(ctx)
+	var connected []string
+	if signIn.Mode == settings.ModeCloudflare {
+		people, err := s.claudePeople(ctx)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		for _, x := range people {
+			connected = append(connected, x.User.Name)
+		}
+	} else if cs, err := s.OAuth.Clients(ctx); err == nil {
 		for _, c := range cs {
-			if n := s.userName(ctx, c.UserID); n != "" && !slices.Contains(who, n) {
-				who = append(who, n)
+			if n := s.userName(ctx, c.UserID); n != "" && !slices.Contains(connected, n) {
+				connected = append(connected, n)
 			}
 		}
-		claudeCard = card("claude", "Claude connector", "ok", "Connected for "+joinNames(who))
-	} else if rec, _ := s.claudeRecent(ctx); len(rec) > 0 {
-		var who []string
-		for _, x := range rec {
-			who = append(who, x.User.Name)
-		}
-		claudeCard = card("claude", "Claude connector", "ok", "Used recently by "+joinNames(who))
+	}
+	if len(connected) > 0 {
+		claudeCard = card("claude", "Claude connector", "ok", "Connected for "+joinNames(connected))
 	}
 	if msg := failed(health.Connector); msg != "" {
 		claudeCard = card("claude", "Claude connector", "bad", msg)
@@ -812,7 +809,6 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 
 	people, invites := 0, 0
 	// Behind a gateway somebody who has not come yet has no link waiting.
-	signIn, _ := s.Store.SignIn(ctx)
 	if users, err := s.Auth.ListUsers(ctx); err == nil {
 		for _, u := range users {
 			if u.Disabled {

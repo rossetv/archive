@@ -54,7 +54,8 @@ export function drawMain() {
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
   const scope = M.ctx.me().all_collections === false ? ` · ${M.ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
-  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${fmtN(T.base)} documents` : `${fmtN(T.base)} documents`;
+  const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
+  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${all}` : all;
   const failed = T.error ? failure() : null;
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));

@@ -348,3 +348,223 @@ test.describe('someone who may only view', () => {
     await expect(page.getByRole('button', { name: /^Review/ })).toHaveCount(0);
   });
 });
+
+const ONE_FIELD = [doubt('title', 'The top is cut off', null)];
+
+// Holds the requests that match until release(), then lets them through.
+async function hold(page, url, method) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => {
+    if (route.request().method() === method) await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+async function typeTitle(page, text) {
+  await button(bar(page), 'Another title').click();
+  const field = bar(page).getByRole('textbox', { name: 'Title' });
+  await field.fill(text);
+  return field;
+}
+
+// Answers the browser's questions with what answer() says, and keeps them.
+function dialogs(page, answer) {
+  const asked = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    return answer() ? d.accept() : d.dismiss();
+  });
+  return asked;
+}
+
+test('a turn of the page keeps what is typed in the open field', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${second}`);
+  const field = await typeTitle(page, 'Typed, not filed');
+  await button(bar(page), 'Cancel').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(field).toHaveValue('Typed, not filed');
+  await expect(field).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+});
+
+test('the field is read-only while its save runs', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${id}`, 'PATCH');
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'On its way');
+  await read_it(page);
+  await field.press('Enter');
+  await expect(field).not.toBeEditable();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('On its way');
+  release();
+  await expect(toast(page)).toContainText('Filed as “On its way”');
+});
+
+test('a typed first answer counts as typed when leaving', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('title', 'The top is cut off', null), doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
+  const asked = dialogs(page, () => false);
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'Typed first');
+  await read_it(page);
+  await field.press('Enter');
+  await expect(bar(page)).toContainText('Someone else signed it');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+});
+
+test('Undo on the message asks before it loses what is typed on the next document', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  let yes = false;
+  const asked = dialogs(page, () => yes);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  const field = await typeTitle(page, 'Typed, not filed');
+  await button(toast(page), 'Undo').click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(field).toHaveValue('Typed, not filed');
+  expect((await read(page, first)).status).toBe('ready');
+  yes = true;
+  await button(toast(page), 'Undo').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+  expect((await read(page, first)).status).toBe('needs');
+});
+
+test('Looks right does not put back a value someone else has corrected', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+  await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  expectError(409, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('12 June 2025');
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-03' } });
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(toast(page)).toContainText('changed meanwhile');
+  await expect(bar(page)).toContainText('3 June 2025');
+  expect(await read(page, id)).toMatchObject({ status: 'needs', date: '2025-06-03' });
+});
+
+test('many documents show one bar that fills, not marks too thin to see', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await rows(page, (docs) => docs.concat(Array.from({ length: 90 }, (_, i) => ({ ...docs[0], id: 100000 + i }))));
+  // The next one is read ahead.
+  await page.route('**/api/documents/100*/pages/*', (route) => route.fulfill(tallPage));
+  await page.goto(`/#/review/${id}`);
+  await expect(page.getByText(/^9\d left$/)).toBeVisible();
+  await expect(page.locator('.rv-segs i')).toHaveCount(1);
+});
+
+test('the bar of the question before does nothing while the next document loads', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await page.goto(`/#/review/${first}`);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await button(bar(page), 'Another title').click();
+  await expect(bar(page).getByRole('textbox')).toHaveCount(0);
+  release();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+});
+
+test('a document hidden meanwhile is passed over, without its name', async ({ page, standin, expectError }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { title: 'Private letter', date: '2025-06-12' } });
+  await doubts(page, first, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  await doubts(page, second, ONE_FIELD);
+  expectError(404, `/api/documents/${first}`);
+  await page.goto(`/#/review/${first}`);
+  await expect(bar(page)).toContainText('12 June 2025');
+  await page.route(`**/api/documents/${first}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('no longer here');
+  await expect(toast(page)).not.toContainText('Private letter');
+});
+
+test('one message shows at a time', async ({ page, standin }) => {
+  const [first, second, third] = await waiting(page, standin, 3);
+  for (const id of [first, second, third]) await doubts(page, id, ONE_FIELD);
+  await rows(page, (docs) => docs.filter((d) => [first, second, third].includes(d.id)));
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Skip').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
+  // Skipping the last one not yet seen comes round to the other again, which is said.
+  await button(bar(page), 'Skip').click();
+  await expect(toast(page)).toContainText('Back to what you skipped');
+  // Counted at once: a second message would be gone by itself a few seconds later.
+  expect(await toast(page).locator('.toast:not(.leaving):visible').count()).toBe(1);
+});
+
+test('using the bar’s Undo takes the message’s Undo away', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Previous document').click();
+  await button(bar(page), 'Undo').click();
+  await expect(bar(page)).toContainText('The top is cut off');
+  expect(await button(toast(page).locator('.toast:not(.leaving)'), 'Undo').count()).toBe(0);
+});
+
+// Documents held for want of a key, with reading and filing on different providers. Returns what was saved.
+async function keys(page, saved) {
+  await rows(page, (docs) => docs.map((d) => ({ ...d, cause: 'no_key', can_retry: false })));
+  const sent = [];
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() === 'PUT') {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), ...saved, read: { provider: 'openai', model: 'm' }, classify: { provider: 'anthropic', model: 'm' } } });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true } }));
+  return sent;
+}
+
+async function saveKey(page, heading) {
+  await read_it(page);
+  await button(bar(page), 'Add the key').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: heading })).toBeVisible();
+  await dialog.getByLabel('Key', { exact: true }).fill('not-a-real-key');
+  await button(dialog, 'Save and test').click();
+}
+
+test('the key sheet asks for the reading key when only that one is missing', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const sent = await keys(page, { openai_key: { set: false }, anthropic_key: { set: true } });
+  await page.goto(`/#/review/${id}`);
+  await saveKey(page, 'Add the OpenAI key');
+  await expect(toast(page)).toContainText('on the way');
+  expect(sent).toEqual([{ openai_key: 'not-a-real-key' }]);
+});
+
+test('a pile waiting for both keys is not said to be on its way after one', async ({ page, standin }) => {
+  await waiting(page, standin, 2);
+  await keys(page, { openai_key: { set: false }, anthropic_key: { set: false } });
+  await page.goto('/#/review');
+  await saveKey(page, 'Add the Anthropic key');
+  await expect(toast(page)).toContainText('Reading still needs the OpenAI key');
+  await expect(bar(page)).toContainText('3 documents are waiting');
+});

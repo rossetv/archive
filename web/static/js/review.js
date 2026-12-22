@@ -11,6 +11,9 @@ import { current, file, plural, read, said, shown, takeBack } from './review/ste
 
 // The sitting on screen; null once the person has left it.
 let R = null;
+// The message of this screen now showing: a new one takes its place.
+let message;
+const LOSE = 'What you typed is not saved. Leave and lose it?';
 
 const $ = (selector) => R.root.querySelector(selector);
 const cur = () => R.trail[R.pos];
@@ -23,8 +26,12 @@ const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'
 export async function render(root, params, ctx) {
   if (!ctx.can('edit')) { location.replace('#/activity'); return; }
   const bg = document.querySelector('.bg');
+  const toast = (text, opts) => {
+    message?.close();
+    return (message = ctx.toast(text, opts));
+  };
   const mine = R = {
-    root, ctx, bg, from: cameFrom(), steps: [], trail: [], pos: -1, edit: false, ended: false, loading: false, saving: false, round: false,
+    root, ctx: { ...ctx, toast }, bg, from: cameFrom(), steps: [], trail: [], pos: -1, edit: false, ended: false, loading: false, saving: false, round: false,
     seq: 0, since: 0, zoomed: false, scrolled: false, width: innerWidth,
   };
   const view = h('div', { class: 'rv' },
@@ -37,12 +44,16 @@ export async function render(root, params, ctx) {
       h('button', { type: 'button', class: 'rv-round glass rv-info', 'aria-label': 'Details of this document', hidden: true, onclick: info }, icon('info'))),
     h('section', { class: 'rv-bar glass dense', 'aria-label': 'What needs a look', hidden: true }));
   root.append(view);
+  // While a save or the next document is on its way the bar still shows the question before it.
+  $('.rv-bar').addEventListener('click', (e) => {
+    if (R.loading || R.saving) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
   addEventListener('beforeunload', beforeUnload);
   window.visualViewport?.addEventListener('resize', onKeyboard);
   gestures($('.rv-stage'), {
-    active: () => R && !R.ended && R.pos >= 0,
+    active: () => R && !R.ended && R.pos >= 0 && !unsent(),
     canBack: () => R.pos > 0,
     next: () => forward('next'),
     back: () => backward(),
@@ -68,14 +79,22 @@ export function destroy() {
   R = null;
 }
 
-// Typed into the open answer and not filed.
-const typed = () => {
+// Typed into the open field and not sent.
+const unsent = () => {
   const input = R && $('#rv-input');
   return !!input && input.value !== input.defaultValue;
 };
 
+// A typed answer to a document's first question is not saved until its last one is answered.
+const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
+
+function fresh(step) {
+  Object.assign(step, { at: 0, picks: {}, seen: {} });
+  step.typed.clear();
+}
+
 export function canLeave() {
-  return !typed() || confirm('What you typed is not saved. Leave and lose it?');
+  return !typed() || confirm(LOSE);
 }
 
 // A reload or closing the tab goes past canLeave.
@@ -103,7 +122,7 @@ async function start(mine, wanted) {
   if (R !== mine) return;
   // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
   const admin = mine.ctx.can('manage_settings');
-  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, skips: 0, done: null, undo: [] });
+  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, typed: new Set(), skips: 0, done: null, undo: [] });
   R.steps = rows.filter((d) => !needsKey(d)).map((d) => step([d], false));
   const held = admin ? rows.filter(needsKey) : [];
   if (held.length) R.steps.push(step(held, true));
@@ -126,6 +145,7 @@ async function visit(step, how) {
   }
   Object.assign(mine, { edit: false, ended: false, loading: true });
   if (!step.done && !step.key) {
+    $('#rv-input')?.setAttribute('readonly', '');
     const slow = setTimeout(() => { if (current()) $('.rv-stage').append(waiting()); }, 400);
     let data, problem;
     try { data = await read(step.docs[0].id); } catch (e) { problem = e; }
@@ -134,7 +154,7 @@ async function visit(step, how) {
     $('.rv-stage > .wait')?.remove();
     mine.loading = false;
     if (problem) return unread(step, problem);
-    if (!data) return passOver(step);
+    if (!data) return passOver(step, data === false);
     Object.assign(step, { data, accepts: settles(data.doc), at: Math.min(step.at, data.doubts.length - 1) });
   }
   mine.loading = false;
@@ -144,12 +164,13 @@ async function visit(step, how) {
   if (next && !next.key) fetchAhead(next.docs[0].id);
 }
 
-// Somebody else settled it, or it is gone: said in a word, and the next one comes.
-function passOver(step) {
+// Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
+// hidden from this person is not named.
+function passOver(step, gone) {
   step.done = 'gone';
   R.trail.splice(R.pos, 1);
   R.pos--;
-  R.ctx.toast(`“${nameOf(step)}” was already sorted out`);
+  R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   const next = nextOpen(step);
   return next ? visit(next, 'next') : finish('next');
@@ -180,8 +201,10 @@ function nextOpen(from) {
 function forward(how) {
   const from = cur();
   // While a save is on its way the screen stays where it is.
-  if (!from || (R.saving && how !== 'filed')) return;
   const filed = how === 'filed';
+  if (!from || (R.saving && !filed)) return;
+  // The page stays while the field holds something not sent.
+  if (!filed && unsent()) return $('#rv-input').focus();
   // After going back, forward returns to where the person was.
   if (R.pos < R.trail.length - 1 && !filed) { R.pos++; visit(cur(), 'next'); return; }
   if (!filed && !from.done) from.skips++;
@@ -195,6 +218,7 @@ function forward(how) {
 
 function backward() {
   if (R.saving) return;
+  if (unsent()) return $('#rv-input').focus();
   if (R.ended) {
     if (R.pos >= 0) visit(cur(), 'back');
     return;
@@ -226,11 +250,16 @@ async function sending(send) {
   mine.saving = true;
   const bar = $('.rv-bar');
   bar.setAttribute('aria-busy', 'true');
+  const input = $('#rv-input');
+  if (input) input.readOnly = true;
   const done = () => { mine.saving = false; bar.removeAttribute('aria-busy'); };
   try {
     // Asked once the server has answered: whether the person is still looking at this step.
     await send(() => { done(); return R === mine && !mine.ended && cur() === step; });
   } catch (e) {
+    done();
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step) return passOver(step, true);
+    if (input) input.readOnly = false;
     mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
   }
   done();
@@ -242,10 +271,14 @@ function summary(picks) {
   return text.join(', ') || 'As it is';
 }
 
-function answer(value) {
+function answer(value, byHand) {
   const step = cur();
   const q = doubt();
-  if (q.field !== 'none' && q.field !== 'read') step.picks[q.field] = value;
+  if (q.field !== 'none' && q.field !== 'read') {
+    step.picks[q.field] = value;
+    step.seen[q.field] = current(step.data.doc, q.field) ?? '';
+    step.typed[byHand ? 'add' : 'delete'](q.field);
+  }
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
     R.edit = false;
@@ -257,29 +290,53 @@ function answer(value) {
   }
   sending(async (stillHere) => {
     const ctx = R.ctx;
-    const result = await file(step.docs[0].id, step.picks);
+    const title = nameOf(step);
+    let result;
+    try {
+      // With nothing picked, what the person accepts is the document under its title.
+      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : { title: step.data.doc.title || '' });
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      fresh(step);
+      if (stillHere()) await visit(step);
+      if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
+      return;
+    }
     const here = stillHere();
     if (!result) { if (here) passOver(step); return; }
+    step.typed.clear();
     step.undo.push(...result.undo);
     ctx.refreshMe();
     if (!result.done) {
       // One more thing to ask, such as which collection it goes to.
-      Object.assign(step, { at: 0, picks: {} });
+      fresh(step);
       if (here) await visit(step);
       return;
     }
     const picks = { ...step.picks };
     Object.assign(step, { done: 'filed', summary: summary(picks) });
-    const title = nameOf(step);
     if (here) forward('filed');
-    ctx.toast(said(title, picks), { kind: 'ok', undo: step.undo.length ? () => undo(step, ctx) : undefined });
+    toastFiled(step, ctx, said(title, picks));
   });
+}
+
+function toastFiled(step, ctx, text) {
+  const back = async () => {
+    // Undo turns back to that document, so what is typed on the one on show is asked about first.
+    if (R?.steps.includes(step) && !R.ended && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
+      if (!confirm(LOSE)) return toastFiled(step, ctx, text);
+      fresh(cur());
+    }
+    await undo(step, ctx);
+  };
+  ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
 }
 
 // Takes a filed step back, on this screen or after it has been left.
 async function undo(step, ctx) {
   await takeBack(step.undo);
-  Object.assign(step, { done: null, at: 0, picks: {} });
+  step.done = null;
+  fresh(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.
@@ -345,12 +402,17 @@ function progress() {
   const n = docsIn(open());
   const here = R.ended ? null : cur();
   const box = $('.rv-prog');
+  const total = docsIn(R.steps);
+  // Too many for a mark each to be seen: one bar fills instead.
+  const one = total > 40;
   if (!box.firstChild) {
-    box.append(h('span', { class: 'rv-segs', 'aria-hidden': 'true' }, R.steps.flatMap((s) => s.docs.map(() => h('i')))),
-      h('span', { class: 'rv-left', 'aria-live': 'polite' }));
+    box.append(h('span', { class: ['rv-segs', one && 'one'], 'aria-hidden': 'true' },
+      one ? h('i', { class: 'done' }) : R.steps.flatMap((s) => s.docs.map(() => h('i')))),
+    h('span', { class: 'rv-left', 'aria-live': 'polite' }));
   }
   const segments = [...box.querySelectorAll('i')];
-  R.steps.flatMap((s) => s.docs.map(() => s)).forEach((s, i) => { segments[i].className = s.done ? 'done' : s === here ? 'here' : ''; });
+  if (one) segments[0].style.setProperty('width', `${(100 * (total - n)) / total}%`);
+  else R.steps.flatMap((s) => s.docs.map(() => s)).forEach((s, i) => { segments[i].className = s.done ? 'done' : s === here ? 'here' : ''; });
   $('.rv-left').textContent = n ? `${n} left` : 'All done';
 }
 
@@ -390,7 +452,7 @@ function show(value) {
 }
 
 function peek(e, on) {
-  const chip = R && !R.ended && !R.edit && e.target.closest?.('.rv-chips [data-value]');
+  const chip = R && !R.ended && !R.edit && !R.loading && !R.saving && e.target.closest?.('.rv-chips [data-value]');
   if (!chip) return;
   if (on) show(chip.dataset.value);
   else mark(sheet(), doubt().field, String(current(cur().data.doc, doubt().field)));
@@ -404,11 +466,11 @@ function drawBar() {
     on: {
       back: () => backward(),
       skip: () => forward('next'),
-      undo: (e) => { if (R.loading || R.saving) return; e.currentTarget.disabled = true; sending(() => undo(step, R.ctx)); },
+      undo: (e) => { e.currentTarget.disabled = true; message?.close(); sending(() => undo(step, R.ctx)); },
       pick: (value, e) => once(() => answer(value))(e),
       asIs: once(() => answer()),
       retry: once(retry),
-      key: once(() => { R.note?.close(); addKey(R.ctx, step.docs.length, () => keyed(step)); }),
+      key: once(() => { R.note?.close(); addKey(R.ctx, step.docs, () => keyed(step)); }),
       open: () => R.ctx.navigate('#/doc/' + step.docs[0].id),
       edit: () => {
         R.edit = true;
@@ -416,7 +478,7 @@ function drawBar() {
         if (doubt().field === 'type') offer('type', '');
         R.zoomed = frame(sheet(), doubt(), barHeight());
       },
-      cancel: () => { R.edit = false; drawBar(); },
+      cancel,
       save: once(save),
       suggest: (e) => offer(doubt().field, e.target.value.trim()),
     },
@@ -438,7 +500,17 @@ function save() {
   if (!input) return;
   const value = input.value.trim();
   if (!value || !input.validity.valid) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-  answer(value);
+  answer(value, input.value !== input.defaultValue);
+}
+
+// Gives up on the field, and on anything typed into it.
+function cancel() {
+  const { field } = doubt();
+  cur().typed.delete(field);
+  delete cur().picks[field];
+  delete cur().seen[field];
+  R.edit = false;
+  drawBar();
 }
 
 function finish(how) {
@@ -476,7 +548,8 @@ function onKey(e) {
   if (SCROLL_KEYS.includes(e.key)) R.scrolled = true;
   if (e.key === 'Escape') {
     take();
-    if (R.edit) { R.edit = false; drawBar(); } else leave();
+    if (!R.edit) leave();
+    else if (!R.saving) cancel();
   } else if (typing) {
     if (e.key === 'Enter' && !e.repeat) { take(); once(save)(e); }
   } else if (R.ended) {

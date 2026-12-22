@@ -1,6 +1,5 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
-import { settles } from '../document/callout.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -14,13 +13,14 @@ const ids = (doc) => new Set(doc.history.map((e) => e.id));
 // Whether there is nothing left here for this person: settled, trashed, out of reach or no longer theirs to change.
 const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
 
-// The document and its doubts as they are now; null when there is nothing left to settle.
+// The document and its doubts as they are now; null when there is nothing left to settle, false when it is
+// gone or out of this person's sight.
 export async function read(id) {
   let doc, review;
   try {
     [doc, review] = await Promise.all([api.get(url(id)), api.get(url(id, '/review'))]);
   } catch (e) {
-    if (e.status === 404) return null;
+    if (e.status === 404) return false;
     throw e;
   }
   if (settled(doc)) return null;
@@ -69,20 +69,17 @@ function changes(doc, picks) {
   return body;
 }
 
-// Saves the answers. done says whether the document is filed, or has one more thing to ask; undo names
+// Saves the answers, all or none. seen holds the values that were on screen: the server refuses with 409
+// when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
 // the history entries that take it all back. null when somebody else settled it first.
-export async function file(id, picks) {
+export async function file(id, picks, seen) {
   const before = await api.get(url(id));
   if (settled(before)) return null;
   const had = ids(before);
   const body = changes(before, picks);
-  let after = before;
-  if (Object.keys(body).length) after = await api.patch(url(id), body);
-  const noDate = 'date' in picks && !picks.date && !after.date && after.fix === 'date';
-  if (after.status === 'needs') {
-    if (noDate) after = await api.post(url(id, '/no-date'));
-    else if (settles(after)) after = await api.post(url(id, '/confirm'));
-  }
+  // Sent even for a document with no date, which says that it has none.
+  if ('date' in picks && !picks.date) body.date = '';
+  const after = await api.patch(url(id), { ...body, seen, confirm: true });
   return { done: after.status !== 'needs', doc: after, undo: after.history.filter((e) => !had.has(e.id) && e.can_undo).map((e) => e.id) };
 }
 

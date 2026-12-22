@@ -8,7 +8,7 @@ const sheetHead = (title, close) => h('div', { class: 'panel-head' }, h('h2', nu
   h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
 
 // Asked here, so that nobody has to leave to put it right.
-export async function addKey(ctx, waitingCount, onWorks) {
+export async function addKey(ctx, docs, onWorks) {
   const asked = location.hash;
   let s;
   try {
@@ -17,8 +17,21 @@ export async function addKey(ctx, waitingCount, onWorks) {
   if (location.hash !== asked) return;
   // With no model chosen a key alone would read nothing.
   if (!s.read.model || !s.classify.model) { ctx.navigate('#/settings/ai'); return; }
-  const provider = s.classify.provider;
-  const label = provider === 'openai' ? 'OpenAI' : 'Anthropic';
+  // Reading a scan and filing it may use different providers: the key to ask for is the one that stopped these.
+  const keyOf = (stage) => s[s[stage].provider + '_key'];
+  const missing = (stage) => !keyOf(stage).set || keyOf(stage).needs_reentry;
+  const labelOf = (provider) => (provider === 'openai' ? 'OpenAI' : 'Anthropic');
+  const hasText = () => ctx.api.get(`/api/documents/${docs[0].id}/text?page=1`).then((t) => !!t.text.trim(), () => false);
+  let stage;
+  if (docs.every((d) => d.cause === 'key_refused')) {
+    // The reason names the provider that refused.
+    stage = docs[0].reason?.includes(labelOf(s.read.provider)) ? 'read' : 'classify';
+  } else if (missing('read') && missing('classify') && s.read.provider !== s.classify.provider) {
+    stage = await hasText() ? 'classify' : 'read';
+    if (location.hash !== asked) return;
+  } else stage = missing('read') ? 'read' : 'classify';
+  const provider = s[stage].provider;
+  const label = labelOf(provider);
   const title = `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`;
   const input = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false' });
   const problem = h('p', { class: 'hint rv-problem', role: 'alert' });
@@ -38,10 +51,17 @@ export async function addKey(ctx, waitingCount, onWorks) {
       save.disabled = false;
       return;
     }
+    // A document with text needs no reading; otherwise both keys have to be there.
+    const other = stage === 'read' ? 'classify' : 'read';
+    const still = s[other].provider !== provider && missing(other) && !(other === 'read' && docs.length === 1 && await hasText());
     box.close();
     ctx.refreshMe();
+    if (still) {
+      ctx.toast(`The key works. ${other === 'read' ? 'Reading' : 'Filing'} still needs the ${labelOf(s[other].provider)} key`);
+      return;
+    }
     onWorks();
-    ctx.toast(`The key works. ${plural(waitingCount, 'document')} on the way`, { kind: 'ok' });
+    ctx.toast(`The key works. ${plural(docs.length, 'document')} on the way`, { kind: 'ok' });
   } }, 'Save and test');
   const content = document.createDocumentFragment();
   content.append(

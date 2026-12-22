@@ -16,6 +16,8 @@ body.on-review #app .page { padding: 0; }
 .rv-segs i { flex: 1; height: var(--size-meter); border-radius: 2px; background: var(--colour-fill-pressed); transition: background-color var(--duration-standard) var(--easing-out); }
 .rv-segs i.here { background: var(--colour-text-primary); }
 .rv-segs i.done { background: var(--colour-accent); }
+.rv-segs.one { overflow: hidden; border-radius: 2px; background: var(--colour-fill-pressed); }
+.rv-segs.one i { flex: none; transition: width var(--duration-standard) var(--easing-out); }
 
 /* The page scrolls down; a finger moving sideways turns to the next one. */
 .rv-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
@@ -81,6 +83,13 @@ body.on-review #app .page { padding: 0; }
   .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
 }
 :where(body.on-review) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
+body.on-review .toast.behind { display: none; }
+/* On a phone the foot is all page, so the message takes the middle of the header, between its two buttons. */
+@media (width < 700px) {
+  :where(body.on-review) .toasts { top: calc(var(--safe-top) + var(--space-6)); bottom: auto; justify-content: flex-start; }
+  :where(body.on-review) .toast { max-width: calc(100vw - 2 * (var(--space-16) + var(--size-touch) + var(--space-8))); padding-left: var(--space-14); font-size: var(--font-size-footnote); }
+  :where(body.on-review) .toast:not(.bad) .msg { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
 
 .rv-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; }
 .rv-end .passkey-ring { margin-bottom: var(--space-12); }

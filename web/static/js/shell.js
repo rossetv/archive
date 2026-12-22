@@ -26,27 +26,9 @@ export const isAdmin = () => can('manage_settings');
 
 /* ---------- theme ---------- */
 
-const THEME_KEY = 'archive-theme';
-
-function chosenTheme() {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    return v === 'dark' || v === 'light' ? v : null;
-  } catch { return null; }
-}
-
-export function theme() {
-  return chosenTheme() || 'dark';
-}
-
-export function applyTheme() {
-  document.documentElement.dataset.theme = theme();
-}
-
-export function setTheme(t) {
-  try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode: lasts until reload */ }
-  document.documentElement.dataset.theme = t;
-}
+// boot.js holds the choice: 'dark', 'light' or 'system'.
+export const theme = () => window.archiveTheme.get();
+export const setTheme = (t) => window.archiveTheme.set(t);
 
 // A screen's own stylesheet, added once the first time it is shown.
 export function loadStyles(name) {
@@ -76,10 +58,14 @@ function accountMenu(e) {
   openMenu(e.currentTarget, [
     { label: 'Your account', icon: 'user', fn: () => navigate('#/settings/account') },
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
-    { label: t === 'dark' ? 'Light appearance' : 'Dark appearance', icon: 'sun', fn: () => { setTheme(t === 'dark' ? 'light' : 'dark'); renderChrome(); } },
+    { sep: true },
+    { title: 'Appearance' },
+    ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })),
     { sep: true },
     { label: 'Sign out', icon: 'sign-out', fn: signOut },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));
+  // A menu starts on its checked item, which here would skip past the account.
+  document.querySelector('.menu .m-item').focus();
 }
 
 function initials(u) {
@@ -140,8 +126,15 @@ export function setMe(me) {
   renderChrome();
 }
 
+const TITLES = {
+  library: 'Library', doc: 'Document', activity: 'Activity', trash: 'Trash', settings: 'Settings',
+  login: 'Sign in', setup: 'Set up', invite: 'Join', recover: 'Recover access',
+};
+
 export function routeChanged(r) {
   state.route = r;
+  // The document screen replaces its title once it has the document.
+  document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
   if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) location.hash = '#/settings/account';
   closeMenu();
   closeSheet();
@@ -163,8 +156,6 @@ function onKey(e) {
 
 // Builds the frame inside #app. Returns the element screens render into and the host for their floating bars.
 export function mount(app) {
-  applyTheme();
-
   parts.top = h('header', { class: 'top' });
   parts.nav = h('nav', { class: 'nav glass', 'aria-label': 'Main' });
   parts.page = h('main', { class: 'page', id: 'page', tabindex: '-1' });

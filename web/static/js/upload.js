@@ -263,7 +263,7 @@ export async function uploadFiles(files, skipped = []) {
   const sent = rows.filter((r) => r.sent);
   const added = sent.filter((r) => !r.duplicate);
   if (sent.length) {
-    dispatchEvent(new CustomEvent('archive:uploaded'));
+    dispatchEvent(new CustomEvent('archive:uploaded', { detail: added.map((r) => r.id) }));
     api.get('/api/me').then(setMe).catch(() => {});
   }
   // A plain message, which then changes to say what was filed.

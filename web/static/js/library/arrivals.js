@@ -11,11 +11,16 @@ import { entry } from './list.js';
 // With something on its way the card is open on the first few; otherwise it is one line, and those documents keep
 // their place in the list below. The first list with rows settles which, and it stays so until the person leaves: a
 // card that came, opened or went under a reader would move the rows from under a finger. An answer kept from an
-// earlier visit settles only a card it shows: one that the server's answer then adds comes as the one line.
+// earlier visit settles only a card it shows: one that the server's answer then adds comes as the one line. So does
+// one for a document uploaded from this tab: the reader asked for that one.
+const own = new Set();
+export const uploaded = (ids) => ids.forEach((id) => own.add(id));
+
 function card() {
   const a = T.arrivals;
   if (!a) return 'none';
   const now = a.processing_total ? 'open' : a.needs_look_total ? 'shut' : 'none';
+  if (T.card === 'none' && a.processing.concat(a.needs_look).some((d) => own.has(d.id))) T.card = 'shut';
   if (!T.docs.length) return T.card ?? now;
   if (T.unchecked) {
     if (now === 'none') T.late = true;

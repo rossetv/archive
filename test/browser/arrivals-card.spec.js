@@ -161,3 +161,28 @@ test('coming back to what needs a look since shows the card, as one line', async
   await expect(card.getByRole('button', { name: 'Review 3' })).toBeVisible();
   await expect(card.locator('.entry')).toHaveCount(0);
 });
+
+test('one\u2019s own upload brings the card as one line, without moving the rows being read', async ({ page }) => {
+  const { now, look, arriving, card } = await changingArrivals(page, 0);
+  const [others, own] = arriving;
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: own.id }] } }) : route.fallback()));
+  await page.evaluate(() => scrollTo(0, 600));
+  const id = await page.locator('#results .entry').evaluateAll((els) => els.find((el) => el.getBoundingClientRect().top > 100).dataset.id);
+  const top = () => page.locator(`#results .entry[data-id="${id}"]`).evaluate((el) => el.getBoundingClientRect().top);
+  // What came by another way waits until the person comes back.
+  now.processing = [others];
+  const asked = page.waitForResponse(/\/api\/documents\?/);
+  await look();
+  await asked;
+  await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+  await expect(card).toHaveCount(0);
+  const before = await top();
+  now.processing = [own];
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
+  await expect(card).toContainText('1 arriving');
+  await expect(card.getByRole('button', { name: 'Show arriving documents' })).toBeVisible();
+  await expect(card.locator('.entry')).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  await noSidewaysScroll(page);
+});

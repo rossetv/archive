@@ -300,6 +300,17 @@ seeded.describe('links for someone who has an account already', () => {
     await expect(page.getByText('You’re set. Sign out, then sign in to see your documents.')).toBeVisible();
   });
 
+  seeded('a new code alone from a recovery link is not called being set', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    const { url } = await standin.control('/link', { kind: 'passkey', user: 'sam' });
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
+    await confirmCode(page);
+    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await expect(page.getByText('Once you have added a way to sign in')).toBeVisible();
+    await expect(page.getByText('You’re set.')).toHaveCount(0);
+  });
+
   seeded('the recover command’s link lands on the account, where passkeys are', async ({ page, standin, expectError }) => {
     expectError(401, '/api/me');
     const { url } = await standin.control('/link', { kind: 'recovery' });

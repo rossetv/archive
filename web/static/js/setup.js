@@ -684,13 +684,16 @@ async function passkeyLink(root, link, ctx) {
     await ctx.refreshMe();
     // A code without a password, or the other way round, is not yet a way in.
     if (ctx.me()?.needs_method) return ctx.navigate('#/setup');
-    // The account page, which comes next after a recovery link, can then say that the person is set.
-    if (ctx.me()?.recovery) session.set('archive-secured', '1');
     ctx.toast('Sign-in updated', { kind: 'ok' });
     ctx.navigate(ctx.me()?.recovery ? '#/settings/account' : '#/library');
   };
+  // The account page, which comes next, says the person is set only for a way in known to work: a new
+  // passkey, or a password and code they have just set or said they still have.
+  const secured = () => session.set('archive-secured', '1');
+  let passwordSet = false;
   // An old sign-in is not sent to set up what is missing, so a code alone must not pass for done.
   const codeSaved = async () => {
+    if (passwordSet) secured();
     await ctx.refreshMe();
     const me = ctx.me();
     if (me?.needs_method || me?.mode === 'sso') return finished();
@@ -714,6 +717,7 @@ async function passkeyLink(root, link, ctx) {
       // The other way in was chosen while the passkey was being checked.
       if (!goPasskey.isConnected) return;
       await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: name.value.trim() });
+      secured();
       await finished();
     } catch (e) {
       note.append(alertBox(await why(e)));
@@ -738,7 +742,7 @@ async function passkeyLink(root, link, ctx) {
   const saved = (connections) => {
     redraw(root);
     const after = h('div', { class: 'form-note' });
-    const keep = h('button', { type: 'button', class: 'btn primary large wide', onclick: (e) => busy(e.currentTarget, finished) }, 'I still have my code');
+    const keep = h('button', { type: 'button', class: 'btn primary large wide', onclick: (e) => busy(e.currentTarget, () => { secured(); return finished(); }) }, 'I still have my code');
     const code = h('button', { type: 'button', class: 'btn large wide', onclick: (e) => busy(e.currentTarget, async () => { after.replaceChildren(); await newCode(after); }) }, 'Set up a new authenticator code');
     root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Password saved'),
       h('p', { class: 'lede' }, 'You’ll sign in with it and the 6-digit code from your authenticator app. Other browsers were signed out.'),
@@ -765,6 +769,7 @@ async function passkeyLink(root, link, ctx) {
         try {
           await start();
           const r = await api.put('/api/password?link=' + encodeURIComponent(link), { password: secret.value });
+          passwordSet = true;
           await ctx.refreshMe();
           // An account may sign in by passkey alone and never have had a code.
           if ((await api.get('/api/passkeys')).has_code) saved(r?.claude_connections || 0);
@@ -825,7 +830,7 @@ function needsHttps(root, mine, local) {
   const { hostname, port, hash, href } = window.location;
   const say = (text) => h('p', { class: 't2 cl' }, text);
   let way;
-  if (local) way = [say('Open this same address in Chrome or Firefox, or put Archive behind HTTPS and open that address.'), keyRow(href)];
+  if (local) way = [say('Open this same address in Chrome or Firefox, or put Archive behind HTTPS and open that address.'), keyRow(href), say('If this browser blocks all cookies, allow them.')];
   else if (mine) {
     way = [say('Put Archive behind HTTPS and open that address. To set up before that, run this on your own computer:'),
       h('code', { class: 'setup-key mono' }, `ssh -L 8080:localhost:${port || 80} you@${hostname}`),

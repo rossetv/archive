@@ -85,8 +85,9 @@ test('a document the AI could not read offers to try again or to file it as it i
   await expect(callout).toContainText('The provider said no.');
   await expect(callout.getByRole('button')).toHaveText(['Try again', 'File as it is']);
   const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  const doc = await (await page.request.get(`/api/documents/${id}`)).json();
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
-    ? route.fulfill({ status: 204 }) : route.fallback()));
+    ? route.fulfill({ json: doc }) : route.fallback()));
   await callout.getByRole('button', { name: 'File as it is' }).click();
   expect((await sent).postDataJSON().confirm).toBe(true);
 });

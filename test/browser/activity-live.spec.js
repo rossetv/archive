@@ -142,6 +142,40 @@ test('the keyboard stays on a held message’s button when its row is built anew
   await expect(drop).toBeFocused();
 });
 
+// The inbox is down, and checked is when the server last looked at it.
+async function inbox(page) {
+  await page.clock.install();
+  const server = await activity(page, { warnings: [mailDown] });
+  const mail = { checked: '2026-01-05T12:00:00Z' };
+  await page.route('**/api/settings/mail', (route) => route.fulfill({ json: { status: { state: 'error', checked_at: mail.checked } } }));
+  await page.route('**/api/settings/mail/poll', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Try again now' }).click();
+  return { server, mail };
+}
+
+test('Try again now says it is still checking until the server has checked, then how it ended', async ({ page }) => {
+  const { server, mail } = await inbox(page);
+  const toasts = page.locator('.toast');
+  await page.clock.runFor(12_000);
+  await expect(page.getByRole('button', { name: 'Still checking' })).toBeVisible();
+  await expect(toasts.filter({ hasText: /working|connected/ })).toHaveCount(0);
+  server.now.warnings = [];
+  mail.checked = '2026-01-05T12:00:20Z';
+  await page.clock.runFor(4_000);
+  await expect(toasts.filter({ hasText: 'The inbox is connected' })).toBeVisible();
+});
+
+test('a check that never ends is given up on in words', async ({ page }) => {
+  await inbox(page);
+  // In steps, since each wait is set only once the answer before it is in.
+  await expect(async () => {
+    await page.clock.runFor(3_000);
+    await expect(page.locator('.toast').filter({ hasText: 'taking a long time' })).toBeVisible({ timeout: 50 });
+  }).toPass({ intervals: [50] });
+  await expect(page.getByRole('button', { name: 'Try again now' })).toBeVisible();
+});
+
 test('an older answer arriving last does not replace a newer one', async ({ page }) => {
   const server = await activity(page, { needs_look: [undated(1)] });
   await page.goto('/#/activity');

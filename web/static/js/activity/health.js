@@ -21,19 +21,53 @@ export function health() {
         : w.explain && h('p', { class: 'fn t2' }, w.explain),
       h('div', { class: 'c-actions' },
         h('a', { class: 'btn small', href }, label),
-        w.key === 'mail' && !needsPassword && h('button', { type: 'button', class: 'btn small', onclick: checkMail }, 'Try again now'))));
+        w.key === 'mail' && !needsPassword && h('button', { type: 'button', class: 'btn small', 'data-act': 'check', 'aria-disabled': !!A.st.checking, onclick: checkMail }, checkLabel()))));
   }));
 }
 
-// The server checks the inbox in its own time, so look again shortly and say how it went.
+// How often to ask whether the inbox has been checked, and how many times. Connecting alone may take 30 s.
+const CHECK_MS = 3000;
+const CHECKS = 30;
+
+const checkLabel = () => (A.st.checking ? 'Still checking…' : 'Try again now');
+
+// The server checks the inbox in its own time: wait for a check newer than the press, then say how it ended.
 async function checkMail() {
   const mine = A.st;
-  if (!await act(mine.ctx.api.post('/api/settings/mail/poll'), 'Checking the inbox now')) return;
-  setTimeout(async () => {
+  if (mine.checking) return;
+  const lastCheck = async () => (await mine.ctx.api.get('/api/settings/mail')).status.checked_at;
+  // The card may be kept as it is while the button has the keyboard, so the button is told too.
+  const say = (on) => {
+    mine.checking = on;
+    const button = mine.root.querySelector('[data-act="check"]');
+    if (!button) return;
+    button.textContent = checkLabel();
+    button.setAttribute('aria-disabled', on);
+  };
+  say(true);
+  let before;
+  try {
+    before = await lastCheck();
+  } catch { /* any check seen later then counts as new */ }
+  if (!await act(mine.ctx.api.post('/api/settings/mail/poll'), 'Checking the inbox now')) return say(false);
+  let checked = false;
+  for (let i = 0; i < CHECKS && !checked; i++) {
+    await new Promise((resolve) => setTimeout(resolve, CHECK_MS));
     if (A.st !== mine) return;
-    await load();
-    if (A.st !== mine || mine.stale) return;
-    const still = mine.data.warnings.find((w) => w.key === 'mail' && w.state === 'bad');
-    mine.ctx.toast(still ? `Still not working: ${still.summary || still.title}` : 'The inbox is connected', { kind: still ? 'bad' : 'ok' });
-  }, 4000);
+    if (document.hidden) continue;
+    try {
+      const at = await lastCheck();
+      checked = !!at && at !== before;
+    } catch { /* ask again */ }
+  }
+  if (A.st !== mine) return;
+  say(false);
+  if (!checked) {
+    mine.ctx.toast('The check is taking a long time. This page will show how it ends.');
+    return;
+  }
+  await load();
+  if (A.st !== mine || mine.stale) return;
+  const still = mine.data.warnings.find((w) => w.key === 'mail' && w.state === 'bad');
+  mine.ctx.toast(still ? `Still not working: ${still.summary || still.title}` : 'The inbox is connected', { kind: still ? 'bad' : 'ok' });
 }

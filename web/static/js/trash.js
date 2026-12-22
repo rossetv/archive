@@ -64,6 +64,20 @@ async function deleteForever(row) {
   }
 }
 
+export function trashSummary(n, waiting) {
+  if (!n) return 'Empty';
+  return [`${n} ${n === 1 ? 'document' : 'documents'}`, n > waiting && `${n - waiting} deleted automatically after 30 days`,
+    waiting > 0 && `${waiting} waiting for you`].filter(Boolean).join(' · ');
+}
+
+// shown is how many rows the list holds; past that the two kinds cannot be counted.
+export function emptyWords(total, shown, waiting) {
+  const all = total === 1 ? 'It and its history will be gone.' : `All ${total} and their history will be gone.`;
+  if (total > shown) return all;
+  const moved = [total > waiting && `${total - waiting} you or others moved here`, waiting > 0 && `${waiting} Claude moved here`].filter(Boolean);
+  return `${moved.join(', and ')}. ${all}`;
+}
+
 async function emptyTrash() {
   const ctx = st.ctx;
   const n = st.total;
@@ -72,7 +86,7 @@ async function emptyTrash() {
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${n} ${n === 1 ? 'document' : 'documents'} for good?`,
-    what: n > st.rows.length ? `All ${n} and their history will be gone.` : `${n - waiting} you or others moved here, and ${waiting} Claude moved here. All ${n} and their history will be gone.`,
+    what: emptyWords(n, st.rows.length, waiting),
     run: async (token) => { deleted = (await sendStepup('POST', '/api/trash/empty', token)).count; },
   });
   if (done && st) {
@@ -85,7 +99,7 @@ async function emptyTrash() {
 function draw() {
   const { ctx, rows } = st;
   const waiting = rows.filter((r) => r.days_left == null).length;
-  const sub = rows.length ? `${rows.length} ${rows.length === 1 ? 'document' : 'documents'} · ${rows.length - waiting} deleted automatically after 30 days, ${waiting} waiting for you` : 'Empty';
+  const sub = trashSummary(rows.length, waiting);
   clear(st.root).append(h('div', { class: 'column wide' },
     h('div', { class: 'page-head' },
       h('div', null, h('h1', { class: 'title-1' }, 'Trash'), h('p', { class: 'sub' }, sub)),

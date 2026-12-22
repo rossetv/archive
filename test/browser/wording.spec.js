@@ -1,0 +1,23 @@
+const { test, expect } = require('./support/fixtures');
+
+test('counts leave out what is zero and say one in the singular', async ({ page }) => {
+  await page.goto('/');
+  const said = await page.evaluate(async () => {
+    const { arrivalsWords } = await import('/js/library/arrivals.js');
+    const { trashSummary, emptyWords } = await import('/js/trash.js');
+    return [
+      arrivalsWords(0, 11), arrivalsWords(0, 1), arrivalsWords(2, 0), arrivalsWords(1, 3),
+      trashSummary(0, 0), trashSummary(1, 0), trashSummary(2, 2), trashSummary(3, 1),
+      emptyWords(1, 1, 0), emptyWords(2, 2, 2), emptyWords(3, 3, 1), emptyWords(1200, 1000, 0),
+    ];
+  });
+  expect(said).toEqual([
+    '11 need a look', '1 needs a look', '2 arriving', '1 arriving · 3 need a look',
+    'Empty', '1 document · 1 deleted automatically after 30 days', '2 documents · 2 waiting for you',
+    '3 documents · 2 deleted automatically after 30 days · 1 waiting for you',
+    '1 you or others moved here. It and its history will be gone.',
+    '2 Claude moved here. All 2 and their history will be gone.',
+    '2 you or others moved here, and 1 Claude moved here. All 3 and their history will be gone.',
+    'All 1200 and their history will be gone.',
+  ]);
+});

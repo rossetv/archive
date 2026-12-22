@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { S, T } from './state.js';
-import { changed } from './data.js';
+import { changed } from './filters.js';
 import { entry } from './list.js';
 
 export function arrivalsCard() {

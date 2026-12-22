@@ -2,7 +2,8 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtN, S, T, M, filterCount } from './state.js';
-import { load, changed } from './data.js';
+import { load } from './data.js';
+import { changed } from './filters.js';
 import { openFilters } from './rail.js';
 import { startSelecting } from './select.js';
 

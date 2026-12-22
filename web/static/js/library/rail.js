@@ -2,7 +2,7 @@
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
-import { toggle, clearFacet, clearAll, changed } from './data.js';
+import { toggle, clearFacet, clearAll, changed } from './filters.js';
 
 function facetItem(k, v, dot) {
   const on = S.f[k].has(v.value);

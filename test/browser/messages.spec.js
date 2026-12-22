@@ -57,6 +57,32 @@ test('Ctrl+Z undoes once, not from a text field, and a failed undo stays offered
   await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
 });
 
+test('a second Undo pressed while the first still works is done too', async ({ page }) => {
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    window.asked = [];
+    window.finish = {};
+    window.offer = (name) => toast(`${name} moved`, {
+      undo: () => new Promise((resolve) => {
+        window.asked.push(name);
+        window.finish[name] = () => { toast(`${name} restored`); resolve(); };
+      }),
+    });
+    window.offer('first');
+  });
+  const undo = page.locator('.toast:not(.leaving)').getByRole('button', { name: 'Undo' });
+  await undo.click();
+  await page.evaluate(() => window.offer('second'));
+  await undo.click();
+  expect(await page.evaluate(() => window.asked)).toEqual(['first', 'second']);
+  for (const name of ['first', 'second']) {
+    await page.evaluate((n) => window.finish[n](), name);
+    await expect(message(page).filter({ hasText: `${name} restored` })).toBeVisible();
+  }
+  await expect(undo).toHaveCount(0);
+});
+
 test('a running upload warns before the page is left, and Cancel keeps what was sent', async ({ page }) => {
   await library(page);
   const warns = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));

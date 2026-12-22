@@ -121,7 +121,10 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   host();
   if (kind === 'bad') failures++;
   const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : 'note';
-  const item = slots.get(slot) || create(slot);
+  let item = slots.get(slot);
+  // A button still working ignores presses, so what takes its place gets a box of its own.
+  if (item?.busy) { close(item); item = null; }
+  item ||= create(slot);
   const version = ++item.version;
   Object.assign(item, { sticky, dismiss });
   const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));

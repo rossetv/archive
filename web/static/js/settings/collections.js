@@ -6,8 +6,14 @@ import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar,
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['uploader', 'Uploaded by'], ['ai', 'The AI checks a plain-language rule']];
 
+const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
+
 export async function collections(c, ctx) {
   const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules')]);
+  if (!(ctx.can('view') && ctx.me().all_collections)) {
+    readOnly(c, ctx, cols, rulesReply.rules);
+    return;
+  }
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited && !p.disabled);
   const rows = cols.collections.map((x) => ({ ...x }));
@@ -72,11 +78,8 @@ export async function collections(c, ctx) {
         h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
         }, icon('trash', 's')))))))));
-    const ruleRows = rules.map((r, i) => h('div', { class: 'rule' },
-      h('span', { class: 'num' }, i + 1),
-      h('div', { class: 'body' }, describeRule(r), h('div', { class: 's' },
-        r.kind === 'ai' ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), 'AI checks'), ' '] : [h('span', { class: 'badge tiny' }, 'Fixed'), ' '], '→ ', h('span', { 'data-col': r.collection }, nameOf(r.collection))),
-        r.removed && h('div', { class: 's' }, 'This person was removed. The rule is dropped the next time the rules are saved.')),
+    const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
+      r.removed && 'This person was removed. The rule is dropped the next time the rules are saved.',
       h('div', { class: 'acts' },
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); } }, icon('chevron-up', 's')),
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); } }, icon('chevron-down', 's')),
@@ -90,6 +93,33 @@ export async function collections(c, ctx) {
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Re-run → Classify again.'));
   };
   draw();
+}
+
+// Somebody who does not see everything could not tell what a change would reach.
+function readOnly(c, ctx, cols, rules) {
+  const counts = ctx.can('view');
+  const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name;
+  c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.'),
+    h('p', { class: 'hint' }, PARTIAL),
+    sgroup('Collections', '', h('table', { class: 'tbl' },
+      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
+      h('tbody', null, cols.collections.map((r) => h('tr', null,
+        h('td', null, r.name),
+        h('td', { class: 'hide-phone t2' }, r.seen_by.join(', ')),
+        counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
+    sgroup('Rules', 'Checked from the top; the first that matches decides.', [
+      ...rules.map((r, i) => ruleRow(r, i, r.collection.name, r.user_removed && 'This person was removed.')),
+      h('div', { class: 'rule' }, h('span', { class: 'num' }, '—'), h('div', { class: 'body t2' }, 'Otherwise → ', nameOf(cols.default_id))),
+    ]));
+}
+
+function ruleRow(r, i, target, note, acts) {
+  return h('div', { class: 'rule' },
+    h('span', { class: 'num' }, i + 1),
+    h('div', { class: 'body' }, describeRule(r), h('div', { class: 's' },
+      r.kind === 'ai' ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), 'AI checks'), ' '] : [h('span', { class: 'badge tiny' }, 'Fixed'), ' '], '→ ', h('span', { 'data-col': r.collection.id ?? r.collection }, target)),
+      note && h('div', { class: 's' }, note)),
+    acts);
 }
 
 function describeRule(r) {

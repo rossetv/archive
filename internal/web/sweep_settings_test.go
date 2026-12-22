@@ -91,6 +91,7 @@ func TestConnectorActivityListsOnlyDocumentsTheAdminCanSee(t *testing.T) {
 
 func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	ctx := context.Background()
 	if _, err := e.f.DB.W.ExecContext(ctx, `UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
 		t.Fatal(err)

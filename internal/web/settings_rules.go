@@ -124,6 +124,12 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	s.getRules(w, r)
 }
 
+// seesEverything reports whether no document can be hidden from p.
+func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(authz.View) }
+
+// errPartialSight refuses a change that could reach what the caller cannot see.
+var errPartialSight = &apiErr{http.StatusConflict, "There may be files you cannot see, so only someone who sees every collection can do this."}
+
 // visibleDocs is a condition on documents p may see, live or trashed, with its
 // arguments; alias is the documents table's alias.
 func visibleDocs(p authz.Principal, alias string) (string, []any) {
@@ -240,19 +246,24 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(ctx)
 	vis, vargs := visibleDocs(p, "d")
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
 		if err != nil {
 			return err
 		}
 		existing := map[int64]int{}
 		exName := map[int64]string{}
+		var oldDefault int64
 		for rows.Next() {
 			var id int64
 			var n string
+			var def bool
 			var docs int
-			if err := rows.Scan(&id, &n, &docs); err != nil {
+			if err := rows.Scan(&id, &n, &def, &docs); err != nil {
 				_ = rows.Close()
 				return err
+			}
+			if def {
+				oldDefault = id
 			}
 			existing[id], exName[id] = docs, n
 		}
@@ -267,14 +278,19 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] {
 			return settingsBad("the default must be one of the collections")
 		}
+		if !seesEverything(p) && req.DefaultID != oldDefault {
+			return errPartialSight
+		}
 		for id, docs := range existing {
 			if kept[id] {
 				continue
 			}
+			if !seesEverything(p) {
+				return errPartialSight
+			}
 			if docs > 0 {
 				return settingsConflict(exName[id] + " still has documents; move them first")
 			}
-			// Only documents the caller can see are counted above; hidden ones still block the delete.
 			if _, err := tx.ExecContext(ctx, `DELETE FROM collections WHERE id = ?`, id); err != nil {
 				if strings.Contains(err.Error(), "FOREIGN KEY") {
 					return settingsConflict(exName[id] + " cannot be removed yet")
@@ -353,6 +369,10 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
+	if p, _ := PrincipalFrom(r.Context()); !seesEverything(p) {
+		settingsFail(w, errPartialSight)
+		return
+	}
 	var req api.CollectionRulesRequest
 	if !settingsDecode(w, r, &req) {
 		return

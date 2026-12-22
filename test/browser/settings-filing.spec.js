@@ -124,3 +124,31 @@ test('a tab that fails to load says so and can be tried again', async ({ page, e
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('button', { name: /^Actions for/ }).first()).toBeVisible();
 });
+
+async function seeingOnlySome(page) {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
+  });
+}
+
+test('someone who does not see every collection gets the collections and rules read only', async ({ page }) => {
+  await seeingOnlySome(page);
+  await fakeRules(page, [UPLOADER]);
+  await open(page, 'collections', 'Collections');
+  await expect(page.getByText('There may be files you cannot see')).toBeVisible();
+  await expect(page.getByRole('cell', { name: /you can see$/ }).first()).toBeVisible();
+  await expect(page.getByText('Uploaded by Sam')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Remove |New collection|Add rule|Edit rule|Delete rule|Move )/ })).toHaveCount(0);
+  await noSidewaysScroll(page);
+});
+
+test('someone who does not see every collection can rename a tag or sender but not merge or delete it', async ({ page }) => {
+  await seeingOnlySome(page);
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await expect(page.getByText('There may be files you cannot see')).toBeVisible();
+  await expect(page.getByRole('cell', { name: /you can see$/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: /^Actions for/ }).first().click();
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+});

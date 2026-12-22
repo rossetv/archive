@@ -23,6 +23,7 @@ func TestBuiltinRulesCarryWhatTheyTellTheAI(t *testing.T) {
 
 func TestRulesNamingARemovedPersonAreMarked(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	ctx := context.Background()
 	robin, err := e.f.Auth.CreateUser(ctx, "robin@example.com", "Robin")
 	if err != nil {

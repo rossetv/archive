@@ -186,6 +186,7 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 
 func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	ctx := context.Background()
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":993,"login":"archive@example.net","password":"mail-pass","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"Archive/Processed","require_authenticated_sender":true,"trusted_authserv_id":"mail.example.net","senders":[{"address":"alex@example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
@@ -387,6 +388,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 
 func TestTaxonomyRenameMergeDeleteWithImpact(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	ctx := context.Background()
 	var a, b int64
 	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) (err error) {
@@ -494,6 +496,7 @@ func TestMailTestReportsTheOutcome(t *testing.T) {
 
 func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	var rules struct {
 		Builtin []struct {
 			ID      string
@@ -543,6 +546,7 @@ func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
 
 func TestCollectionsPutCreatesRenamesAndRefusesToDropOneWithDocuments(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	other := e.f.SamCol
 	// Alex's collection holds a document, so leaving it out is refused.
 	body := `{"collections":[{"id":` + itoa(other) + `,"name":"Sam only"}],"default_id":` + itoa(other) + `}`

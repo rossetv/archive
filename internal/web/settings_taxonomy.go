@@ -112,6 +112,10 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		settingsFail(w, errPartialSight)
+		return
+	}
 	id, err := settingsID(r, "id")
 	var req api.MergeRequest
 	if err == nil && !settingsDecode(w, r, &req) {
@@ -141,6 +145,10 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		settingsFail(w, errPartialSight)
+		return
+	}
 	id, err := settingsID(r, "id")
 	var vs []taxonomy.Value
 	if err == nil {

@@ -28,7 +28,7 @@ export const midSentence = (iso) => when(iso).replace('Today', 'today');
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // Says a change that only shows. The region is there from the start, or a screen reader may miss it.
-const spoken = document.body.appendChild(h('div', { class: 'vh', role: 'status' }));
+const spoken = document.body?.appendChild(h('div', { class: 'vh', role: 'status' }));
 export const say = (text) => spoken.replaceChildren(h('span', null, text));
 
 export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },

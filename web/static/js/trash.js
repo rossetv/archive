@@ -73,18 +73,28 @@ async function restore(rows) {
   buttons.forEach((b) => working(b, true));
   update();
   const done = [];
+  // Someone else restored these, or deleted them for good.
+  const gone = [];
   let error;
   for (const r of todo) {
     try {
       await mine.ctx.api.post(`/api/documents/${r.id}/restore`);
       done.push(r);
-    } catch (e) { error = e; }
+    } catch (e) {
+      if (e.status === 404) gone.push(r);
+      else error = e;
+    }
   }
   todo.forEach((r) => busy.delete(r.id));
   buttons.forEach((b) => working(b, false));
   if (done.length) mine.ctx.refreshMe();
+  const left = !gone.length ? ''
+    : `${gone.length === 1 ? `“${gone[0].title}” was` : `${gone.length} were`} no longer in the Trash`;
   if (error) {
-    mine.ctx.toast(todo.length > 1 ? `Restored ${done.length} of ${todo.length}. ${error.message}` : `Couldn’t restore “${todo[0].title}”. ${error.message}`, { kind: 'bad' });
+    const failed = todo.length > 1 ? `Restored ${done.length} of ${todo.length}. ${error.message}` : `Couldn’t restore “${todo[0].title}”. ${error.message}`;
+    mine.ctx.toast(left ? `${failed}. ${left}` : failed, { kind: 'bad' });
+  } else if (left) {
+    mine.ctx.toast(done.length ? `Restored ${plural(done.length)}. ${left}.` : `${left}.`, { kind: done.length ? 'ok' : '' });
   } else {
     mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
   }
@@ -100,7 +110,7 @@ async function restore(rows) {
   update();
   if (done.length) await leave(done.map((r) => r.id));
   // Someone else got there first: show what is really in the Trash.
-  if (st === mine && error?.status === 404) await load();
+  if (st === mine && gone.length) await load();
 }
 
 async function deleteForever(row) {
@@ -228,7 +238,11 @@ function update() {
   [...ui.list.children].forEach((el) => { if (!wanted.includes(el)) el.remove(); });
   wanted.forEach((el, i) => { if (ui.list.children[i] !== el) ui.list.insertBefore(el, ui.list.children[i] || null); });
   ui.list.hidden = !visible.length;
-  ui.none.hidden = visible.length > 0;
+  // The filter looks at the listed rows only, which on a very full Trash are not all of them.
+  const part = !!st.query.trim() && total > rows.length;
+  ui.none.hidden = visible.length > 0 && !part;
+  const searched = `Only the newest ${rows.length.toLocaleString('en-GB')} were searched.`;
+  ui.none.textContent = !part ? 'Nothing in the Trash matches.' : visible.length ? searched : `Nothing matches. ${searched}`;
   for (const r of rows) st.els.get(r.id).querySelector('.check').setAttribute('aria-checked', String(picked.has(r.id)));
   const ticked = visible.filter((r) => picked.has(r.id)).length;
   ui.all.setAttribute('aria-checked', String(visible.length > 0 && ticked === visible.length));

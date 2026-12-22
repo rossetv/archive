@@ -217,3 +217,24 @@ test('an empty Trash says so once', async ({ page }) => {
   await expect(page.getByText(/30 days/)).toHaveCount(1);
   await expect(page.getByText('Empty', { exact: true })).toHaveCount(0);
 });
+
+test('restoring several names the one that had already left the Trash', async ({ page, standin, expectError }) => {
+  const docs = await addTrashed(page, standin, 3);
+  await page.goto('/#/trash');
+  for (const { title } of docs) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await page.request.post(`/api/documents/${docs[1].id}/restore`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+  expectError(404, `/api/documents/${docs[1].id}/restore`);
+  await page.getByRole('button', { name: 'Restore 3 selected' }).click();
+  await expect(page.locator('.toast .msg')).toHaveText(`Restored 2 documents. “${docs[1].title}” was no longer in the Trash.`);
+});
+
+test('a filter over a Trash too full to list says it searched only part', async ({ page, standin }) => {
+  await addTrashed(page, standin, 1);
+  await page.route('**/api/trash', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), total: 1500 } });
+  });
+  await page.goto('/#/trash');
+  await page.getByRole('searchbox', { name: 'Filter the Trash' }).fill('nothing like it');
+  await expect(page.locator('.trash-none')).toContainText(/Only the newest \d+ were searched/);
+});

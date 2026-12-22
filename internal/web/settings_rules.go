@@ -42,7 +42,7 @@ func (s *settingsAPI) rulesResponse(ctx context.Context) (api.RulesResponse, err
 	}
 	out := api.RulesResponse{Builtin: []api.BuiltinRule{}, Own: []string{}, Max: maxOwnRules}
 	for _, b := range classify.Builtins() {
-		out.Builtin = append(out.Builtin, api.BuiltinRule{ID: b.ID, Text: b.Title, Enabled: !off[b.ID]})
+		out.Builtin = append(out.Builtin, api.BuiltinRule{ID: b.ID, Text: b.Title, Detail: b.Text, Enabled: !off[b.ID]})
 	}
 	urows, err := s.DB.R.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
 	if err != nil {
@@ -124,14 +124,6 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	s.getRules(w, r)
 }
 
-// visibleDocs is a condition on documents p may see, live or trashed, with its
-// arguments; alias is the documents table's alias.
-func visibleDocs(p authz.Principal, alias string) (string, []any) {
-	live, la := authz.Visible(p, alias, authz.Live)
-	trash, ta := authz.Visible(p, alias, authz.InTrash)
-	return "(" + live + " OR " + trash + ")", append(la, ta...)
-}
-
 // collectionsResponse lists the collections p may see; admins also get who sees
 // each and how many documents it holds.
 func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal) (api.CollectionsResponse, error) {
@@ -157,8 +149,8 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		if err := rows.Close(); err != nil {
 			return out, err
 		}
-		vis, vargs := visibleDocs(p, "d")
-		drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		// Every document counts, seen or not: a collection shown as empty invites removing it.
+		drows, err := s.DB.R.QueryContext(ctx, `SELECT collection_id, count(*) FROM documents GROUP BY collection_id`)
 		if err != nil {
 			return out, err
 		}
@@ -237,10 +229,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		kept[c.ID] = true
 	}
 	ctx := r.Context()
-	p, _ := PrincipalFrom(ctx)
-	vis, vargs := visibleDocs(p, "d")
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id) FROM collections c`)
 		if err != nil {
 			return err
 		}
@@ -274,7 +264,6 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			if docs > 0 {
 				return settingsConflict(exName[id] + " still has documents; move them first")
 			}
-			// Only documents the caller can see are counted above; hidden ones still block the delete.
 			if _, err := tx.ExecContext(ctx, `DELETE FROM collections WHERE id = ?`, id); err != nil {
 				if strings.Contains(err.Error(), "FOREIGN KEY") {
 					return settingsConflict(exName[id] + " cannot be removed yet")
@@ -316,7 +305,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI}
 
 func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT r.kind, r.value, c.id, c.name, COALESCE(u.id, 0), COALESCE(u.name, '')
+	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT r.kind, r.value, c.id, c.name, COALESCE(u.id, CAST(r.value AS INTEGER)), COALESCE(u.name, ''), COALESCE(u.disabled, 1)
 		FROM collection_rules r JOIN collections c ON c.id = r.collection_id
 		LEFT JOIN users u ON r.kind = 'brought_by' AND CAST(u.id AS TEXT) = r.value
 		ORDER BY r.position, r.id`)
@@ -329,7 +318,8 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 	for rows.Next() {
 		var kind, value, cname, uname string
 		var cid, uid int64
-		if err := rows.Scan(&kind, &value, &cid, &cname, &uid, &uname); err != nil {
+		var removed bool
+		if err := rows.Scan(&kind, &value, &cid, &cname, &uid, &uname, &removed); err != nil {
 			settingsFail(w, err)
 			return
 		}
@@ -338,7 +328,7 @@ func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request)
 		case collections.ReceivedAt:
 			cr.Kind, cr.Value = "recipient", value
 		case collections.BroughtBy:
-			cr.Kind, cr.User = "uploader", &api.Ref{ID: uid, Name: uname}
+			cr.Kind, cr.User, cr.UserRemoved = "uploader", &api.Ref{ID: uid, Name: uname}, removed
 		default:
 			cr.Kind, cr.Value = "ai", value
 		}

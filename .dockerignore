@@ -6,3 +6,4 @@
 !web
 **/*_test.go
 **/testdata
+**/node_modules

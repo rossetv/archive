@@ -205,6 +205,17 @@ func TestAuthorizeRequiresS256AndAListedRedirect(t *testing.T) {
 	}
 }
 
+// tampered changes the last digit of the consent token.
+func tampered(f url.Values) url.Values {
+	tok := f.Get("csrf")
+	last := "0"
+	if strings.HasSuffix(tok, last) {
+		last = "1"
+	}
+	f.Set("csrf", tok[:len(tok)-1]+last)
+	return f
+}
+
 func TestAuthorizeNeedsSessionAndConsentToken(t *testing.T) {
 	e := newEnv(t)
 	client, _ := e.register(callback)
@@ -218,7 +229,7 @@ func TestAuthorizeNeedsSessionAndConsentToken(t *testing.T) {
 		"null origin with its token":    {e.sign(f), map[string]string{"Origin": "null"}, 302},
 		"no origin with its token":      {e.sign(f), nil, 302},
 		"null origin without a token":   {f, map[string]string{"Origin": "null"}, 403},
-		"null origin, wrong token":      {func() url.Values { g := e.sign(f); g.Set("csrf", g.Get("csrf")[:len(g.Get("csrf"))-1]+"0"); return g }(), map[string]string{"Origin": "null"}, 403},
+		"null origin, wrong token":      {tampered(e.sign(f)), map[string]string{"Origin": "null"}, 403},
 		"token of another request":      {func() url.Values { g := e.sign(f); g.Set("state", "other"); return g }(), map[string]string{"Origin": "null"}, 403},
 		"foreign origin, valid token":   {e.sign(f), map[string]string{"Origin": "https://evil.example.net"}, 403},
 		"cross-site fetch, valid token": {e.sign(f), map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},

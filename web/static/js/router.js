@@ -5,6 +5,9 @@ import { lost, session } from './api.js';
 import { loadFresh, updated, updatedCard } from './update.js';
 import * as steps from './steps.js';
 
+// How long the old page stands in for one that has drawn nothing.
+const HOLD_MS = 1000;
+
 const routes = [];
 const modules = new Map();
 let active = null;
@@ -15,6 +18,8 @@ let drawnHash = null;
 let shown = 0;
 let spinner = null;
 let started = null;
+// The page being left, on screen until the next one has something to show.
+let held = null;
 
 // pattern: 'library', 'doc/:id', 'settings/:page?'. source: a module or a function returning one (a dynamic import).
 export function register(pattern, source) {
@@ -96,21 +101,72 @@ function leaveScreen() {
   active = null;
 }
 
+// Takes the old page out and lets the new one in. A move to another screen fades it in: not the first load,
+// nor the same address drawn again. Taking the class off and reading a size starts the animation afresh.
+function swap(root, fade) {
+  if (held) {
+    held.watch.disconnect();
+    clearTimeout(held.timer);
+    held.el.remove();
+    held.root.style.opacity = '';
+    held = null;
+  }
+  root.classList.remove('screen-in');
+  if (!fade) return;
+  void root.offsetWidth;
+  root.classList.add('screen-in');
+}
+
+// Moves what root shows into a layer in the same place, which nothing can click, focus or read out.
+function hold(root) {
+  const { top, left, width } = root.getBoundingClientRect();
+  // The frame is about to take the new page's classes, which may pad it differently.
+  const { padding } = getComputedStyle(root);
+  const el = root.cloneNode(false);
+  el.removeAttribute('id');
+  el.classList.remove('screen-in');
+  el.classList.add('leaving-page');
+  el.classList.toggle('was-scrolled', scrollY > 6);
+  el.inert = true;
+  el.setAttribute('aria-hidden', 'true');
+  Object.assign(el.style, { position: 'fixed', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0', padding });
+  el.append(...root.childNodes);
+  // After root, so that a search of the document meets the new page first.
+  root.after(el);
+  return el;
+}
+
 function show(next) {
   const left = active?.mod;
-  leaveScreen();
-  started.onChange(next);
   const root = started.root(next);
+  const moved = drawnHash !== null && drawnHash !== next.hash;
+  // Only a screen's own page, and never for the same address drawn again, which may be for other rights,
+  // nor once signed out.
+  const keep = left && active.hash !== next.hash && started.ctx.me() && root === started.root(active);
+  leaveScreen();
+  // Before the frame changes and scrolls to the top. A page still waiting to draw leaves the older one there.
+  const el = keep && !held && root.childNodes.length ? hold(root) : null;
+  if (!keep) swap(root);
+  started.onChange(next);
   root.replaceChildren();
-  // A move to another screen fades it in: not the first load, nor the same address drawn again. Taking the
-  // class off and reading a size starts the animation afresh.
-  root.classList.remove('screen-in');
-  if (drawnHash !== null && drawnHash !== next.hash) {
-    void root.offsetWidth;
-    root.classList.add('screen-in');
-  }
   drawnHash = next.hash;
-  fill(next, root, left);
+  if (el) held = { el, root };
+  if (!held) {
+    swap(root, moved);
+    return fill(next, root, left);
+  }
+  held.watch?.disconnect();
+  root.classList.remove('screen-in');
+  root.style.opacity = '0';
+  const drawnSomething = () => root.textContent.trim() && swap(root, true);
+  held.watch = new MutationObserver(drawnSomething);
+  held.watch.observe(root, { childList: true, subtree: true, characterData: true });
+  // Counted from the first page left, so that quick moves cannot keep it for ever.
+  held.timer ??= setTimeout(() => {
+    swap(root);
+    if (spinner) document.body.append(spinner);
+  }, HOLD_MS);
+  return fill(next, root, left);
 }
 
 // Whether an update is behind what failed, which has then been seen to.
@@ -132,7 +188,8 @@ async function fill(next, root, left) {
   };
   // One already showing carries on: a new one would be hidden again for a moment.
   const own = spinner = spinner?.isConnected ? spinner : waiting();
-  if (!own.isConnected) document.body.append(own);
+  // With the old page still up, it waits for that to go.
+  if (!own.isConnected && !held) document.body.append(own);
   try {
     if (!next.route) return failed('unknown');
     let mod = modules.get(next.route);
@@ -169,7 +226,10 @@ async function fill(next, root, left) {
     else session.drop('archive-reloaded');
   } finally {
     // A later screen has taken it over, and removes it.
-    if (mine === drawn) own.remove();
+    if (mine === drawn) {
+      own.remove();
+      if (held) swap(root, true);
+    }
   }
 }
 
@@ -177,6 +237,8 @@ async function fill(next, root, left) {
 export function start(opts) {
   started = opts;
   spinner = opts.spinner;
+  // Signing out leaves nothing of the page behind.
+  addEventListener('archive:signout', () => { if (held) swap(held.root); });
   steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
     moved: () => { if (active && location.hash === active.hash) token++; else go(); },

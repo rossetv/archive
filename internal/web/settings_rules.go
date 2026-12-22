@@ -225,9 +225,6 @@ func filingVersion(ctx context.Context, q interface {
 			return "", err
 		}
 		if !p.AllCollections && (of != "c" || !slices.Contains(p.Collections, id)) {
-			if of == "c" && extra == 1 {
-				state = append(state, "default", id)
-			}
 			continue
 		}
 		state = append(state, of, id, text, extra)
@@ -302,11 +299,11 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		if err := rows.Scan(&c.ID, &c.Name, &def); err != nil {
 			return out, err
 		}
-		if def {
-			out.DefaultID = c.ID
-		}
 		if !p.AllCollections && !mine[c.ID] {
 			continue
+		}
+		if def {
+			out.DefaultID = c.ID
 		}
 		c.SeenBy, c.Documents = seenBy[c.ID], docs[c.ID]
 		if c.SeenBy == nil {
@@ -404,6 +401,10 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				return errNeedsAllCollections
 			}
 			return settingsBad("unknown collection")
+		}
+		// A default the caller cannot see reads as 0, which leaves it where it is.
+		if req.DefaultID == 0 && !maySee(oldDefault) {
+			req.DefaultID = oldDefault
 		}
 		if !seesEverything(p) && req.DefaultID != oldDefault {
 			return sightRefusal(p, errNeedsAllCollections)

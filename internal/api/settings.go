@@ -254,7 +254,8 @@ type Collection struct {
 
 // CollectionsResponse answers GET /api/collections and PUT /api/collections.
 // The collection list is open to anyone who can view (names only for their
-// own); the rest of the detail needs manage_settings.
+// own, and DefaultID is 0 when the default is not one of them); the rest of the
+// detail needs manage_settings.
 type CollectionsResponse struct {
 	Collections []Collection `json:"collections"`
 	DefaultID   int64        `json:"default_id"`
@@ -271,7 +272,7 @@ type CollectionInput struct {
 }
 
 // CollectionsRequest is the body of PUT /api/collections. DefaultID must be
-// an existing collection.
+// an existing collection, or 0 to leave a default the caller is not given.
 type CollectionsRequest struct {
 	Collections []CollectionInput `json:"collections"`
 	DefaultID   int64             `json:"default_id"`

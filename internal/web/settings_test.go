@@ -173,7 +173,7 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 	for _, rt := range Routes(Areas{Settings: SettingsArea(e.deps)}).Routes() {
 		want := authz.ManageSettings
 		switch {
-		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), rt.Pattern == "/api/invites":
+		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), strings.HasPrefix(rt.Pattern, "/api/invites"):
 			want = authz.ManageUsers
 		case rt.Key() == "GET /api/collections":
 			want = authz.View
@@ -331,13 +331,13 @@ func TestLastAdminGuardIsSurfacedAs409(t *testing.T) {
 func TestUsersGroupsAndInvites(t *testing.T) {
 	e := newSettingsEnv(t)
 	e.f.Settings.Put(context.Background(), "public_url", "https://archive.example")
-	g := e.ok(t, 201, "POST", "/api/groups", `{"name":"Helpers","perms":["view","upload"],"all_collections":false,"collection_ids":[`+itoa(e.f.SamCol)+`]}`)
+	g := e.ok(t, 201, "POST", "/api/groups", `{"name":"Helpers","perms":["view","upload"],"all_collections":false,"collection_ids":[`+itoa(e.f.AlexCol)+`]}`)
 	var grp struct {
 		ID          int64
 		Perms       []string
 		Collections []struct{ Name string }
 	}
-	if err := json.Unmarshal([]byte(g), &grp); err != nil || len(grp.Perms) != 2 || grp.Collections[0].Name != "Sam household" {
+	if err := json.Unmarshal([]byte(g), &grp); err != nil || len(grp.Perms) != 2 || grp.Collections[0].Name != alexCol {
 		t.Fatalf("group: %s %v", g, err)
 	}
 	if e.do(e.f.Alex, "POST", "/api/groups", `{"name":"helpers","perms":[]}`).Code != 409 {
@@ -607,6 +607,7 @@ func TestConnectorListsAndRevokesClients(t *testing.T) {
 
 func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
 	e := newSettingsEnv(t)
+	makeOwner(t, e)
 	ctx := context.Background()
 	for _, bad := range []string{
 		`{"mode":"sso","gateway":{"team_name":"not a host","audiences":["aud"]}}`,

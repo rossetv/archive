@@ -1,7 +1,9 @@
 package web
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -145,6 +147,10 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
+	if err := s.mayGrant(r, gids); err != nil {
+		settingsFail(w, err)
+		return
+	}
 	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
 		Error(w, http.StatusConflict, "someone already has that email")
 		return
@@ -157,7 +163,7 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "created", "user": id})
+	s.auditUser(r, "created", auth.User{ID: id, Name: req.Name, Email: req.Email}, nil)
 	s.writeUser(w, r, id, http.StatusCreated, names)
 }
 
@@ -208,6 +214,10 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
+	if err := s.mayGrant(r, slices.Concat(u.GroupIDs, gids)); err != nil {
+		settingsFail(w, err)
+		return
+	}
 	name := strings.TrimSpace(req.Name)
 	if err = s.Auth.UpdateUser(r.Context(), id, name, u.Disabled); err == nil {
 		err = s.Auth.SetUserGroups(r.Context(), id, gids)
@@ -216,12 +226,24 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "updated", "user": id})
+	renamed := map[string]any{}
+	if name != u.Name {
+		renamed["from"] = u.Name
+		u.Name = name
+	}
+	s.auditUser(r, "updated", u, renamed)
 	s.writeUser(w, r, id, http.StatusOK, names)
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id, err := settingsID(r, "id")
+	var u auth.User
+	if err == nil {
+		u, err = s.Auth.GetUser(r.Context(), id)
+	}
+	if err == nil {
+		err = s.mayGrant(r, u.GroupIDs)
+	}
 	if err == nil { // a person who owns documents is disabled, and the documents stay
 		err = s.Auth.DeleteUser(r.Context(), id)
 	}
@@ -229,7 +251,7 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "deleted", "user": id})
+	s.auditUser(r, "deleted", u, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -264,22 +286,116 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
+	// The new invite voids any pending one for the address, which cancels it.
+	pending, err := s.Auth.Invites(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	involved := slices.Clone(gids)
+	for _, in := range pending {
+		if strings.EqualFold(in.Email, req.Email) {
+			involved = append(involved, in.GroupIDs...)
+		}
+	}
+	if err := s.mayGrant(r, involved); err != nil {
+		settingsFail(w, err)
+		return
+	}
 	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "invited"})
+	s.auditInvite(r, "invited", auth.Invite{Name: strings.TrimSpace(req.Name), Email: req.Email})
 	s.link(w, r, tok, "invite/", inviteTTL)
+}
+
+func (s *settingsAPI) listInvites(w http.ResponseWriter, r *http.Request) {
+	pending, err := s.Auth.Invites(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	names, err := s.groupNames(r)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	out := api.InvitesResponse{Invites: []api.Invite{}}
+	for _, in := range pending {
+		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt)}
+		for _, g := range in.GroupIDs {
+			if n, ok := names[g]; ok {
+				i.Groups = append(i.Groups, api.Ref{ID: g, Name: n})
+			}
+		}
+		out.Invites = append(out.Invites, i)
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// managedInvite is the pending invite a request names, if the caller may act on it.
+func (s *settingsAPI) managedInvite(r *http.Request) (auth.Invite, error) {
+	id, err := settingsID(r, "id")
+	if err != nil {
+		return auth.Invite{}, err
+	}
+	in, err := s.Auth.PendingInvite(r.Context(), id)
+	if err != nil {
+		return auth.Invite{}, err
+	}
+	return in, s.mayGrant(r, in.GroupIDs)
+}
+
+func (s *settingsAPI) cancelInvite(w http.ResponseWriter, r *http.Request) {
+	in, err := s.managedInvite(r)
+	if err == nil {
+		err = s.Auth.CancelInvite(r.Context(), in.ID)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.auditInvite(r, "invite_cancelled", in)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *settingsAPI) renewInvite(w http.ResponseWriter, r *http.Request) {
+	in, err := s.managedInvite(r)
+	var tok string
+	if err == nil {
+		tok, err = s.Auth.RenewInvite(r.Context(), in.ID, inviteTTL)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.auditInvite(r, "invite_renewed", in)
+	s.link(w, r, tok, "invite/", inviteTTL)
+}
+
+// auditUser logs a change to a person, naming them as they were then.
+func (s *settingsAPI) auditUser(r *http.Request, action string, u auth.User, more map[string]any) {
+	d := map[string]any{"action": action, "user": u.ID, "name": u.Name, "email": u.Email}
+	maps.Copy(d, more)
+	s.audit(r, seclog.UserChanged, d)
+}
+
+func (s *settingsAPI) auditInvite(r *http.Request, action string, in auth.Invite) {
+	s.audit(r, seclog.UserChanged, map[string]any{"action": action, "name": in.Name, "email": in.Email})
 }
 
 func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 	id, err := settingsID(r, "id")
+	var u auth.User
 	if err == nil {
-		var u auth.User
 		if u, err = s.Auth.GetUser(r.Context(), id); err == nil && u.Disabled {
 			err = auth.ErrNotFound
 		}
+	}
+	if err == nil {
+		err = s.mayGrant(r, u.GroupIDs)
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -290,7 +406,7 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "passkey_link", "user": id})
+	s.auditUser(r, "passkey_link", u, nil)
 	s.link(w, r, tok, "setup/link/", passkeyLinkTTL)
 }
 
@@ -423,6 +539,9 @@ func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, err := s.groupFrom(r, req, 0)
+	if err == nil {
+		err = s.mayGrant(r, nil, g)
+	}
 	var id int64
 	if err == nil {
 		id, err = s.Auth.CreateGroup(r.Context(), g)
@@ -431,7 +550,7 @@ func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_created", "group": id})
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_created", "group": id, "name": g.Name})
 	s.writeGroup(w, r, id, http.StatusCreated)
 }
 
@@ -446,18 +565,36 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 		g, err = s.groupFrom(r, req, id)
 	}
 	if err == nil {
+		err = s.mayGrant(r, []int64{id}, g)
+	}
+	var names map[int64]string
+	if err == nil {
+		names, err = s.groupNames(r)
+	}
+	if err == nil {
 		err = s.Auth.UpdateGroup(r.Context(), g)
 	}
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_updated", "group": id})
+	detail := map[string]any{"action": "group_updated", "group": id, "name": g.Name}
+	if old := names[id]; old != g.Name {
+		detail["from"] = old
+	}
+	s.audit(r, seclog.UserChanged, detail)
 	s.writeGroup(w, r, id, http.StatusOK)
 }
 
 func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	id, err := settingsID(r, "id")
+	if err == nil {
+		err = s.mayGrant(r, []int64{id})
+	}
+	var names map[int64]string
+	if err == nil {
+		names, err = s.groupNames(r)
+	}
 	if err == nil {
 		err = s.Auth.DeleteGroup(r.Context(), id)
 	}
@@ -465,6 +602,6 @@ func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_deleted", "group": id})
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_deleted", "group": id, "name": names[id]})
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -52,7 +52,7 @@ const (
 
 // reasonProviderDown is shown on a document whose AI call failed for a
 // reason that may pass; the retry that follows takes it back to processing.
-const reasonProviderDown = "AI provider unavailable, will retry"
+const reasonProviderDown = store.ReasonProviderDown
 
 // fileAttempts is how many tries a file that cannot be read gets: waiting does
 // not change it, unlike a provider outage.

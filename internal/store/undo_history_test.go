@@ -246,3 +246,29 @@ func TestABatchUndoNamesADocumentAlreadyRestored(t *testing.T) {
 		t.Errorf("a stranger: left %v, %v", left, err)
 	}
 }
+
+func TestUndoingAnAcceptanceWithNoJobLeftPromisesNoRetry(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct{ job, want string }{
+		"nothing will retry": {"DELETE FROM jobs", "needs_look/retry/The AI provider was unavailable/0"},
+		"a job is retrying":  {"", "needs_look/retry/AI provider unavailable, will retry/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := waiting(t)
+			exec(t, s, "UPDATE documents SET reason = 'AI provider unavailable, will retry', ai_blocked = 1 WHERE id = 1")
+			doc, err := s.Confirm(ctx, boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.job != "" {
+				exec(t, s, c.job)
+			}
+			if _, err := s.Undo(ctx, boss, doc.History[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(t, s); got != c.want {
+				t.Errorf("after undo: %s", got)
+			}
+		})
+	}
+}

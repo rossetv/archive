@@ -110,6 +110,10 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 	return e.reopen(d.id, field, hid)
 }
 
+// ReasonProviderDown is why a document waits while its job retries a provider
+// that did not answer.
+const ReasonProviderDown = "AI provider unavailable, will retry"
+
 // unconfirm puts back to needs-a-look a document a person accepted as it was,
 // unless it has been read again or corrected since.
 func (e *editor) unconfirm(d *docState, hid int64, old string) error {
@@ -130,6 +134,15 @@ func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 	}
 	if later {
 		return invalid("a later change replaced this one")
+	}
+	if was.Reason == ReasonProviderDown {
+		var queued bool
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE document_id = ? AND state IN ('queued', 'running'))", d.id).Scan(&queued); err != nil {
+			return err
+		}
+		if !queued {
+			was.Reason = "The AI provider was unavailable"
+		}
 	}
 	res, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ? AND "+reopenable,
 		was.Step, was.Reason, was.Blocked, d.id)

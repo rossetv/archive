@@ -86,31 +86,32 @@ test('what is arriving comes first, and only the top bar offers Upload', async (
   await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(1);
 });
 
-test('a warning that appears reaches the pill, and the badge takes the server’s count', async ({ page }) => {
-  const server = await activity(page);
-  await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: [], needs_look: [], processing_total: 0, needs_look_total: 0, activity_count: 7 } }));
+test('one request brings the screen and its badge, and a warning that appears reaches the pill', async ({ page }) => {
+  const held = [{ id: 9001, from: 'sam@example.net', subject: 'Letter', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true }];
+  const server = await activity(page, { processing: [reading(2)], needs_look: [undated(1)], held, processing_total: 3, needs_look_total: 2 });
+  let others = 0;
+  await page.route('**/api/arrivals', (route) => { others++; return route.continue(); });
   await page.goto('/#/activity');
-  await expect(page.getByRole('navigation').getByLabel('7 waiting')).toBeVisible();
+  await expect(page.getByRole('navigation').getByLabel('6 waiting')).toBeVisible();
   await meWarns(page, [meMailDown]);
   server.now.warnings = [mailDown];
   await comeBack(page);
   await expect(page.locator('.top .health')).toContainText(mailDown.summary);
+  expect(others).toBe(0);
 });
 
 test('a warning already shown does not have the account read again on each visit', async ({ page }) => {
   // A crossfade over the whole Library can stall software-rendered WebKit for seconds.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const me = await meWarns(page, [meMailDown]);
-  await activity(page, { warnings: [mailDown] });
-  let waiting = 7;
-  await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: [], needs_look: [], processing_total: 0, needs_look_total: 0, activity_count: waiting } }));
+  const server = await activity(page, { warnings: [mailDown], needs_look_total: 7 });
   const nav = page.getByRole('navigation');
   await page.goto('/#/activity');
   await expect(nav.getByLabel('7 waiting')).toBeVisible();
   await nav.getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
   const before = me.asked;
-  waiting = 8;
+  server.now.needs_look_total = 8;
   await nav.getByRole('link', { name: 'Activity' }).click();
   // The badge is set only after the warnings have been compared.
   await expect(nav.getByLabel('8 waiting')).toBeVisible();

@@ -43,13 +43,9 @@ export async function load() {
   const outdated = () => A.st !== mine || asked !== mine.asked;
   clearTimeout(mine.timer);
   mine.loading = true;
-  let data, arrivals;
+  let data;
   try {
-    [data, arrivals] = await Promise.all([
-      mine.ctx.api.get('/api/activity'),
-      // Only for its badge count, so its failure is nothing to report.
-      mine.ctx.api.get('/api/arrivals').catch(() => null),
-    ]);
+    data = await mine.ctx.api.get('/api/activity');
   } catch (e) {
     if (outdated()) return;
     mine.loading = false;
@@ -64,7 +60,7 @@ export async function load() {
   Object.assign(mine, { data, loading: false, stale: false, pause: 0 });
   draw();
   later(wait(data));
-  await tellShell(mine, data, arrivals);
+  await tellShell(mine, data);
 }
 
 const wait = (data) => (data?.processing.length ? BUSY_MS : IDLE_MS);
@@ -78,7 +74,7 @@ function later(ms) {
 const warned = (warnings) => JSON.stringify((warnings || []).map((w) => [w.state, w.summary]));
 
 // The pill and the badge belong to the frame, which redraws its navigation when told: only say what changed.
-async function tellShell(mine, data, arrivals) {
+async function tellShell(mine, data) {
   const seen = warned(data.warnings);
   if (seen !== mine.warned) {
     mine.warned = seen;
@@ -86,7 +82,7 @@ async function tellShell(mine, data, arrivals) {
     mine.waiting = null;
     if (A.st !== mine) return;
   }
-  const waiting = arrivals?.activity_count ?? data.processing_total + data.needs_look_total + data.held.length;
+  const waiting = data.processing_total + data.needs_look_total + data.held.length;
   if (waiting === mine.waiting) return;
   mine.waiting = waiting;
   mine.ctx.setActivityCount(waiting);

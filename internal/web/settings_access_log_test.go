@@ -72,7 +72,7 @@ func TestSecurityLogNamesTheCollectionsAndProxiesThatChanged(t *testing.T) {
 	}
 	e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["192.0.2.7"],"header":"X-Forwarded-For"}`)
 	e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["198.51.100.0/24"],"header":"X-Real-IP"}`)
-	want := "added 198.51.100.0/24; removed 192.0.2.7/32; client address header X-Real-Ip"
+	want := "added 198.51.100.0/24; removed 192.0.2.7/32; client address header X-Real-IP"
 	if got := e.latest(t, 1)[0].Subject; got != want {
 		t.Errorf("proxies: %q, want %q", got, want)
 	}
@@ -167,6 +167,24 @@ func TestSecurityLogSaysWhichRuleChangedToThoseWhoSeeItsCollection(t *testing.T)
 	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"version":%q,"builtin":[{"id":%q,"enabled":false}],"own":[]}`, readAs[api.RulesResponse](t, e, "/api/rules").Version, classify.Builtins()[0].ID))
 	want := "removed rule “File boiler papers under Home”; switched off “" + classify.Builtins()[0].Title + "”"
 	if got := e.latest(t, 1)[0].Subject; got != want {
+		t.Errorf("filing rules: %q, want %q", got, want)
+	}
+}
+
+func TestSecurityLogSaysThatTheRulesWereReordered(t *testing.T) {
+	e := newSettingsEnv(t)
+	grantEverything(t, e.f, e.f.Alex)
+	a := fmt.Sprintf(`{"kind":"ai","value":"Boiler bills","collection_id":%d}`, e.f.AlexCol)
+	b := fmt.Sprintf(`{"kind":"ai","value":"Garden plans","collection_id":%d}`, e.f.SamCol)
+	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[`+a+`,`+b+`]}`)
+	e.ok(t, 200, "PUT", "/api/collection-rules", `{"version":"","rules":[`+b+`,`+a+`]}`)
+	if got, want := e.latest(t, 1)[0].Subject, "changed the order of the rules"; got != want {
+		t.Errorf("collection rules: %q, want %q", got, want)
+	}
+	e.ok(t, 200, "PUT", "/api/rules", `{"own":["Boiler papers go home","Seed lists go outside"]}`)
+	version := readAs[api.RulesResponse](t, e, "/api/rules").Version
+	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"version":%q,"own":["Seed lists go outside","Boiler papers go home"]}`, version))
+	if got, want := e.latest(t, 1)[0].Subject, "changed the order of the rules"; got != want {
 		t.Errorf("filing rules: %q, want %q", got, want)
 	}
 }

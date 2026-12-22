@@ -1,6 +1,11 @@
 package pipeline
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/rossetv/archive/internal/jobs"
+)
 
 func TestRetryingAWaitingDocumentWithNoEmbeddingRunsTheRulesAgain(t *testing.T) {
 	e := newEnv(t, 0)
@@ -15,5 +20,19 @@ func TestRetryingAWaitingDocumentWithNoEmbeddingRunsTheRulesAgain(t *testing.T) 
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT awaiting_rules FROM documents WHERE id = ?`, id); got != "0" {
 		t.Errorf("Ready while still waiting for the rules")
+	}
+}
+
+func TestEmbeddingDoesNotMarkADocumentStillWaitingForTheRulesReady(t *testing.T) {
+	e := newEnv(t, 0)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	e.exec(t, `UPDATE documents SET awaiting_rules = 1, status = 'processing'`)
+	if err := e.p.embed(context.Background(), jobs.Job{DocumentID: id, Kind: KindEmbed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(t, `SELECT status || '|' || step || '|' || reason FROM documents`); got != "needs_look|collection|Choose a collection" {
+		t.Errorf("document %q", got)
 	}
 }

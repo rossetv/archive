@@ -93,7 +93,8 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 }
 
 // finish stores the vectors (when there are any to store) and marks a
-// processing document, or one waiting out a provider outage, ready.
+// processing document, or one waiting out a provider outage, ready. One still
+// waiting for the rules asks for a collection instead.
 func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, vecs [][]float32, model string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if model != "" {
@@ -101,7 +102,8 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', ai_blocked = 0, updated_at = ?
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = iif(awaiting_rules, 'needs_look', 'ready'),
+				step = iif(awaiting_rules, 'collection', ''), reason = iif(awaiting_rules, 'Choose a collection', ''), ai_blocked = 0, updated_at = ?
 			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			p.Now().Unix(), id, reasonProviderDown)
 		return err

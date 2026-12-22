@@ -63,9 +63,13 @@ export const api = {
   put: (path, body, opts) => request('PUT', path, body ?? {}, opts),
   del: (path, body, opts) => request('DELETE', path, body, opts),
 
-  // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1.
-  upload(path, files, onProgress) {
+  // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1, and aborting signal rejects
+  // with an AbortError. The last argument may also be onProgress itself.
+  upload(path, files, opts) {
+    const { signal, onProgress } = typeof opts === 'function' ? { onProgress: opts } : opts || {};
     return new Promise((resolve, reject) => {
+      const stopped = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+      if (signal?.aborted) return stopped();
       const form = new FormData();
       for (const f of files) form.append('files', f, f.name);
       const xhr = new XMLHttpRequest();
@@ -84,6 +88,10 @@ export const api = {
         const gone = xhr.status === 401 ? unauthorized(path) : null;
         reject(new ApiError(xhr.status, gone || (data && data.error) || xhr.statusText || 'Upload failed'));
       };
+      const abort = () => xhr.abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      xhr.onabort = stopped;
+      xhr.onloadend = () => signal?.removeEventListener('abort', abort);
       xhr.send(form);
     });
   },

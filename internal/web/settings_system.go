@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -358,6 +359,14 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
+		// Who had connected was through the way of signing in that has gone.
+		if err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM claude_use`)
+			return err
+		}); err != nil {
+			settingsFail(w, err)
+			return
+		}
 		if s.OAuth != nil {
 			if err := s.OAuth.RevokeAll(ctx); err != nil {
 				settingsFail(w, err)
@@ -460,7 +469,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	}
 	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"
-		if out.Recent, err = s.claudeRecent(ctx); err != nil {
+		if out.Recent, err = s.claudePeople(ctx); err != nil {
 			settingsFail(w, err)
 			return
 		}
@@ -470,6 +479,11 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := IdentityFrom(ctx)
 	vis, args := authz.Visible(id.Principal, "d", authz.Live)
+	// A move to the Trash leaves its document out of the live ones.
+	if me := id.Principal; me.Has(authz.Trash) || me.Has(authz.Restore) || me.Has(authz.EmptyTrash) {
+		trash, trashArgs := authz.Visible(me, "d", authz.InTrash)
+		vis, args = "("+vis+" OR h.field = 'trash' AND "+trash+")", append(args, trashArgs...)
+	}
 	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, '') FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
 	rows, err := s.DB.R.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -560,6 +574,9 @@ var logKinds = map[string][2]string{
 
 const logPageMax, logPagesMax = 100, 20
 
+// claudeQuietAfter is how long unused before the overview stops showing Claude's connection as working.
+const claudeQuietAfter = 30 * 24 * time.Hour
+
 const unknownFilesGuide = "https://github.com/rossetv/archive/blob/main/docs/backup.md#files-no-document-knows"
 
 func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
@@ -643,25 +660,6 @@ func joinNames(list []string) string {
 		return strings.Join(list, "")
 	}
 	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
-}
-
-// claudeRecent lists the people Claude acted for in the last 30 days, latest first.
-func (s *settingsAPI) claudeRecent(ctx context.Context) ([]api.ConnectorRecent, error) {
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT u.id, u.name, max(h.at) AS at FROM history h JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.at > ? GROUP BY u.id ORDER BY at DESC, u.id`, s.now().Add(-30*24*time.Hour).Unix())
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []api.ConnectorRecent
-	for rows.Next() {
-		var id, at int64
-		var name string
-		if err := rows.Scan(&id, &name, &at); err != nil {
-			return nil, err
-		}
-		out = append(out, api.ConnectorRecent{User: api.Ref{ID: id, Name: name}, At: settingsTime(at)})
-	}
-	return out, rows.Err()
 }
 
 func mayAddSenders(ctx context.Context) bool {
@@ -771,20 +769,56 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 
 	claudeCard := card("claude", "Claude connector", "info", "Nobody has connected yet")
-	if cs, err := s.OAuth.Clients(ctx); err == nil && len(cs) > 0 {
-		var who []string
+	// Behind a gateway Archive holds no connections, only who Claude has come for.
+	signIn, _ := s.Store.SignIn(ctx)
+	var connected []string
+	var lastUsed, lastSince int64 // the latest of anybody's, and of those never used
+	lastBy := ""
+	if signIn.Mode == settings.ModeCloudflare {
+		people, err := s.claudePeople(ctx)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		for _, x := range people {
+			connected = append(connected, x.User.Name)
+		}
+		if len(people) > 0 {
+			t, _ := time.Parse(time.RFC3339, people[0].At)
+			lastUsed, lastBy = t.Unix(), people[0].User.Name
+		}
+	} else if cs, err := s.OAuth.Clients(ctx); err == nil {
 		for _, c := range cs {
-			if n := s.userName(ctx, c.UserID); n != "" && !slices.Contains(who, n) {
-				who = append(who, n)
+			n := s.userName(ctx, c.UserID)
+			if n == "" {
+				continue
+			}
+			if !slices.Contains(connected, n) {
+				connected = append(connected, n)
+			}
+			if c.LastUsed == 0 {
+				lastSince = max(lastSince, c.Since)
+			} else if c.LastUsed > lastUsed {
+				lastUsed, lastBy = c.LastUsed, n
 			}
 		}
-		claudeCard = card("claude", "Claude connector", "ok", "Connected for "+joinNames(who))
-	} else if rec, _ := s.claudeRecent(ctx); len(rec) > 0 {
-		var who []string
-		for _, x := range rec {
-			who = append(who, x.User.Name)
+	}
+	if len(connected) > 0 {
+		state, summary, at := "ok", "Connected for "+joinNames(connected), ""
+		if max(lastUsed, lastSince) < s.now().Add(-claudeQuietAfter).Unix() {
+			state = "info"
 		}
-		claudeCard = card("claude", "Claude connector", "ok", "Used recently by "+joinNames(who))
+		// The page puts the time after the summary.
+		if lastUsed > 0 {
+			at = settingsTime(lastUsed)
+			if len(connected) == 1 {
+				summary = "Last used for " + lastBy
+			} else {
+				summary += ", last used by " + lastBy
+			}
+		}
+		claudeCard = card("claude", "Claude connector", state, summary)
+		claudeCard.At = at
 	}
 	if msg := failed(health.Connector); msg != "" {
 		claudeCard = card("claude", "Claude connector", "bad", msg)
@@ -821,13 +855,12 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0 && mayAddSenders(ctx):
 		add("mail_sender", "Say whose email is let in", "email")
 	}
-	if claudeCard.State == "info" {
+	if len(connected) == 0 && claudeCard.State == "info" {
 		add("claude", "Connect Claude, to find and file documents by asking", "claude")
 	}
 
 	people, invites := 0, 0
 	// Behind a gateway somebody who has not come yet has no link waiting.
-	signIn, _ := s.Store.SignIn(ctx)
 	if users, err := s.Auth.ListUsers(ctx); err == nil {
 		for _, u := range users {
 			if u.Disabled {

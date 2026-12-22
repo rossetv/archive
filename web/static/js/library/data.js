@@ -173,14 +173,18 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
 
 const arriving = (a) => JSON.stringify([a.processing_total, a.needs_look_total, a.processing.map((d) => d.id), a.needs_look.map((d) => d.id)]);
 
+// The plain list has the arrivals to say so; a search or filter only its own rows.
+const reading = () => (T.arrivals ? T.arrivals.processing_total > 0 : !T.stale && T.docs.some((d) => d.status === 'processing'));
+
 function schedule() {
   clearTimeout(M.timers.poll);
-  if (!T.lib || document.hidden || !T.arrivals?.processing_total) return;
+  if (!T.lib || document.hidden || !reading()) return;
   M.timers.poll = setTimeout(refresh, Date.now() - T.since < 60_000 ? 5000 : 30_000);
 }
 
 async function refresh() {
   if (T.busy) return;
+  if (!T.arrivals) return load({ quiet: true });
   const mine = M.seq;
   let a;
   try {
@@ -204,5 +208,5 @@ export function onVisibility() {
   clearTimeout(M.timers.poll);
   if (document.hidden) return;
   T.since = Date.now();
-  if (T.arrivals) refresh();
+  if (T.arrivals || reading()) refresh();
 }

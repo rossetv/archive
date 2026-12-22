@@ -255,3 +255,26 @@ test('Next and Previous walk the arrivals card first, then the list, each docume
   const ids = all.slice(0, 60).map((d) => d.id);
   expect(await listIds(page)).toEqual([all[100].id, all[2].id, ...ids.filter((id) => id !== all[2].id)]);
 });
+
+test('a filtered list with a document being read refreshes until it is, and not while hidden', async ({ page }) => {
+  const all = await longList(page);
+  all[0] = { ...all[0], status: 'processing', step: 1 };
+  let asked = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/documents?')) asked++; });
+  await page.clock.install();
+  await page.goto('/#/library?from=2000-01-01');
+  await expect(rows(page)).toHaveCount(60);
+  await expect(page.locator('#results .entry .state .dot.busy')).toHaveCount(1);
+
+  await hidden(page, true);
+  const before = asked;
+  await page.clock.runFor(120_000);
+  expect(asked).toBe(before);
+
+  all[0] = { ...all[0], status: 'ready' };
+  await hidden(page, false);
+  await expect(page.locator('#results .entry .state .dot.busy')).toHaveCount(0);
+  const done = asked;
+  await page.clock.runFor(120_000);
+  expect(asked).toBe(done);
+});

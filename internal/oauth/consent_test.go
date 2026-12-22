@@ -3,6 +3,8 @@ package oauth
 import (
 	"context"
 	"errors"
+	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -231,5 +233,75 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 				t.Errorf("cannot = %s", cannot)
 			}
 		})
+	}
+}
+
+// signIn gives the test a real session, and returns it as the cookie would be read.
+func (e *env) signIn() (plain string) {
+	e.t.Helper()
+	plain, err := e.s.Auth.CreateSession(context.Background(), e.user, auth.KindNormal, "", "", false)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.s.Session = func(*http.Request) (int64, int64, bool) {
+		x, err := e.s.Auth.LookupSession(context.Background(), plain)
+		return x.UserID, x.ID, err == nil
+	}
+	return plain
+}
+
+func TestTheConsentPageSaysWhoseAccountIsBeingConnected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if _, err := e.s.DB.W.Exec(`UPDATE users SET name = 'Sam <i>'`); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := e.register(callback)
+	body := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil).Body.String()
+	if want := "Signed in as Sam &lt;i&gt; (alex@example.com)"; !strings.Contains(body, want) {
+		t.Errorf("page lacks %q: %s", want, body)
+	}
+}
+
+func TestAnotherAccountIsSignedInToAndComesBackToTheSameRequest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	plain := e.signIn()
+	client, _ := e.register(callback)
+	ch := challenge(verifier)
+	f := e.sign(authzForm(client, ch))
+	f.Set("decision", "switch")
+
+	forged := maps.Clone(f)
+	forged.Set("csrf", "1.00")
+	if w := e.do("POST", "/oauth/authorize", forged, map[string]string{"Origin": base}); w.Code != http.StatusForbidden {
+		t.Fatalf("forged = %d", w.Code)
+	}
+	if _, err := e.s.Auth.LookupSession(context.Background(), plain); err != nil {
+		t.Fatalf("a forged post signed the person out: %v", err)
+	}
+
+	w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base})
+	if _, err := e.s.Auth.LookupSession(context.Background(), plain); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("session = %v, want it ended", err)
+	}
+	to, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusFound || err != nil || to.Host != "" || to.Path != "/" {
+		t.Fatalf("sent to %d %q, want sign-in on this site", w.Code, w.Header().Get("Location"))
+	}
+	next, err := url.Parse(to.Query().Get("next"))
+	if err != nil || next.Host != "" || next.Path != "/oauth/authorize" {
+		t.Fatalf("next = %q", to.Query().Get("next"))
+	}
+	e.signIn()
+	page := e.do("GET", next.RequestURI(), nil, nil).Body.String()
+	for _, want := range []string{`value="` + client + `"`, `value="` + ch + `"`, `name="state" value="xyz"`, `value="` + callback + `"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the request came back without %s", want)
+		}
+	}
+	var codes int
+	if err := e.s.DB.R.QueryRow(`SELECT count(*) FROM oauth_codes`).Scan(&codes); err != nil || codes != 0 {
+		t.Errorf("codes = %d %v, want none", codes, err)
 	}
 }

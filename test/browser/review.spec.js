@@ -751,20 +751,22 @@ test.describe('the pictures of a page', () => {
     });
   });
 
+  // A browser that draws scrollbars keeps room for one, so the column's width differs; at this density both ask alike.
   test.describe('on a phone', () => {
-    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true });
 
     test('get sharper as each comes into view of someone zoomed in', async ({ page, standin }) => {
       const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
       const sharp = [];
-      page.on('request', (r) => { if (r.url().endsWith('?w=1600')) sharp.push(new URL(r.url()).pathname.split('/').pop()); });
+      page.on('request', (r) => { if (r.url().endsWith('?w=2400')) sharp.push(new URL(r.url()).pathname.split('/').pop()); });
       await page.goto(`/#/review/${id}`);
-      await expect.poll(() => natural(page, 1)).toBe(800);
+      await expect.poll(() => natural(page, 1)).toBe(1200);
       const box = await sheet(page).locator('[data-page="1"]').boundingBox();
       await page.touchscreen.tap(box.x + box.width / 2, box.y + 100);
-      await expect.poll(() => natural(page, 1)).toBe(1600);
+      // An A4 page stops a little short of 2400, at the most pixels the server draws.
+      await expect.poll(() => natural(page, 1)).toBeGreaterThan(2300);
       await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
-      await expect.poll(() => natural(page, 3)).toBe(1600);
+      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300);
       expect(sharp).not.toContain('12');
     });
   });

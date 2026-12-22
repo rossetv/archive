@@ -1,0 +1,687 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { test, expect } = require('./support/fixtures');
+const { newPDF, filed } = require('./support/documents');
+const { noSidewaysScroll } = require('./support/helpers');
+const { account, answerFirstPages, signIn, ask } = require('./support/session');
+
+// Every test settles documents, so each has an Archive of its own.
+test.use({ ownStandin: true });
+
+const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
+const toast = (page) => page.locator('.toasts');
+
+// Documents the AI refused, newest first, so that they are the first ones reviewed.
+async function waiting(page, standin, count) {
+  await standin.control('/ai', { mode: 'error400' });
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: newPDF(standin) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    expect((await filed(page, id)).status).toBe('needs');
+    ids.unshift(id);
+  }
+  await standin.control('/ai', { mode: 'ok' });
+  return ids;
+}
+
+// What the server says is in doubt on a document.
+const doubts = (page, id, list, more) => page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+  json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: list, ...more },
+}));
+const doubt = (field, why, guess, ...others) => ({ field, why, guess: guess && { value: guess, page: 1, box: { x: 0.1, y: 0.1, w: 0.3, h: 0.03 } }, others: others.map((value) => ({ value })) });
+
+async function rows(page, change) {
+  await page.route('**/api/documents?status=needs*', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, documents: change(json.documents) } });
+  });
+}
+
+// The one-page sample with its page turned or cut, added as an incremental update so that it stays a real PDF.
+function samplePDF(standin, keys) {
+  const sample = newPDF(standin);
+  const text = sample.buffer.toString('latin1');
+  const [, object] = text.match(/4 0 obj\n(<< \/Type \/Page .*) >>\nendobj/);
+  const size = Number(text.match(/\/Size (\d+)/)[1]);
+  const previous = text.match(/startxref\n(\d+)/)[1];
+  const page = `\n4 0 obj\n${object} ${keys} >>\nendobj\n`;
+  const xref = `xref\n4 1\n${String(sample.buffer.length + 1).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${size} /Root 1 0 R /Prev ${previous} >>\nstartxref\n${sample.buffer.length + page.length}\n%%EOF\n`;
+  return { ...sample, buffer: Buffer.concat([sample.buffer, Buffer.from(page + xref, 'latin1')]) };
+}
+
+// Where a point of the sample's A4 page, in points from its bottom left, shows on it: fractions from the top left.
+const PAGES = {
+  ordinary: { keys: '', at: (x, y) => [x / 595, (842 - y) / 842] },
+  rotated: { keys: '/Rotate 90', at: (x, y) => [y / 842, x / 595] },
+  cropped: { keys: '/CropBox [28 100 567 820]', at: (x, y) => [(x - 28) / 539, (820 - y) / 720] },
+};
+
+// The sender stands first on the page, in 20pt type from 56pt across and 780pt up.
+async function expectBoxOnSender(page, at) {
+  const picture = page.locator('.rv-sheet:not(.leaving) .rv-page img');
+  await expect.poll(() => picture.evaluate((img) => img.complete && img.naturalWidth > 0 && !img.parentNode.classList.contains('loading'))).toBe(true);
+  // Both measured in one go, so that the page cannot move between the two.
+  const box = await picture.evaluate((img) => {
+    const frame = img.getBoundingClientRect();
+    const mark = img.parentNode.querySelector('.rv-mark.cur').getBoundingClientRect();
+    return { l: (mark.left - frame.left) / frame.width, t: (mark.top - frame.top) / frame.height, r: (mark.right - frame.left) / frame.width, b: (mark.bottom - frame.top) / frame.height };
+  });
+  for (const [x, y] of [[60, 785], [90, 785]]) {
+    const [px, py] = at(x, y);
+    expect(px > box.l && px < box.r && py > box.t && py < box.b, `the box ${JSON.stringify(box)} covers ${px}, ${py}`).toBe(true);
+  }
+  // Nothing before the first letter, over the line above it or far below it.
+  for (const [x, y] of [[48, 785], [60, 803], [60, 764]]) {
+    const [px, py] = at(x, y);
+    expect(px > box.l && px < box.r && py > box.t && py < box.b, `the box ${JSON.stringify(box)} stops short of ${px}, ${py}`).toBe(false);
+  }
+}
+
+for (const [name, { keys, at }] of Object.entries(PAGES)) {
+  test(`the box stands on the words, page ${name}, also after the window changes size`, async ({ page, standin }) => {
+    await standin.control('/ai', { mode: 'doubt' });
+    const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: samplePDF(standin, keys) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    expect((await filed(page, id)).status).toBe('needs');
+    await page.goto(`/#/review/${id}`);
+    await expect(bar(page)).toContainText('Someone else may have sent it');
+    await expectBoxOnSender(page, at);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expectBoxOnSender(page, at);
+  });
+}
+
+// A press this soon after a question appears was meant for the one before it, and is ignored; a person reading takes longer.
+const read_it = (page) => page.waitForTimeout(500);
+
+test.describe('a second press that comes at once', () => {
+  test.use({ hasTouch: true });
+
+  const presses = {
+    'a double click': (look) => look.dblclick(),
+    'a double tap': async (look, page) => {
+      const at = await look.boundingBox();
+      for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    },
+    'Enter twice': async (look, page) => {
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+    },
+  };
+  for (const [how, press] of Object.entries(presses)) {
+    test(`${how} answers one doubt, never the one not yet read`, async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+      await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12'), doubt('title', 'The top is cut off', null)]);
+      await page.goto(`/#/review/${id}`);
+      await expect(bar(page)).toContainText('Two dates appear on it');
+      await read_it(page);
+      await press(button(bar(page), 'Looks right'), page);
+      // Long enough for a second answer to have been saved.
+      await read_it(page);
+      await expect(bar(page)).toContainText('The top is cut off');
+      expect((await read(page, id)).status).toBe('needs');
+      await press(button(bar(page), 'Looks right'), page);
+      await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    });
+  }
+});
+
+// A twelve-page document from the samples, waiting on a doubt about its first page.
+async function longDocument(page, standin, list) {
+  const sample = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
+  await standin.control('/ai', { mode: 'error400' });
+  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer: sample } } });
+  const [{ document_id: id }] = (await added.json()).results;
+  expect((await filed(page, id)).status).toBe('needs');
+  await doubts(page, id, list);
+  return id;
+}
+
+const sheet = (page) => page.locator('.rv-sheet:not(.leaving)');
+// How far down the screen a page starts.
+const top = (page, n) => sheet(page).locator(`[data-page="${n}"]`).evaluate((el) => el.getBoundingClientRect().top);
+const loaded = (page, n) => expect(sheet(page).locator(`[data-page="${n}"]`)).not.toHaveClass(/loading/);
+// A picture half as wide as it is tall, so that a page is taller once it has loaded than the room kept for it.
+const tallPage = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="#fff"/></svg>' };
+
+test('pages loading do not move the page under someone who has scrolled', async ({ page, standin }) => {
+  const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/pages/*`, async (route) => { await held; await route.continue(); });
+  // The held pages hold back the load event too.
+  await page.goto(`/#/review/${id}`, { waitUntil: 'commit' });
+  await expect(bar(page)).toBeVisible();
+  // As a wheel does it; mobile WebKit has none to turn.
+  await sheet(page).dispatchEvent('wheel');
+  await sheet(page).evaluate((el) => { el.scrollTop = 900; });
+  release();
+  await loaded(page, 1);
+  await loaded(page, 2);
+  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  await page.setViewportSize({ width: page.viewportSize().width, height: page.viewportSize().height - 60 });
+  // The resize is handled before the next frame is drawn.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+});
+
+test('a doubt far down a long document draws the pages around it, and stays put as those above it load', async ({ page, standin }) => {
+  const id = await longDocument(page, standin, [{ ...doubt('title', 'The top is cut off', null), page: 300 }]);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 300 } });
+  });
+  const asked = new Set();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/pages/*`, async (route) => {
+    const n = Number(route.request().url().split('/').pop());
+    asked.add(n);
+    if (n !== 300) await held;
+    await route.fulfill(tallPage);
+  });
+  await page.goto(`/#/review/${id}`);
+  await loaded(page, 300);
+  const before = await top(page, 300);
+  release();
+  await loaded(page, 299);
+  expect(Math.abs(await top(page, 300) - before)).toBeLessThan(2);
+  expect(asked.size).toBeLessThan(12);
+});
+
+test('a pile is gone through with a yes, another value, a skip and an undo', async ({ page, standin }) => {
+  const [first, second, third] = await waiting(page, standin, 3);
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+  await doubts(page, first, [doubt('date', 'Two different dates appear on it', '2025-06-12', '2025-06-03')]);
+  await doubts(page, second, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
+  await doubts(page, third, [doubt('title', 'The top is cut off', null)]);
+
+  await page.goto('/#/activity');
+  await button(page, 'Review 4').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+  await expect(bar(page)).toContainText('12 June 2025');
+  await expect(page.getByText('4 left')).toBeVisible();
+  await noSidewaysScroll(page);
+
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('Filed under 12 June 2025');
+  expect((await read(page, first)).status).toBe('ready');
+
+  await read_it(page);
+  await button(bar(page), 'Oakridge School').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
+  expect((await read(page, second)).sender.name).toBe('Oakridge School');
+  await button(toast(page), 'Undo').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(bar(page)).toContainText('No sender');
+  const undone = await read(page, second);
+  expect([undone.status, undone.sender]).toEqual(['needs', undefined]);
+
+  await button(bar(page), 'Skip').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
+  await button(bar(page), 'Another title').click();
+  await read_it(page);
+  await bar(page).getByRole('textbox', { name: 'Title' }).fill('Summer fair helpers');
+  await page.keyboard.press('Enter');
+  await expect(toast(page)).toContainText('Filed as “Summer fair helpers”');
+  expect(await read(page, third)).toMatchObject({ status: 'ready', title: 'Summer fair helpers' });
+});
+
+test('a failed save keeps what was typed and stays on the document', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('title', 'The top is cut off', null)]);
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.continue()));
+  expectError(500, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await button(bar(page), 'Another title').click();
+  const title = bar(page).getByRole('textbox', { name: 'Title' });
+  await title.fill('Kept while it fails');
+  await read_it(page);
+  await button(bar(page), 'File it').click();
+  await expect(toast(page)).toContainText('Not saved: The disk is full');
+  await expect(title).toHaveValue('Kept while it fails');
+  await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+});
+
+test('leaving with something typed asks once, and staying keeps it', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('title', 'The top is cut off', null)]);
+  await page.goto(`/#/review/${id}`);
+  await button(bar(page), 'Another title').click();
+  const title = bar(page).getByRole('textbox', { name: 'Title' });
+  await title.fill('Typed, not filed');
+  const asked = [];
+  let leave = false;
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    return leave ? d.accept() : d.dismiss();
+  });
+  await button(page, 'Leave review').click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  await expect(title).toHaveValue('Typed, not filed');
+  leave = true;
+  await button(page, 'Leave review').click();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+});
+
+test('a page that could not be read can be filed as it is, and taken back', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [{ field: 'read', why: 'The scan is too blurred to read', guess: null, others: [], page: 1 }], { cause: 'unread_pages', can_retry: true });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Page 1 can’t be read');
+  await expect(button(bar(page), 'Try again')).toBeVisible();
+  await read_it(page);
+  await button(bar(page), 'File it as it is').click();
+  await expect(toast(page)).toContainText('Filed as it is');
+  expect((await read(page, id)).status).toBe('ready');
+  await button(toast(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('needs');
+});
+
+test('a missing AI key is added without leaving, and a wrong one is kept to correct', async ({ page }) => {
+  await rows(page, (docs) => docs.map((d) => ({ ...d, cause: 'no_key', can_retry: false })));
+  const sent = [];
+  let works = false;
+  await page.route('**/api/settings/ai', (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: works ? { ok: true } : { ok: false, message: 'The key was refused' } }));
+  await page.goto('/#/review');
+  await expect(bar(page)).toContainText('1 document is waiting');
+  await read_it(page);
+  await button(bar(page), 'Add the key').click();
+  const dialog = page.getByRole('dialog');
+  const key = dialog.getByLabel('Key', { exact: true });
+  await key.fill('not-a-real-key');
+  await button(dialog, 'Save and test').click();
+  await expect(dialog).toContainText('The key was refused');
+  await expect(key).toHaveValue('not-a-real-key');
+  works = true;
+  await button(dialog, 'Save and test').click();
+  await expect(toast(page)).toContainText('1 document on the way');
+  await expect(page.getByRole('heading', { name: 'Nothing needs a look' })).toBeVisible();
+  expect(Object.keys(sent[0])[0]).toMatch(/_key$/);
+});
+
+test('an empty pile ends at once, with the way back', async ({ page }) => {
+  await rows(page, () => []);
+  await page.goto('/#/review');
+  await expect(page.getByRole('heading', { name: 'Nothing needs a look' })).toBeVisible();
+  await button(page, 'Back to Activity').click();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+});
+
+test('a link and a reload land on the document, one settled meanwhile is passed over, and Escape leaves', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await page.goto(`/#/review/${second}`);
+  await expect(bar(page)).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(page.getByText('3 left')).toBeVisible();
+  const settled = await page.request.post(`/api/documents/${first}/confirm`, { headers: headers(standin) });
+  expect(settled.ok()).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await button(bar(page), 'Skip').click();
+  await expect(toast(page)).toContainText('was already sorted out');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test.describe('someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('is sent to Activity instead', async ({ page }) => {
+    await page.goto('/#/review');
+    await expect(page).toHaveURL(/#\/activity$/);
+    await expect(page.getByRole('button', { name: /^Review/ })).toHaveCount(0);
+  });
+});
+
+const ONE_FIELD = [doubt('title', 'The top is cut off', null)];
+
+// Holds the requests that match until release(), then lets them through.
+async function hold(page, url, method) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => {
+    if (route.request().method() === method) await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+async function typeTitle(page, text) {
+  await button(bar(page), 'Another title').click();
+  const field = bar(page).getByRole('textbox', { name: 'Title' });
+  await field.fill(text);
+  return field;
+}
+
+// Answers the browser's questions with what answer() says, and keeps them.
+function dialogs(page, answer) {
+  const asked = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    return answer() ? d.accept() : d.dismiss();
+  });
+  return asked;
+}
+
+// A finger moved across the middle of the screen, as a phone reports it.
+async function swipe(page, from, to) {
+  const touch = await page.context().newCDPSession(page);
+  const send = (type, x) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: 300 }] });
+  await send('touchStart', from);
+  for (let i = 1; i <= 4; i++) await send('touchMove', from + ((to - from) * i) / 4);
+  await send('touchEnd');
+}
+
+test.describe('with something typed and not sent', () => {
+  test.use({ hasTouch: true });
+  const scrolled = (page) => sheet(page).evaluate((el) => el.scrollTop);
+
+  test('a swipe or an arrow turns this document’s pages and leaves the field as it was', async ({ page, standin, browserName }) => {
+    const id = await longDocument(page, standin, ONE_FIELD);
+    await page.goto(`/#/review/${id}`);
+    await loaded(page, 1);
+    const field = await typeTitle(page, 'Typed, not filed');
+    await field.press('ArrowLeft');
+    expect(await scrolled(page)).toBe(0);
+    if (browserName === 'chromium') {
+      await swipe(page, 300, 60);
+      await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+      await expect(field).toBeFocused();
+      await swipe(page, 60, 300);
+      await expect.poll(() => scrolled(page)).toBe(0);
+    }
+    await button(bar(page), 'Cancel').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+    await expect(field).toHaveValue('Typed, not filed');
+    await expect(button(bar(page), 'Cancel')).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  });
+});
+
+// A typed answer on the screen, and the session gone from under it.
+async function typedAsSessionEnds(page, standin, expectError) {
+  await answerFirstPages(page);
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${id}`);
+  await typeTitle(page, 'Typed, not filed');
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  return page.locator('dialog.reauth');
+}
+
+test('the sign-in question over a typed answer says what leaving would lose', async ({ page, standin, expectError }) => {
+  const reauth = await typedAsSessionEnds(page, standin, expectError);
+  await expect(reauth).toContainText('what you have not saved is lost');
+});
+
+test('someone else signing in over a typed answer is not asked to keep it', async ({ page, standin, expectError }) => {
+  const asked = dialogs(page, () => false);
+  const reauth = await typedAsSessionEnds(page, standin, expectError);
+  await signIn(reauth, standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test('the field is read-only while its save runs', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${id}`, 'PATCH');
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'On its way');
+  await read_it(page);
+  await field.press('Enter');
+  await expect(field).not.toBeEditable();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('On its way');
+  release();
+  await expect(toast(page)).toContainText('Filed as “On its way”');
+});
+
+test('a typed first answer counts as typed when leaving', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('title', 'The top is cut off', null), doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
+  const asked = dialogs(page, () => false);
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'Typed first');
+  await read_it(page);
+  await field.press('Enter');
+  await expect(bar(page)).toContainText('Someone else signed it');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+});
+
+test('Undo on the message asks before it loses what is typed on the next document', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  let yes = false;
+  const asked = dialogs(page, () => yes);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  const field = await typeTitle(page, 'Typed, not filed');
+  await button(toast(page), 'Undo').click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(field).toHaveValue('Typed, not filed');
+  expect((await read(page, first)).status).toBe('ready');
+  yes = true;
+  await button(toast(page), 'Undo').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+  expect((await read(page, first)).status).toBe('needs');
+});
+
+test('Looks right does not put back a value someone else has corrected', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+  await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  expectError(409, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('12 June 2025');
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-03' } });
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(toast(page)).toContainText('changed meanwhile');
+  await expect(bar(page)).toContainText('3 June 2025');
+  expect(await read(page, id)).toMatchObject({ status: 'needs', date: '2025-06-03' });
+});
+
+test('many documents show one bar that fills, not marks too thin to see', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await rows(page, (docs) => docs.concat(Array.from({ length: 90 }, (_, i) => ({ ...docs[0], id: 100000 + i }))));
+  // The next one is read ahead.
+  await page.route('**/api/documents/100*/pages/*', (route) => route.fulfill(tallPage));
+  await page.goto(`/#/review/${id}`);
+  await expect(page.getByText(/^9\d left$/)).toBeVisible();
+  await expect(page.locator('.rv-segs i')).toHaveCount(1);
+});
+
+test('the bar of the question before does nothing while the next document loads', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await page.goto(`/#/review/${first}`);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await button(bar(page), 'Another title').click();
+  await expect(bar(page).getByRole('textbox')).toHaveCount(0);
+  release();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+});
+
+test('a document hidden meanwhile is passed over, without its name', async ({ page, standin, expectError }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { title: 'Private letter', date: '2025-06-12' } });
+  await doubts(page, first, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  await doubts(page, second, ONE_FIELD);
+  expectError(404, `/api/documents/${first}`);
+  await page.goto(`/#/review/${first}`);
+  await expect(bar(page)).toContainText('12 June 2025');
+  await page.route(`**/api/documents/${first}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('no longer here');
+  await expect(toast(page)).not.toContainText('Private letter');
+});
+
+test('one message shows at a time', async ({ page, standin }) => {
+  const [first, second, third] = await waiting(page, standin, 3);
+  for (const id of [first, second, third]) await doubts(page, id, ONE_FIELD);
+  await rows(page, (docs) => docs.filter((d) => [first, second, third].includes(d.id)));
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Skip').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
+  // Skipping the last one not yet seen comes round to the other again, which is said.
+  await button(bar(page), 'Skip').click();
+  await expect(toast(page)).toContainText('Back to what you skipped');
+  // Counted at once: a second message would be gone by itself a few seconds later.
+  expect(await toast(page).locator('.toast:not(.leaving):visible').count()).toBe(1);
+});
+
+test('using the bar’s Undo takes the message’s Undo away', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Previous document').click();
+  await button(bar(page), 'Undo').click();
+  await expect(bar(page)).toContainText('The top is cut off');
+  expect(await button(toast(page).locator('.toast:not(.leaving)'), 'Undo').count()).toBe(0);
+});
+
+// Documents held for want of a key, with reading and filing on different providers. Returns what was saved.
+async function keys(page, saved) {
+  await rows(page, (docs) => docs.map((d) => ({ ...d, cause: 'no_key', can_retry: false })));
+  const sent = [];
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() === 'PUT') {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), ...saved, read: { provider: 'openai', model: 'm' }, classify: { provider: 'anthropic', model: 'm' } } });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true } }));
+  return sent;
+}
+
+async function saveKey(page, heading) {
+  await read_it(page);
+  await button(bar(page), 'Add the key').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: heading })).toBeVisible();
+  await dialog.getByLabel('Key', { exact: true }).fill('not-a-real-key');
+  await button(dialog, 'Save and test').click();
+}
+
+test('the key sheet asks for the reading key when only that one is missing', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const sent = await keys(page, { openai_key: { set: false }, anthropic_key: { set: true } });
+  await page.goto(`/#/review/${id}`);
+  await saveKey(page, 'Add the OpenAI key');
+  await expect(toast(page)).toContainText('on the way');
+  expect(sent).toEqual([{ openai_key: 'not-a-real-key' }]);
+});
+
+test('a pile waiting for both keys is not said to be on its way after one', async ({ page, standin }) => {
+  await waiting(page, standin, 2);
+  await keys(page, { openai_key: { set: false }, anthropic_key: { set: false } });
+  await page.goto('/#/review');
+  await saveKey(page, 'Add the Anthropic key');
+  await expect(toast(page)).toContainText('Reading still needs the OpenAI key');
+  await expect(bar(page)).toContainText('3 documents are waiting');
+});
+
+// Lets something happen between the screen reading a document and saving the answer to it.
+async function beforeSave(page, id, what) {
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await what();
+    await route.fallback();
+  });
+}
+
+test('an answer to a document settled meanwhile moves on and offers no Undo', async ({ page, standin, expectError }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+  await doubts(page, first, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
+  await doubts(page, second, ONE_FIELD);
+  await beforeSave(page, first, () => page.request.post(`/api/documents/${first}/confirm`, { headers: headers(standin) }));
+  expectError(409, `/api/documents/${first}`);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('was already sorted out');
+  expect(await button(toast(page), 'Undo').count()).toBe(0);
+  expect((await read(page, first)).status).toBe('ready');
+});
+
+test.describe('a finger during a save', () => {
+  test.use({ hasTouch: true });
+
+  test('a swipe while a save that fails is on its way leaves the page in place', async ({ page, standin, browserName, expectError }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can be told to move a finger');
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  let fail;
+  const held = new Promise((resolve) => { fail = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await held;
+    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await (await typeTitle(page, 'Not yet')).press('Enter');
+  await swipe(page, 300, 30);
+  fail();
+  await expect(toast(page)).toContainText('Not saved');
+  await expect.poll(() => sheet(page).evaluate((el) => el.getBoundingClientRect().left)).toBe(0);
+});
+});
+
+test('a typed value refused because the document changed stays in the field, beside the saved one', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  expectError(409, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  const field = await typeTitle(page, 'Mine');
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Theirs' } });
+  await read_it(page);
+  await field.press('Enter');
+  await expect(toast(page)).toContainText('changed meanwhile');
+  await expect(bar(page)).toContainText('Saved now: Theirs');
+  await expect(field).toHaveValue('Mine');
+  await read_it(page);
+  await field.press('Enter');
+  await expect.poll(async () => (await read(page, id)).title).toBe('Mine');
+});

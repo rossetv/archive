@@ -8,9 +8,12 @@
 package mail
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -82,6 +85,12 @@ type Service struct {
 	lastErr string
 	// progress says how far a backlog has got, while one is being read.
 	progress string
+	// filing holds the held messages being filed now.
+	filingMu sync.Mutex
+	filing   map[int64]bool
+	// verdicts is what the sender check said of each listed held message, by trusted id and content.
+	verdictMu sync.Mutex
+	verdicts  map[string]bool
 	// Checks are numbered as they begin: begun is the latest, done the latest
 	// finished, and came the messages that one handled.
 	begun, done, came int
@@ -90,9 +99,11 @@ type Service struct {
 // Status is the mailbox state shown in settings. State is "ok", "error" or
 // "unconfigured".
 type Status struct {
-	State         string
-	Message       string
-	CheckedAt     time.Time
+	State     string
+	Message   string
+	CheckedAt time.Time
+	// Fault is what is wrong with the mailbox itself; unlike Message it counts no mail.
+	Fault         string
 	MessagesToday int
 	// ChecksBegun and ChecksDone number the latest check to begin and to finish;
 	// Read counts the messages the finished one handled.
@@ -176,6 +187,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	progress := s.progress
 	st.ChecksBegun, st.ChecksDone, st.Read = s.begun, s.done, s.came
 	s.stateMu.Unlock()
+	st.Fault = st.Message
 	switch {
 	case cfg.Host == "":
 		st.State = "unconfigured"
@@ -642,7 +654,7 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 		}
 		return s.handle(ctx, c, cfg, uv, uid)
 	}
-	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, box, uv, uid)
+	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e.Header, reasonFailed), box, uv, uid)
 	if err != nil {
 		return err
 	}
@@ -856,21 +868,23 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 	if err != nil {
 		return "", err
 	}
-	if known && (!cfg.RequireAuthenticated || authenticated(e.Header, trustedAuthserv(cfg), from)) {
+	reason := holdReason(cfg, e.Header, reasonUnknown)
+	if known && reason != reasonAuth {
 		p, err := s.principal(ctx, owner)
 		switch {
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, raw, cfg, messageRef(mailboxKey(cfg), uv, uid))
+			n, err := s.file(ctx, p, raw, cfg, messageRef(mailboxKey(cfg), uv, uid), nil)
 			if err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("imported %d", n), nil
 		}
 		// A user who cannot upload does not get documents filed for them.
+		reason = reasonNoUpload
 	}
-	return s.hold(ctx, raw, from, e, mailboxKey(cfg), uv, uid)
+	return s.hold(ctx, raw, from, e, reason, mailboxKey(cfg), uv, uid)
 }
 
 func readFolder(cfg settings.Mail) string {
@@ -969,7 +983,8 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 
 // file ingests each attachment of raw as a document filed as p. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg settings.Mail, ref string) (int, error) {
+// held is set when the message is a held one.
+func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg settings.Mail, ref string, held *heldFiling) (int, error) {
 	e, err := readEntity(raw)
 	if err != nil {
 		return 0, nil
@@ -988,8 +1003,28 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg s
 			name = "attachment-" + strconv.Itoa(a.Index+1)
 		}
 		tr := &trackReader{r: r}
+		var src io.Reader = tr
+		if held != nil && held.filed > 0 {
+			// Partly filed before: what is in already is not filed again. Held mail is small enough to read whole.
+			data, err := io.ReadAll(tr)
+			if err != nil {
+				unread++
+				return nil
+			}
+			sum := sha256.Sum256(data)
+			var found bool // for anyone: the mail is one, whoever it is filed for
+			if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE sha256 = ? AND source = 'email' AND source_detail = ?)`,
+				hex.EncodeToString(sum[:]), detail).Scan(&found); err != nil {
+				return err
+			}
+			if found {
+				n++
+				return nil
+			}
+			src = bytes.NewReader(data)
+		}
 		_, err := s.Ingest.Ingest(ctx, p, ingest.Input{
-			Reader: tr, Filename: name, Source: "email", SourceDetail: detail,
+			Reader: src, Filename: name, Source: "email", SourceDetail: detail,
 			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
@@ -1006,6 +1041,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg s
 			return err
 		}
 		n++
+		if held != nil {
+			s.noteFiled(ctx, held.id, n)
+		}
 		return nil
 	})
 	if err == nil {

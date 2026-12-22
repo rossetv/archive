@@ -152,7 +152,11 @@ func TestMailFromAStrangerIsHeldUntilAnAdminDropsIt(t *testing.T) {
 		t.Fatalf("held mail = %+v", act.Held)
 	}
 
-	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/drop", nil).want(t, 204)
+	var dropped api.DropHeldResponse
+	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/drop", nil).want(t, 200).into(t, &dropped)
+	if !dropped.Undo {
+		t.Error("the drop cannot be undone")
+	}
 	web.get("/api/activity").want(t, 200).into(t, &act)
 	if len(act.Held) != 0 {
 		t.Errorf("held mail after the drop = %+v", act.Held)

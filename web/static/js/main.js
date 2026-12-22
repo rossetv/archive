@@ -8,6 +8,7 @@ import { forget, nowFor } from './library/context.js';
 register('library', () => import('./library.js'));
 register('doc/:id', () => import('./document.js'));
 register('activity', () => import('./activity.js'));
+register('review/:id?', () => import('./review.js'));
 register('trash', () => import('./trash.js'));
 register('settings/:page?', () => import('./settings.js'));
 register('login/:step?', () => import('./signin.js'));

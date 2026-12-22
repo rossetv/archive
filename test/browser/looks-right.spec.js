@@ -23,7 +23,7 @@ test.describe('settling', () => {
     await expect(callout).toContainText(`${DOUBT} appear on it. “Looks right” keeps it as it is.`);
     const waiting = Number(await badge.textContent());
     let sent = 0;
-    page.on('request', (r) => { if (r.url().endsWith(`/api/documents/${id}/confirm`)) sent++; });
+    page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
     await button.dblclick();
     await expect(callout).toBeHidden();
     await expect(page.locator('#page')).toBeFocused();
@@ -36,8 +36,9 @@ test.describe('settling', () => {
 
   test('a refusal says why, and the callout stays', async ({ page, expectError }) => {
     const { id } = await doubted(page);
-    await page.route(`**/api/documents/${id}/confirm`, (route) => route.fulfill({ status: 400, json: { error: 'choose a collection first' } }));
-    expectError(400, `/api/documents/${id}/confirm`);
+    await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 400, json: { error: 'choose a collection first' } }) : route.fallback()));
+    expectError(400, `/api/documents/${id}`);
     await page.goto(`/#/doc/${id}`);
     const { callout, button } = parts(page);
     await button.click();
@@ -91,5 +92,46 @@ test.describe('someone who may only view', () => {
     await expect(callout).toContainText(DOUBT);
     await expect(callout).not.toContainText('Looks right');
     await expect(callout.getByRole('button')).toHaveCount(0);
+  });
+});
+
+test.describe('a value corrected by someone else', () => {
+  test.use({ ownStandin: true });
+
+  test('is shown, and "Looks right" confirms nothing', async ({ page, standin, expectError }) => {
+    const { id } = await doubted(page);
+    expectError(409, `/api/documents/${id}`);
+    await page.goto(`/#/doc/${id}`);
+    const { callout, button } = parts(page);
+    await expect(button).toBeVisible();
+    const corrected = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { person: { name: 'Jordan Poole' } } });
+    expect(corrected.ok(), await corrected.text()).toBe(true);
+    const before = await (await page.request.get(`/api/documents/${id}`)).json();
+    // The correction must not have settled it, or there is nothing left to confirm.
+    expect(before.status).toBe('needs');
+    await button.click();
+    await expect(page.locator('.toast')).toContainText('changed meanwhile');
+    await expect(page.locator('.doc-side')).toContainText('Jordan Poole');
+    await expect(callout).toContainText('Needs a look.');
+    expect((await (await page.request.get(`/api/documents/${id}`)).json()).status).toBe('needs');
+  });
+});
+
+test.describe('a document settled by someone else', () => {
+  test.use({ ownStandin: true });
+
+  test('says so to "Looks right", with no Undo of their answer', async ({ page, standin, expectError }) => {
+    const { id } = await doubted(page);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() === 'PATCH') await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+      await route.fallback();
+    });
+    expectError(409, `/api/documents/${id}`);
+    await page.goto(`/#/doc/${id}`);
+    const { callout, button } = parts(page);
+    await button.click();
+    await expect(page.locator('.toast')).toContainText('was already sorted out');
+    await expect(callout).toBeHidden();
+    expect(await page.locator('.toast').getByRole('button', { name: 'Undo' }).count()).toBe(0);
   });
 });

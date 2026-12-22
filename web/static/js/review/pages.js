@@ -1,0 +1,176 @@
+// The pages of the document being reviewed: where the doubt is on them, how close they are shown, and how they move.
+import { h } from '../dom.js';
+
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const phone = () => innerWidth < 700;
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const pageURL = (id, n) => `/api/documents/${id}/pages/${n}`;
+export const fetchAhead = (id) => { new Image().src = pageURL(id, 1); };
+
+const percent = (n) => `${n * 100}%`;
+
+// One box for each candidate of any doubt that says where it stands.
+function boxes(doubts, page) {
+  return doubts.flatMap((q) => [q.guess, ...(q.others || [])]
+    .filter((c) => c?.box && c.page === page)
+    .map((c) => h('span', {
+      class: 'rv-mark', 'data-field': q.field, 'data-value': c.value,
+      style: { left: percent(c.box.x), top: percent(c.box.y), width: percent(c.box.w), height: percent(c.box.h) },
+    })));
+}
+
+// A page taking its real height, above what is on screen, leaves that where it is.
+function keepingPlace(el, grow) {
+  const sheet = el.closest('.rv-sheet');
+  const middle = sheet && sheet.getBoundingClientRect().top + sheet.clientHeight / 2;
+  const seen = sheet && [...sheet.querySelectorAll('.rv-page')].find((p) => p.getBoundingClientRect().bottom > middle);
+  const was = seen?.getBoundingClientRect().top;
+  grow();
+  const by = seen ? seen.getBoundingClientRect().top - was : 0;
+  if (by) sheet.scrollTop += by;
+}
+
+function figure(doc, n, doubts, eager) {
+  const image = h('img', { alt: '', loading: eager ? null : 'lazy', draggable: 'false' });
+  const el = h('figure', { class: 'paper rv-page loading', 'data-page': n }, image, boxes(doubts, n));
+  image.alt = `Page ${n} of ${doc.pages}`;
+  image.onload = () => keepingPlace(el, () => el.classList.remove('loading'));
+  image.onerror = () => { image.replaceWith(h('p', { class: 'rv-nopage' }, 'This page can’t be shown')); el.classList.add('failed'); };
+  image.src = pageURL(doc.id, n);
+  return el;
+}
+
+// The page the first doubt is about.
+export function doubtPage(q) {
+  return q.page || q.guess?.page || q.others?.find((c) => c.page)?.page || 1;
+}
+
+export function pagesOf(doc, doubts) {
+  const target = doubtPage(doubts[0]);
+  return h('div', { class: 'rv-pages' }, Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target)));
+}
+
+export function fan(rows) {
+  return h('div', { class: 'rv-pages' }, h('div', { class: 'rv-fan', 'aria-hidden': 'true' },
+    rows.slice(0, 3).map((d) => h('div', { class: 'paper' }, h('img', { alt: '', src: pageURL(d.id, 1) })))));
+}
+
+// Outlines the candidates of this doubt and fills the one meant; value undefined means none is.
+export function mark(sheet, field, value) {
+  for (const m of sheet.querySelectorAll('.rv-mark')) {
+    m.classList.toggle('shown', m.dataset.field === field);
+    m.classList.toggle('cur', m.dataset.field === field && m.dataset.value === value);
+  }
+}
+
+// Scrolls to what is in doubt. On a phone a whole page is too small to read, so it also opens close on that
+// part; point false shows the whole page, and a point of the screen goes close there.
+export function frame(sheet, q, barHeight, { smooth, point } = {}) {
+  const pages = sheet.querySelector('.rv-pages');
+  if (!pages || pages.querySelector('.rv-fan')) return false;
+  const was = smooth && pages.getBoundingClientRect();
+  pages.removeAttribute('style');
+  const top = parseFloat(getComputedStyle(sheet).paddingTop);
+  const free = innerHeight - top - barHeight - (phone() ? 84 : 30);
+  const base = pages.getBoundingClientRect();
+  // A page still loading shows no mark, so none of its marks says where to look yet.
+  const target = pages.querySelector(`[data-page="${doubtPage(q)}"]`);
+  const marks = target?.matches('.loading') ? [] : [...pages.querySelectorAll('.rv-page:not(.loading) .rv-mark')].filter((m) => m.dataset.field === q.field);
+  let box = null;
+  if (point) box = { l: point.x - 1, r: point.x + 1, t: point.y - 1, b: point.y + 1 };
+  else if (marks.length) {
+    // Only the marks on one page: a box across pages would be too big to show close.
+    const page = (marks.find((m) => m.parentNode === target) ?? marks[0]).parentNode;
+    const rects = marks.filter((m) => m.parentNode === page).map((m) => m.getBoundingClientRect());
+    box = { l: Math.min(...rects.map((r) => r.left)), r: Math.max(...rects.map((r) => r.right)), t: Math.min(...rects.map((r) => r.top)), b: Math.max(...rects.map((r) => r.bottom)) };
+  }
+  let k = 1;
+  if (phone() && box && point !== false) k = Math.min(1.75, (innerWidth - 40) / (box.r - box.l), (free * 0.8) / (box.b - box.t));
+  if (!(k >= 1.15)) k = 1;
+  if (k > 1) {
+    const centre = ((box.l + box.r) / 2 - base.left) * k;
+    const width = base.width * k;
+    const x = Math.max(innerWidth - 16 - width, Math.min(16, innerWidth / 2 - centre));
+    pages.style.setProperty('width', width + 'px');
+    pages.style.setProperty('margin-left', x + 'px');
+  }
+  if (point === false) sheet.scrollTop = 0;
+  else if (box) {
+    const middle = ((box.t + box.b) / 2 - base.top) * k + base.top + sheet.scrollTop;
+    const fits = !phone() && box.b + sheet.scrollTop < innerHeight - barHeight - 60;
+    sheet.scrollTop = fits ? 0 : Math.max(0, middle - top - free * 0.45);
+  } else {
+    sheet.scrollTop = target && doubtPage(q) > 1 ? target.offsetTop - 4 : 0;
+  }
+  if (smooth && !calm()) {
+    const now = pages.getBoundingClientRect();
+    if (Math.abs(now.width - was.width) > 1 || Math.abs(now.top - was.top) > 1) {
+      pages.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width})` }, { transform: 'none' }],
+        { duration: 250, easing: token('--easing-spring') });
+    }
+  }
+  return k > 1;
+}
+
+// Where each kind of move takes the old sheet to, and brings the new one from.
+function moves(how) {
+  const w = Math.min(innerWidth, 520);
+  return {
+    filed: ['translateY(-56px) scale(0.96)', `translateX(${w * 0.3}px)`],
+    undo: [`translateX(${w * 0.3}px)`, 'translateY(-56px) scale(0.96)'],
+    next: [`translateX(${-w}px)`, `translateX(${w * 0.5}px)`],
+    back: [`translateX(${w}px)`, `translateX(${-w * 0.5}px)`],
+  }[how];
+}
+
+export function swap(stage, content, how) {
+  stage.querySelectorAll('.leaving').forEach((n) => n.remove());
+  const old = stage.querySelector('.rv-sheet');
+  const sheet = h('div', { class: 'rv-sheet' }, content);
+  stage.append(sheet);
+  if (!old) return sheet;
+  if (!how || calm()) { old.remove(); return sheet; }
+  const [out, from] = moves(how);
+  old.classList.add('leaving');
+  old.animate([{ transform: old.style.transform || 'none', opacity: 1 }, { transform: out, opacity: 0 }],
+    { duration: 200, easing: token('--easing-out'), fill: 'forwards' }).onfinish = () => old.remove();
+  sheet.animate([{ transform: from, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 250, easing: token('--easing-spring') });
+  return sheet;
+}
+
+// A finger moving sideways turns to another document; a tap asks to see closer or the whole page.
+export function gestures(stage, { active, canBack, next, back, tap }) {
+  let g = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary || !active()) return;
+    g = { x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, on: false, el: stage.querySelector('.rv-sheet:not(.leaving)') };
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!g || !e.isPrimary) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
+    if (!g.on) return;
+    g.dx = dx;
+    g.el.style.transform = `translateX(${dx > 0 && !canBack() ? dx * 0.2 : dx}px)`;
+  });
+  const end = (e) => {
+    if (!g) return;
+    const { on, dx, el, t, x, y } = g;
+    g = null;
+    if (on) {
+      const fast = Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45 && Math.abs(dx) > 24;
+      const go = e.type === 'pointerup' && (Math.abs(dx) > 84 || fast);
+      // next and back answer false when nothing moved, and the page goes back where it was.
+      if (go && dx < 0 && next() !== false) return;
+      if (go && dx > 0 && canBack() && back() !== false) return;
+      const from = el.style.transform;
+      el.style.transform = '';
+      if (!calm()) el.animate([{ transform: from }, { transform: 'none' }], { duration: 240, easing: token('--easing-spring') });
+    } else if (e.type === 'pointerup' && phone() && Math.hypot(e.clientX - x, e.clientY - y) < 8 && e.timeStamp - t < 350) {
+      tap({ x: e.clientX, y: e.clientY });
+    }
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+}

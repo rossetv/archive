@@ -6,7 +6,7 @@
   "person": [{"value": "1", "name": "Household", "count": 600}, {"value": "2", "name": "Alex", "count": 380}],
   "sender": [{"value": "10", "name": "Harbour Insurance", "count": 14}, {"value": "11", "name": "Brightwater Energy", "count": 156}],
   "tag": [{"value": "20", "name": "house", "count": 420}, {"value": "21", "name": "insurance", "count": 30}],
-  "no_date": 3, "collection": [{"value": "1", "name": "Household", "count": 900}, {"value": "2", "name": "Alex private", "count": 210}],
+  "no_date": 3, "added_week": 7, "collection": [{"value": "1", "name": "Household", "count": 900}, {"value": "2", "name": "Alex private", "count": 210}],
   "first_date": "2013-01-04",
   "last_date": "2026-12-18"
 }

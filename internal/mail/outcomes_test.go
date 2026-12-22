@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -121,7 +122,7 @@ func TestSenderWithoutUploadPermissionIsHeld(t *testing.T) {
 
 func TestAllowHeldFilesAndAllowsTheSender(t *testing.T) {
 	e := newEnv(t)
-	e.deliver(msg("stranger@example.net", acceptAddr, "a1@example.net", goodAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("a1")}))
+	e.deliver(msg("stranger@example.net", acceptAddr, "a1@example.net", netAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("a1")}))
 	e.poll()
 	ctx := context.Background()
 	held, _ := e.svc.ListHeld(ctx)
@@ -150,8 +151,8 @@ func TestAllowingAForgedWildcardSenderDoesNotAllowItsDomain(t *testing.T) {
 	if len(held) != 1 {
 		t.Fatalf("held = %+v", held)
 	}
-	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || a.Documents != 1 {
-		t.Fatalf("allow = %+v, %v", a, err)
+	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); !errors.Is(err, ErrCannotAllow) || held[0].CanAllow {
+		t.Fatalf("allow = %+v, %v, can_allow %v", a, err, held[0].CanAllow)
 	}
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address LIKE '*%'`) != 0 {
 		t.Fatal("a whole domain was allowed from one message")
@@ -291,7 +292,7 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(ctx, p, b.Bytes(), settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1"); err != nil {
+	if _, err := e.svc.file(ctx, p, b.Bytes(), settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil); err != nil {
 		t.Fatal(err)
 	}
 	got := e.skipped()

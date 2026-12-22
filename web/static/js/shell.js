@@ -162,6 +162,7 @@ function renderChrome() {
   const route = state.route.name;
   const entryMode = !state.me || route === 'login' || route === 'setup' || route === 'invite' || route === 'recover';
   document.body.classList.toggle('on-doc', route === 'doc');
+  document.body.classList.toggle('on-review', route === 'review');
   entry.hidden = !entryMode;
   parts.page.hidden = entryMode;
   chrome.hidden = entryMode;
@@ -205,7 +206,7 @@ export function setMe(me) {
 }
 
 const TITLES = {
-  library: 'Library', doc: 'Document', activity: 'Activity', trash: 'Trash', settings: 'Settings',
+  library: 'Library', doc: 'Document', activity: 'Activity', review: 'Review', trash: 'Trash', settings: 'Settings',
   login: 'Sign in', setup: 'Set up', invite: 'Join', recover: 'Recover access',
 };
 

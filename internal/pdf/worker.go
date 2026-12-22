@@ -288,6 +288,8 @@ func (w *worker) do(q request) (a answer, err error) {
 		}
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)
+	case opFind:
+		a.Box, a.Found, err = find(w.inst, pg, q.Find)
 	default:
 		// pdfium is sound, so a page it will not draw never will be.
 		if a, err = w.draw(q.Op, pg); err != nil && !broke(err) {

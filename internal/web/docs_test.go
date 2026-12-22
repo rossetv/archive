@@ -679,17 +679,20 @@ func TestDocsActivity(t *testing.T) {
 	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Recent) != 1 || got.Recent[0].ID != e.AlexDoc {
 		t.Errorf("activity: %+v", got)
 	}
-	if len(got.Held) != 1 || got.Held[0].From != "bills@example.com" || len(got.Warnings) != 1 {
-		t.Errorf("held and warnings: %+v", got)
+	if len(got.Warnings) != 1 {
+		t.Errorf("warnings: %+v", got)
 	}
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
 	grantEverything(t, e.sweepFixture, e.Alex)
-	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
-		t.Errorf("accept: %d", rec.Code)
+	if held := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held; len(held) != 1 || held[0].From != "bills@example.com" {
+		t.Errorf("held mail: %+v", held)
 	}
-	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 204 {
+	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"documents_filed":1}` {
+		t.Errorf("accept: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 200 {
 		t.Errorf("drop: %d", rec.Code)
 	}
 	if !slices.Equal(e.Held.accepted, []int64{7}) || !slices.Equal(e.Held.dropped, []int64{7}) {
@@ -744,5 +747,86 @@ func TestArrivalsAndActivityCarryTrueTotals(t *testing.T) {
 	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
 	if arr.ProcessingTotal != 55 || act.ProcessingTotal != 55 || len(arr.Processing) >= 55 {
 		t.Errorf("totals: arrivals %d (%d rows), activity %d", arr.ProcessingTotal, len(arr.Processing), act.ProcessingTotal)
+	}
+}
+
+func TestReviewMarksWhereAValueStandsOnAPDF(t *testing.T) {
+	e := newDocsEnv(t)
+	data := []byte("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+		"4 0 obj<</Length 44>>stream\nBT /F1 18 Tf 50 700 Td (Water bill) Tj ET\nendstream endobj\n" +
+		"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+	sha, _, err := e.D.Files.Put(context.Background(), bytes.NewReader(data), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', doubt = 1, title = 'Water bill', sha256 = ?,
+		doubts = '[{"field":"title","why":"cut off"}]' WHERE id = ?`, sha, e.AlexDoc)
+	e.exec(t, `INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, 'Water bill', 'layer')`, e.AlexDoc)
+	var r api.ReviewResponse
+	rec := e.call(e.Alex, "GET", alexDocPath(e.sweepFixture, "/review"), nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || len(r.Doubts) != 1 || r.Doubts[0].Guess == nil {
+		t.Fatalf("review: %d %s", rec.Code, rec.Body)
+	}
+	if b := r.Doubts[0].Guess.Box; b == nil || b.W <= 0 || b.Y > 0.2 {
+		t.Errorf("box = %+v", b)
+	}
+}
+
+func TestDocsAnswersAreRefusedWhenWhatWasSeenHasChanged(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', doc_date = '2025-06-12' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"2025-06-03","confirm":true,"seen":{"date":"2025-01-01"}}`))
+	var out struct {
+		Document api.DocumentResponse `json:"document"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != 409 {
+		t.Fatalf("stale answer: %d %s", rec.Code, rec.Body)
+	}
+	if out.Document.Date != "2025-06-12" || out.Document.Status != "needs" || len(out.Document.History) != 0 {
+		t.Errorf("changed all the same: %+v", out.Document)
+	}
+}
+
+func TestDocsAnswerAndConfirmationAreSavedTogetherOrNotAtAll(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', title = 'Old' WHERE id = ?`, e.AlexDoc)
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	const answer = `{"title":"New","confirm":true,"seen":{"title":"Old"}}`
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
+		t.Fatalf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Old" || len(doc.History) != 0 {
+		t.Errorf("half saved: %+v", doc)
+	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
+	rec = e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	doc = decodeInto[api.DocumentResponse](t, rec)
+	if rec.Code != 200 || doc.Title != "New" || doc.Status != "ready" || len(doc.History) != 2 {
+		t.Errorf("saved: %d %+v", rec.Code, doc)
+	}
+}
+
+func TestDocsNoDateAnswerSettlesADocumentWaitingForOne(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'date', doc_date = NULL WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"","confirm":true,"seen":{"date":""}}`))
+	if doc := decodeInto[api.DocumentResponse](t, rec); rec.Code != 200 || doc.Status != "ready" || len(doc.History) == 0 {
+		t.Errorf("no date: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDocsAnAnswerToADocumentSettledMeanwhileIsRefused(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'ready', title = 'Theirs' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"title":"Mine","confirm":true,"seen":{"title":"Theirs"}}`))
+	if rec.Code != 409 {
+		t.Fatalf("answered a settled document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Theirs" || len(doc.History) != 0 {
+		t.Errorf("changed all the same: %+v", doc)
 	}
 }

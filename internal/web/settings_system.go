@@ -545,6 +545,7 @@ var logKinds = map[string][2]string{
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Dropped held mail"},
+	seclog.HeldRestored:     {"settings", "Brought back dropped mail"},
 	seclog.ClaudeConnected:  {"claude", "Connected Claude"},
 	seclog.RecoveryLink:     {"signin", "Made a recovery link"},
 	seclog.DeletedForever:   {"trash", "Deleted a document forever"},
@@ -706,7 +707,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	case failed(health.Mail) != "":
 		email = card("email", "Email inbox", "bad", failed(health.Mail))
 	case mailState.Failing > 0 && mailState.State == "error":
-		email = card("email", "Email inbox", "warn", mailState.Message)
+		me, _ := PrincipalFrom(ctx)
+		email = card("email", "Email inbox", "warn", mailMessage(me, mailState))
 	case mailCfg.Host != "" && seen(health.Mail):
 		email = card("email", "Email inbox", "ok", "Connected")
 	case mailCfg.Host != "":
@@ -1070,8 +1072,13 @@ func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
 		}
 		if ran {
 			out.Ran, out.OK, out.At = true, res.OK, res.At.UTC().Format(time.RFC3339)
+			me, _ := PrincipalFrom(r.Context())
 			for _, st := range res.Steps {
-				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: st.Detail, Error: st.Error})
+				detail := st.Detail
+				if !seesEverything(me) {
+					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "held mail ") }), ", ")
+				}
+				out.Steps = append(out.Steps, api.MaintenanceStep{Name: st.Name, Detail: detail, Error: st.Error})
 			}
 		}
 	}

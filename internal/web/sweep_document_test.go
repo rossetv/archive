@@ -42,6 +42,11 @@ func missingDocPath(suffix string) string {
 // empty the Trash, so deleting for good is refused outright (403) or finds
 // nothing (404).
 var sweepDocument = []sweepCase{
+	{Route: "GET /api/documents/{id}/review", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/review"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/review"), nil)
+	}},
 	{Route: "GET /api/documents/{id}", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", alexDocPath(f, ""), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {

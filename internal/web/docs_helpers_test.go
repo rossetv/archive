@@ -81,7 +81,12 @@ func (f *fakeRerun) Rerun(_ context.Context, _ authz.Principal, id int64, what s
 	return nil
 }
 
-type fakeHeld struct{ dropped, accepted, allowed []int64 }
+type fakeHeld struct {
+	dropped, accepted, allowed, restored []int64
+	attachments                          [][]byte
+	// givesNothing makes allowing a sender file nothing and keep the message.
+	givesNothing bool
+}
 
 func (f *fakeHeld) ListHeld(context.Context) ([]mail.Held, error) {
 	return []mail.Held{{ID: 7, From: "bills@example.com", Subject: "Statement", ReceivedAt: time.Unix(1_700_000_000, 0), Files: 2}}, nil
@@ -98,9 +103,25 @@ func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, error) 
 	return 1, nil
 }
 
-func (f *fakeHeld) DropHeld(_ context.Context, id int64) error {
+func (f *fakeHeld) DropHeld(_ context.Context, id, _ int64) error {
 	f.dropped = append(f.dropped, id)
 	return nil
+}
+
+func (f *fakeHeld) UndropHeld(_ context.Context, id int64) error {
+	f.restored = append(f.restored, id)
+	return nil
+}
+
+func (f *fakeHeld) HeldFiles(context.Context, int64) ([]mail.HeldFile, error) {
+	return []mail.HeldFile{{Name: "statement.pdf", Size: 9}}, nil
+}
+
+func (f *fakeHeld) HeldAttachment(_ context.Context, _ int64, n int) ([]byte, error) {
+	if n >= len(f.attachments) {
+		return nil, mail.ErrNotFound
+	}
+	return f.attachments[n], nil
 }
 
 // newTestDocs builds Docs over the fixture's database with files under dir.

@@ -231,10 +231,10 @@ func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
 	return &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}, nil
 }
 
-// use has the engine do op on page n of the document.
-func (d *Doc) use(ctx context.Context, op op, n int) (answer, error) {
-	if n < 1 || n > d.Pages {
-		return answer{}, fmt.Errorf("pdf: page %d out of range 1..%d", n, d.Pages)
+// use has the engine do q, on a page of the document.
+func (d *Doc) use(ctx context.Context, q request) (answer, error) {
+	if q.Page < 1 || q.Page > d.Pages {
+		return answer{}, fmt.Errorf("pdf: page %d out of range 1..%d", q.Page, d.Pages)
 	}
 	if err := d.e.acquire(ctx); err != nil {
 		return answer{}, err
@@ -243,7 +243,8 @@ func (d *Doc) use(ctx context.Context, op op, n int) (answer, error) {
 	if d.shut.Load() || d.closed != d.e.closed {
 		return answer{}, ErrClosed
 	}
-	return d.e.ask(ctx, request{Op: op, Path: d.path, Page: n})
+	q.Path = d.path
+	return d.e.ask(ctx, q)
 }
 
 // Text is the text layer of a page, cut at limits.MaxPageTextBytes, and the
@@ -255,7 +256,7 @@ type Text struct {
 
 // PageText returns the text layer of page n (1-based); empty for a scan.
 func (d *Doc) PageText(ctx context.Context, n int) (Text, error) {
-	a, err := d.use(ctx, opText, n)
+	a, err := d.use(ctx, request{Op: opText, Page: n})
 	return a.Text, err
 }
 
@@ -263,21 +264,21 @@ func (d *Doc) PageText(ctx context.Context, n int) (Text, error) {
 // objects, cover at least half the page, as a scanned page does whatever its
 // text layer says.
 func (d *Doc) HasImage(ctx context.Context, n int) (bool, error) {
-	a, err := d.use(ctx, opHasImage, n)
+	a, err := d.use(ctx, request{Op: opHasImage, Page: n})
 	return a.HasImage, err
 }
 
 // RenderPage renders page n (1-based) as a JPEG whose long side is
 // limits.PageRenderLongSide pixels, whatever the page's physical size.
 func (d *Doc) RenderPage(ctx context.Context, n int) (data []byte, w, h int, err error) {
-	a, err := d.use(ctx, opRender, n)
+	a, err := d.use(ctx, request{Op: opRender, Page: n})
 	return a.image(), a.Width, a.Height, err
 }
 
 // PageJPEGs is RenderPage for reading: a tall page comes as slices, top to
 // bottom.
 func (d *Doc) PageJPEGs(ctx context.Context, n int) ([][]byte, error) {
-	a, err := d.use(ctx, opRead, n)
+	a, err := d.use(ctx, request{Op: opRead, Page: n})
 	return a.Images, err
 }
 
@@ -287,7 +288,7 @@ func (d *Doc) ViewPage(ctx context.Context, n int, large bool) ([]byte, error) {
 	if large {
 		op = opLarge
 	}
-	a, err := d.use(ctx, op, n)
+	a, err := d.use(ctx, request{Op: op, Page: n})
 	return a.image(), err
 }
 

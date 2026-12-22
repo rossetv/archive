@@ -26,9 +26,10 @@ test('a time of day reads the same way everywhere', async ({ page }) => {
   await page.goto('/');
   const said = await page.evaluate(async () => {
     const settings = await import('/js/settings/ui.js');
+    const common = await import('/js/common.js');
     const earlier = new Date();
     earlier.setHours(0, 0, 0, 0);
-    return [settings.when(earlier.toISOString()), settings.when('2020-12-13T12:00:00')];
+    return [settings.when(earlier.toISOString()), settings.when('2020-12-13T12:00:00'), common.when('2020-12-13T12:00:00')];
   });
-  expect(said).toEqual(['Today 00:00', '13 Dec 2020, 12:00']);
+  expect(said).toEqual(['Today 00:00', '13 Dec 2020, 12:00', '13 Dec 2020, 12:00']);
 });

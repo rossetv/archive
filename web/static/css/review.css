@@ -1,0 +1,99 @@
+/* Going through the documents that need a look: one page at a time, its doubt in a bar at the foot. */
+body.on-review { overflow: hidden; }
+body.on-review #app .top:not(.static), body.on-review #app .nav, body.on-review #app > div > .fade-top, body.on-review #app > div > .fade-bottom { display: none; }
+body.on-review #app .page { padding: 0; }
+
+.rv { position: fixed; inset: 0; }
+.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: var(--space-28); left: var(--space-28); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
+.rv-top > * { pointer-events: auto; }
+.rv-top > :last-child { justify-self: end; }
+.rv-round { position: relative; display: grid; place-items: center; width: var(--size-control-large); height: var(--size-control-large); border-radius: 50%; color: var(--colour-text-primary); }
+.rv-round[hidden] { display: none; }
+.rv-round::after { content: ''; position: absolute; inset: -2px; }
+.rv-round:hover { background-color: var(--glass-tint-solid); }
+.rv-prog { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.rv-segs { display: flex; gap: 3px; width: min(320px, 46vw); }
+.rv-segs i { flex: 1; height: var(--size-meter); border-radius: 2px; background: var(--colour-fill-pressed); transition: background-color var(--duration-standard) var(--easing-out); }
+.rv-segs i.here { background: var(--colour-text-primary); }
+.rv-segs i.done { background: var(--colour-accent); }
+.rv-segs.one { overflow: hidden; border-radius: 2px; background: var(--colour-fill-pressed); }
+.rv-segs.one i { flex: none; transition: width var(--duration-standard) var(--easing-out); }
+
+/* The page scrolls down; a finger moving sideways turns to the next one. */
+.rv-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
+.rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
+.rv-sheet { position: absolute; inset: 0; overflow: hidden auto; padding: calc(var(--safe-top) + var(--space-96)) 0 calc(var(--rv-bar, 90px) + var(--space-64)); scrollbar-width: none; will-change: transform; }
+/* The pages keep their own place as they load, the same way in every browser. */
+.rv-sheet { overflow-anchor: none; }
+.rv-sheet::-webkit-scrollbar { display: none; }
+.rv-sheet.leaving { pointer-events: none; }
+.rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); width: min(700px, 100% - 2 * var(--space-24)); margin-inline: auto; transform-origin: 0 0; }
+@media (width >= 1600px) { .rv-pages { width: 820px; } }
+.rv-page { position: relative; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
+.rv-page img { display: block; width: 100%; height: auto; user-select: none; }
+.rv-page.loading, .rv-page.failed { aspect-ratio: 1 / var(--paper-ratio); }
+/* As tall as its room, or WebKit sees a lazy picture only once the top of its page is on screen. */
+.rv-page.loading img { height: 100%; }
+.rv-nopage { padding: var(--space-24); color: var(--colour-ink-secondary); text-align: center; }
+.rv-mark { position: absolute; display: none; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 2px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out), outline-color var(--duration-quick) var(--easing-out); }
+.rv-mark.shown { display: block; }
+.rv-page.loading .rv-mark { display: none; }
+.rv-mark.cur { background-color: var(--colour-mark); outline: 2px solid var(--colour-accent); }
+
+/* Documents held up by one thing, answered once. */
+.rv-fan { position: relative; width: min(420px, 66vw); aspect-ratio: 1 / var(--paper-ratio); margin: var(--space-24) auto 0; }
+.rv-fan .paper { position: absolute; inset: 0; padding: 0; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); transform-origin: 50% 110%; }
+.rv-fan img { display: block; width: 100%; }
+.rv-fan .paper:nth-child(1) { z-index: 2; transform: rotate(-3.2deg); }
+.rv-fan .paper:nth-child(2) { z-index: 1; transform: rotate(3.4deg); }
+.rv-fan .paper:nth-child(3) { transform: rotate(7deg); }
+
+/* The doubt and its answers. The main button never moves from one document to the next. */
+.rv-bar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-kb, 0px)); left: 50%; z-index: var(--z-bar); display: grid; grid-template: 'q acts' auto 'chips chips' auto / minmax(0, 1fr) auto; align-items: center; gap: var(--space-12) var(--space-20); width: min(700px, 100% - 2 * var(--space-24)); padding: var(--space-12) var(--space-14) var(--space-12) var(--space-24); border-radius: var(--radius-modal); translate: -50% 0; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
+.rv-bar[hidden] { display: none; }
+.rv-q { grid-area: q; min-width: 0; outline: none; }
+.rv-why { font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); text-wrap: pretty; }
+.rv-why b { margin-right: var(--space-4); font-weight: var(--font-weight-medium); color: var(--colour-accent); }
+.rv-val { margin-top: var(--space-2); font-family: var(--font-display); font-size: var(--font-size-title-3); font-weight: var(--font-weight-semibold); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-title-2); color: var(--colour-text-strong); overflow-wrap: anywhere; text-wrap: balance; }
+.rv-val .field { max-width: 340px; margin: var(--space-4) 0 0 -4px; font-family: var(--font-text); font-weight: var(--font-weight-regular); letter-spacing: 0; }
+.rv-chips { grid-area: chips; display: flex; flex-wrap: wrap; gap: var(--space-8); min-width: 0; max-height: 30vh; overflow-y: auto; margin-left: -4px; padding: var(--space-2) 0; }
+.rv-chips:empty { display: none; }
+.rv-chips .chip { position: relative; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rv-acts { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
+.rv-acts .btn.primary { min-width: 132px; height: var(--size-control-large); margin-left: var(--space-4); }
+.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips { opacity: var(--opacity-disabled); }
+.rv-swap { animation: fade-in var(--duration-quick) var(--easing-out) both; }
+@media (width >= 1100px) {
+  .rv-bar { grid-template: 'q chips acts' auto / minmax(0, auto) minmax(0, 1fr) auto; column-gap: var(--space-28); width: min(1060px, 100% - 2 * var(--space-24)); min-height: 76px; }
+  .rv-q { max-width: 380px; }
+  .rv-bar.editing .rv-q { min-width: 320px; }
+  .rv-chips:empty { display: flex; }
+}
+@media (width < 700px) {
+  .rv-top { top: calc(var(--safe-top) + var(--space-10)); right: var(--space-16); left: var(--space-16); }
+  .rv-round { width: var(--size-touch); height: var(--size-touch); }
+  .rv-sheet { padding-top: calc(var(--safe-top) + var(--space-64)); }
+  .rv-pages { width: calc(100% - 2 * var(--space-16)); }
+  .rv-bar { grid-template: 'q' auto 'chips' auto 'acts' auto / minmax(0, 1fr); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--rv-kb, 0px)); width: calc(100% - var(--space-24)); padding: var(--space-16); row-gap: var(--space-12); border-radius: var(--radius-sheet); }
+  .rv-chips { margin-left: 0; }
+  .rv-chips .chip { min-height: var(--size-touch); }
+  .rv-val .field { max-width: none; margin-left: 0; }
+  .rv-acts .btn { height: var(--size-control-sheet); }
+  .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-left: -6px; }
+  .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
+}
+:where(body.on-review) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
+body.on-review .toast.behind { display: none; }
+
+.rv-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; }
+.rv-end .passkey-ring { margin-bottom: var(--space-12); }
+.rv-end h2 { outline: none; }
+.rv-end p { max-width: 34ch; text-wrap: balance; }
+.rv-end .actions { display: flex; flex-flow: row wrap; justify-content: center; margin-top: var(--space-20); }
+
+.rv-flag { align-self: center; margin-left: var(--space-8); color: var(--colour-accent); }
+.rv-problem { color: var(--colour-bad); }
+.rv-problem:empty { display: none; }
+.arrivals-head .btn.primary { margin-left: auto; }
+.callout .c-actions { flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .rv-swap, .rv-bar { animation: none; } }

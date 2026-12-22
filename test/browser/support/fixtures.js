@@ -5,6 +5,36 @@ const { startStandin } = require('./standin');
 
 const start = (flags) => startStandin(['-docs', '12', ...flags]);
 
+// WebKit logs a module still loading as its page is left in the same words as a broken one. It is let off only
+// where the main frame went to another document then, and no script of that page went wrong in any other way.
+const UNIMPORTED = 'TypeError: Importing a module script failed.';
+const near = (a, b) => Math.abs(a - b) < 1000;
+
+function watchLeaving(context) {
+  const left = [];
+  const broken = [];
+  context.on('page', (page) => {
+    let opened = false;
+    const wrong = () => broken.push({ page, at: Date.now() });
+    page.on('request', (request) => {
+      if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
+      // A page's first document leaves none behind.
+      if (opened) left.push({ page, request, at: Date.now() });
+      opened = true;
+    });
+    page.on('response', (r) => {
+      if (r.request().resourceType() !== 'script') return;
+      if (r.status() >= 400 || (r.status() === 200 && !/javascript/.test(r.headers()['content-type']))) wrong();
+    });
+    page.on('requestfailed', (r) => {
+      if (r.resourceType() === 'script' && !/cancel/i.test(r.failure().errorText)) wrong();
+    });
+  });
+  return (p) => p.text === UNIMPORTED
+    && left.some((n) => n.page === p.page && !n.request.failure() && near(n.at, p.at))
+    && !broken.some((b) => b.page === p.page && near(b.at, p.at));
+}
+
 const test = base.test.extend({
   // Flags the stand-in starts with, e.g. test.use({ standinFlags: ['-empty'] }).
   // test.use({ ownStandin: true }) gives each test a stand-in of its own, for one that changes shared settings.
@@ -50,6 +80,7 @@ const test = base.test.extend({
     if (user && standin.info.mode !== 'access') {
       await context.addCookies([{ name: '__Host-archive', value: standin.info[user].session, domain: hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
     }
+    const leftLoading = watchLeaving(context);
     await context.exposeBinding('reportViolation', (_, text) => problems.push({ text }));
     await context.addInitScript(() => {
       // The app's scripts live under a hash of the release; any other address would load a second copy.
@@ -58,7 +89,7 @@ const test = base.test.extend({
     });
     context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));
     context.on('console', (m) => {
-      if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url });
+      if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now() });
     });
     context.on('request', (r) => {
       const url = new URL(r.url());
@@ -68,6 +99,7 @@ const test = base.test.extend({
     await use(context);
 
     const unexpected = problems.filter((p) => {
+      if (leftLoading(p)) return false;
       const at = expectedErrors.findIndex((x) => {
         if (!p.url) return false;
         const path = new URL(p.url).pathname.replace(/^\/s\/[^/]+/, '');

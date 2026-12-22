@@ -134,7 +134,7 @@ func TestAllowHeldFilesAndAllowsTheSender(t *testing.T) {
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address = 'stranger@example.net' AND user_id = 2`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
 		t.Fatal("sender not allowed or message still held")
 	}
-	e.deliver(msg("stranger@example.net", acceptAddr, "a2@example.net", goodAuth, att{name: "y.pdf", mime: "application/pdf", body: pdf("a2")}))
+	e.deliver(msg("stranger@example.net", acceptAddr, "a2@example.net", "mx.example.com; dmarc=pass header.from=example.net", att{name: "y.pdf", mime: "application/pdf", body: pdf("a2")}))
 	e.poll()
 	if e.n(`SELECT count(*) FROM documents WHERE owner_id = 2`) != 2 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
 		t.Fatal("later mail from an allowed sender was held")

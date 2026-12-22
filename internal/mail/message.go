@@ -76,12 +76,15 @@ func deliveredTo(h message.Header, accepted []string) string {
 	return ""
 }
 
-// fromAddress is the sender named by the topmost From header, or "" when that
-// header cannot be read without guessing: the sender decides who may file.
+// fromAddress is the one sender the From header names, or "" when it names none
+// or several, or cannot be read without guessing: the sender decides who may file.
 func fromAddress(h message.Header) string {
+	if h.FieldsByKey("From").Len() > 1 {
+		return ""
+	}
 	v := h.Get("From")
 	if list, err := addressParser.ParseList(v); err == nil {
-		if len(list) == 0 { // an empty group parses, to nobody
+		if len(list) != 1 { // an empty group parses, to nobody
 			return ""
 		}
 		return strings.ToLower(list[0].Address)
@@ -186,7 +189,9 @@ func vouches(results [][]string, domain string) bool {
 	for _, r := range results {
 		switch strings.ToLower(r[0]) {
 		case "dmarc=pass":
-			return true
+			if !aboutAnotherFrom(r[1:], domain) {
+				return true
+			}
 		case "dkim=pass":
 			for _, f := range r[1:] {
 				k, v, ok := strings.Cut(f, "=")
@@ -204,6 +209,22 @@ func vouches(results [][]string, domain string) bool {
 					}
 				}
 			}
+		}
+	}
+	return false
+}
+
+// aboutAnotherFrom reports whether a result says it was reached about a From
+// domain other than this one.
+func aboutAnotherFrom(props []string, domain string) bool {
+	for _, p := range props {
+		k, v, ok := strings.Cut(p, "=")
+		if !ok || !strings.EqualFold(k, "header.from") {
+			continue
+		}
+		v = strings.Trim(v, `"`)
+		if !strings.EqualFold(v[strings.LastIndex(v, "@")+1:], domain) {
+			return true
 		}
 	}
 	return false

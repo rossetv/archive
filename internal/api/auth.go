@@ -76,9 +76,15 @@ type CodeLoginRequest struct {
 // fresh sign-in or a step-up grant for "change_password"; a recovery or passkey
 // link session may use it). The password alone never signs in: an authenticator
 // code from POST /api/totp/confirm is needed too. The person's other sessions
-// end. The answer is 204.
+// end. The answer is 204, or PasswordChangeResponse while Claude stays connected.
 type PasswordChangeRequest struct {
 	Password string `json:"password"`
+}
+
+// PasswordChangeResponse says how many Claude connections the new password
+// left in place (GET /api/me/claude lists them).
+type PasswordChangeResponse struct {
+	ClaudeConnections int `json:"claude_connections,omitempty"`
 }
 
 // LoginResponse answers the login calls, and POST /api/recovery/{token} (no

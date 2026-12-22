@@ -215,8 +215,9 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 	})
 }
 
-// ChangePassword stores a new password and ends everything else that could get
-// into the account: every session but keep, and the unused passkey links.
+// ChangePassword stores a new password and ends every session but keep and the
+// unused passkey links. Claude stays connected: most new passwords replace a
+// forgotten one, and cutting it off would surprise the person.
 func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64) error {
 	h, err := HashPassword(ctx, password)
 	if err != nil {
@@ -233,4 +234,12 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 			s.now().Unix(), userID, LinkPasskey)
 		return err
 	})
+}
+
+// ClaudeConnections counts the Claude clients that can still act as the person.
+func (s *Service) ClaudeConnections(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.DB.R.QueryRowContext(ctx, `SELECT COUNT(DISTINCT client_id) FROM oauth_tokens
+		WHERE user_id = ? AND kind = 'refresh' AND revoked_at IS NULL AND expires_at > ?`, userID, s.now().Unix()).Scan(&n)
+	return n, err
 }

@@ -46,6 +46,7 @@ var golden = map[string]func() any{
 	"invite_accept_request.json":    func() any { return new(InviteAcceptRequest) },
 	"login_password_request.json":   func() any { return new(PasswordLoginRequest) },
 	"login_code_request.json":       func() any { return new(CodeLoginRequest) },
+	"password_change.json":          func() any { return new(PasswordChangeResponse) },
 	"password_change_request.json":  func() any { return new(PasswordChangeRequest) },
 	"login.json":                    func() any { return new(LoginResponse) },
 	"login_done.json":               func() any { return new(LoginResponse) },

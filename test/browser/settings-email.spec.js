@@ -85,3 +85,15 @@ test('rarely changed fields are folded away unless one of them is not the usual'
     await expect(folder, JSON.stringify(odd)).toBeVisible();
   }
 });
+
+test('a save is done although who is signed in is never answered', async ({ page }) => {
+  await page.goto('/#/settings/email');
+  const login = page.getByRole('textbox', { name: 'Email address or login' });
+  await expect(login).toBeVisible();
+  await page.route('**/api/me', () => {});
+  await page.route('**/api/settings/mail', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await login.fill('docs@example.com');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
+  await expect(page.locator('.spage')).not.toHaveAttribute('inert');
+});

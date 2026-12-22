@@ -35,12 +35,13 @@ export async function ai(c, ctx) {
     return models[provider];
   };
   // The banner and the health pill say how the keys are doing, which most calls here change.
-  const refresh = () => ctx.refreshMe().catch(() => {});
+  // Never waited for: an answer that does not come must not hold the page.
+  const refresh = () => { ctx.refreshMe().catch(() => {}); };
   const bar = savebar(ctx, async () => {
     if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for Read scans and for File documents.');
     if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
     s = await api.put('/api/settings/ai', { version, read: steps.read, classify: steps.classify, embed: steps.embed });
-    await refresh();
+    refresh();
   }, () => reload(ctx), () => steps);
 
   const keyRows = {};
@@ -57,7 +58,7 @@ export async function ai(c, ctx) {
       result.replaceChildren();
       // The test says nothing of a restart while reading cannot resume, and then neither does the save's.
       try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message + (r.restarted ? startedAgain([saved, r.restarted]) : ''))); } catch (err) { result.replaceChildren(status('bad', err.message)); }
-      await refresh();
+      refresh();
     };
     const draw = () => {
       const st = k();
@@ -72,7 +73,7 @@ export async function ai(c, ctx) {
           st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => test()) }, 'Test'),
           st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
             title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
-          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); await refresh(); }) }, 'Remove')),
+          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); refresh(); }) }, 'Remove')),
         h('p', { class: 'hint' }, st.set && free && h('span', { class: 'key-cost' }, `No saved step uses ${label}, so Test only checks the key, at no cost.`), result));
     };
     draw();
@@ -81,7 +82,7 @@ export async function ai(c, ctx) {
   };
 
   // A key saves at once, on its own; step choices stay on the page until you save them.
-  const keyDialog = (provider, label) => dialog(ctx, { title: `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`, desc: 'The new key is stored encrypted and never shown again. The old one stops working as soon as you save.' }, (close) => {
+  const keyDialog = (provider, label) => dialog(ctx, { title: `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`, desc: s[`${provider}_key`].set ? 'The new key is stored encrypted and never shown again. The old one stops working as soon as you save.' : 'The key is stored encrypted and never shown again.' }, (close) => {
     const key = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'API key' });
     const { note, btn } = submitter('Save and test', async () => {
       if (!key.value.trim()) throw new Error('Paste the key first.');
@@ -120,7 +121,7 @@ export async function ai(c, ctx) {
       tried.replaceChildren(status('busy', `Asking ${asked.model}…`));
       let res;
       try { res = await api.post('/api/settings/ai/try', asked); } catch (e) { res = { ok: false, message: e.message }; }
-      await refresh();
+      refresh();
       // The call also tells how the key is doing.
       try {
         const now = await api.get('/api/settings/ai');

@@ -130,3 +130,30 @@ test('the warning at the top goes once a test shows the key works again', async 
     await expect(card.getByRole('img', { name: 'Needs attention' })).toHaveCount(0);
   } else await expect(sidebar).toHaveCount(0);
 });
+
+test('adding a first key speaks of no old one, and replacing one does', async ({ page }) => {
+  await page.route('**/api/settings/ai', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    await route.fulfill({ response: res, json: { ...json, anthropic_key: { set: false } } });
+  });
+  await page.goto('/#/settings/ai');
+  await keyRow(page, 'Anthropic').getByRole('button', { name: 'Add key' }).click();
+  await expect(page.getByRole('dialog')).toContainText('never shown again');
+  await expect(page.getByRole('dialog')).not.toContainText('old');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByRole('dialog')).toContainText('old one stops working');
+});
+
+test('a save is done although who is signed in is never answered', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
+  await expect(model).toBeEnabled();
+  await page.route('**/api/me', () => {});
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await model.selectOption('gpt-4.1');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
+  await expect(page.locator('.spage')).not.toHaveAttribute('inert');
+});

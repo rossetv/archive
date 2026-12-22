@@ -114,6 +114,7 @@ export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
     el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
   };
   img.onload = reveal;
+  img.onanimationend = () => img.classList.remove('fresh');
   img.onerror = () => {
     if (noPicture(img.src)) none.add(path);
     else el.dataset.lost = d.id;

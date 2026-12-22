@@ -215,6 +215,8 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 .fade-top::after { content: ''; position: absolute; inset: 0; height: calc(var(--safe-top) + 104px); background: linear-gradient(var(--colour-bg) calc(var(--safe-top) + 94px), transparent); opacity: 0; }
 /* The page being left may have been scrolled, though the window is no longer. */
 .scrolled .fade-top::after, body:has(.leaving-page.was-scrolled) .fade-top::after { opacity: 1; }
+/* Moving the page left would play each way in again. */
+.leaving-page *:not(.spinner) { animation: none !important; }
 @media (prefers-reduced-motion: no-preference) { .fade-top::after { transition: opacity var(--duration-quick) var(--easing-out); } }
 .fade-bottom { position: fixed; right: 0; bottom: 0; left: 0; z-index: var(--z-content); height: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar)); background: linear-gradient(transparent, var(--colour-bg) calc(100% - var(--safe-bottom) - var(--space-12))); pointer-events: none; }
 .top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: max(var(--space-28), var(--safe-right), 50% - var(--width-shell-max) / 2); left: max(var(--space-28), var(--safe-left), 50% - var(--width-shell-max) / 2); z-index: var(--z-nav); display: flex; align-items: center; justify-content: space-between; height: var(--size-touch); pointer-events: none; }

@@ -71,6 +71,8 @@ function show(frame, box, n) {
   const mine = st;
   const had = mine.img?.getAttribute('src').startsWith(pageSrc(mine.doc.id, n, '')) ? mine.img : null;
   const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
+  // The first page's stand-in is not to lie under another.
+  if (n !== 1) box.querySelector('.page-soft')?.remove();
   const soft = n === 1 && !had && !box.querySelector('img') && loadedThumb(mine.doc.id);
   if (soft) box.append(h('img', { class: 'page-soft', alt: '', src: soft }));
   picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {

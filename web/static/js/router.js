@@ -130,9 +130,12 @@ function hold(root) {
   el.inert = true;
   el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, { position: 'fixed', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0', padding });
+  // A move starts a box's scrolling over.
+  const scrolled = [...root.querySelectorAll('*')].filter((n) => n.scrollTop || n.scrollLeft).map((n) => [n, n.scrollTop, n.scrollLeft]);
   el.append(...root.childNodes);
   // After root, so that a search of the document meets the new page first.
   root.after(el);
+  for (const [n, y, x] of scrolled) { n.scrollTop = y; n.scrollLeft = x; }
   return el;
 }
 

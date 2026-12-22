@@ -88,6 +88,7 @@ async function load({ more = false } = {}) {
       T.next = dr.next_cursor;
       T.facets = fr;
       T.arrivals = ar;
+      if (ar) ctx.setActivityCount(ar.activity_count);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
     }

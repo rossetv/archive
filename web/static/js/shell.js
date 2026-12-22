@@ -169,6 +169,8 @@ function renderChrome() {
 }
 
 export function setActivityCount(n) {
+  // A redraw would take the focus from the navigation on every poll.
+  if (n === state.waiting) return;
   state.waiting = n;
   if (parts.nav) renderChrome();
 }

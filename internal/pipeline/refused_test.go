@@ -2,12 +2,11 @@ package pipeline
 
 import (
 	"bytes"
-	"context"
-	"database/sql"
 	"image"
 	"image/png"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -118,17 +117,33 @@ func TestARefusedSliceKeepsTheOthersAndRetryReadsThePageAgain(t *testing.T) {
 	}
 }
 
-func TestAPartlyReadPageKeepsItsTypedFooter(t *testing.T) {
+func TestATallPageReadInPartTwiceThenWhollyHoldsItsTypedFooterOnce(t *testing.T) {
 	e := newEnv(t, 0)
-	id := e.upload(t, "bill.pdf", pdfOf(billText))
-	e.status(t, id, "ready")
+	partly, calls := true, 0
+	// The whole page and then its second slice are refused.
+	refuseCalls(e, t, func(_, _ int) bool { calls++; return partly && (calls == 1 || calls == 3) })
+	tall := bytes.ReplaceAll(footedScan(), []byte("[0 0 612 792]"), []byte("[0 0 200 999]"))
+	id := e.upload(t, "receipt.pdf", tall)
+	footers := func() int { return strings.Count(e.pageTwo(t, id), footer) }
+	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if err := e.db.Write(context.Background(), func(tx *sql.Tx) error {
-		return storePartial(context.Background(), tx, id, 1, "Top of the receipt")
-	}); err != nil {
-		t.Fatal(err)
+	if n := footers(); n != 1 {
+		t.Fatalf("the footer is stored %d times after a partial reading: %q", n, e.pageTwo(t, id))
 	}
-	if got := e.str(t, `SELECT text FROM pages`); got != "Top of the receipt\n"+billText {
-		t.Errorf("text %q", got)
+	e.fake.mu.Lock()
+	calls = 0
+	e.fake.mu.Unlock()
+	e.rerun(t, id, "retry")
+	e.jobsIdle(t)
+	if n := footers(); n != 1 {
+		t.Fatalf("the footer is stored %d times after a partial reading: %q", n, e.pageTwo(t, id))
+	}
+	e.fake.mu.Lock()
+	partly = false
+	e.fake.mu.Unlock()
+	e.rerun(t, id, "retry")
+	e.status(t, id, "ready")
+	if n, got := footers(), e.pageTwo(t, id); n > 1 || !strings.Contains(got, "Scanned words") {
+		t.Errorf("page after the whole reading: %q", got)
 	}
 }

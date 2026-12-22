@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/textcheck"
 )
 
 // pageSource renders the pages of a stored file as JPEGs, several for a tall
@@ -24,6 +25,8 @@ type pageSource struct {
 	pages  int
 	render func(ctx context.Context, n int) ([][]byte, error)
 	close  func()
+	// typed is the text a page carries in the file itself, "" when it has none.
+	typed func(ctx context.Context, n int) string
 }
 
 // open returns the pages of the document's file, or a reason it cannot be
@@ -54,7 +57,7 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		case err != nil:
 			return nil, "", fileProblem(err)
 		}
-		return &pageSource{pages: 1, close: func() {}, render: func(context.Context, int) ([][]byte, error) { return data, nil }}, "", nil
+		return &pageSource{pages: 1, close: func() {}, typed: func(context.Context, int) string { return "" }, render: func(context.Context, int) ([][]byte, error) { return data, nil }}, "", nil
 	}
 	doc, err := p.PDF.Open(ctx, path)
 	switch {
@@ -70,6 +73,13 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	return &pageSource{
 		pages: doc.Pages,
 		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
+		typed: func(ctx context.Context, n int) string {
+			// A page whose text cannot be got has none stored either.
+			if text, err := doc.PageText(ctx, n); err == nil && textcheck.Typed(text) {
+				return text
+			}
+			return ""
+		},
 		render: func(ctx context.Context, n int) ([][]byte, error) {
 			data, err := doc.PageJPEGs(ctx, n)
 			if err != nil {
@@ -233,7 +243,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if text == "" || pl.Replace {
 			return nil
 		}
-		return p.DB.Write(ctx, func(tx *sql.Tx) error { return storePartial(ctx, tx, d.id, n, text) })
+		typed := src.typed(ctx, n)
+		return p.DB.Write(ctx, func(tx *sql.Tx) error { return storePartial(ctx, tx, d.id, n, text, typed) })
 	}
 	var batch [][]byte
 	var nums []int
@@ -384,9 +395,9 @@ func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []str
 	return nil
 }
 
-// storePartial writes what was read of a page that stays missed, ahead of any
-// typed text it has.
-func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text string) error {
+// storePartial writes what was read of a page that stays missed, ahead of the
+// typed text the file has for it.
+func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text, typed string) error {
 	missed, err := missedPages(ctx, tx, id)
 	if err != nil {
 		return err
@@ -398,9 +409,11 @@ func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text string)
 	if err := setMissedPages(ctx, tx, id, missed); err != nil {
 		return err
 	}
+	if typed != "" {
+		text += "\n" + typed
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
-		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE pages.source
-			WHEN 'layer' THEN excluded.text || char(10) || pages.text ELSE excluded.text END`, id, n, text)
+		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = excluded.text`, id, n, text)
 	return err
 }
 

@@ -55,6 +55,19 @@ export function thumb(d, extra) {
 const shown = new Set(); // pictures this page load has had, which come back without a fade
 const none = new Set(); // documents whose file gives no picture
 
+// Whether the server answered that there is nothing to show, not that it could not be reached. A browser
+// that records no status (WebKit) records nothing at all for a lost connection.
+function noPicture(src) {
+  const seen = performance.getEntriesByName(src).pop();
+  return [200, 204, 404].includes(seen?.responseStatus ?? (seen && 204));
+}
+// A full record would drop later answers, which would then pass for lost connections.
+performance.onresourcetimingbufferfull = () => performance.clearResourceTimings();
+
+addEventListener('online', () => {
+  for (const el of document.querySelectorAll('.thumb[data-lost]')) showFirstPage(el, { id: el.dataset.lost });
+});
+
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d) {
   const src = `/api/documents/${d.id}/thumb`;
@@ -67,7 +80,12 @@ export function showFirstPage(el, d) {
     el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
   };
   img.onload = reveal;
-  img.onerror = () => { none.add(src); img.remove(); };
+  img.onerror = () => {
+    if (noPicture(img.src)) none.add(src);
+    else el.dataset.lost = d.id;
+    img.remove();
+  };
+  delete el.dataset.lost;
   el.append(img);
   if (img.complete && img.naturalWidth) reveal();
   return el;

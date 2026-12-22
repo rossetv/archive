@@ -100,6 +100,46 @@ test('a thumbnail that cannot be shown leaves the drawing', async ({ page }) => 
   await expect(row(page, docs[0].id).locator('.thumb')).not.toHaveClass(/has-image/);
 });
 
+// The first document's picture is lost to a dropped connection, once; every later one arrives.
+async function dropFirstThumb(page, expectError) {
+  const path = `/api/documents/${docs[0].id}/thumb`;
+  let dropped = false;
+  await page.goto('about:blank');
+  await page.route(thumbs, (route) => {
+    if (dropped || !route.request().url().endsWith(path)) return route.fulfill({ contentType: 'image/png', body: PNG });
+    dropped = true;
+    return route.abort('connectionreset');
+  });
+  expectError(0, path);
+  await page.goto('/#/library');
+  await expect.poll(() => dropped).toBe(true);
+  await expect(row(page, docs[0].id).locator('.thumb img')).toHaveCount(0);
+}
+
+test('a thumbnail lost to a dropped connection comes back when its row is drawn again', async ({ page, expectError }) => {
+  await dropFirstThumb(page, expectError);
+  await patch(page, { ...docs[0], title: 'Renamed letter' });
+  await expect(row(page, docs[0].id).locator('.thumb')).toHaveClass(/has-image/);
+});
+
+test('a thumbnail lost to a dropped connection comes back when the connection does', async ({ page, expectError }) => {
+  await dropFirstThumb(page, expectError);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(row(page, docs[0].id).locator('.thumb')).toHaveClass(/has-image/);
+});
+
+test('a document with no picture is asked for once, however often its row is drawn', async ({ page }) => {
+  const asked = await serveThumbs(page, { status: 204 });
+  const path = `/api/documents/${docs[0].id}/thumb`;
+  await expect.poll(() => asked.filter((u) => u.endsWith(path)).length).toBe(1);
+  await expect(row(page, docs[0].id).locator('.thumb img')).toHaveCount(0);
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await patch(page, { ...docs[0], title: 'Renamed letter' });
+  await expect(row(page, docs[0].id)).toContainText('Renamed letter');
+  await expect(row(page, docs[0].id).locator('.thumb img')).toHaveCount(0);
+  expect(asked.filter((u) => u.endsWith(path))).toHaveLength(1);
+});
+
 test('a search in the grid shows where the words were found', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid' }).click();
   await page.getByRole('searchbox', { name: 'Search' }).fill(docs[0].title);

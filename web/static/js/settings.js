@@ -131,7 +131,7 @@ function submitter(label, fn, { danger } = {}) {
 
 function confirmDialog(ctx, { title, desc, label, danger = true, extra }, fn) {
   dialog(ctx, { title, desc }, (close) => {
-    const { note, btn } = submitter(label, async () => { await fn(); close(); }, { danger });
+    const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
     return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
   });
 }
@@ -259,7 +259,7 @@ function sessionRows(ctx, list, redraw) {
 
 // Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
 // stands in for it; someone with no passkey has to sign in again.
-async function recently(action, call) {
+async function recently(action, call, gone = () => false) {
   try {
     return await call();
   } catch (e) {
@@ -267,6 +267,8 @@ async function recently(action, call) {
     if (!(await api.get('/api/passkeys')).passkeys.length) throw new Error('For your safety this needs a recent sign-in. Sign out below, sign in again, then try again.');
     const check = await api.post('/api/stepup/begin', { action });
     const credential = await passkey(check.options);
+    // Cancelled while the passkey was being checked.
+    if (gone()) return;
     const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
     return call({ headers: { 'X-Archive-Stepup': grant.token } });
   }
@@ -354,7 +356,7 @@ async function account(c, ctx) {
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts)); await drawKeys(); }),
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async (btn) => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), () => btn.closest('[inert]')); await drawKeys(); }),
       }, 'Remove')))) : [h('div', { class: 'rule t2' }, 'No passkeys yet.')]));
   };
   const drawSessions = async () => {

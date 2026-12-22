@@ -385,6 +385,8 @@ async function passkeyLink(root, link, ctx) {
       await start();
       const begin = await api.post('/api/passkeys/begin?link=' + encodeURIComponent(link));
       const credential = await passkey(begin.options);
+      // The other way in was chosen while the passkey was being checked.
+      if (!goPasskey.isConnected) return;
       await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: name.value.trim() });
       await finished();
     } catch (e) {

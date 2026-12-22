@@ -65,6 +65,8 @@ function passkeyParts(done) {
       try {
         const begin = await api.post('/api/login/passkey/begin');
         const credential = await passkey(begin.options);
+        // Left, or moved on, while the passkey was being checked.
+        if (!button.isConnected) return;
         await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
         await done();
       } catch (e) {

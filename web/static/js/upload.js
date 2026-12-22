@@ -370,13 +370,16 @@ function isText(data) {
   return Boolean(body.textContent.trim()) || !body.querySelector('img');
 }
 
+// A file aimed at a dialog is not aimed at the archive behind it.
+const dialogOpen = () => Boolean(document.querySelector('.overlay'));
+
 // The sign that a drop will be taken, up while files are held over the window.
 function dropSign() {
   let depth = 0;
   let veil = null;
   const hide = () => { depth = 0; if (veil) leave(veil); veil = null; };
   addEventListener('dragenter', (e) => {
-    if (!can('upload') || !hasFiles(e)) return;
+    if (!can('upload') || !hasFiles(e) || dialogOpen()) return;
     e.preventDefault();
     // Entering a child is reported before leaving its parent, so only a count says when the window is left.
     if (depth++ === 0) {
@@ -399,15 +402,19 @@ export function listenForUploads() {
   watchOwnDrags();
   dropSign();
   // Taken even from someone who may not upload, or the browser would open the file in place of the app.
-  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (dialogOpen()) e.dataTransfer.dropEffect = 'none';
+  });
   addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    dropFiles(e.dataTransfer);
+    if (!dialogOpen()) dropFiles(e.dataTransfer);
   });
   addEventListener('paste', (e) => {
     const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length || e.target.closest?.(TEXT_FIELD) || isText(e.clipboardData)) return;
+    if (!files.length || e.target.closest?.(TEXT_FIELD) || dialogOpen() || isText(e.clipboardData)) return;
     e.preventDefault();
     uploadFiles(files);
   });

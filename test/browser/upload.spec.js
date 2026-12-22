@@ -104,6 +104,24 @@ test('a picture that comes with copied words is left, and a copied picture or fi
   expect(sent).toEqual(['web.pdf', 'safari.pdf', 'finder.pdf']);
 });
 
+test('nothing is pasted or dropped onto an open dialog', async ({ page }) => {
+  const sent = await posted(page);
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await paste(page.locator('body'), 'file');
+  const results = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(results).toContainText('pasted.pdf');
+  await paste(page.locator('body'), 'file');
+  await drag(page, 'dragenter');
+  await expect(veil(page)).toHaveCount(0);
+  await drag(page, 'drop');
+  await results.getByRole('button', { name: 'Close' }).first().click();
+  await drag(page, 'dragenter');
+  await drag(page, 'drop');
+  await expect(results).toContainText('dragged.pdf');
+  expect(sent).toEqual(['pasted.pdf', 'dragged.pdf']);
+});
+
 test('a picture dragged from the page is not added again, and a drag from outside still is', async ({ page }) => {
   const sent = await posted(page);
   await page.goto('/#/library');

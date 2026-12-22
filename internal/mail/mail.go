@@ -703,8 +703,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
 	to := deliveredTo(e.Header, accepted)
-	n := 0
-	err = eachAttachment(e, func(a attachment, r io.Reader) error {
+	n, unread := 0, 0
+	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
 		if name == "" {
 			name = "attachment-" + strconv.Itoa(a.Index+1)
@@ -722,13 +722,17 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 			s.noteSkipped(ctx, "mail:"+base+":"+strconv.Itoa(a.Index), e.Header, "Attachment too large: "+shorten(name))
 			return nil
 		case err != nil && tr.err != nil:
-			return nil // the part cannot be decoded; the rest of the message is still filed
+			unread++ // the part cannot be decoded; the rest of the message is still filed
+			return nil
 		case err != nil:
 			return err
 		}
 		n++
 		return nil
 	})
+	if err == nil {
+		s.noteParts(ctx, "mail:"+base, e.Header, w, w.unread+unread)
+	}
 	return n, err
 }
 

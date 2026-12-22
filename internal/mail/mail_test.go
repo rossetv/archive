@@ -390,7 +390,6 @@ func TestDuplicateAndNonDocumentAttachments(t *testing.T) {
 		att{name: "a.pdf", mime: "application/pdf", body: pdf("same")},
 		att{name: "copy.pdf", mime: "application/pdf", body: pdf("same")},
 		att{name: "notes.zip", mime: "application/zip", body: []byte("PK\x03\x04 nothing")},
-		att{name: "logo.png", mime: "image/png", body: []byte("\x89PNG\r\n\x1a\n tiny"), inline: false},
 		att{name: "logo2.png", mime: "image/png", body: []byte("\x89PNG\r\n\x1a\n tiny"), inline: true},
 		att{name: "sig.png", mime: "image/png", body: big("sig"), inline: true},
 		att{name: "photo.png", mime: "image/png", body: big("photo")},

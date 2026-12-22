@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, overflows } = require('./support/helpers');
 
 const PAGES = {
   overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
@@ -12,8 +12,9 @@ test('every settings page opens for an admin', async ({ page, isMobile }) => {
     await test.step(name, async () => {
       await page.goto(`/#/settings/${name}`);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-      // The people list and the mail page do not fit a phone yet.
-      if (!(isMobile && ['users', 'email'].includes(name))) await noSidewaysScroll(page);
+      // The people list and the mail page do not fit a phone yet; once one does, delete its name here.
+      if (isMobile && ['users', 'email'].includes(name)) await overflows(page);
+      else await noSidewaysScroll(page);
     });
   }
 });
@@ -28,5 +29,19 @@ test.describe('for someone who may only view', () => {
     await expect(page.locator('nav[aria-label="Settings"] a')).toHaveText(['Your account']);
     expect((await page.request.get('/api/users')).status()).toBe(403);
     expect((await page.request.get('/api/settings/signin')).status()).toBe(403);
+  });
+});
+
+test.describe('saving', () => {
+  test.use({ ownStandin: true });
+
+  test('a rule of one’s own is still there after a reload', async ({ page }) => {
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File anything about the boiler under Home');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File anything about the boiler under Home');
   });
 });

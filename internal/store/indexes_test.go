@@ -13,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/search"
 )
 
 // manyKinds is a store with ties and gaps in every order: shared, missing and
@@ -49,6 +50,9 @@ func manyKinds(t *testing.T) *Store {
 			i, 1+i%3, 1+i%2, titles[i%len(titles)], dates[i%len(dates)], 1+i%2, 101+i%7%2, 1+i%5%2, statuses[i%len(statuses)],
 			strings.Repeat("0", 64), 1000+i/4, trashed, i%13/12)
 		must(`INSERT INTO document_tags VALUES (?,?)`, i, 1+i%9%2)
+		if i%4 != 0 {
+			must(`INSERT INTO fts (rowid, text) VALUES (?, ?)`, i*100000+1, []string{"gamma note", "gamma delta"}[i%5/4])
+		}
 	}
 	return New(d)
 }
@@ -68,12 +72,19 @@ var selections = []query.Filter{
 	{Collections: []int64{2, 3}},
 	{Years: []int{2020}, NoDate: true},
 	{From: "2020-01-01", To: "2021-12-31"},
+	{Q: "gamma"},
+	{Q: "delta", Statuses: []string{"ready"}},
+	{Q: "absent"},
 }
 
 // unindexed is the answer read straight from the table.
 func unindexed(t *testing.T, s *Store, p authz.Principal, f query.Filter, sort query.Sort) []int64 {
 	t.Helper()
-	where, args := query.Where(p, f, "d", query.FacetNone)
+	var match []query.Clause
+	if c, ok := search.MatchClause(f.Q); ok {
+		match = append(match, c)
+	}
+	where, args := query.Where(p, f, "d", query.FacetNone, match...)
 	ids, err := s.queryIDs(context.Background(), "SELECT d.id FROM documents d NOT INDEXED WHERE "+where+" ORDER BY "+query.OrderBy("d", sort), args)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +103,7 @@ func TestEveryOrderIsTheSameWhicheverIndexAnswersIt(t *testing.T) {
 			for _, sort := range []query.Sort{query.SortNewest, query.SortOldest, query.SortAdded, query.SortTitle} {
 				name := fmt.Sprintf("user %d, %+v, %s", p.UserID, f, sort)
 				want := unindexed(t, s, p, f, sort)
-				where, args := query.Where(p, f, "d", query.FacetNone)
+				where, args := query.Where(p, f, "d", query.FacetNone, searchClause(f)...)
 				for _, total := range []int{0, fewMatches + 1} {
 					var got []int64
 					var cur *query.Cursor
@@ -181,6 +192,50 @@ func TestEveryCountIsWhatChoosingTheValueShows(t *testing.T) {
 			})
 			if got.Total != count(f) {
 				t.Errorf("user %d, %+v: total %d, want %d", p.UserID, f, got.Total, count(f))
+			}
+		}
+	}
+}
+
+// Which way a search is counted depends on how much it matches and on how many
+// words it has; every way must count the same.
+func TestCountsOfASearchAreTheSameHoweverMuchItMatches(t *testing.T) {
+	t.Parallel()
+	s := manyKinds(t)
+	ctx := context.Background()
+	// Past fewMatches: documents 100 and up, two in three of them "gamma".
+	if _, err := s.db.W.Exec(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i+1 FROM n WHERE i < 9100)
+		INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, status, created_at, updated_at, trashed_at)
+		SELECT i, 1+i%3, 1+i%2, 't', ?, 'upload', 'ready', 1, 1, iif(i%11 = 0, 5, NULL) FROM n`, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.W.Exec(`INSERT INTO fts (rowid, text) SELECT id*100000+1, iif(id%3 = 0, 'delta note', 'gamma note') FROM documents WHERE id >= 100`); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range readers {
+		for _, q := range []string{"gamma", "gamma note", "delta note", "note", "absent note"} {
+			f := query.Filter{Q: q}
+			got, err := s.Facets(ctx, p, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := unindexed(t, s, p, f, query.SortNewest)
+			shown := 0
+			for _, v := range got.Collection {
+				shown += v.Count
+			}
+			seen := 0
+			for _, id := range want {
+				var c int64
+				if err := s.db.R.QueryRow("SELECT collection_id FROM documents WHERE id = ?", id).Scan(&c); err != nil {
+					t.Fatal(err)
+				}
+				if query.SeesCollection(p, c) {
+					seen++
+				}
+			}
+			if got.Total != len(want) || shown != seen {
+				t.Errorf("user %d, %q: total %d and %d by collection, want %d and %d", p.UserID, q, got.Total, shown, len(want), seen)
 			}
 		}
 	}

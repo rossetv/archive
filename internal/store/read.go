@@ -150,6 +150,53 @@ func searchClause(f query.Filter) []query.Clause {
 	return []query.Clause{c}
 }
 
+// countClause is searchClause for the filter counts, whose many queries would
+// each repeat the match: it is run once and they are given its ids. It only
+// narrows, each query still applies scope. One rare word stays as it is, being
+// as quick to look up as a list.
+func (s *Store) countClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
+	match, ok := search.MatchClause(f.Q)
+	if f.Q == "" || !ok {
+		return searchClause(f), nil
+	}
+	scope, scopeArgs := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone)
+	where, args := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone, match)
+	hits, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where, args)
+	if err != nil {
+		return nil, err
+	}
+	// Where most documents match, leaving out the others is far quicker.
+	if len(hits) > fewMatches {
+		every, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+scope, scopeArgs)
+		if err != nil {
+			return nil, err
+		}
+		if 2*len(hits) > len(every) {
+			found := make(map[int64]bool, len(hits))
+			for _, id := range hits {
+				found[id] = true
+			}
+			newest := slices.Max(every)
+			c, err := idClause("NOT IN", slices.DeleteFunc(every, func(id int64) bool { return found[id] }))
+			// A document filed since is not among those left out.
+			return append(c, query.Clause{SQL: "+d.id <= ?", Args: []any{newest}}), err
+		}
+	}
+	// Each term has a placeholder for each of the two text indexes.
+	if len(match.Args) <= 2 {
+		return []query.Clause{match}, nil
+	}
+	return idClause("IN", hits)
+}
+
+// idClause restricts a query to the documents that are, or are not, among ids.
+// The + makes the list a filter on whichever index the query reads, where
+// SQLite would otherwise open every listed row.
+func idClause(in string, ids []int64) ([]query.Clause, error) {
+	list, err := json.Marshal(slices.Concat([]int64{}, ids))
+	return []query.Clause{{SQL: "+d.id " + in + " (SELECT value FROM json_each(?))", Args: []any{string(list)}}}, err
+}
+
 func orEmpty(r [][2]int) [][2]int {
 	if r == nil {
 		return [][2]int{}
@@ -279,7 +326,10 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	}
 	f.Which = authz.Live
 	f.Statuses = dbStatuses(f.Statuses)
-	extra := searchClause(f)
+	extra, err := s.countClause(ctx, p, f)
+	if err != nil {
+		return out, err
+	}
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err

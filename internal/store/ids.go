@@ -36,7 +36,9 @@ func (s *Store) MatchingIDs(ctx context.Context, p authz.Principal, f query.Filt
 				return out, err
 			}
 		}
-		ids, err = s.rankedMatches(ctx, where, args, ranked)
+		// The ranking holds only matches.
+		scope, scopeArgs := query.Where(p, f, "d", query.FacetNone)
+		ids, err = s.rankedMatches(ctx, scope, scopeArgs, ranked)
 	} else {
 		ids, err = s.queryIDs(ctx, idsInOrder(where, "", srt, out.Total)+" LIMIT ?",
 			append(args, limits.WebBulkCap))

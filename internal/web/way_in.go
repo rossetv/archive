@@ -114,7 +114,7 @@ func (s *settingsAPI) keepsAnOwnerIn(r *http.Request) auth.Guard {
 			if err != nil {
 				return err
 			}
-			const first = "Give another owner a way to sign in first: "
+			const first = "Give another admin a way to sign in first: "
 			switch lockoutOf(before, after, at, false, settings.Origin(r.Header.Get("Origin"))) {
 			case onlyUntried:
 				return settingsBad(first + "nobody left with every permission and every collection has shown that their passkey works here. One of them has to sign in once with it")

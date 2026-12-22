@@ -162,7 +162,7 @@ func TestTheOnlyOwnerIsToldWhyTheyCannotGiveUpFullAccess(t *testing.T) {
 	}
 	owners := itoa(u.GroupIDs[len(u.GroupIDs)-1])
 	rec := e.do(e.f.Alex, "PATCH", "/api/groups/"+owners, `{"name":"Owners","perms":["view","manage_users"],"all_collections":true,"collection_ids":[]}`)
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Make somebody else an owner first") {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Give somebody else every permission and every collection first") {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }

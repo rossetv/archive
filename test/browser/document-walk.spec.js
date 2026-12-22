@@ -84,7 +84,7 @@ test('a document that has gone is passed over', async ({ page, expectError }) =>
   await onDocument(page, a);
 });
 
-test('focus stays on the step button, also at the end of the list', async ({ page }) => {
+test('focus stays on the step button, also at the end of the list', async ({ page, browserName }) => {
   const [a, b, c] = await seeded(page);
   await walkList(page, { ids: [a, b, c], query: '', cursor: '', total: 3 });
   await next(page).click();
@@ -97,7 +97,8 @@ test('focus stays on the step button, also at the end of the list', async ({ pag
   await page.keyboard.press('Enter');
   await expect(next(page)).toBeFocused();
   await onDocument(page, c);
-  await page.keyboard.press('Shift+Tab');
+  // WebKit on a Mac tabs to buttons only with Option held.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
   await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
   await page.keyboard.press('Space');
   await onDocument(page, b);

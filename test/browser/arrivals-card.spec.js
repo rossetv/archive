@@ -43,3 +43,44 @@ test('the card leads into going through the documents that need a look', async (
   await page.getByRole('button', { name: 'Leave review' }).click();
   await expect(page).toHaveURL(/#\/library$/);
 });
+
+// Arrivals as answered at each asking, over the real list: change what comes, then look again.
+async function changingArrivals(page, needs) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const needsLook = documents.slice(-needs - 2, -2).map((d) => ({ ...d, status: 'needs' }));
+  const now = { processing: [] };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: now.processing, processing_total: now.processing.length,
+      needs_look: needs ? needsLook : [], needs_look_total: needs,
+    },
+  }));
+  await page.goto('/#/library');
+  const row = page.locator('#results section.group .entry').first();
+  await expect(row).toBeVisible();
+  const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const arriving = documents.slice(-2).map((d) => ({ ...d, status: 'processing' }));
+  return { now, look, arriving, card: page.locator('#results .arrivals'), stillThere: async () => expect(await top()).toBe(before) };
+}
+
+for (const needs of [8, 0]) {
+  test(`arrivals that land while the list is read do not push its rows, with ${needs} needing a look`, async ({ page }) => {
+    const { now, look, arriving, card, stillThere } = await changingArrivals(page, needs);
+    const asked = () => page.waitForResponse(/\/api\/documents\?/);
+    now.processing = arriving;
+    let done = asked();
+    await look();
+    await done;
+    await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+    if (needs) await expect(card).toContainText('2 arriving · 8 need a look');
+    await stillThere();
+    now.processing = [];
+    done = asked();
+    await look();
+    await done;
+    if (needs) await expect(card).not.toContainText('arriving');
+    await stillThere();
+  });
+}

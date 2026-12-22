@@ -8,8 +8,17 @@ import { fmtN, S, T } from './state.js';
 import { changed } from './filters.js';
 import { entry } from './list.js';
 
-// With nothing on its way the card is one line, and those documents keep their place in the list below.
-export const cardRows = () => (T.arrivals?.processing_total ? T.arrivals.processing.concat(T.arrivals.needs_look).slice(0, 4) : []);
+// With something on its way the card is open on the first few; otherwise it is one line, and those documents keep
+// their place in the list below. The first list with rows settles which, or that there is no card: one that came,
+// opened or shut under a reader would push the rows from under a finger.
+function card() {
+  const a = T.arrivals;
+  if (!a) return 'none';
+  const now = a.processing_total ? 'open' : a.needs_look_total ? 'shut' : 'none';
+  return T.docs.length ? (T.card ??= now) : now;
+}
+
+export const cardRows = () => (card() === 'open' ? T.arrivals.processing.concat(T.arrivals.needs_look).slice(0, 4) : []);
 
 export function arrivalsWords(processing, needs) {
   return [processing > 0 && `${fmtN(processing)} arriving`, needs > 0 && `${fmtN(needs)} ${needs === 1 ? 'needs' : 'need'} a look`].filter(Boolean).join(' · ');
@@ -17,7 +26,7 @@ export function arrivalsWords(processing, needs) {
 
 export function arrivalsCard() {
   const a = T.arrivals;
-  if (!a || (!a.processing_total && !a.needs_look_total)) return null;
+  if (card() === 'none' || (!a.processing_total && !a.needs_look_total)) return null;
   const arriving = a.processing_total > 0;
   const rows = cardRows();
   T.carded = new Set(rows.map((d) => d.id));
@@ -32,7 +41,7 @@ export function arrivalsCard() {
         ? h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(navigate) }, `Review ${review}`)
         : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),
     rows.map((d) => entry(d)),
-    arriving && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
+    arriving && rows.length > 0 && rest > 0 && h('button', { type: 'button', class: 'btn ghost small arrivals-more', onclick: showPending }, `Show ${fmtN(rest)} more`));
 }
 
 // Every document that is not ready yet, in the list below.

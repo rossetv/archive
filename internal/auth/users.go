@@ -170,7 +170,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
-		return keepAccess(ctx, tx, func() error {
+		err := keepAccess(ctx, tx, func() error {
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
 			}
@@ -183,6 +183,10 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			}
 			return nil
 		})
+		if err != nil {
+			return err
+		}
+		return s.endOutgrownInvites(ctx, tx)
 	})
 }
 
@@ -241,7 +245,7 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 			}
 		}
 	}
-	return nil
+	return s.endOutgrownInvites(ctx, tx)
 }
 
 func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {

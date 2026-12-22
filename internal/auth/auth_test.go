@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -709,5 +710,26 @@ func TestRecoveryPrefersSomeoneWhoHoldsEverything(t *testing.T) {
 	}
 	if l, err := s.ConsumeLink(ctx, LinkRecovery, link); err != nil || l.UserID != owner {
 		t.Fatalf("recovery is for %d, want %d (%v)", l.UserID, owner, err)
+	}
+}
+
+func TestAnInviteWorksWhileItsMakerMayGrantWhatItGives(t *testing.T) {
+	s, _ := newSvc(t)
+	admin := adminSetup(t, s)
+	gid, _ := s.CreateGroup(ctx, Group{Name: "Family", Perms: authz.View})
+	byAdmin := func(v View) error { v.MadeBy(admin); return nil }
+	link, err := s.IssueNamedInvite(ctx, "Sam", "sam@example.com", []int64{gid}, time.Hour, byAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateGroup(ctx, Group{ID: gid, Name: "Family", Perms: authz.View | authz.Edit}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.AcceptInvite(ctx, link, "Sam")
+	if err != nil {
+		t.Fatalf("an invite its maker may still grant: %v", err)
+	}
+	if u, err := s.GetUser(ctx, id); err != nil || !slices.Equal(u.GroupIDs, []int64{gid}) {
+		t.Errorf("groups = %v, %v", u.GroupIDs, err)
 	}
 }

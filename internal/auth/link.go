@@ -84,9 +84,22 @@ func (s *Service) PeekLink(ctx context.Context, kind, plain string) (Link, error
 }
 
 // liveLinkFor also refuses a passkey link whose maker no longer matches what its
-// person holds and owns.
+// person holds and owns, and an invite whose maker may no longer grant it.
 func liveLinkFor(ctx context.Context, q reader, kind, plain string, now int64) (Link, error) {
 	l, err := scanLink(q, ctx, liveLink, hashToken(plain), kind, now)
+	if err == nil && kind == LinkInvite {
+		var p invitePayload
+		if json.Unmarshal(l.Payload, &p) != nil {
+			return Link{}, ErrInvalidLink
+		}
+		ok, err := makerMayGrant(ctx, q, p.By, p.GroupIDs)
+		if err == nil && !ok {
+			err = ErrInvalidLink
+		}
+		if err != nil {
+			return Link{}, err
+		}
+	}
 	if err != nil || kind != LinkPasskey {
 		return l, err
 	}
@@ -194,6 +207,8 @@ type invitePayload struct {
 	GroupIDs []int64 `json:"group_ids"`
 	// Ended marks an invite whose link no longer works but which can be renewed.
 	Ended bool `json:"ended,omitempty"`
+	// By is who made the invite, zero on one that does not say.
+	By int64 `json:"by,omitempty"`
 }
 
 // IssueInvite makes a one-time invite link for an email, carrying the groups
@@ -209,12 +224,12 @@ func (s *Service) IssueNamedInvite(ctx context.Context, name, email string, grou
 		return "", errBad("email is empty")
 	}
 	var plain string
-	err := s.write(ctx, guards, func(tx *sql.Tx) (err error) {
+	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) (err error) {
 		if _, err = tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = 'invite' AND used_at IS NULL
 			AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email); err != nil {
 			return err
 		}
-		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs}, ttl)
+		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl)
 		return err
 	})
 	return plain, err
@@ -229,6 +244,11 @@ type Invite struct {
 	GroupIDs  []int64
 	ExpiresAt int64
 	Ended     bool
+	By        int64 // zero when the invite does not say who made it
+}
+
+func (i Invite) payload() invitePayload {
+	return invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs, Ended: i.Ended, By: i.By}
 }
 
 const pendingInvites = `SELECT id, payload, expires_at FROM links WHERE kind = 'invite' AND used_at IS NULL AND expires_at > ?`
@@ -250,7 +270,7 @@ func scanInvites(ctx context.Context, q queryer, query string, args ...any) ([]I
 		if err := json.Unmarshal([]byte(pj), &p); err != nil {
 			return nil, err
 		}
-		in.Name, in.Email, in.GroupIDs, in.Ended = p.Name, p.Email, p.GroupIDs, p.Ended
+		in.Name, in.Email, in.GroupIDs, in.Ended, in.By = p.Name, p.Email, p.GroupIDs, p.Ended, p.By
 		out = append(out, in)
 	}
 	return out, rows.Err()
@@ -293,7 +313,7 @@ func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) erro
 // RenewInvite replaces a pending invite with a new link for the same person.
 func (s *Service) RenewInvite(ctx context.Context, id int64, ttl time.Duration, guards ...Guard) (string, error) {
 	var plain string
-	err := s.write(ctx, guards, func(tx *sql.Tx) error {
+	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) error {
 		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
 		if err != nil {
 			return err
@@ -304,7 +324,12 @@ func (s *Service) RenewInvite(ctx context.Context, id int64, ttl time.Duration, 
 		if err := s.cancelInviteTx(ctx, tx, id); err != nil {
 			return err
 		}
-		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: in[0].Name, Email: in[0].Email, GroupIDs: in[0].GroupIDs}, ttl)
+		next := in[0].payload()
+		next.Ended = false
+		if by != 0 {
+			next.By = by
+		}
+		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, next, ttl)
 		return err
 	})
 	return plain, err
@@ -322,7 +347,7 @@ func dropInvitedGroup(ctx context.Context, tx *sql.Tx, group int64) error {
 		if len(i.GroupIDs) == n {
 			continue
 		}
-		pj, err := json.Marshal(invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs, Ended: i.Ended})
+		pj, err := json.Marshal(i.payload())
 		if err != nil {
 			return err
 		}
@@ -333,18 +358,24 @@ func dropInvitedGroup(ctx context.Context, tx *sql.Tx, group int64) error {
 	return nil
 }
 
-// endInvites stops the links of pending invites that carry a group, keeping the
-// invites listed so that they can be renewed.
-func (s *Service) endInvites(ctx context.Context, tx *sql.Tx, group int64) error {
+// endInvites stops the links of the pending invites end picks, keeping them
+// listed so that they can be renewed.
+func (s *Service) endInvites(ctx context.Context, tx *sql.Tx, end func(Invite) (bool, error)) error {
 	in, err := scanInvites(ctx, tx, pendingInvites, s.now().Unix())
 	if err != nil {
 		return err
 	}
 	for _, i := range in {
-		if i.Ended || !slices.Contains(i.GroupIDs, group) {
+		if i.Ended {
 			continue
 		}
-		pj, err := json.Marshal(invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs, Ended: true})
+		if picked, err := end(i); err != nil {
+			return err
+		} else if !picked {
+			continue
+		}
+		i.Ended = true
+		pj, err := json.Marshal(i.payload())
 		if err != nil {
 			return err
 		}
@@ -354,6 +385,35 @@ func (s *Service) endInvites(ctx context.Context, tx *sql.Tx, group int64) error
 		}
 	}
 	return nil
+}
+
+func (s *Service) endOutgrownInvites(ctx context.Context, tx *sql.Tx) error {
+	return s.endInvites(ctx, tx, func(i Invite) (bool, error) {
+		ok, err := makerMayGrant(ctx, tx, i.By, i.GroupIDs)
+		return !ok, err
+	})
+}
+
+// makerMayGrant reports whether an invite's maker can still manage people and
+// holds all its groups give. An invite that names no maker (by 0) passes.
+func makerMayGrant(ctx context.Context, q reader, by int64, groupIDs []int64) (bool, error) {
+	if by == 0 {
+		return true, nil
+	}
+	maker, err := principalFor(ctx, q, by)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrDisabled) {
+		return false, nil
+	}
+	if err != nil || !maker.Has(authz.ManageUsers) {
+		return false, err
+	}
+	groups, err := listGroups(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(groups, func(g Group) bool {
+		return slices.Contains(groupIDs, g.ID) && gains(maker, g.holds())
+	}), nil
 }
 
 // InviteEmail returns the email an invite is for, without using it.

@@ -19,10 +19,14 @@ type Guard func(View) error
 
 // View reads the state a guarded change is about to alter.
 type View struct {
-	ctx context.Context
-	tx  *sql.Tx
-	s   *Service
+	ctx   context.Context
+	tx    *sql.Tx
+	s     *Service
+	maker *int64
 }
+
+// MadeBy records who is making the change, for what goes on depending on them.
+func (v View) MadeBy(userID int64) { *v.maker = userID }
 
 // Principal is what an enabled user holds.
 func (v View) Principal(userID int64) (authz.Principal, error) {
@@ -63,13 +67,19 @@ func ownsUnseen(ctx context.Context, q rowQuerier, caller authz.Principal, owner
 
 // write runs fn in a transaction once every guard has passed in it.
 func (s *Service) write(ctx context.Context, guards []Guard, fn func(tx *sql.Tx) error) error {
+	return s.writeBy(ctx, guards, func(tx *sql.Tx, _ int64) error { return fn(tx) })
+}
+
+// writeBy is write for a change that keeps who made it, zero when no guard said.
+func (s *Service) writeBy(ctx context.Context, guards []Guard, fn func(tx *sql.Tx, maker int64) error) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var maker int64
 		for _, g := range guards {
-			if err := g(View{ctx, tx, s}); err != nil {
+			if err := g(View{ctx, tx, s, &maker}); err != nil {
 				return err
 			}
 		}
-		return fn(tx)
+		return fn(tx, maker)
 	})
 }
 
@@ -162,7 +172,9 @@ func (s *Service) UpdateGroup(ctx context.Context, g Group, guards ...Guard) err
 		if err != nil || !gains(old.holds(), g.holds()) {
 			return err
 		}
-		return s.endInvites(ctx, tx, g.ID)
+		return s.endInvites(ctx, tx, func(i Invite) (bool, error) {
+			return i.By == 0 && slices.Contains(i.GroupIDs, g.ID), nil
+		})
 	})
 }
 

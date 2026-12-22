@@ -52,6 +52,7 @@ func mayGrant(r *http.Request, involved groupsOf, proposed ...auth.Group) auth.G
 		if err != nil {
 			return err
 		}
+		v.MadeBy(caller.UserID)
 		var ids []int64
 		if involved != nil {
 			if ids, err = involved(v); err != nil {

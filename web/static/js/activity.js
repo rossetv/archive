@@ -5,7 +5,7 @@ import { health } from './activity/health.js';
 import { held } from './activity/held.js';
 import { needsLook } from './activity/needs.js';
 import { arriving, recentRow } from './activity/rows.js';
-import { A, patch } from './activity/ui.js';
+import { A, hold, patch } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
 const BUSY_MS = 4000;
@@ -140,6 +140,6 @@ function draw() {
       h('button', { type: 'button', class: 'btn ghost small', onclick: load }, 'Try again')),
     sections);
   const shown = root.querySelector(':scope > [data-box]');
-  if (shown) patch(shown, column);
+  if (shown) hold(shown, () => patch(shown, column));
   else clear(root).append(column);
 }

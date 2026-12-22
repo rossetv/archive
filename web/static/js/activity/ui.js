@@ -42,3 +42,13 @@ export function patch(shown, fresh) {
   });
   if (refocus) refocus[0].querySelector(`[data-act="${refocus[1]}"]`)?.focus({ preventScroll: true });
 }
+
+// Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring
+// does not do that just after an upload.
+export function hold(shown, change) {
+  const seen = scrollY > 0 ? [...shown.querySelectorAll('h2, .li, .entry')]
+    .map((el) => [el, el.getBoundingClientRect().top]).filter(([, top]) => top >= 0 && top < innerHeight) : [];
+  change();
+  const still = seen.find(([el]) => el.isConnected);
+  if (still) scrollBy(0, still[0].getBoundingClientRect().top - still[1]);
+}

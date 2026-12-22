@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { newPDF } = require('./support/documents');
 
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
 const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', cause: 'no_date', ...more });
@@ -174,6 +175,23 @@ test('a check that never ends is given up on in words', async ({ page }) => {
     await expect(page.locator('.toast').filter({ hasText: 'taking a long time' })).toBeVisible({ timeout: 50 });
   }).toPass({ intervals: [50] });
   await expect(page.getByRole('button', { name: 'Try again now' })).toBeVisible();
+});
+
+test('an upload made while scrolled down does not move what is being read', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const server = await activity(page, { recent: Array.from({ length: 30 }, (_, i) => doc(100 + i, { status: 'ready' })) });
+  await page.goto('/#/activity');
+  const row = page.locator('a.entry', { hasText: 'Letter 112' });
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await top();
+  server.now.processing = [reading(2)];
+  // A real upload: it is after one that the browser stops holding the place by itself.
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles(newPDF(standin));
+  await expect(page.getByText('letter-2.pdf')).toBeAttached();
+  await expect.poll(top).toBe(before);
 });
 
 test('an older answer arriving last does not replace a newer one', async ({ page }) => {

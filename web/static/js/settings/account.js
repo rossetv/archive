@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, busy, passkey } from '../api.js';
 import { signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
+import { date, dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, copyline, PERM_LABELS, addCleanup } from './ui.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
 const qrBox = (uri) => {
@@ -22,6 +22,37 @@ function sessionRows(ctx, list, redraw) {
         try { await api.del('/api/sessions/' + s.id); await redraw(); } catch (err) { ctx.toast(err.message, { kind: 'bad' }); }
       }),
     }, 'Sign out'))));
+}
+
+// The person's own Claude connections, or how to make one. Draws nothing where Claude cannot be connected.
+function claudeSection(ctx, box, { mode, clients, set_up: setUp, url }) {
+  let list = clients;
+  const address = () => copyline(ctx, url || location.origin + '/mcp', 'address');
+  const how = (text) => h('div', { class: 'rule' }, h('div', { class: 'body' }, h('p', { class: 't2 cl' }, text), address()));
+  const row = (x) => h('div', { class: 'rule' },
+    h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
+    h('div', { class: 'body' }, `Connected since ${date(x.since)}`,
+      h('div', { class: 's' }, x.last_used_at ? `Last used ${when(x.last_used_at)}` : 'Not used yet')),
+    h('div', { class: 'acts' }, h('button', {
+      type: 'button', class: 'btn ghost small',
+      onclick: () => confirmDialog(ctx, {
+        title: 'Disconnect Claude?', desc: 'Claude stops working with your documents at once. To connect it again, sign in from Claude.', label: 'Disconnect',
+      }, async () => {
+        await api.del('/api/me/claude/' + x.id);
+        list = list.filter((y) => y !== x);
+        draw();
+      }),
+    }, 'Disconnect')));
+  const draw = () => {
+    let rows = list.map(row);
+    if (mode === 'sso') {
+      rows = setUp ? [how('Your gateway signs Claude in, so there is no connection here to end. To stop Claude, remove Archive from Claude’s connectors. To connect it, add a custom connector there with this address.')] : [];
+    } else if (!rows.length && setUp) {
+      rows = [how('To connect Claude, add a custom connector in Claude’s settings with this address, then sign in to Archive.')];
+    }
+    box.replaceChildren(...(rows.length ? [sgroup('Claude', 'Claude acts as you: it sees and changes what you can.', rows)] : []));
+  };
+  draw();
 }
 
 const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']];
@@ -155,7 +186,7 @@ async function addPasskey(ctx, redraw, gateway, readies) {
 // test calls each of them in such a session, so a read added anywhere else cannot slip in.
 const ACCOUNT_READS = {
   link: ['/api/login/next', '/api/passkeys'],
-  full: ['/api/sessions'],
+  full: ['/api/sessions', '/api/me/claude'],
 };
 
 export async function account(c, ctx) {
@@ -253,6 +284,8 @@ export async function account(c, ctx) {
       h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up')))));
   }
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions, elsewhere));
+  const claude = h('div');
+  c.append(claude);
   const themes = seg(THEMES, ctx.theme(), 'Theme', (v) => ctx.setTheme(v));
   // The account menu and another tab change it too.
   const paint = () => [...themes.children].forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === ctx.theme())));
@@ -265,5 +298,7 @@ export async function account(c, ctx) {
       onclick: (e) => busy(e.currentTarget, () => signOut()),
     }, icon('sign-out', 's'), 'Sign out')));
   }
-  await Promise.all([drawKeys(), !me.link_session && drawSessions()]);
+  // A recovery session is refused the connections.
+  const drawClaude = async () => claudeSection(ctx, claude, await read('/api/me/claude'));
+  await Promise.all([drawKeys(), !me.link_session && drawSessions(), !me.recovery && drawClaude()]);
 }

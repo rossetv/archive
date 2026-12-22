@@ -39,6 +39,31 @@ test('signing out everywhere else asks first, says what stays, and leaves this b
   expect(sent).toBe(1);
 });
 
+test('a person sees their Claude connection and ends it only after being asked', async ({ page }) => {
+  let sent = [];
+  await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [{ id: 7, user: { id: 1, name: 'Alex' }, since: '2026-01-05T12:00:00Z' }] } }));
+  await page.route('**/api/me/claude/*', (route) => { sent = [...sent, route.request().method() + ' ' + route.request().url().split('/').pop()]; return route.fulfill({ status: 204 }); });
+  await open(page);
+  await expect(page.getByText('Connected since 5 Jan 2026')).toBeVisible();
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByRole('dialog')).toContainText('at once');
+  expect(sent).toEqual([]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByText('Connected since')).toHaveCount(0);
+  await expect(page.getByText('add a custom connector')).toBeVisible();
+  expect(sent).toEqual(['DELETE 7']);
+  await noSidewaysScroll(page);
+});
+
+test('the Claude section is left out where Claude cannot be connected', async ({ page }) => {
+  const answered = page.waitForResponse('**/api/me/claude');
+  await page.route('**/api/me/claude', (route) => route.fulfill({ json: { clients: [] } }));
+  await open(page);
+  await answered;
+  await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible();
+  await expect(page.getByText('custom connector')).toHaveCount(0);
+});
+
 test('the theme control shows a choice made in the account menu', async ({ page }) => {
   await open(page);
   const themes = page.getByRole('group', { name: 'Theme' });

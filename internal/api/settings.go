@@ -412,6 +412,10 @@ type MyClaudeResponse struct {
 	// Mode is "sso" when a gateway signs Claude in; Archive then holds no connections.
 	Mode    string            `json:"mode,omitempty"`
 	Clients []ConnectorClient `json:"clients"`
+	// SetUp is true when a Claude can be connected. URL is then the address it is
+	// given, empty until a public address is saved, as in ConnectorResponse.
+	SetUp bool   `json:"set_up,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 // ConnectorRecent is a person Claude recently acted for.

@@ -40,6 +40,34 @@ function noMatch() {
 export function drawMain() {
   const main = T.main;
   if (!main || !T.loaded) return;
+  const refocus = holdFocus(main);
+  paint(main);
+  refocus();
+}
+
+// Drawing takes the focused control away: this finds the one that stands for it afterwards.
+function holdFocus(main) {
+  const at = document.activeElement;
+  if (!main.contains(at)) return () => {};
+  const all = (selector) => [...main.querySelectorAll(selector)];
+  const name = (el) => el.getAttribute('data-key') || el.getAttribute('aria-label') || el.textContent;
+  const entryId = at.closest('.entry')?.dataset.id;
+  const onCheck = at.matches('.check');
+  const onMore = at.closest('.more-row');
+  const chip = all('.active-chips button').indexOf(at);
+  const count = all('.entry').length;
+  return () => {
+    if (at.isConnected) return;
+    let next;
+    if (entryId) next = main.querySelector(`.entry[data-id="${entryId}"]${onCheck ? ' .check' : ''}`);
+    // With nothing more to show, on to the first of the rows that came.
+    else if (onMore) next = main.querySelector('.more-row button') || all('.entry')[count];
+    else next = all(at.tagName).find((el) => name(el) === name(at)) || (chip >= 0 && all('.active-chips button')[chip]);
+    (next || main.querySelector('.lib-tools > .btn') || main.querySelector('button'))?.focus({ preventScroll: true });
+  };
+}
+
+function paint(main) {
   if (T.error && !T.docs.length) {
     if (T.noAccess) return put(main, h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, 'No documents to show yet'), h('p', null, T.error)));
     // The chips stay, so that a filter the server refuses can still be taken off.
@@ -90,7 +118,6 @@ function failure() {
 export function redrawMain(keep) {
   const main = T.main;
   const at = main.contains(document.activeElement) ? document.activeElement : null;
-  const atRow = at?.closest('.entry');
   const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
   const anchor = scrollY > 0 && [...old.values()].find((r) => r.getBoundingClientRect().bottom > 0);
   const top = anchor && anchor.getBoundingClientRect().top;
@@ -101,13 +128,8 @@ export function redrawMain(keep) {
     // A tick or the current mark may have moved since the old row was built.
     if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
   }
-  if (at) {
-    const name = (el) => el.getAttribute('aria-label') || el.textContent;
-    let next = at;
-    if (!at.isConnected && atRow) next = at === atRow ? row(atRow.dataset.id) : row(atRow.dataset.id)?.querySelector('.check');
-    else if (!at.isConnected) next = [...main.querySelectorAll(at.tagName)].find((el) => name(el) === name(at));
-    next?.focus({ preventScroll: true });
-  }
+  // An old row put back takes its focus again.
+  if (at?.isConnected) at.focus({ preventScroll: true });
   const moved = anchor && row(anchor.dataset.id);
   if (moved) scrollBy(0, moved.getBoundingClientRect().top - top);
 }

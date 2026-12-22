@@ -102,3 +102,32 @@ test('a document refiled since it was selected is hidden after a reload, not act
   await expect(bar(page)).toContainText('1 hidden by filters');
   expect(await reached(page)).not.toContain(gone);
 });
+
+test('redrawing the list never drops the keyboard focus', async ({ page, standin }) => {
+  await openTagged(page, standin);
+  const press = async (control) => {
+    await control.focus();
+    await page.keyboard.press('Enter');
+  };
+  const tools = page.locator('.lib-tools');
+
+  await press(page.locator('.more-row button'));
+  await expect(page.locator('.more-row')).toHaveCount(0);
+  await expect(rows(page).nth(60)).toBeFocused();
+
+  await press(tools.getByRole('button', { name: 'Grid' }));
+  await expect(tools.getByRole('button', { name: 'Grid' })).toBeFocused();
+
+  await press(tools.getByRole('button', { name: 'Newest' }));
+  await page.getByRole('menuitemradio', { name: 'Oldest first' }).press('Enter');
+  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
+
+  await press(page.getByRole('button', { name: 'Remove Batch' }));
+  await expect(page.locator('.active-chips')).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
+
+  await page.goto('/#/library?status=ready&sort=oldest');
+  await press(page.getByRole('button', { name: 'Clear all' }));
+  await expect(page.locator('.active-chips')).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
+});

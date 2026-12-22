@@ -381,10 +381,11 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
 	s, _ := serve(t, 400, `{"type":"error","error":{"type":"invalid_request_error","message":"tool_choice is not\nsupported, key `+fakeKey+` `+strings.Repeat("x", 500)+`"}}`, nil)
 	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
-	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic rejected the request (HTTP 400): tool_choice is not supported, key [key] x") {
+	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic refused the request for this model; choose another model in the AI settings. Anthropic said: tool_choice is not supported, key [key] x") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(err.Error()) > 300 {
+	// The provider's words are cut off, whatever they run to.
+	if !strings.HasSuffix(err.Error(), "…") || len(err.Error()) > 400 {
 		t.Fatalf("message is %d bytes long", len(err.Error()))
 	}
 }

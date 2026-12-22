@@ -142,7 +142,7 @@ export async function email(c, ctx) {
       text('login', 'Email address or login', 'Usually the full email address of the mailbox.'),
       passwordRow,
       text('accept_for', 'Addresses to accept', 'The address people send documents to. Separate several with commas.', { placeholder: 'docs@example.com' }),
-      text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in the read folder. Archive remembers what it has read either way.'),
+      text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in “Folder to read”. Archive remembers what it has read either way.'),
       h('details', { class: 'tech', open: unusual }, h('summary', null, 'Technical details'),
         portRow,
         text('read_folder', 'Folder to read', 'Where new mail arrives, usually INBOX.', { placeholder: 'INBOX' }),

@@ -14,7 +14,11 @@
 .people-tbl .nowrap { white-space: normal; }
 .invite-row .row-flex { margin: var(--space-4) 0; }
 .people-tbl td:nth-child(-n+2), .people-dialog h2, .people-dialog .checkline span, .group-list .ttl, .group-list .subt, .invite-row { overflow-wrap: anywhere; }
-.people-tbl .badge, .invite-row .badge { height: auto; white-space: normal; }
+.people-tbl .badge, .invite-row .badge, .people-dialog .badge { height: auto; padding-block: var(--space-4); line-height: var(--line-height-snug); white-space: normal; border-radius: 14px; }
+.people-dialog label + .hint { margin-top: var(--space-6); }
+/* Set apart from what is changed and saved: it takes their access away. */
+.people-dialog .panel-body > .btn.danger { margin-block: var(--space-12) var(--space-8); }
+@media (width >= 700px) { .people-dialog .panel-body > .btn { align-self: flex-start; } }
 .people-dialog h2 { min-width: 0; }
 .group-locked { padding: 0 var(--space-16) var(--space-16); }
 .invite-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); padding: var(--space-12) var(--space-16); }

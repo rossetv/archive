@@ -165,6 +165,46 @@ test('merging shows three of the titles and counts the rest', async ({ page }) =
   await expect(dialog).toContainText('and 14 more');
 });
 
+test('a new collection on a phone is in view and ready to type in, and Save goes back to one left unnamed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('button', { name: 'New collection' }).press('Enter');
+  const added = page.getByRole('textbox', { name: 'Collection name' }).last();
+  await expect(added).toBeFocused();
+  await expect(added).toBeInViewport({ ratio: 1 });
+  await page.getByRole('textbox', { name: 'Collection name' }).first().focus();
+  const bar = page.getByRole('region', { name: 'Unsaved changes' });
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect(bar).toContainText('Every collection needs a name.');
+  await expect(added).toBeFocused();
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
+
+test('moving or deleting a filing rule keeps the keyboard among the rules', async ({ page }) => {
+  await fakeRules(page, ['a', 'b', 'c'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+  await open(page, 'collections', 'Collections');
+  const at = (i, name) => page.locator('.rule').nth(i).getByRole('button', { name });
+  await at(0, 'Move down').press('Enter');
+  await expect(at(1, 'Move down')).toBeFocused();
+  await page.keyboard.press('Enter');
+  // The last rule cannot move down.
+  await expect(at(2, 'Move up')).toBeFocused();
+  await at(2, 'Delete rule').press('Enter');
+  await expect(at(1, 'Delete rule')).toBeFocused();
+  await at(0, 'Delete rule').press('Enter');
+  await expect(at(0, 'Delete rule')).toBeFocused();
+});
+
+test('a change put back leaves nothing to save', async ({ page }) => {
+  await open(page, 'rules', 'Classification rules');
+  const first = page.getByRole('switch').first();
+  const bar = page.getByRole('region', { name: 'Unsaved changes' });
+  await first.click();
+  await expect(bar).toBeVisible();
+  await first.click();
+  await expect(bar).toHaveCount(0);
+});
+
 test('a delete says how many of the documents are in Trash', async ({ page }) => {
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 9, in_trash: 3, samples: [] } }));
   await open(page, 'taxonomy', 'Tags, types and senders');

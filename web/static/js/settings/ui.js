@@ -83,7 +83,9 @@ export function checkbox(label, sub, on, onchange) {
   return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
 }
 
-export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
+// A server's reason starts in lower case.
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, sentence(text));
 
 export function failed(e, retry) {
   return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'),
@@ -191,7 +193,8 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
-// A save button that runs fn, shows its error in the dialog and closes on success.
+// A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
+// has said so itself.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
@@ -200,19 +203,17 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
     const panel = btn.closest('.panel');
     // Dismissed while the request was on its way: how it ended is still to be told.
     const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
-    const tell = (kind, lead, why = '') => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why}`.trim(), { kind, sticky: true, dismiss: () => {} });
+    const tell = (kind, lead, why) => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why ? sentence(why) : ''}`.trim(), { kind, ...(why && { sticky: true, dismiss: () => {} }) });
     try {
-      await fn();
-      if (dismissed()) tell('ok', 'Done');
+      const said = await fn();
+      if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
       const why = e.stale ? CHANGED : e.message;
       if (dismissed()) { tell('bad', 'Not done', why); return; }
       note.append(notice(why));
-      if (e.stale) {
-        note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
-        // Centred, so that buttons pinned to the foot of a sheet do not cover it.
-        note.scrollIntoView({ block: 'center' });
-      }
+      if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+      // Centred, so that buttons pinned to the foot of a sheet do not cover it.
+      note.scrollIntoView({ block: 'center' });
     }
   }));
   return { note, btn };
@@ -220,7 +221,7 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
 
 export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel' }, fn) {
   dialog(ctx, { title, desc }, (close) => {
-    const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
+    const { note, btn } = submitter(label, async () => { const said = await fn(btn); close(); return said; }, { danger });
     return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, keep), btn] };
   });
 }
@@ -286,6 +287,10 @@ export function savebar(ctx, onSave, onDiscard, state) {
   const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
   let changed = null;
+  // A save that failed may have stored part of what was changed, so putting it back is then a change too.
+  let tried = false;
+  // Takes back what the bar says of a save that failed.
+  let unsay = () => {};
   const visit = { ctx, dirty: () => now() !== before, sending: false, question: null, leave: null };
   // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
   const uncover = () => {
@@ -311,21 +316,30 @@ export function savebar(ctx, onSave, onDiscard, state) {
   return {
     mark() {
       changed = placeOf(document.activeElement) || changed;
-      if (bar) return;
+      if (bar) {
+        if (!tried && !visit.dirty()) remove();
+        else unsay();
+        return;
+      }
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
       const discard = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard');
       const said = h('span', { class: 'vh', role: 'status' });
       const msg = h('span', { class: 'msg' }, 'Unsaved changes');
       const theirs = h('button', { type: 'button', class: 'btn danger small', hidden: true }, 'Reload');
       const later = h('button', { type: 'button', class: 'btn ghost small', hidden: true }, 'Not yet');
-      // A save refused as out of date is told of in the bar, until the person chooses what to do.
-      const refused = (on) => {
-        msg.textContent = on ? REFUSED : 'Unsaved changes';
-        theirs.hidden = later.hidden = !on;
-        save.hidden = discard.hidden = on;
-        if (on) say(REFUSED);
+      const tell = (text) => {
+        msg.textContent = text || 'Unsaved changes';
+        bar.classList.toggle('told', Boolean(text));
+        if (text) say(text);
         uncover();
       };
+      // A save refused as out of date is told of in the bar, until the person chooses what to do.
+      const refused = (on) => {
+        theirs.hidden = later.hidden = !on;
+        save.hidden = discard.hidden = on;
+        tell(on && REFUSED);
+      };
+      unsay = () => { if (theirs.hidden) tell(); };
       theirs.addEventListener('click', (e) => {
         const back = e.detail === 0 && changed && placeOf(changed.el);
         remove();
@@ -358,6 +372,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
         };
         let saved = false;
         let stale = false;
+        let problem;
+        unsay();
         sending(true);
         try {
           if (await onSave(asking) === false) return;
@@ -374,19 +390,27 @@ export function savebar(ctx, onSave, onDiscard, state) {
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
           sending(false);
+          tried = true;
           // An open question stays in front: the refusal is told once it is answered.
           const leaving = await visit.question;
-          if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
-          // Nothing to say on a page that has since been left.
-          else if (!gone && !leaving) {
+          // A refusal as out of date is nothing to say on a page that has since been left.
+          if (gone || leaving) {
+            if (!e.stale) ctx.toast(sentence(e.message), { kind: 'bad' });
+          } else if (e.stale) {
             stale = true;
             refused(true);
+          } else {
+            problem = e;
+            tell(sentence(e.message));
           }
         } finally {
           sending(false);
           page.inert = discard.disabled = false;
           // The page was out of reach while it ran, which took the keyboard's place with it.
-          if (!saved && !gone && back) find(back)?.focus();
+          // The field to put right: the one the refusal names, else the one last typed in.
+          const field = problem && (problem.field || (changed?.el.isConnected && changed.el.matches('input, textarea') && changed.el));
+          if (field) field.focus();
+          else if (!saved && !gone && back) find(back)?.focus();
           // The button pressed by key has gone.
           else if (stale && e.detail === 0) later.focus();
         }

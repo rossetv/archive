@@ -172,7 +172,7 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
   const more = p.groups.some((mine) => groups.some((g) => g.id === mine.id && beyond(ctx, g, collections)));
   // Behind a gateway there is no link to cancel: they are removed like anybody else.
   const linked = p.invited && ctx.me().mode !== 'sso';
-  const waiting = linked ? 'Invited, hasn’t joined yet.' : `${p.email}. Not signed in yet.`;
+  const waiting = linked ? `${p.email}. Invited, hasn’t joined yet.` : `${p.email}. Not signed in yet.`;
   dialog(ctx, { title: who, desc: p.invited ? waiting : p.email }, (close) => {
     if (more) {
       return {
@@ -197,7 +197,10 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
         const l = await api.post(`/api/users/${p.id}/passkey-link`);
         close();
         showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. For a lost passkey or authenticator, or a forgotten password: it lets them add a passkey, set up a new authenticator and set a new password.', l);
-      } catch (e) { note.replaceChildren(notice(e.message)); }
+      } catch (e) {
+        note.replaceChildren(notice(e.message));
+        note.scrollIntoView({ block: 'center' });
+      }
     }));
     const remove = h('button', { type: 'button', class: 'btn danger', onclick: () => {
       close();

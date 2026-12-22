@@ -35,7 +35,7 @@ export async function taxonomy(c, ctx) {
         return;
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
-      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'Nothing you can see here. What is used on files you cannot see is not listed.';
+      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'No names you can change here. Names also used on files you can’t see are not listed.';
       const shown = values.filter((v) => fold(v.name).includes(fold(find)));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
@@ -86,15 +86,17 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
   };
   const cancel = (close, cls) => h('button', { type: 'button', class: ['btn', cls], onclick: close }, 'Cancel');
-  const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); };
+  const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); return true; };
   if (op === 'rename') {
     dialog(ctx, { title: `Rename “${v.name}”` }, (close) => {
       const name = h('input', { class: 'field', value: v.name, 'aria-label': 'New name' });
+      // What is typed takes the old name's place.
+      name.addEventListener('focus', () => name.select(), { once: true });
       if (counts) showImpact((i) => `${affected(i)} will show the new name.`);
       const { note, btn } = submitter('Rename', async () => {
         if (!name.value.trim()) throw new Error('Enter a name.');
         await api.post(base + '/rename', { name: name.value.trim() });
-        await done(close, 'Renamed');
+        return done(close, 'Renamed');
       });
       return { body: [name, counts && impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
@@ -104,7 +106,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
       let seen = false;
       const { note, btn } = submitter('Merge', async () => {
         await api.post(base + '/merge', { into_id: into.id });
-        await done(close, 'Merged');
+        return done(close, 'Merged');
       });
       // Its label holds a name of any length.
       btn.classList.add('merge-go');
@@ -150,7 +152,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     });
   } else {
     dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {
-      const { note, btn } = submitter('Delete', async () => { await api.del(base); await done(close, 'Deleted'); }, { danger: true });
+      const { note, btn } = submitter('Delete', async () => { await api.del(base); return done(close, 'Deleted'); }, { danger: true });
       btn.disabled = true;
       showImpact((i) => `${affected(i)} will lose this ${kind}.`, () => { btn.disabled = false; });
       return { body: [impactBox, note], foot: [cancel(close), btn] };

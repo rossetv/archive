@@ -232,3 +232,18 @@ test('a renewed link gives the keyboard back to its button', async ({ page }) =>
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
   await expect(renew).toBeFocused();
 });
+
+test('a refused invite on a phone brings its reason into view', async ({ page, expectError }) => {
+  expectError(400, '/api/invites');
+  await page.setViewportSize({ width: 390, height: 560 });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  const reason = dialog.getByRole('alert');
+  await expect(reason).toHaveText(/^[A-Z]/);
+  await expect.poll(async () => {
+    const said = await reason.boundingBox();
+    return said.y >= 0 && said.y + said.height <= (await dialog.locator('.panel-foot').boundingBox()).y;
+  }).toBe(true);
+});

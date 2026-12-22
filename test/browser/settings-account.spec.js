@@ -48,6 +48,36 @@ test('signing out everywhere else asks first, says what stays, and leaves this b
   expect(sent).toBe(1);
 });
 
+test('signing another browser out says so and moves to the next one, then to the heading', async ({ page }) => {
+  let others = [9001, 9002];
+  await page.route('**/api/sessions', async (route) => {
+    const { sessions } = await (await route.fetch()).json();
+    const mine = sessions.find((s) => s.current);
+    await route.fulfill({ json: { sessions: [mine, ...others.map((id) => ({ ...mine, id, current: false }))] } });
+  });
+  await page.route('**/api/sessions/9*', (route) => {
+    others = others.filter((id) => !route.request().url().endsWith(`/${id}`));
+    return route.fulfill({ status: 204 });
+  });
+  await open(page);
+  const out = page.getByRole('button', { name: /^Sign out .*signed in / });
+  await out.first().press('Enter');
+  await expect(toast(page, 'Signed out')).toBeVisible();
+  await expect(out).toHaveCount(1);
+  await expect(out).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Where you’re signed in')).toBeFocused();
+});
+
+test('an authenticator code that needs a fresh sign-in offers to sign out', async ({ page, expectError }) => {
+  expectError(403, '/api/totp/begin');
+  await page.route('**/api/totp/begin', (route) => route.fulfill({ status: 403, json: { error: 'recent' } }));
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], has_code: true } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign in again' }).getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
 test('a person sees their Claude connection and ends it only after being asked', async ({ page }) => {
   let sent = [];
   await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [{ id: 7, user: { id: 1, name: 'Alex' }, since: '2026-01-05T12:00:00Z' }] } }));
@@ -59,6 +89,7 @@ test('a person sees their Claude connection and ends it only after being asked',
   expect(sent).toEqual([]);
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('Connected since')).toHaveCount(0);
+  await page.getByText('How to connect Claude').click();
   await expect(page.getByText('Allow network egress')).toBeVisible();
   expect(sent).toEqual(['DELETE 7']);
   await noSidewaysScroll(page);
@@ -80,6 +111,8 @@ test('the theme control shows a choice made in the account menu', async ({ page 
   await account(page).click();
   await page.getByRole('menuitemradio', { name: 'System' }).or(page.getByRole('menuitem', { name: 'System' })).click();
   await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+  // The menu stays open on a choice, over the page's own control.
+  await page.keyboard.press('Escape');
   await themes.getByRole('button', { name: 'Light' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
@@ -87,7 +120,7 @@ test('the theme control shows a choice made in the account menu', async ({ page 
 test('a sign-in code pasted with a space keeps all six digits', async ({ page }) => {
   await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
   await open(page);
-  await page.getByRole('button', { name: 'Set up' }).click();
+  await page.getByRole('button', { name: 'Replace' }).click();
   const code = page.getByRole('dialog').getByLabel('Code', { exact: true });
   await code.pressSequentially('123 456');
   await expect(code).toHaveValue('123456');
@@ -177,7 +210,8 @@ test.describe('after a recovery link', () => {
 test('someone who cannot sign in again is told, and offered nothing that would fail', async ({ page }) => {
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], no_way_in: true } }));
   await open(page);
-  await expect(page.getByText('once you sign out you can’t get back in')).toContainText(`archive recover --base ${new URL(page.url()).origin}`);
+  await expect(page.getByText('once you sign out you can’t get back in')).toContainText(`docker exec archive /archive recover --base ${new URL(page.url()).origin}`);
+  await expect(page.getByRole('button', { name: 'Copy recovery command' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeHidden();
-  await expect(page.getByRole('button', { name: /password|^Set up$/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /password|^(Set up|Replace)$/i })).toHaveCount(0);
 });

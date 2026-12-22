@@ -1,4 +1,5 @@
 // The messages at the foot of the screen, and what uploading says and keeps.
+const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { account, endsSession, signOutFromMenu } = require('./support/session');
 
@@ -104,6 +105,32 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
   expect(await warns()).toBe(true);
   await page.getByRole('button', { name: 'Dismiss' }).click();
   expect(await warns()).toBe(false);
+});
+
+test('a file deleted after it was picked is named, and the others are still sent', async ({ page }, testInfo) => {
+  await library(page);
+  const paths = ['a.pdf', 'b.pdf', 'c.pdf'].map((n) => testInfo.outputPath(n));
+  for (const p of paths) fs.writeFileSync(p, `%PDF ${p}`);
+  let asked = 0;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await uploads(page, async (route) => {
+    const id = ++asked;
+    if (id === 1) await held;
+    return route.fulfill(results({ document_id: id, duplicate: true }));
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles(paths);
+  await expect.poll(() => asked).toBe(1);
+  fs.rmSync(paths[1]);
+  release();
+  const report = page.getByRole('dialog', { name: 'Upload results' });
+  await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('read');
+  await expect(report.getByRole('listitem').filter({ hasText: 'c.pdf' })).toContainText('Already in the archive');
+  // Nothing is left that sending again could help.
+  await expect(report.getByRole('button', { name: /^Retry/ })).toHaveCount(0);
+  expect(asked).toBe(2);
 });
 
 test('an upload refused while the server restarts says the archive cannot be reached', async ({ page, expectError }) => {

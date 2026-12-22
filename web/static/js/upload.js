@@ -36,6 +36,10 @@ const MAX_FILE = 100 * 1024 * 1024;
 // After these the next file would fail the same way, so the rest are not tried.
 const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
 
+// A file moved, changed or deleted after it was picked fails to send just as a lost connection does.
+const readable = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const UNREADABLE = 'Couldn’t be read: it was moved, changed or deleted. Pick it again.';
+
 // Goes up when the person leaves, so nothing started for them says or keeps anything afterwards.
 let era = 0;
 const running = new Map(); // abort controller to the rows it sends
@@ -165,6 +169,12 @@ async function send(rows, signal, message) {
   const total = rows.reduce((n, r) => n + r.file.size, 0) || 1;
   let before = 0;
   for (const [i, row] of rows.entries()) {
+    if (!await readable(row.file)) {
+      row.reason = UNREADABLE;
+      before += row.file.size;
+      continue;
+    }
+    if (signal.aborted) return;
     try {
       const reply = await api.upload('/api/documents', [row.file], {
         signal,
@@ -179,8 +189,9 @@ async function send(rows, signal, message) {
       else Object.assign(row, { id: result.document_id, duplicate: Boolean(result.duplicate), sent: true });
     } catch (e) {
       if (e.name === 'AbortError') return;
-      Object.assign(row, { reason: sentence(e.message), retry: true });
-      if (stopsAll(e)) {
+      const gone = !e.status && !await readable(row.file);
+      Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+      if (!gone && stopsAll(e)) {
         for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
         return;
       }

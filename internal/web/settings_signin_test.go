@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestSigninMethodsAndSessionDaysAreSavedAndReturned(t *testing.T) {
@@ -12,6 +14,11 @@ func TestSigninMethodsAndSessionDaysAreSavedAndReturned(t *testing.T) {
 	if !strings.Contains(out, `"passkeys":true`) || !strings.Contains(out, `"password_code":true`) || !strings.Contains(out, `"session_days":30`) {
 		t.Fatalf("defaults: %s", out)
 	}
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://archive.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	makeOwner(t, e)
+	givePasskey(t, e, e.f.Alex)
 	out = e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"session_days":7}`)
 	if !strings.Contains(out, `"password_code":false`) || !strings.Contains(out, `"session_days":7`) {
 		t.Errorf("saved: %s", out)

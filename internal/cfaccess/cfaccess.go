@@ -309,3 +309,18 @@ func (v *Verifier) fetch(ctx context.Context, team string) (map[string]*rsa.Publ
 	}
 	return byID, nil
 }
+
+// NormalizeTeam turns what a person types (the bare team name, its host or an
+// address) into the team host. ValidTeam still says whether it is one.
+func NormalizeTeam(team string) string {
+	team = strings.ToLower(strings.TrimSpace(team))
+	if _, after, ok := strings.Cut(team, "://"); ok {
+		team = after
+	}
+	team, _, _ = strings.Cut(team, "/")
+	team = strings.TrimSuffix(team, ".")
+	if team != "" && !strings.Contains(team, ".") {
+		team += ".cloudflareaccess.com"
+	}
+	return team
+}

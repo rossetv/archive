@@ -2,14 +2,17 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/classify"
@@ -55,13 +58,176 @@ func (s *settingsAPI) getSignin(w http.ResponseWriter, r *http.Request) {
 
 // gatewayProblem says what is wrong with a gateway, or "" when it can be used.
 func gatewayProblem(g api.Gateway) string {
-	if !cfaccess.ValidTeam(strings.TrimSpace(g.TeamName)) {
-		return "the team name is not a valid Cloudflare Access team domain"
+	if !cfaccess.ValidTeam(cfaccess.NormalizeTeam(g.TeamName)) {
+		return "the team domain is not valid: it looks like yourteam.cloudflareaccess.com"
 	}
 	if len(g.Audiences) == 0 || len(g.Audiences) > 2 || strings.TrimSpace(g.Audiences[0]) == "" {
-		return "add the audience of the web application, then optionally the Claude connector's"
+		return "add the web application's AUD tag, then optionally the Claude connector's"
 	}
 	return ""
+}
+
+// signinChange is a sign-in setting that passed every check, beside the saved one.
+type signinChange struct {
+	cur, next settings.SignIn
+	pub       string // "" keeps the saved public address
+}
+
+// judgeSignin checks a change to sign-in without saving it.
+func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings) (signinChange, error) {
+	var c signinChange
+	ctx := r.Context()
+	if req.SessionDays < 0 || req.SessionDays > maxSessionDays {
+		return c, settingsBad("session length must be between 1 and 365 days")
+	}
+	if req.Mode == "own" && !req.Passkeys && !req.PasswordCode {
+		return c, settingsBad("keep at least one way to sign in")
+	}
+	if strings.TrimSpace(req.PublicURL) != "" { // left out: keep what is saved
+		pub, err := settings.NormalizePublicURL(req.PublicURL)
+		if err != nil {
+			return c, settingsBad(err.Error())
+		}
+		c.pub = pub
+	}
+	c.next = settings.SignIn{Mode: settings.ModeDirect, Passkeys: req.Passkeys, PasswordCode: req.PasswordCode, SessionDays: req.SessionDays, AllowLoopbackRedirects: req.AllowLoopbackRedirects}
+	switch req.Mode {
+	case "own":
+	case "sso":
+		if msg := gatewayProblem(req.Gateway); msg != "" {
+			return c, settingsBad(msg)
+		}
+		c.next.Mode, c.next.CFTeamDomain, c.next.WebAudience = settings.ModeCloudflare, cfaccess.NormalizeTeam(req.Gateway.TeamName), strings.TrimSpace(req.Gateway.Audiences[0])
+		if len(req.Gateway.Audiences) > 1 {
+			c.next.MCPAudience = strings.TrimSpace(req.Gateway.Audiences[1])
+		}
+	default:
+		return c, settingsBad("mode must be own or sso")
+	}
+	cur, err := s.Store.SignIn(ctx)
+	if err != nil {
+		return c, err
+	}
+	curPub, err := s.Store.PublicURL(ctx)
+	if err != nil {
+		return c, err
+	}
+	c.cur = cur
+	moved := c.next.Mode != cur.Mode || c.pub != "" && c.pub != curPub ||
+		c.next.Mode == settings.ModeCloudflare && (c.next.CFTeamDomain != cur.CFTeamDomain || c.next.WebAudience != cur.WebAudience || c.next.MCPAudience != cur.MCPAudience)
+	// The recover command's session must be able to repair sign-in whoever it is for.
+	if id, _ := IdentityFrom(ctx); moved && (!id.Recovery || id.Link) && !coversEverything(&id.Principal) {
+		return c, &apiErr{http.StatusForbidden, "only someone with every permission and every collection can change the sign-in mode, the gateway or the public address"}
+	}
+	if c.next.Mode == settings.ModeCloudflare {
+		return c, s.gatewayLockout(r, cur, c.next)
+	}
+	newPub := c.pub
+	if newPub == "" {
+		newPub = curPub
+	}
+	return c, s.ownLockout(ctx, cur, c.next, curPub, newPub)
+}
+
+// gatewayLockout refuses a gateway that would not let this very request back
+// in. The connector's audience is on no request from a browser, so it goes unchecked.
+func (s *settingsAPI) gatewayLockout(r *http.Request, cur, next settings.SignIn) error {
+	if cur.Mode == next.Mode && cur.CFTeamDomain == next.CFTeamDomain && cur.WebAudience == next.WebAudience {
+		return nil
+	}
+	ctx := r.Context()
+	tok := cfaccess.TokenFrom(r)
+	if tok == "" || s.Verifier == nil {
+		return settingsBad("this request did not come through the gateway, so these values can't be checked: open Archive through the gateway and save from there")
+	}
+	claims, err := s.Verifier.Verify(ctx, tok, next.CFTeamDomain, next.WebAudience)
+	if err != nil {
+		return settingsBad("the gateway's token does not match these values: " + strings.TrimPrefix(err.Error(), "cfaccess: "))
+	}
+	u, err := s.Auth.GetUserByEmail(ctx, claims.Email)
+	if errors.Is(err, auth.ErrNotFound) {
+		return settingsBad("the gateway knows you as " + claims.Email + ", which is no user of Archive: add that person first")
+	}
+	if err != nil {
+		return err
+	}
+	p, err := s.Auth.PrincipalFor(ctx, u.ID)
+	if err != nil && !errors.Is(err, auth.ErrDisabled) {
+		return err
+	}
+	if err != nil || !coversEverything(&p) {
+		return settingsBad("the gateway knows you as " + claims.Email + ", who does not have every permission and every collection here")
+	}
+	return nil
+}
+
+// ownLockout refuses to take away ways of signing in from the person saving,
+// or from every owner.
+func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn, curPub, newPub string) error {
+	// A passkey only works at the host name it was made on.
+	movedHost := curPub != "" && hostname(curPub) != hostname(newPub)
+	if cur.Mode == next.Mode && (next.Passkeys || !cur.Passkeys) && (next.PasswordCode || !cur.PasswordCode) && !movedHost {
+		return nil
+	}
+	passkeysWork := next.Passkeys && !movedHost && newPub != ""
+	id, _ := IdentityFrom(ctx)
+	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, passkeysWork)
+	if err != nil {
+		return err
+	}
+	if !ok && movedHost {
+		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
+	}
+	if !ok {
+		return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
+	}
+	if coversEverything(&id.Principal) {
+		return nil
+	}
+	users, err := s.Auth.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if u.Disabled {
+			continue
+		}
+		p, err := s.Auth.PrincipalFor(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !coversEverything(&p) {
+			continue
+		}
+		if ok, err := s.canSignIn(ctx, u.ID, next.PasswordCode, passkeysWork); ok || err != nil {
+			return err
+		}
+	}
+	return settingsBad("nobody with every permission and every collection would be able to sign in")
+}
+
+func hostname(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+// canSignIn says whether the person holds something one of the allowed methods accepts.
+func (s *settingsAPI) canSignIn(ctx context.Context, userID int64, passwordCode, passkeys bool) (bool, error) {
+	if passwordCode {
+		u, err := s.Auth.GetUser(ctx, userID)
+		if err != nil {
+			return false, err
+		}
+		if u.HasPassword {
+			if ok, err := s.Auth.TOTPReadable(ctx, userID); ok || err != nil {
+				return ok, err
+			}
+		}
+	}
+	return passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(userID, 10)) > 0, nil
 }
 
 func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
@@ -70,60 +236,18 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if req.SessionDays < 0 || req.SessionDays > maxSessionDays {
-		settingsFail(w, settingsBad("session length must be between 1 and 365 days"))
-		return
-	}
-	if req.Mode == "own" && !req.Passkeys && !req.PasswordCode {
-		settingsFail(w, settingsBad("keep at least one way to sign in"))
-		return
-	}
-	pub := ""
-	if strings.TrimSpace(req.PublicURL) != "" { // left out: keep what is saved
-		var err error
-		if pub, err = settings.NormalizePublicURL(req.PublicURL); err != nil {
-			settingsFail(w, settingsBad(err.Error()))
-			return
-		}
-	}
-	next := settings.SignIn{Mode: settings.ModeDirect, Passkeys: req.Passkeys, PasswordCode: req.PasswordCode, SessionDays: req.SessionDays, AllowLoopbackRedirects: req.AllowLoopbackRedirects}
-	switch req.Mode {
-	case "own":
-	case "sso":
-		if msg := gatewayProblem(req.Gateway); msg != "" {
-			settingsFail(w, settingsBad(msg))
-			return
-		}
-		next.Mode, next.CFTeamDomain, next.WebAudience = settings.ModeCloudflare, strings.TrimSpace(req.Gateway.TeamName), strings.TrimSpace(req.Gateway.Audiences[0])
-		if len(req.Gateway.Audiences) > 1 {
-			next.MCPAudience = strings.TrimSpace(req.Gateway.Audiences[1])
-		}
-	default:
-		settingsFail(w, settingsBad("mode must be own or sso"))
-		return
-	}
-	cur, err := s.Store.SignIn(ctx)
-	curPub := ""
-	if err == nil {
-		curPub, err = s.Store.PublicURL(ctx)
-	}
+	c, err := s.judgeSignin(r, req)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	moved := next.Mode != cur.Mode || pub != "" && pub != curPub ||
-		next.Mode == settings.ModeCloudflare && (next.CFTeamDomain != cur.CFTeamDomain || next.WebAudience != cur.WebAudience || next.MCPAudience != cur.MCPAudience)
-	// The recover command's session must be able to repair sign-in whoever it is for.
-	if id, _ := IdentityFrom(ctx); moved && (!id.Recovery || id.Link) && !coversEverything(&id.Principal) {
-		settingsFail(w, &apiErr{http.StatusForbidden, "only someone with every permission and every collection can change the sign-in mode, the gateway or the public address"})
-		return
-	}
+	cur, next := c.cur, c.next
 	if next.SessionDays == 0 { // left out: keep what is saved
 		next.SessionDays = cur.SessionDays
 	}
 	err = s.Store.Put(ctx, settings.KeySignIn, next)
-	if err == nil && pub != "" {
-		err = s.Store.Put(ctx, settings.KeyPublicURL, pub)
+	if err == nil && c.pub != "" {
+		err = s.Store.Put(ctx, settings.KeyPublicURL, c.pub)
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -165,8 +289,14 @@ func (s *settingsAPI) signOutOthers(r *http.Request) error {
 // testSignin checks the saved gateway's shape; it makes no network call.
 func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
-		s.testTypedSignin(w, r)
-		return
+		var req api.SigninSettings
+		if !settingsDecode(w, r, &req) {
+			return
+		}
+		if req.Mode != "" { // the app sends {} for "what is saved"
+			s.testTypedSignin(w, r, req)
+			return
+		}
 	}
 	out, err := s.signinResponse(r.Context())
 	if err != nil {
@@ -184,9 +314,20 @@ func (s *settingsAPI) testSignin(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, res)
 }
 
-// testTypedSignin checks values that are not saved yet.
-func (s *settingsAPI) testTypedSignin(w http.ResponseWriter, _ *http.Request) {
-	Error(w, http.StatusNotImplemented, "checking unsaved values is not available yet")
+// testTypedSignin answers what saving these values would, and saves nothing.
+func (s *settingsAPI) testTypedSignin(w http.ResponseWriter, r *http.Request, req api.SigninSettings) {
+	c, err := s.judgeSignin(r, req)
+	var refused *apiErr
+	switch {
+	case errors.As(err, &refused) && refused.status == http.StatusBadRequest:
+		JSON(w, http.StatusOK, api.TestResult{Message: refused.msg})
+	case err != nil:
+		settingsFail(w, err)
+	case c.next.Mode == settings.ModeCloudflare:
+		JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "These values would let you in. The Claude connector's AUD tag can't be checked from here."})
+	default:
+		JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "You could still sign in with these settings."})
+	}
 }
 
 func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {

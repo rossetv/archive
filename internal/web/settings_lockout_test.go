@@ -1,0 +1,217 @@
+package web
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+const lockTeam = "team.cloudflareaccess.com"
+
+// lockEnv is a settings env behind a made-up Cloudflare.
+func lockEnv(t *testing.T) (e *settingsEnv, token func(email, aud string) string) {
+	t.Helper()
+	verifier, token := fakeAccess(t)
+	e = newSettingsEnv(t)
+	e.deps.Verifier = verifier
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	return e, token
+}
+
+// fakeAccess is a Cloudflare whose key list is served locally; token signs one for an email.
+func fakeAccess(t *testing.T) (verifier *cfaccess.Verifier, token func(email, aud string) string) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	certs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{"kid": "k1", "kty": "RSA", "n": b64(key.N.Bytes()), "e": b64(big.NewInt(int64(key.E)).Bytes())}}})
+	}))
+	t.Cleanup(certs.Close)
+	return cfaccess.NewVerifierFrom(func(string) string { return certs.URL }), func(email, aud string) string {
+		body, _ := json.Marshal(map[string]any{"iss": "https://" + lockTeam, "aud": aud, "email": email, "exp": time.Now().Add(time.Hour).Unix()})
+		signed := b64([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." + b64(body)
+		sum := sha256.Sum256([]byte(signed))
+		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed + "." + b64(sig)
+	}
+}
+
+// call sends body as the session in cookie, through the gateway when token is set.
+func (e *settingsEnv) call(cookie *http.Cookie, token, method, path, body string) (int, string) {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set(CSRFHeader, "1")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.AddCookie(cookie)
+	if token != "" {
+		r.Header.Set(cfaccess.Header, token)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	out, _ := io.ReadAll(rec.Body)
+	return rec.Code, string(out)
+}
+
+func givePassword(t *testing.T, e *settingsEnv, user int64) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.f.Auth.SetPassword(ctx, user, "a long enough password"); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, err := e.f.Auth.BeginTOTP(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.ConfirmTOTP(ctx, user, secret, authTOTPCode(secret, 0)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func givePasskey(t *testing.T, e *settingsEnv, user int64) {
+	t.Helper()
+	if _, err := e.f.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, ?, x'01', 1)`, user, "cred"+itoa(user)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ssoBody(team, web, mcp string) string {
+	return `{"mode":"sso","gateway":{"team_name":"` + team + `","audiences":["` + web + `","` + mcp + `"]}}`
+}
+
+func TestAGatewayIsSavedOnlyWhenItWouldLetTheSaverBackIn(t *testing.T) {
+	e, token := lockEnv(t)
+	makeOwner(t, e)
+	c := e.f.AlexCookie
+	good := ssoBody(lockTeam, "web-aud", "mcp-aud")
+	for name, tok := range map[string]string{
+		"no token":             "",
+		"swapped audiences":    token("alex@example.com", "mcp-aud"),
+		"stranger":             token("robin@example.com", "web-aud"),
+		"someone not an owner": token("sam@example.com", "web-aud"),
+	} {
+		if code, out := e.call(c, tok, "PUT", "/api/settings/signin", good); code != 400 {
+			t.Errorf("%s: %d %s, want 400", name, code, out)
+		}
+		code, out := e.call(c, tok, "POST", "/api/settings/signin/test", good)
+		if code != 200 || !strings.Contains(out, `"ok":false`) {
+			t.Errorf("%s, checking: %d %s", name, code, out)
+		}
+	}
+	tok := token("alex@example.com", "web-aud")
+	if code, out := e.call(c, tok, "POST", "/api/settings/signin/test", good); code != 200 || !strings.Contains(out, `"ok":true`) {
+		t.Errorf("checking good values: %d %s", code, out)
+	}
+	if cfg, _ := e.f.Settings.SignIn(context.Background()); cfg.Mode != settings.ModeDirect {
+		t.Fatalf("checking or refusing saved something: %+v", cfg)
+	}
+	// A bare team name is as good as its host.
+	if code, out := e.call(c, tok, "PUT", "/api/settings/signin", ssoBody("team", "web-aud", "mcp-aud")); code != 200 {
+		t.Fatalf("good values: %d %s", code, out)
+	}
+	if cfg, _ := e.f.Settings.SignIn(context.Background()); cfg.CFTeamDomain != lockTeam || cfg.WebAudience != "web-aud" || cfg.MCPAudience != "mcp-aud" {
+		t.Errorf("stored: %+v", cfg)
+	}
+}
+
+func TestOnlyAnOwnerMayCheckAGatewayThatIsNotTheSavedOne(t *testing.T) {
+	e, _ := lockEnv(t)
+	if code, out := e.call(e.f.AlexCookie, "", "POST", "/api/settings/signin/test", ssoBody(lockTeam, "web-aud", "")); code != 403 {
+		t.Errorf("%d %s, want 403", code, out)
+	}
+}
+
+func TestLeavingTheGatewayNeedsAWayToSignIn(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web-aud", Passkeys: true, PasswordCode: true, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &http.Cookie{Name: SessionCookie, Value: tok}
+	own := `{"mode":"own","passkeys":true,"password_code":true}`
+	if code, out := e.call(rc, "", "PUT", "/api/settings/signin", own); code != 400 {
+		t.Fatalf("with no method: %d %s, want 400", code, out)
+	}
+	givePassword(t, e, e.f.Alex)
+	if code, out := e.call(rc, "", "PUT", "/api/settings/signin", own); code != 200 {
+		t.Errorf("with a password and code: %d %s", code, out)
+	}
+}
+
+func TestAMethodIsNotTurnedOffUnderTheSaver(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	givePasskey(t, e, e.f.Alex)
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 400, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":false,"password_code":true}`)
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`)
+}
+
+func TestAMethodEveryOwnerDependsOnStaysOn(t *testing.T) {
+	e, _ := lockEnv(t)
+	ctx := context.Background()
+	owner, err := e.f.Auth.CreateUser(ctx, "robin@example.com", "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeOwner(t, &settingsEnv{f: &sweepFixture{Auth: e.f.Auth, Alex: owner}})
+	if err := e.f.Settings.Put(ctx, settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePasskey(t, e, owner)
+	givePassword(t, e, e.f.Alex) // Alex changes settings but is no owner.
+	off := `{"mode":"own","passkeys":false,"password_code":true}`
+	e.ok(t, 400, "PUT", "/api/settings/signin", off)
+	givePassword(t, e, owner)
+	e.ok(t, 200, "PUT", "/api/settings/signin", off)
+}
+
+func TestTheHostNameMovesOnlyWithAPasswordAndCode(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	givePasskey(t, e, e.f.Alex)
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "http://localhost:8080"); err != nil {
+		t.Fatal(err)
+	}
+	move := `{"mode":"own","passkeys":true,"password_code":true,"public_url":"https://docs.example.com"}`
+	e.ok(t, 400, "PUT", "/api/settings/signin", move)
+	// Another port keeps the host name, and the passkey with it.
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"public_url":"http://localhost:9090"}`)
+	givePassword(t, e, e.f.Alex)
+	e.ok(t, 200, "PUT", "/api/settings/signin", move)
+}
+
+func TestCheckingWithNoValuesChecksWhatIsSaved(t *testing.T) {
+	e, _ := lockEnv(t)
+	for _, body := range []string{"", "{}"} {
+		if out := e.ok(t, 200, "POST", "/api/settings/signin/test", body); !strings.Contains(out, `"ok":true`) {
+			t.Errorf("body %q: %s", body, out)
+		}
+	}
+}

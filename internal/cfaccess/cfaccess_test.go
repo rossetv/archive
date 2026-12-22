@@ -377,3 +377,21 @@ func TestSharedFetchSurvivesTheCallerThatStartedIt(t *testing.T) {
 		t.Fatalf("hits = %d, want 1", hits.Load())
 	}
 }
+
+func TestNormalizeTeamTakesANameAHostOrAnAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"team":                         "team.cloudflareaccess.com",
+		" Team.CloudflareAccess.com. ": "team.cloudflareaccess.com",
+		"https://team.cloudflareaccess.com/cdn-cgi/x": "team.cloudflareaccess.com",
+		"": "",
+	} {
+		if got := NormalizeTeam(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{"192.168.1.1", "https://evil.example.com", "team.cloudflareaccess.com.evil.example.com"} {
+		if ValidTeam(NormalizeTeam(in)) {
+			t.Errorf("%q passed", in)
+		}
+	}
+}

@@ -606,7 +606,7 @@ func TestConnectorListsAndRevokesClients(t *testing.T) {
 }
 
 func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
-	e := newSettingsEnv(t)
+	e, token := lockEnv(t)
 	makeOwner(t, e)
 	ctx := context.Background()
 	for _, bad := range []string{
@@ -621,7 +621,10 @@ func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
 	if cfg, _ := e.f.Settings.SignIn(ctx); cfg.Mode != "direct" {
 		t.Fatalf("a refused change was saved: %+v", cfg)
 	}
-	out := e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"sso","gateway":{"team_name":"team.cloudflareaccess.com","audiences":["web-aud","mcp-aud"]}}`)
+	code, out := e.call(e.f.AlexCookie, token("alex@example.com", "web-aud"), "PUT", "/api/settings/signin", `{"mode":"sso","gateway":{"team_name":"team.cloudflareaccess.com","audiences":["web-aud","mcp-aud"]}}`)
+	if code != 200 {
+		t.Fatalf("switching: %d %s", code, out)
+	}
 	if !strings.Contains(out, `"mode":"sso"`) || !strings.Contains(out, "mcp-aud") {
 		t.Errorf("signin: %s", out)
 	}

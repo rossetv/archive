@@ -49,6 +49,9 @@ let askAgain = () => null;
 export const onSignedOut = (fn) => { askAgain = fn; };
 let asking = null;
 let signIns = 0;
+let writes = 0;
+// Whether a save is held back until someone signs in again.
+export const writeWaiting = () => writes > 0;
 
 // Whether a request refused with 401 should be sent again. Every request refused meanwhile waits on the one question.
 async function resend(sentAt) {
@@ -100,7 +103,13 @@ async function request(method, path, body, opts, again) {
     }
     if (res.status === 401 && !OWN_401.test(path)) {
       // A 401 means nothing was done, so sending it again is safe.
-      if (!again && opts?.ask !== false && await resend(sentAt)) return request(method, path, body, opts, true);
+      if (!again && opts?.ask !== false) {
+        const write = method === 'GET' ? 0 : 1;
+        writes += write;
+        try {
+          if (await resend(sentAt)) return request(method, path, body, opts, true);
+        } finally { writes -= write; }
+      }
       err.message = signedOutMessage();
     }
     throw err;

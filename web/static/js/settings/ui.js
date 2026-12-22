@@ -71,6 +71,8 @@ export function checkbox(label, sub, on, onchange) {
   const box = h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-checked': String(on) }, icon('check', 's'));
   box.addEventListener('click', () => {
     box.setAttribute('aria-checked', String(box.getAttribute('aria-checked') !== 'true'));
+    // A dialog counts a tick as something typed.
+    box.dispatchEvent(new Event('input', { bubbles: true }));
     if (onchange) onchange();
   });
   return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
@@ -212,6 +214,8 @@ let saving = null;
 // Answers the question about leaving, while it is open.
 let letGoOfPage = null;
 const warn = (e) => { if (unsaved?.dirty()) e.preventDefault(); };
+// Asked before a session that has ended is left.
+addEventListener('archive:unsaved', warn);
 
 // Asked by the router before another page replaces this one.
 export function canLeave() {

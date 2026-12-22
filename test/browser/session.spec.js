@@ -352,3 +352,46 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
   expect(native).toEqual([]);
 });
+
+test.describe('leaving a page whose session has ended', () => {
+  const lost = (page) => reauth(page).getByText('what you have not saved is lost');
+
+  test('says nothing is lost when nothing would be', async ({ page, expectError }) => {
+    await halfTyped(page);
+    await page.context().clearCookies();
+    expectError(401, '/api/activity');
+    await ask(page, '/api/activity');
+    await expect(reauth(page).getByRole('button', { name: 'Leave this page' })).toBeVisible();
+    await expect(lost(page)).toHaveCount(0);
+    await expect(reauth(page)).not.toContainText('false');
+  });
+
+  const unsaved = {
+    'a change on a settings page': async (page) => {
+      await page.goto('/#/settings/signin');
+      await page.getByLabel('Sessions last').selectOption('7');
+    },
+    'text typed into a dialog': async (page) => {
+      await page.goto('/#/settings/users');
+      await page.getByRole('button', { name: 'Invite', exact: true }).click();
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill('Nora');
+    },
+    'a save waiting for the sign-in': async (page) => {
+      await halfTyped(page);
+      await page.context().clearCookies();
+      await page.evaluate(() => { window.appModule('api.js').then((m) => m.api.patch('/api/documents/1', { note: 'x' }).catch(() => {})); });
+    },
+  };
+  for (const [name, type] of Object.entries(unsaved)) {
+    test(`says so for ${name}`, async ({ page, expectError }) => {
+      await type(page);
+      if (name === 'a save waiting for the sign-in') expectError(401, '/api/documents/1');
+      else {
+        await page.context().clearCookies();
+        expectError(401, '/api/activity');
+        await ask(page, '/api/activity');
+      }
+      await expect(lost(page)).toBeVisible();
+    });
+  }
+});

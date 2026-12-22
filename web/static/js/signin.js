@@ -2,7 +2,7 @@
 // page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
 import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, session, takeReturn } from './api.js';
+import { api, busy, passkey, session, takeReturn, writeWaiting } from './api.js';
 import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
 import { leave } from './sheet.js';
 import { lock } from './steps.js';
@@ -275,6 +275,10 @@ function overlay(title, text, build) {
   });
 }
 
+// What leaving would drop: a save held for this sign-in, a page's unsaved changes, what was typed into a dialog.
+const unsaved = () => writeWaiting() || !dispatchEvent(new Event('archive:unsaved', { cancelable: true }))
+  || Boolean(document.querySelector('.sheet-layer:not([inert]) [data-typed]'));
+
 // Resolves true once signed in again, false to leave for the sign-in page.
 export async function signInAgain(me, on) {
   await loadStyles('signin');
@@ -296,7 +300,7 @@ export async function signInAgain(me, on) {
         },
       })));
     first();
-    body.append(stage, leave);
+    body.append(stage, ...(unsaved() ? [h('p', { class: 'hint centred' }, 'If you leave this page, what you have not saved is lost.')] : []), leave);
   });
   forget();
   return signedIn;

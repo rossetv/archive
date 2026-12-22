@@ -11,8 +11,8 @@
     {"id": 1902, "title": "Greenleaf Market receipt — 18 Dec 2026", "date": "2026-12-18", "sender": {"id": 15, "name": "Greenleaf Market"}, "type": {"id": 6, "name": "Receipt"}, "person": {"id": 1, "name": "Household"}, "collection": {"id": 1, "name": "Household"}, "tags": [{"id": 24, "name": "shopping"}], "pages": 1, "status": "ready", "photo": true, "file": "IMG_4466.HEIC", "size_bytes": 2468864, "via": {"how": "claude", "for": "Sam"}, "added_at": "2026-12-18T17:20:00Z"}
   ],
   "held": [
-    {"id": 1, "from": "billing@brightwater-energy.example", "subject": "Your December bill is ready", "files": 1, "received_at": "2026-12-21T08:02:00Z"},
-    {"id": 2, "from": "grandma.ines@example.net", "subject": "Photos of the old deeds", "files": 3, "received_at": "2026-12-20T19:40:00Z"}
+    {"id": 1, "from": "billing@brightwater-energy.example", "subject": "Your December bill is ready", "files": 1, "received_at": "2026-12-21T08:02:00Z", "reason": "unknown", "can_allow": true},
+    {"id": 2, "from": "grandma.ines@example.net", "subject": "Photos of the old deeds", "files": 3, "received_at": "2026-12-20T19:40:00Z", "reason": "auth", "can_allow": false}
   ],
   "warnings": [
     {"key": "email", "title": "Email inbox", "state": "bad", "summary": "mail.example.net refused the login at 09:14 and again at 09:44", "explain": "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.", "link": "#/settings/email"}

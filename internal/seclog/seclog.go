@@ -21,6 +21,7 @@ const (
 	TrashEmptied     = "trash_emptied"
 	HeldAccepted     = "held_accepted"
 	HeldDropped      = "held_dropped"
+	HeldRestored     = "held_restored"
 	ClaudeConnected  = "claude_connected"
 	RecoveryLink     = "recovery_link"
 	DeletedForever   = "deleted_forever"

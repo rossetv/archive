@@ -438,13 +438,13 @@ func TestAcceptAndDropHeld(t *testing.T) {
 	if e.n(`SELECT count(*) FROM documents WHERE owner_id = 2 AND source = 'email'`) != 1 {
 		t.Fatal("accepted message not filed for the chosen user")
 	}
-	if err := e.svc.DropHeld(ctx, held[1].ID); err != nil {
+	if err := e.svc.DropHeld(ctx, held[1].ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if e.n(`SELECT count(*) FROM held_mail`) != 0 {
-		t.Fatal("held list not empty")
+	if left, err := e.svc.ListHeld(ctx); err != nil || len(left) != 0 {
+		t.Fatalf("held list not empty: %+v, %v", left, err)
 	}
-	if err := e.svc.DropHeld(ctx, held[1].ID); err != ErrNotFound {
+	if err := e.svc.DropHeld(ctx, held[1].ID, 1); err != ErrNotFound {
 		t.Fatalf("second drop = %v, want ErrNotFound", err)
 	}
 }

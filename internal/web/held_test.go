@@ -1,7 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -44,5 +48,36 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	}
 	if rec := e.json(e.Sam, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 403 {
 		t.Errorf("allow by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
+	e := newDocsEnv(t)
+	seesEverything(t, e.sweepFixture, e.Alex)
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	e.Held.attachments = [][]byte{photo.Bytes(), []byte("<html><script>alert(1)</script></html>"), []byte("%PDF-1.7 broken")}
+
+	rec := e.call(e.Alex, "GET", "/api/held/7/files/0/preview", nil)
+	h := rec.Header()
+	if rec.Code != 200 || h.Get("Content-Type") != "image/jpeg" || h.Get("Cache-Control") != "private, no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("photo: %d %v", rec.Code, h)
+	}
+	for n, want := range map[string]int{"1": 415, "2": 422, "3": 404, "-1": 404} {
+		if rec := e.call(e.Alex, "GET", "/api/held/7/files/"+n+"/preview", nil); rec.Code != want || strings.Contains(rec.Body.String(), "script") {
+			t.Errorf("attachment %s: %d %s", n, rec.Code, rec.Body)
+		}
+	}
+	blob, err := e.D.Files.Path(strings.Repeat("0", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(blob)), ".tmp-*")); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
+	}
+	if rec := e.call(e.Sam, "GET", "/api/held/7/files/0/preview", nil); rec.Code != 403 {
+		t.Errorf("preview by a non-admin: %d", rec.Code)
 	}
 }

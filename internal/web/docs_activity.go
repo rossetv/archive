@@ -14,6 +14,9 @@ func (d *Docs) activity(r *Registry) {
 	r.Handle("POST", "/api/held/{id}/accept", authz.ManageSettings, d.heldAccept)
 	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
 	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
+	r.Handle("POST", "/api/held/{id}/undrop", authz.ManageSettings, d.heldUndrop)
+	r.Handle("GET", "/api/held/{id}/files", authz.ManageSettings, d.heldFiles)
+	r.Handle("GET", "/api/held/{id}/files/{n}/preview", authz.ManageSettings, d.heldPreview)
 }
 
 func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +44,7 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, h := range held {
-			out.Held = append(out.Held, api.HeldMail{ID: h.ID, From: h.From, Subject: h.Subject, Files: h.Files, ReceivedAt: h.ReceivedAt.UTC().Format("2006-01-02T15:04:05Z07:00")})
+			out.Held = append(out.Held, api.HeldMail{ID: h.ID, From: h.From, Subject: h.Subject, Files: h.Files, ReceivedAt: h.ReceivedAt.UTC().Format("2006-01-02T15:04:05Z07:00"), Reason: h.Reason, CanAllow: h.CanAllow})
 		}
 	}
 	if d.Warnings != nil {
@@ -95,10 +98,10 @@ func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {
 	if !mayDecideHeld(w, r) {
 		return
 	}
-	if err := d.Mail.DropHeld(r.Context(), id); err != nil {
+	if err := d.Mail.DropHeld(r.Context(), id, docsPrincipal(r).UserID); err != nil {
 		docsFail(w, err)
 		return
 	}
 	d.audit(r, seclog.HeldDropped, map[string]any{"held": id})
-	w.WriteHeader(http.StatusNoContent)
+	JSON(w, http.StatusOK, api.DropHeldResponse{Undo: true})
 }

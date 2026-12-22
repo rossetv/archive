@@ -132,7 +132,7 @@ func heldCount(ctx context.Context, h *db.DB, p authz.Principal) (n int, err err
 	if !p.Has(authz.View) || !p.Admin() {
 		return 0, nil
 	}
-	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail`).Scan(&n)
+	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail WHERE dropped_at IS NULL`).Scan(&n)
 	return n, err
 }
 

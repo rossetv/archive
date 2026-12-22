@@ -607,7 +607,7 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 		}
 		return s.handle(ctx, c, cfg, uv, uid)
 	}
-	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, box, uv, uid)
+	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e.Header, reasonFailed), box, uv, uid)
 	if err != nil {
 		return err
 	}
@@ -821,7 +821,8 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 	if err != nil {
 		return "", err
 	}
-	if known && (!cfg.RequireAuthenticated || authenticated(e.Header, trustedAuthserv(cfg), from)) {
+	reason := holdReason(cfg, e.Header, reasonUnknown)
+	if known && reason != reasonAuth {
 		p, err := s.principal(ctx, owner)
 		switch {
 		case err != nil && !errors.Is(err, ErrNoUser):
@@ -834,8 +835,9 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 			return fmt.Sprintf("imported %d", n), nil
 		}
 		// A user who cannot upload does not get documents filed for them.
+		reason = reasonNoUpload
 	}
-	return s.hold(ctx, raw, from, e, mailboxKey(cfg), uv, uid)
+	return s.hold(ctx, raw, from, e, reason, mailboxKey(cfg), uv, uid)
 }
 
 func readFolder(cfg settings.Mail) string {

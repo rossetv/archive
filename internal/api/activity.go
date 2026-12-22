@@ -8,6 +8,30 @@ type HeldMail struct {
 	Subject    string `json:"subject"`
 	Files      int    `json:"files"`
 	ReceivedAt string `json:"received_at"`
+	// Reason is why it is held: "unknown", "auth", "no_upload" or "failed";
+	// absent for mail held before reasons were kept.
+	Reason string `json:"reason,omitempty"`
+	// CanAllow is false when the sender cannot go on the allow-list.
+	CanAllow bool `json:"can_allow"`
+}
+
+// HeldFilesResponse answers GET /api/held/{id}/files (perm manage_settings).
+// GET /api/held/{id}/files/{n}/preview, n counting from 0, answers the first
+// page of that file as image/jpeg.
+type HeldFilesResponse struct {
+	Files []HeldFile `json:"files"`
+}
+
+// HeldFile is one attachment of a held message.
+type HeldFile struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// DropHeldResponse answers POST /api/held/{id}/drop: POST
+// /api/held/{id}/undrop (204) brings the message back.
+type DropHeldResponse struct {
+	Undo bool `json:"undo"`
 }
 
 // ActivityResponse answers GET /api/activity (perm view). Held is filled for
@@ -24,8 +48,8 @@ type ActivityResponse struct {
 }
 
 // AcceptHeldRequest is the body of POST /api/held/{id}/accept (perm
-// manage_settings): file the held mail as that user. POST /api/held/{id}/drop
-// (perm manage_settings) discards it; both answer 204.
+// manage_settings): file the held mail as that user. It answers 204. POST
+// /api/held/{id}/drop (perm manage_settings) discards it.
 type AcceptHeldRequest struct {
 	UserID int64 `json:"user_id"`
 }

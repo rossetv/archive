@@ -35,6 +35,8 @@ var golden = map[string]func() any{
 	"activity.json":                 func() any { return new(ActivityResponse) },
 	"held_accept_request.json":      func() any { return new(AcceptHeldRequest) },
 	"held_allow.json":               func() any { return new(AllowHeldResponse) },
+	"held_files.json":               func() any { return new(HeldFilesResponse) },
+	"held_drop.json":                func() any { return new(DropHeldResponse) },
 	"held_allow_request.json":       func() any { return new(AllowHeldRequest) },
 	"trash.json":                    func() any { return new(TrashResponse) },
 	"trash_empty.json":              func() any { return new(EmptyTrashResponse) },

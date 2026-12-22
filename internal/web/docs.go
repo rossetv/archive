@@ -43,7 +43,10 @@ type DocsHeldMail interface {
 	ListHeld(ctx context.Context) ([]mail.Held, error)
 	AcceptHeld(ctx context.Context, id, userID int64) (int, error)
 	AllowHeld(ctx context.Context, id, userID int64) (mail.Allowed, error)
-	DropHeld(ctx context.Context, id int64) error
+	DropHeld(ctx context.Context, id, by int64) error
+	UndropHeld(ctx context.Context, id int64) error
+	HeldFiles(ctx context.Context, id int64) ([]mail.HeldFile, error)
+	HeldAttachment(ctx context.Context, id int64, n int) ([]byte, error)
 }
 
 // Docs serves the library, document, bulk, upload, values, activity and Trash
@@ -124,6 +127,8 @@ func docsFail(w http.ResponseWriter, err error) {
 		Error(w, http.StatusBadRequest, "invalid request")
 	case errors.Is(err, mail.ErrNotFound):
 		Error(w, http.StatusNotFound, "not found")
+	case errors.Is(err, mail.ErrCannotAllow):
+		Error(w, http.StatusBadRequest, "this sender cannot be allowed; the mail can be filed once")
 	case errors.Is(err, mail.ErrNoUser):
 		Error(w, http.StatusBadRequest, "choose a user who can sign in")
 	default:

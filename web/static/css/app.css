@@ -545,6 +545,9 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .secret { display: flex; flex: 1; align-items: center; gap: var(--space-8); min-width: 0; }
 .secret .masked { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 .savebar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20)); left: 50%; z-index: var(--z-bar); display: flex; align-items: center; gap: var(--space-8); height: var(--size-bar); padding: 0 var(--space-8) 0 var(--space-20); border-radius: var(--radius-pill); translate: -50% 0; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; white-space: nowrap; }
+.savebar.leaving { pointer-events: none; animation: fade-out var(--duration-exit) var(--easing-in) forwards, sink-out var(--duration-exit) var(--easing-in) forwards; }
+@keyframes sink-out { to { transform: translateY(var(--motion-rise)); } }
+@media (prefers-reduced-motion: reduce) { .savebar.leaving { display: none; } }
 .savebar .msg { margin-right: var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 .tabs { display: flex; gap: var(--space-4); margin-bottom: var(--space-16); border-bottom: 1px solid var(--colour-line); overflow-x: auto; scrollbar-width: none; }
 .tabs button { position: relative; height: var(--size-touch); padding: 0 var(--space-12); font-size: var(--font-size-body); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); white-space: nowrap; }

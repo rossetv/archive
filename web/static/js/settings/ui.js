@@ -2,6 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { busy } from '../api.js';
+import { leave as animateOut } from '../sheet.js';
 
 /* ---------- small helpers ---------- */
 
@@ -232,9 +233,11 @@ export async function ask(question) {
 // person changed their mind.
 export function savebar(ctx, onSave, onDiscard) {
   let bar = null;
+  // Where the last change was made: the keyboard goes back there once the bar has gone.
+  let changed = null;
   const remove = () => {
     if (!bar) return;
-    bar.remove();
+    animateOut(bar);
     bar = null;
     unsaved = null;
     removeEventListener('beforeunload', warn);
@@ -243,13 +246,17 @@ export function savebar(ctx, onSave, onDiscard) {
   return {
     remove,
     mark() {
+      changed = placeOf(document.activeElement) || changed;
       if (bar) return;
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
-      save.addEventListener('click', () => busy(save, async () => {
+      save.addEventListener('click', (e) => busy(save, async () => {
+        // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
+        const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
         saving = true;
         try {
           if (await onSave() === false) return;
           remove();
+          hold(back);
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
           ctx.toast(e.message, { kind: 'bad' });

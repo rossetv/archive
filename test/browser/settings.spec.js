@@ -79,3 +79,33 @@ test('after a dialog is saved the keyboard is back on that row, or the next wher
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(actions(page, 'Water heater')).toBeFocused();
 });
+
+// The bar as it is in the same turn as the button that dismisses it was pressed.
+const leavingBar = (page) => page.getByRole('button', { name: 'Discard' }).evaluate((button) => {
+  button.click();
+  const bar = document.querySelector('.savebar');
+  return bar && { leaving: bar.classList.contains('leaving'), animation: getComputedStyle(bar).animationName, display: getComputedStyle(bar).display };
+});
+
+test('the save bar leaves as it came, and at once with reduced motion', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
+  await expect(page.locator('.savebar')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  expect(await leavingBar(page)).toMatchObject({ display: 'none' });
+});
+
+test('saving from the bar with the keyboard leaves it on what was being changed', async ({ page }) => {
+  await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.goto('/#/settings/rules');
+  const first = page.getByRole('switch').first();
+  await first.focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Save', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  await expect(first).toHaveAttribute('aria-checked', 'true');
+  await expect(first).toBeFocused();
+});

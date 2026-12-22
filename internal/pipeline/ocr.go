@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -137,11 +138,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		})
 		return texts, err
 	}
-	done := map[int]bool{}
 	store := func(nums []int, texts []string) error {
-		for _, n := range nums {
-			done[n] = true
-		}
 		return p.DB.Write(ctx, func(tx *sql.Tx) error {
 			if pl.Replace {
 				return p.stage(ctx, tx, d.id, nums, texts)
@@ -281,14 +278,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	var missed classifyPayload
-	for _, n := range todo {
-		// A re-read leaves a page it missed with its old text.
-		if !pl.Replace && n <= src.pages && !have[n] && !done[n] {
-			missed.Unread = append(missed.Unread, n)
-		}
-	}
-	return p.finishOCR(ctx, d.id, pl.Replace, missed)
+	return p.finishOCR(ctx, d.id, pl.Replace)
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that
@@ -308,9 +298,17 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 	return n, err
 }
 
-// storeOCR writes the text the model read for the pages in nums. A blank
-// reading leaves the typed text a page already has.
+// storeOCR writes the text the model read for the pages in nums, which are then
+// no longer missed. A blank reading leaves the typed text a page already has.
 func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	missed = slices.DeleteFunc(missed, func(n int) bool { return slices.Contains(nums, n) })
+	if err := setMissedPages(ctx, tx, id, missed); err != nil {
+		return err
+	}
 	for i, n := range nums {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
 			ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
@@ -384,7 +382,7 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 // finishOCR swaps in the pages a re-read staged, indexes the stored pages
 // and queues classification, or asks for a look when the model found no text
 // at all. A re-read that found none leaves the old pages as they were.
-func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, missed classifyPayload) error {
+func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
 			pt, err := stagedPages(ctx, tx, id)
@@ -412,6 +410,9 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, missed
 			if err := storeOCR(ctx, tx, id, nums, texts); err != nil {
 				return err
 			}
+			if err := missUnstored(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		pt, err := storedPages(ctx, tx, id)
 		if err != nil {
@@ -427,12 +428,37 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, missed
 		if blank {
 			return p.noText(ctx, tx, id)
 		}
-		return p.next(ctx, tx, id, KindClassify, missed)
+		return p.next(ctx, tx, id, KindClassify, nil)
 	})
 	if err == nil {
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// missUnstored counts as missed every page a re-read left with no text at all,
+// and drops any beyond the end of the file.
+func missUnstored(ctx context.Context, tx *sql.Tx, id int64) error {
+	var pages int
+	if err := tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+		return err
+	}
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	stored, err := storedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for n := 1; n <= pages; n++ {
+		if !slices.ContainsFunc(stored, func(t search.PageText) bool { return t.Page == n }) {
+			missed = append(missed, n)
+		}
+	}
+	slices.Sort(missed)
+	missed = slices.DeleteFunc(slices.Compact(missed), func(n int) bool { return n > pages })
+	return setMissedPages(ctx, tx, id, missed)
 }
 
 func (p *Pipeline) noText(ctx context.Context, tx *sql.Tx, id int64) error {

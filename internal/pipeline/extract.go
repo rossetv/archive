@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/jobs"
@@ -11,12 +12,6 @@ import (
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/textcheck"
 )
-
-// classifyPayload names the pages the reading left out, which a stored typed
-// layer would otherwise hide.
-type classifyPayload struct {
-	Unread []int `json:"unread,omitempty"`
-}
 
 // ocrPayload tells the OCR job which pages to read. No pages means all of
 // them. Replace holds the new text back until every page is read, so a failed
@@ -128,6 +123,9 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 					return err
 				}
 			}
+			if err := missUnread(ctx, tx, id, pages, unread); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET pages = ?, updated_at = ? WHERE id = ?`, pages, p.Now().Unix(), id); err != nil {
 			return err
@@ -141,6 +139,36 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// missUnread records the pages still to be read: those in unread, and any with
+// no text stored, that the model has not read before.
+func missUnread(ctx context.Context, tx *sql.Tx, id int64, pages int, unread []int) error {
+	rows, err := tx.QueryContext(ctx, `SELECT page, source = 'ai' FROM pages WHERE document_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	read := map[int]bool{} // by stored page: whether the model read it
+	for rows.Next() {
+		var n int
+		var ai bool
+		if err := rows.Scan(&n, &ai); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		read[n] = ai
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	var missed []int
+	for n := 1; n <= pages; n++ {
+		ai, stored := read[n]
+		if !ai && (!stored || slices.Contains(unread, n)) {
+			missed = append(missed, n)
+		}
+	}
+	return setMissedPages(ctx, tx, id, missed)
 }
 
 // indexStored rebuilds the document's search rows from the stored pages.

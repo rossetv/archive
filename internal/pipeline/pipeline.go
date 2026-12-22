@@ -548,23 +548,17 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 	if rereading {
 		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
 	}
-	var hasText, complete, classified, waiting, typed bool
-	var reason string
-	var stoppedByAI bool
-	err = tx.QueryRowContext(ctx, `SELECT `+withText+`,
-			d.pages > 0 AND (SELECT COUNT(*) FROM pages g WHERE g.document_id = d.id) >= d.pages,
+	var hasText, unread, classified, waiting bool
+	err = tx.QueryRowContext(ctx, `SELECT `+withText+`, d.missed_pages <> '[]',
 			EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
 				AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled')),
-			d.awaiting_rules, d.reason, d.ai_blocked,
-			EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND g.source = 'layer')
-		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &complete, &classified, &waiting, &reason, &stoppedByAI, &typed)
+			d.awaiting_rules
+		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &unread, &classified, &waiting)
 	if err != nil {
 		return
 	}
-	// A typed layer can stand on a page not yet read, so counting rows does not
-	// show it; extract finds what is left to read.
-	unread := typed && (stoppedByAI && !classified || isUnreadReason(reason))
-	if !hasText || !complete || unread {
+	// Extract finds what is left to read.
+	if !hasText || unread {
 		return KindExtract, stepReading, "reread", nil, nil
 	}
 	// Embedding alone ends in Ready, which a document still waiting for the rules must not.

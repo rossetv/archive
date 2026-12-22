@@ -81,9 +81,7 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 	if err != nil {
 		return p.aiFailure(ctx, d.id, KindClassify, err)
 	}
-	var pl classifyPayload
-	payloadOf(job, &pl)
-	return p.applyClassification(ctx, d, set, res, pl.Unread)
+	return p.applyClassification(ctx, d, set, res)
 }
 
 // classifyInput gathers the text, names, rules and collection candidates. It
@@ -167,7 +165,7 @@ func (p *Pipeline) names(ctx context.Context, q string, args []any) ([]classify.
 // applyClassification writes the result in one transaction. It re-reads the
 // person-set mask there, so a field a person set while the model worked is
 // kept.
-func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result, missed []int) error {
+func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		var cur struct {
 			title, note              string
@@ -289,13 +287,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
-		unread, err := unreadPages(ctx, tx, d.id)
+		unread, err := missedPages(ctx, tx, d.id)
 		if err != nil {
 			return err
 		}
-		unread = append(unread, missed...)
-		slices.Sort(unread)
-		if unread = slices.Compact(unread); len(unread) > 0 {
+		if len(unread) > 0 {
 			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
@@ -310,32 +306,24 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 	return err
 }
 
-// unreadPages lists the document's pages that have no stored text.
-func unreadPages(ctx context.Context, tx *sql.Tx, id int64) ([]int, error) {
-	var pages int
-	if err := tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+// missedPages lists the pages still to be read. A page leaves the list only
+// when it has been read or found blank.
+func missedPages(ctx context.Context, tx *sql.Tx, id int64) ([]int, error) {
+	var list string
+	if err := tx.QueryRowContext(ctx, `SELECT missed_pages FROM documents WHERE id = ?`, id).Scan(&list); err != nil {
 		return nil, err
 	}
-	stored, err := storedPages(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	have := map[int]bool{}
-	for _, p := range stored {
-		have[p.Page] = true
-	}
-	var out []int
-	for n := 1; n <= pages; n++ {
-		if !have[n] {
-			out = append(out, n)
-		}
-	}
-	return out, nil
+	var pages []int
+	return pages, json.Unmarshal([]byte(list), &pages)
 }
 
-// isUnreadReason reports whether reason is one unreadReason wrote.
-func isUnreadReason(reason string) bool {
-	return strings.HasPrefix(reason, "Page") && strings.HasSuffix(reason, " could not be read")
+func setMissedPages(ctx context.Context, tx *sql.Tx, id int64, pages []int) error {
+	list := []byte("[]")
+	if len(pages) > 0 {
+		list, _ = json.Marshal(pages)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE documents SET missed_pages = ? WHERE id = ?`, string(list), id)
+	return err
 }
 
 // unreadReason names the pages that could not be read.

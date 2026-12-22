@@ -452,17 +452,26 @@ async function setup(root, token, ctx) {
     addEventListener('hashchange', () => reached.set(''), { once: true });
     let ready = false;
     let filed = false;
+    let mail = false;
+    let claude = false;
+    let invited = false;
     try {
-      const a = await api.get('/api/settings/ai');
-      ready = !!a.read.model && !!a[a.read.provider + '_key']?.set;
+      const { parts, todo: left = [] } = await api.get('/api/health');
+      const part = (key) => parts.find((p) => p.key === key);
+      const asked = (...keys) => left.some((t) => keys.includes(t.key));
+      ready = !asked('ai_key', 'ai_models') && part('ai')?.state !== 'bad';
+      mail = !asked('mail', 'mail_sender') && ['ok', 'info'].includes(part('email')?.state);
+      claude = part('claude')?.state === 'ok';
+      // The card counts the people and the invites still waiting; one person alone is whoever is reading.
+      invited = !['1 person', undefined].includes(part('users')?.summary);
       filed = (await api.get('/api/documents?limit=1')).total > 0;
     } catch { /* listed as still to do */ }
     const todo = [
       !ready && ['sparkle', 'Add an AI key, so that documents get read and filed', '#/settings/ai'],
       [filed ? 'check' : 'upload', 'Upload or photograph your first document', '#/library', filed],
-      ['mail', 'Set up the email inbox, to forward documents to', '#/settings/email'],
-      ['plug', 'Connect Claude', '#/settings/claude'],
-      ['users', 'Invite the rest of the household', '#/settings/users'],
+      [mail ? 'check' : 'mail', 'Set up the email inbox, to forward documents to', '#/settings/email', mail],
+      [claude ? 'check' : 'plug', 'Connect Claude', '#/settings/claude', claude],
+      [invited ? 'check' : 'users', 'Invite the rest of the household', '#/settings/users', invited],
     ].filter(Boolean);
     view(() => root.append(stepper(5), h('p', { class: 'eyebrow' }, 'Done'), h('h1', { class: 'entry-title' }, 'Archive is ready'),
       h('p', { class: 'lede' }, 'Here is what’s left to do, now or later.'),

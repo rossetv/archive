@@ -3,7 +3,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey } from './api.js';
-import { loadStyles } from './shell.js';
+import { loadStyles, signOut } from './shell.js';
 import { qrSvg } from './qr.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -358,14 +358,10 @@ async function passkeyLink(root, link, ctx) {
     }
   }
   if (info && info.signed_in_as_other) {
-    const signOut = h('button', { type: 'button', class: 'btn primary' }, 'Sign out');
-    signOut.addEventListener('click', () => busy(signOut, async () => {
-      try { await api.post('/api/logout'); } catch { /* the session may already be gone */ }
-      await ctx.refreshMe();
-      root.replaceChildren();
-      await passkeyLink(root, link, ctx);
-    }));
-    return notice(root, `This link is for ${info.name}`, `You’re signed in as someone else. Sign out first, then open the link again to set up ${info.name}’s sign-in.`, signOut);
+    const leave = h('button', { type: 'button', class: 'btn primary' }, 'Sign out');
+    // Staying on the link's address draws this page again, signed out.
+    leave.addEventListener('click', () => busy(leave, () => signOut(location.hash)));
+    return notice(root, `This link is for ${info.name}`, `You’re signed in as someone else. Sign out first, then open the link again to set up ${info.name}’s sign-in.`, leave);
   }
   let allowed;
   try {
@@ -389,6 +385,8 @@ async function passkeyLink(root, link, ctx) {
       await start();
       const begin = await api.post('/api/passkeys/begin?link=' + encodeURIComponent(link));
       const credential = await passkey(begin.options);
+      // The other way in was chosen while the passkey was being checked.
+      if (!goPasskey.isConnected) return;
       await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: name.value.trim() });
       await finished();
     } catch (e) {

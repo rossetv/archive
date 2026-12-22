@@ -3,10 +3,11 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
 import { navigate } from './router.js';
+import { reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet } from './sheet.js';
 import { toast } from './toast.js';
-import { openPicker, uploadFiles, listenForUploads } from './upload.js';
+import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
 
@@ -30,25 +31,80 @@ export const isAdmin = () => can('manage_settings');
 export const theme = () => window.archiveTheme.get();
 export const setTheme = (t) => window.archiveTheme.set(t);
 
-// A screen's own stylesheet, added once the first time it is shown.
+const styles = new Map();
+
+// A link that failed has no sheet, or one whose rules may not be read.
+function loaded(link) {
+  try { return link.sheet.cssRules.length > 0; } catch { return false; }
+}
+
+// A screen's own stylesheet, added once the first time it is shown; one that failed is asked for again.
 export function loadStyles(name) {
   const href = `/css/${name}.css`;
-  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
-  return new Promise((resolve) => {
-    const link = h('link', { rel: 'stylesheet', href });
-    link.onload = link.onerror = resolve;
-    document.head.append(link);
-  });
+  if (!styles.has(href)) {
+    const old = document.querySelector(`link[href="${href}"]`);
+    if (old && loaded(old)) return Promise.resolve();
+    styles.set(href, new Promise((resolve) => {
+      // WebKit hands a second link to the same address the first one's failure without asking again.
+      const link = h('link', { rel: 'stylesheet', href: old ? href + '?again' : href });
+      link.onload = resolve;
+      link.onerror = () => { styles.delete(href); link.remove(); resolve(); };
+      // In its old place, so that the order of the rules stays.
+      if (old) old.replaceWith(link);
+      else document.head.append(link);
+    }));
+  }
+  return styles.get(href);
 }
 
 /* ---------- the frame ---------- */
 
-function signOut() {
-  api.post('/api/logout').catch(() => {}).finally(() => {
-    state.me = null;
-    renderChrome();
-    navigate('#/login');
+// Resolves true to go on; every other way of closing the question keeps the uploads.
+function askToStop(going, lost) {
+  return new Promise((resolve) => {
+    let stop = false;
+    let box;
+    const close = () => box.close();
+    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    const was = lost === 1 ? 'was' : 'were';
+    let title = `${files(lost)} ${was} not sent`;
+    if (going) title = `${files(going)} ${going === 1 ? 'is' : 'are'} still uploading${lost ? ` and ${lost} ${was} not sent` : ''}`;
+    const content = document.createDocumentFragment();
+    content.append(
+      h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+      h('p', { class: 'desc' }, going ? 'Signing out stops the upload.' : 'Signing out means choosing them again to send them.'),
+      h('div', { class: 'panel-foot' },
+        h('button', { type: 'button', class: 'btn', onclick: close }, going ? 'Keep uploading' : 'Stay signed in'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { stop = true; close(); } }, going ? 'Sign out and stop them' : 'Sign out anyway')));
+    box = sheet(content, { label: title, onClose: () => resolve(stop) });
   });
+}
+
+// The message about a sign-out that failed: one at a time.
+let failure;
+
+export async function signOut(then = '#/login') {
+  const going = uploading();
+  const lost = unsent();
+  if ((going || lost) && !await askToStop(going, lost)) return;
+  // A session already over is signed out: no reason to ask to sign in again.
+  try {
+    await api.post('/api/logout', {}, { ask: false });
+  } catch (e) {
+    if (e.status !== 401) {
+      failure?.close();
+      failure = toast('Signing out failed. You’re still signed in.', { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Try again', fn: () => signOut(then) } });
+      return;
+    }
+  }
+  const gateway = state.me?.mode === 'sso';
+  // Stops uploads, and with them their leave-page question.
+  dispatchEvent(new Event('archive:signout'));
+  state.me = null;
+  renderChrome();
+  // Behind a gateway a fresh page is signed straight back in, past the sign-in page.
+  if (gateway) navigate(then);
+  else await reloadAt(then);
 }
 
 function accountMenu(e) {
@@ -62,7 +118,7 @@ function accountMenu(e) {
     { title: 'Appearance' },
     ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })),
     { sep: true },
-    { label: 'Sign out', icon: 'sign-out', fn: signOut },
+    { label: 'Sign out', icon: 'sign-out', fn: () => signOut() },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));
   // A menu starts on its checked item, which here would skip past the account.
   document.querySelector('.menu .m-item').focus();
@@ -135,7 +191,7 @@ export function routeChanged(r) {
   state.route = r;
   // The document screen replaces its title once it has the document.
   document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
-  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) location.hash = '#/settings/account';
+  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
   closeMenu();
   closeSheet();
   renderChrome();

@@ -12,8 +12,8 @@ async function upload(page, file) {
 }
 
 test('an uploaded file arrives and is filed', async ({ page, standin }) => {
-  await page.goto('/#/library');
   const file = newPDF(standin);
+  await page.goto('/#/library');
   const { document_id: id } = await upload(page, file);
   await expect(page.getByRole('status')).toContainText(`${file.name} added`);
 
@@ -29,6 +29,8 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
   await page.goto('/#/library');
   const first = await upload(page, file);
   await expect(page.getByRole('status')).toContainText(`${file.name} added`);
+  // The first one's filing is reported later: waited for, so that it cannot land on top of the answer to the second.
+  await expect(page.getByRole('status')).toContainText('Filed: ');
   const second = await upload(page, file);
   await expect(page.getByRole('status')).toContainText(`${file.name} is already in the archive`);
   expect(second.document_id).toBe(first.document_id);

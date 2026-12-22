@@ -1,6 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, passkey } from '../api.js';
+import { signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
 import { dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS } from './ui.js';
 
@@ -38,7 +39,7 @@ function report(ctx, e, gateway) {
 // Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
 // stands in for it; someone with no passkey has to sign in again. Behind a gateway a fresh sign-in
 // also stands in for a check that fails, as it does with a passkey made for another address.
-async function recently(action, call, gateway) {
+async function recently(action, call, gateway, gone) {
   try {
     return await call();
   } catch (e) {
@@ -48,9 +49,11 @@ async function recently(action, call, gateway) {
     try {
       const check = await api.post('/api/stepup/begin', { action });
       const credential = await passkey(check.options);
+      // Cancelled while the passkey was being checked.
+      if (gone?.()) throw new Error('Cancelled.');
       grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
     } catch (failed) {
-      throw gateway ? new Error(STALE) : failed;
+      throw gateway && !gone?.() ? new Error(STALE) : failed;
     }
     return call({ headers: { 'X-Archive-Stepup': grant.token } });
   }
@@ -82,7 +85,7 @@ function passwordDialog(ctx, gateway) {
     const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
     const { note, btn } = submitter('Save', async () => {
       try {
-        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts), gateway);
+        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts), gateway, () => btn.closest('[inert]'));
       } catch (e) {
         if (!gateway || e.message !== STALE) throw e;
         close();
@@ -165,9 +168,9 @@ export async function account(c, ctx) {
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => {
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async (btn) => {
           try {
-            await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), preparing);
+            await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), preparing, () => btn.closest('[inert]'));
           } catch (e) {
             if (!preparing || e.message !== STALE) throw e;
             // After this dialog has closed itself, or it would take the new one with it.
@@ -203,7 +206,7 @@ export async function account(c, ctx) {
   if (own) {
     c.append(h('div', { class: 'after' }, h('button', {
       type: 'button', class: 'btn',
-      onclick: async () => { try { await api.post('/api/logout'); } catch { /* the session may already be gone */ } await ctx.refreshMe(); ctx.navigate('#/login'); },
+      onclick: (e) => busy(e.currentTarget, () => signOut()),
     }, icon('sign-out', 's'), 'Sign out')));
   }
   await Promise.all([(own || preparing) && drawKeys(), !me.link_session && drawSessions()]);

@@ -1,0 +1,209 @@
+// Dialogs and menus: Back on a phone, taps and keys that must not lose or destroy anything, and Cancel.
+const { test, expect } = require('./support/fixtures');
+const { ask, slowPasskey, touch, quiet } = require('./support/session');
+
+const dialog = (page) => page.getByRole('dialog');
+
+// A dialog made with the app's own sheet: a field, or a destructive button.
+const open = (page, kind) => page.evaluate(async (kind) => {
+  const { sheet } = await window.appModule('sheet.js');
+  const { h } = await window.appModule('dom.js');
+  window.ran = 0;
+  let handle;
+  const foot = h('div', { class: 'panel-foot' },
+    h('button', { type: 'button', class: 'btn', onclick: () => handle.close() }, 'Cancel'),
+    h('button', { type: 'button', class: ['btn', kind === 'danger' ? 'danger' : 'primary'], onclick: () => { window.ran++; } }, 'Do it'));
+  handle = sheet(h('div', null,
+    h('div', { class: 'panel-head' }, h('h2', null, kind)),
+    h('div', { class: 'panel-body' }, kind === 'form' && h('input', { class: 'field', 'aria-label': 'Name' })),
+    foot), { label: kind });
+}, kind);
+
+// Activity first, so that Back from the page under test has somewhere to go.
+async function visit(page, name) {
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.evaluate((n) => { location.hash = '#/' + n; }, name);
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(name, 'i') })).toBeVisible();
+}
+const back = (page) => page.evaluate(() => history.back());
+
+test('Back on a phone closes a menu or a dialog, and leaves no dead step behind', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Back closes what is open on phones only');
+  await visit(page, 'library');
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await back(page);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library$/);
+  await open(page, 'form');
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
+  await back(page);
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('after a reload with a dialog open, one Back goes to the page before', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Back closes what is open on phones only');
+  await visit(page, 'trash');
+  await open(page, 'form');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
+  await back(page);
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('a navigation made while a menu closes is not undone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only a phone steps back in history when a menu closes');
+  await visit(page, 'library');
+  await page.evaluate(async () => {
+    const { navigate } = await window.appModule('router.js');
+    for (const name of ['back', 'go']) {
+      const real = history[name].bind(history);
+      history[name] = (...args) => { history[name] = real; real(...args); navigate('#/settings/account'); };
+    }
+  });
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await back(page);
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
+test('a screen may refuse to be left, by a link or by Back', async ({ page }) => {
+  await page.route('**/js/trash.js', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export function render(root) { const i = document.createElement("input"); i.id = "probe"; root.append(i); } export async function canLeave() { return Boolean(window.mayGo); }',
+  }));
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await page.locator('#probe').fill('unsaved');
+  for (const leave of [() => page.evaluate(() => { location.hash = '#/library'; }), () => back(page)]) {
+    await leave();
+    await expect(page).toHaveURL(/#\/trash$/);
+    await expect(page.locator('#probe')).toHaveValue('unsaved');
+  }
+  await page.evaluate(() => { window.mayGo = true; });
+  await back(page);
+  await expect(page).toHaveURL(/#\/activity$/);
+  await expect(page.locator('#probe')).toHaveCount(0);
+});
+
+test('a tap outside closes a dialog, but not one with something typed', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'form');
+  await page.mouse.click(5, 5);
+  await expect(dialog(page)).toHaveCount(0);
+  await open(page, 'form');
+  await page.keyboard.type('half');
+  await page.mouse.click(5, 5);
+  await expect(dialog(page).getByLabel('Name')).toHaveValue('half');
+});
+
+test('the second click of a double-click does not close the dialog it opened', async ({ page }) => {
+  await page.goto('/#/trash');
+  const box = await page.getByRole('button', { name: 'Empty Trash…' }).boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(dialog(page)).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test('a destructive dialog opens on Cancel, and a held Enter does a main action once', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'danger');
+  await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await open(page, 'form');
+  await expect(dialog(page).getByLabel('Name')).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await page.evaluate(() => window.ran)).toBe(1);
+});
+
+test('a phone sheet dragged a little stays and dragged far closes', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only a phone has sheets to drag');
+  await visit(page, 'library');
+  await open(page, 'form');
+  const drag = async (by) => {
+    await page.locator('.panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const box = await page.locator('.panel .grabber').boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + by, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag(40);
+  await expect(dialog(page)).toBeVisible();
+  await drag(160);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test('Cancel while the passkey is being checked deletes nothing', async ({ page }) => {
+  let deletes = 0;
+  await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
+  await page.route('**/api/trash/empty', (route) => { deletes++; return route.fulfill({ json: { count: 0 } }); });
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  await slowPasskey(page);
+  await dialog(page).getByRole('button', { name: 'Confirm with passkey' }).click();
+  await page.waitForFunction(() => window.touch);
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await Promise.all([page.waitForResponse('**/api/stepup/finish'), touch(page)]);
+  await quiet(page);
+  expect(deletes).toBe(0);
+});
+
+test('Cancel while the passkey is being checked keeps the passkey', async ({ page, expectError }) => {
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
+  let deletes = 0;
+  await page.route('**/api/passkeys/1', (route) => route.fulfill(deletes++ ? { status: 204 } : { status: 403, json: { error: 'recent' } }));
+  expectError(403, '/api/passkeys/1');
+  await page.goto('/#/settings/account');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await slowPasskey(page);
+  await dialog(page).getByRole('button', { name: 'Remove' }).click();
+  await page.waitForFunction(() => window.touch);
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await touch(page);
+  await quiet(page);
+  expect(deletes).toBe(1);
+});
+
+test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError }) => {
+  await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
+  let saves = 0;
+  await page.route('**/api/password', (route) => route.fulfill(saves++ ? { status: 204 } : { status: 403, json: { error: 'recent' } }));
+  expectError(403, '/api/password');
+  await page.goto('/#/settings/account');
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await slowPasskey(page);
+  await dialog(page).getByLabel('New password').fill('a long enough password');
+  await dialog(page).getByRole('button', { name: 'Save' }).click();
+  await page.waitForFunction(() => window.touch);
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await touch(page);
+  await quiet(page);
+  expect(saves).toBe(1);
+});
+
+test('leaving "Sign in again" while the passkey is being checked does not sign in', async ({ page, expectError }) => {
+  let finished = 0;
+  await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });
+  await visit(page, 'library');
+  await slowPasskey(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/activity');
+  await ask(page, '/api/activity');
+  const reauth = page.locator('dialog.reauth');
+  await reauth.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await page.waitForFunction(() => window.touch);
+  await reauth.getByRole('button', { name: 'Leave this page' }).click();
+  await touch(page);
+  await quiet(page);
+  expect(finished).toBe(0);
+});

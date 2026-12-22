@@ -1,7 +1,8 @@
 // The menu that drops from a button; a bottom sheet on phones.
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { leave, focusBack, draggable, opened, closed } from './sheet.js';
+import { leave, focusBack, draggable, closed } from './sheet.js';
+import { cover } from './steps.js';
 
 let menu = null;
 
@@ -53,7 +54,7 @@ export function openMenu(anchor, items, head) {
   draggable(el, '.grabber,.m-head,.m-title', closeMenu);
   document.body.append(layer, el);
   menu = { layer, el, anchor };
-  opened();
+  cover();
   const r = anchor.getBoundingClientRect();
   const left = Math.min(Math.max(12, r.right - el.offsetWidth), innerWidth - el.offsetWidth - 12);
   let top = r.bottom + 8;

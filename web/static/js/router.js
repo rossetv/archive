@@ -2,12 +2,14 @@
 // (a boolean or a promise of one, asked before another page replaces it).
 import { h } from './dom.js';
 import { lost, session } from './api.js';
+import * as steps from './steps.js';
 
 const routes = [];
 const modules = new Map();
 let active = null;
 let token = 0;
 let drawn = 0;
+let drawnHash = null;
 // The history index of the entry on screen, so a refused move can be undone.
 let shown = 0;
 let spinner = null;
@@ -44,10 +46,7 @@ export function parse(hash = location.hash) {
   return { route: null, name: segs[0], params: {}, hash };
 }
 
-export function navigate(hash) {
-  if (location.hash === hash) go();
-  else location.hash = hash;
-}
+export const navigate = (hash) => steps.navigate(hash);
 
 export const current = () => (active ? { name: active.name, params: active.params } : null);
 
@@ -56,6 +55,7 @@ export const waiting = () => h('div', { class: 'wait', role: 'status' }, h('span
 
 async function go() {
   const mine = ++token;
+  steps.heard();
   const { ctx, allow } = started;
   const next = parse();
   let entry = history.state?.n;
@@ -66,25 +66,17 @@ async function go() {
   if (!allow(next)) return;
   // Signed out, nothing can be saved, so there is nothing to ask.
   if (active?.mod.canLeave && ctx.me()) {
+    const move = steps.deciding(entry - shown);
     let ok = false;
     try { ok = await active.mod.canLeave(); } catch (e) { console.error(e); }
+    if (mine !== token) return move.drop();
+    if (!ok) return move.stay();
+    await move.leave();
     if (mine !== token) return;
-    if (!ok) {
-      if (entry !== shown) history.go(shown - entry);
-      return;
-    }
+    entry = history.state?.n ?? entry;
   }
-  const swap = () => {
-    if (mine !== token) return;
-    shown = entry;
-    show(next);
-  };
-  // A crossfade only when the screen's code is here already, so that it never holds the new page back.
-  if (active && modules.has(next.route) && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const transition = document.startViewTransition(swap);
-    transition.ready.catch(() => {});
-    await transition.updateCallbackDone;
-  } else swap();
+  shown = entry;
+  show(next);
 }
 
 function leaveScreen() {
@@ -97,6 +89,14 @@ function show(next) {
   started.onChange(next);
   const root = started.root(next);
   root.replaceChildren();
+  // A move to another screen fades it in: not the first load, nor the same address drawn again. Taking the
+  // class off and reading a size starts the animation afresh.
+  root.classList.remove('screen-in');
+  if (drawnHash !== null && drawnHash !== next.hash) {
+    void root.offsetWidth;
+    root.classList.add('screen-in');
+  }
+  drawnHash = next.hash;
   fill(next, root);
 }
 
@@ -148,10 +148,10 @@ async function fill(next, root) {
 
 export function start(opts) {
   started = opts;
-  addEventListener('hashchange', () => {
+  steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
-    if (active && location.hash === active.hash) token++;
-    else go();
+    moved: () => { if (active && location.hash === active.hash) token++; else go(); },
+    redraw: go,
   });
   return go();
 }

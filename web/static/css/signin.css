@@ -17,6 +17,3 @@
 /* A slow load: nothing for a moment, then a spinner. */
 .wait { position: fixed; inset: 0; z-index: var(--z-bar); display: grid; place-items: center; pointer-events: none; animation: fade-in var(--duration-quick) var(--easing-out) var(--delay-reveal) both; }
 
-/* The crossfade between pages: short, and clicks go through it. */
-::view-transition { pointer-events: none; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--duration-quick); }

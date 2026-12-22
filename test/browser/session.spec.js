@@ -1,0 +1,166 @@
+// Signing in, signing out, and a session or a server that goes away under an open page.
+const { test, expect } = require('./support/fixtures');
+const { account, signIn, endsSession, signOutFromMenu, ask } = require('./support/session');
+
+const reauth = (page) => page.locator('dialog.reauth');
+const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
+
+// Activity, with something half typed on it.
+async function halfTyped(page) {
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));
+  await page.locator('#probe').fill('half a note');
+}
+
+async function behindAGateway(page) {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), mode: 'sso' } });
+  });
+}
+
+test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
+  await halfTyped(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/activity');
+  expectError(401, '/api/activity');
+  expectError(401, '/api/documents');
+  await ask(page, '/api/activity');
+  await ask(page, '/api/activity');
+  await page.evaluate(() => window.appModule('api.js').then((m) => { m.api.upload('/api/documents', [new File(['not a pdf'], 'note.txt')]).then((r) => { window.reply = r; }); }));
+  await expect(reauth(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  if (isMobile) {
+    await page.evaluate(() => history.back());
+    await expect.poll(() => page.evaluate(() => Boolean(history.state?.lock))).toBe(true);
+  }
+  await signIn(reauth(page), standin, 'alex');
+  await expect(reauth(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.got)).toEqual(['ok', 'ok']);
+  await expect.poll(() => page.evaluate(() => window.reply?.results?.length)).toBe(1);
+  await expect(page.locator('#probe')).toHaveValue('half a note');
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('someone else signing in over the page gets a fresh one, with no leave question', async ({ page, standin, expectError }) => {
+  await halfTyped(page);
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
+  await page.evaluate(() => window.appModule('upload.js').then((m) => { m.uploadFiles([new File(['%PDF'], 'mine.pdf')]); }));
+  const questions = [];
+  page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(reauth(page), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.locator('#probe')).toHaveCount(0);
+  await expect(page.getByText('mine.pdf')).toHaveCount(0);
+  expect(questions).toEqual([]);
+});
+
+test('leaving the question goes to sign-in, which comes back to the same page', async ({ page, standin, expectError }) => {
+  await halfTyped(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/activity');
+  expectError(401, '/api/activity');
+  await ask(page, '/api/activity');
+  await reauth(page).getByRole('button', { name: 'Leave this page' }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await ask(page, '/api/activity');
+  await expect.poll(() => page.evaluate(() => window.got?.length)).toBe(2);
+  await expect(reauth(page)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'alex');
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
+test('an ended gateway session offers a reload', async ({ page, expectError }) => {
+  await behindAGateway(page);
+  await halfTyped(page);
+  await page.route('**/api/trash', (route) => route.fulfill({ status: 401, body: 'expired' }));
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page).getByRole('button', { name: 'Reload' })).toBeVisible();
+  await reauth(page).getByRole('button', { name: 'Not now' }).click();
+  await expect(reauth(page)).toHaveCount(0);
+  await expect(page.locator('#probe')).toHaveValue('half a note');
+});
+
+test('a server that is away at load says so and comes back by itself', async ({ page, expectError }) => {
+  expectError(502, '/api/me');
+  expectError(502, '/healthz');
+  await page.route(/\/(api\/me|healthz)$/, (route) => route.fulfill({ status: 502, body: 'bad gateway' }));
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Can’t reach the archive' })).toBeVisible();
+  await page.unrouteAll();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible({ timeout: 10_000 });
+});
+
+test('signing out in Settings ends the session without asking to sign in again', async ({ page, standin, expectError }) => {
+  // A session of this test's own, so that ending it for real harms no other.
+  await page.context().clearCookies();
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  await page.goto('/#/login/password');
+  await signIn(page, standin, 'robin');
+  await expect(account(page)).toBeVisible();
+  await page.goto('/#/settings/account');
+  await page.locator('.after').getByRole('button', { name: 'Sign out' }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(reauth(page)).toHaveCount(0);
+  expect((await page.request.get('/api/me')).status()).toBe(401);
+});
+
+test('signing out on someone else’s passkey link stays on the link, which then works', async ({ page, standin, expectError }) => {
+  const { url } = await standin.control('/link', { kind: 'passkey', user: 'sam' });
+  await endsSession(page);
+  expectError(401, '/api/me');
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
+  await expect(page.getByRole('heading', { name: 'Add it to an authenticator app' })).toBeVisible();
+  await expect(page).toHaveURL(url);
+});
+
+test('a failed sign-out stays signed in with one message, and can be tried again', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await page.route('**/api/logout', (route) => route.fulfill({ status: 500, json: { error: 'no' } }));
+  expectError(500, '/api/logout');
+  expectError(500, '/api/logout');
+  const message = page.locator('.toast:not(.leaving)', { hasText: 'Signing out failed' });
+  await signOutFromMenu(page);
+  await expect(message).toHaveCount(1);
+  await signOutFromMenu(page);
+  await expect(message).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(message.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+
+  // A session that is already over counts as signed out.
+  await page.unroute('**/api/logout');
+  await endsSession(page, 401);
+  expectError(401, '/api/logout');
+  expectError(401, '/api/me');
+  await message.getByRole('button', { name: 'Try again' }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(reauth(page)).toHaveCount(0);
+});
+
+test('signing out behind a gateway ends on the sign-in page', async ({ page }) => {
+  await behindAGateway(page);
+  await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/#/library');
+  await signOutFromMenu(page);
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/login$/);
+});
+
+test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {
+  await page.context().clearCookies();
+  expectError(401, '/api/me');
+  await page.goto('/#/login?next=%2F%23%2Ftrash');
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'sam');
+  await expect(page).toHaveURL(/#\/trash$/);
+});

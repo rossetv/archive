@@ -110,6 +110,11 @@ function create(slot) {
   return item;
 }
 
+export function clearToasts() {
+  for (const item of [...slots.values()]) close(item);
+  live?.replaceChildren();
+}
+
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
 // The handle changes or closes this message only, not a later one that took its place.
 export function toast(text, { kind = '', undo, action, sticky = false, progress, dismiss } = {}) {

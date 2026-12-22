@@ -29,3 +29,17 @@ test.describe('for someone who may only view', () => {
     expect((await page.request.get('/api/settings/signin')).status()).toBe(403);
   });
 });
+
+test.describe('saving', () => {
+  test.use({ ownStandin: true });
+
+  test('a rule of one’s own is still there after a reload', async ({ page }) => {
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File anything about the boiler under Home');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File anything about the boiler under Home');
+  });
+});

@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, session, takeReturn } from './api.js';
 import { loadStyles } from './shell.js';
+import { lock } from './steps.js';
 
 // The ticket from the password step lives only in memory, for the code step that follows.
 let ticket = '';
@@ -57,17 +58,25 @@ const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or a
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });
   const button = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Sign in with a passkey');
-  button.addEventListener('click', () => busy(button, async () => {
-    note.replaceChildren();
-    try {
-      const begin = await api.post('/api/login/passkey/begin');
-      const credential = await passkey(begin.options);
-      await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
-      await done();
-    } catch (e) {
-      note.append(alertBox(e.message));
-    }
-  }));
+  button.addEventListener('click', async () => {
+    let failed = false;
+    await busy(button, async () => {
+      note.replaceChildren();
+      try {
+        const begin = await api.post('/api/login/passkey/begin');
+        const credential = await passkey(begin.options);
+        // Left, or moved on, while the passkey was being checked.
+        if (!button.isConnected) return;
+        await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
+        await done();
+      } catch (e) {
+        failed = true;
+        note.append(alertBox(e.message));
+      }
+    });
+    // Disabled while it ran, the button lost the focus.
+    if (failed) button.focus();
+  });
   return [button, note];
 }
 
@@ -100,6 +109,7 @@ function passwordForm({ back, onCode, onDone }) {
         } else await onDone();
       } catch (err) {
         secret.setAttribute('aria-invalid', 'true');
+        secret.focus();
         note.append(alertBox(err.message));
       }
     });
@@ -134,6 +144,7 @@ function codeForm({ back, onDone }) {
         await onDone();
       } catch (err) {
         field.setAttribute('aria-invalid', 'true');
+        field.focus();
         field.select();
         note.append(alertBox(err.message));
       }
@@ -201,15 +212,25 @@ function overlay(title, text, build) {
     const box = h('dialog', { class: 'reauth panel glass solid', 'aria-labelledby': 'reauth-title', 'aria-describedby': 'reauth-text' },
       h('h2', { id: 'reauth-title' }, title), h('p', { id: 'reauth-text', class: 'desc' }, text), body);
     let answered = false;
+    const locked = lock();
+    // With the focus on the body, a key would reach the page underneath.
+    const shut = (e) => {
+      if (box.contains(e.target)) return;
+      e.stopPropagation();
+      if (e.key === 'Escape') e.preventDefault();
+    };
+    addEventListener('keydown', shut, true);
     const answer = (value) => {
       answered = true;
+      removeEventListener('keydown', shut, true);
       box.close();
       box.remove();
       // The button that was pressed may have been disabled while its request waited, and lost the focus.
       if (document.activeElement === document.body) {
         (opener && opener !== document.body && opener.isConnected ? opener : document.getElementById('page'))?.focus();
       }
-      resolve(value);
+      // What the caller does next must find history free again.
+      locked.then((unlock) => unlock()).then(() => resolve(value));
     };
     // Escape must not throw the page away, and a browser may close a dialog that refuses it twice.
     box.addEventListener('cancel', (e) => e.preventDefault());

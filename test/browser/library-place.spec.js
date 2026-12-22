@@ -380,3 +380,12 @@ test('a right-to-left name stands on its own in a row', async ({ page }) => {
   const first = page.locator(`#results .entry[data-id="${all[0].id}"]`);
   await expect(first.locator('.meta bdi', { hasText: 'שלום' })).toHaveCount(1);
 });
+
+test('a very long sender leaves the collection readable in a row', async ({ page }) => {
+  const all = await longList(page);
+  all[0] = { ...all[0], status: 'ready', date: '2026-01-02', sender: { id: 1, name: 'The Mutual Friendly Society '.repeat(8) }, person: { id: 2, name: 'Robin' }, collection: { id: 9, name: 'Medical' } };
+  await page.goto('/#/library');
+  const name = page.locator(`#results .entry[data-id="${all[0].id}"] .meta > .coll:not(.sep)`);
+  await expect(name).toBeVisible();
+  expect((await name.boundingBox()).width).toBeGreaterThan(30);
+});

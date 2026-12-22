@@ -52,3 +52,6 @@
 
 /* A search or filter can fail far down the old rows: its message follows, opaque over them. */
 #results .callout.stale { position: sticky; top: calc(var(--safe-top) + var(--space-64) + var(--space-8)); z-index: 3; background: linear-gradient(var(--colour-bad-wash), var(--colour-bad-wash)), var(--colour-bg); }
+
+/* A very long sender gives way before the collection is squeezed to nothing and leaves its dot behind. */
+.lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }

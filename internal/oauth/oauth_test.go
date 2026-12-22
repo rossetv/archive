@@ -65,7 +65,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.s = &Server{DB: d, Auth: a, Settings: st, Now: func() time.Time { return e.now },
-		Session: func(*http.Request) (int64, bool) { return e.user, e.signed }}
+		Session: func(*http.Request) (int64, int64, bool) { return e.user, 0, e.signed }}
 	return e
 }
 

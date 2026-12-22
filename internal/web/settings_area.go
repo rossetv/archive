@@ -148,13 +148,18 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 // fail answers for err, naming the cases settings code raises.
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
+	var ends errNewSignIn
 	switch {
+	case errors.As(err, &ends):
+		JSON(w, http.StatusConflict, map[string]any{"error": ends.msg, "new_sign_in": true})
 	case errors.Is(err, errStale):
 		JSON(w, errStale.status, map[string]any{"error": errStale.msg, "stale": true})
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):
 		Error(w, http.StatusConflict, err.Error())
+	case errors.Is(err, auth.ErrNoSession):
+		Error(w, http.StatusUnauthorized, "sign in required")
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, mail.ErrNotFound), errors.Is(err, taxonomy.ErrBadKind):
 		Error(w, http.StatusNotFound, "not found")
 	case errors.Is(err, taxonomy.ErrBadName):

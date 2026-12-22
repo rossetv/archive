@@ -234,16 +234,16 @@ func TestLoginReturnsTheUserAndRefusesReplayedCounter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle))
+	got, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle))
 	if err != nil || got != uid {
 		t.Fatalf("login = %d, %v", got, err)
 	}
-	if _, err := s.FinishLogin(ctx, id, au.assert("x", au.handle)); !errors.Is(err, ErrCeremony) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assert("x", au.handle)); !errors.Is(err, ErrCeremony) {
 		t.Fatalf("ceremony reused: %v", err)
 	}
 
 	opts, id, _ = s.BeginLogin(ctx)
-	if _, err := s.FinishLogin(ctx, id, au.assertAt(opts.Response.Challenge.String(), au.handle, 1)); !errors.Is(err, ErrVerify) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assertAt(opts.Response.Challenge.String(), au.handle, 1)); !errors.Is(err, ErrVerify) {
 		t.Fatalf("counter went back: %v", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); err != nil {
+	if _, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); err != nil {
 		t.Fatal(err)
 	}
 	if got := host(); got != want.Hostname() {
@@ -288,7 +288,7 @@ func TestLoginRefusesWrongSignatureAndDisabledUser(t *testing.T) {
 	opts, id, _ := s.BeginLogin(ctx)
 	forger := *au
 	forger.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if _, err := s.FinishLogin(ctx, id, forger.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, ErrVerify) {
+	if _, _, err := s.FinishLogin(ctx, id, forger.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, ErrVerify) {
 		t.Fatalf("forged: %v", err)
 	}
 
@@ -296,7 +296,7 @@ func TestLoginRefusesWrongSignatureAndDisabledUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, id, _ = s.BeginLogin(ctx)
-	if _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, auth.ErrDisabled) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, auth.ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
 	}
 }

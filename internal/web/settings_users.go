@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -119,6 +120,8 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 		// Behind a gateway there is nothing to set up: only having come counts.
 		if cfg.Mode == settings.ModeCloudflare {
 			m.Invited = u.LastSeenAt == 0
+		} else if u.SignInEnded {
+			m.Signin, m.Invited = "needs_link", false
 		}
 	}
 	var session *int64
@@ -296,8 +299,13 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, errNoName)
 		return
 	}
-	ended, err := s.endingInvites(r.Context(), func() error {
-		return s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
+	ctx, err := s.endingSignIn(r, req.EndSignIn)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	ended, err := s.endingInvites(ctx, func() error {
+		return s.Auth.EditUser(ctx, id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
 			old, err := v.UserGroups(id)
 			return slices.Concat(old, gids), err
 		}), s.keepsAnOwnerIn(r), personUnchanged(id, gids, req.Version))
@@ -326,6 +334,73 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.writeUser(w, r, id, http.StatusOK, names, ended, deleted...)
+}
+
+// errNewSignIn asks before a change that ends how somebody signs in is made.
+type errNewSignIn struct{ msg string }
+
+func (e errNewSignIn) Error() string { return e.msg }
+
+// endingSignIn is the request's context for a change of access that may end how people
+// sign in: it is refused when whoever needs a new link could not get one from the caller,
+// and otherwise until asked says it may be made. Behind a gateway nobody needs a link.
+func (s *settingsAPI) endingSignIn(r *http.Request, asked bool) (context.Context, error) {
+	ctx := r.Context()
+	cfg, err := s.Store.SignIn(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	public, err := s.Store.PublicURL(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	return auth.JudgingEnded(ctx, func(v auth.View, ended []auth.Ended) error {
+		if cfg.Mode == settings.ModeCloudflare {
+			return nil
+		}
+		var needLink, others, beyond []string
+		for _, e := range ended {
+			way, err := wayInOf(v, signInAt{cfg, public}, []int64{e.UserID}, 0, 0)
+			if err != nil {
+				return err
+			}
+			if way.reach != noWay {
+				others = append(others, e.Name)
+				continue
+			}
+			needLink = append(needLink, e.Name)
+			for _, may := range mayActAs(r, e.UserID) {
+				if err := may(v); errors.Is(err, errBeyondCaller) {
+					beyond = append(beyond, e.Name)
+					break
+				} else if err != nil {
+					return err
+				}
+			}
+		}
+		if len(beyond) > 0 {
+			return &apiErr{http.StatusForbidden, "Nothing was changed. This would end the way " + andList(beyond) +
+				" can sign in, and you could not make the new link needed afterwards. Ask someone with full access to make this change."}
+		}
+		if asked {
+			return nil
+		}
+		msg := "Signing in was set up through somebody who has less access than this gives."
+		if len(needLink) > 0 {
+			msg += " Saving signs out " + andList(needLink) + " and disconnects their Claude. To get back in, they need a new recovery link from you."
+		}
+		if len(others) > 0 {
+			msg += " Saving signs out " + andList(others) + " where that was used, and disconnects their Claude. They can sign in again with what they set up since."
+		}
+		return errNewSignIn{msg}
+	}), nil
+}
+
+func andList(names []string) string {
+	if n := len(names) - 1; n > 0 {
+		return strings.Join(names[:n], ", ") + " and " + names[n]
+	}
+	return names[0]
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -694,7 +769,8 @@ func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64)
 	if err != nil {
 		return auth.Group{}, err
 	}
-	if !ok {
+	p, _ := PrincipalFrom(r.Context())
+	if !ok || !p.AllCollections && len(without(req.CollectionIDs, p.Collections)) > 0 {
 		return auth.Group{}, settingsBad("unknown collection")
 	}
 	gs, err := s.Auth.ListGroups(r.Context())
@@ -768,10 +844,14 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		old, err = s.group(r, id)
 	}
+	ctx := r.Context()
+	if err == nil {
+		ctx, err = s.endingSignIn(r, req.EndSignIn)
+	}
 	var ended int
 	if err == nil {
-		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version), s.keepsAnOwnerIn(r))
+		ended, err = s.endingInvites(ctx, func() error {
+			return s.Auth.UpdateGroup(ctx, g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version), s.keepsAnOwnerIn(r))
 		})
 	}
 	if err != nil {

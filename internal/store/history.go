@@ -112,12 +112,19 @@ func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
 	return set, err
 }
 
+// A document that has since only asked for its collection can still be
+// reopened: that question comes back once the reopened one is answered.
+const reopenable = "(status = 'ready' OR status = 'needs_look' AND step = 'collection')"
+
 // reopen puts a document back to needs-a-look when undoing the very entry that
 // settled it brings back what was wrong: a missing date or sender, or the value
 // the AI doubted.
 func (e *editor) reopen(doc int64, field string, hid int64) error {
-	var doubt sql.NullString
-	err := e.tx.QueryRowContext(e.ctx, "SELECT old FROM history WHERE document_id = ? AND field = ? AND new = ?", doc, fieldSettled, hid).Scan(&doubt)
+	var (
+		doubt sql.NullString
+		at    int64
+	)
+	err := e.tx.QueryRowContext(e.ctx, "SELECT old, at FROM history WHERE document_id = ? AND field = ? AND new = ?", doc, fieldSettled, hid).Scan(&doubt, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -126,7 +133,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	}
 	if !doubt.Valid {
 		col := specs[field].col
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+col+" IS NULL AND status = 'ready'", //nolint:gosec // columns come from a fixed map
+		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+col+" IS NULL AND "+reopenable, //nolint:gosec // columns come from a fixed map
 			field, "The "+field+" is missing", doc)
 		return err
 	}
@@ -134,9 +141,13 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	if err := json.Unmarshal([]byte(doubt.String), &reason); err != nil {
 		return invalid("bad history entry")
 	}
-	// A later reading judged the document again, and its verdict stands.
-	res, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = ? WHERE id = ? AND status = 'ready'
-		AND NOT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field IN ('reread', 'reclassify') AND id > ?)`, reason, doc, doc, hid)
+	// A later reading judged the document again, and its verdict stands. So does
+	// another correction made in the same edit, while it has not been undone.
+	res, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = ? WHERE id = ? AND `+reopenable+`
+		AND NOT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field IN ('reread', 'reclassify') AND id > ?)
+		AND NOT EXISTS (SELECT 1 FROM history s JOIN history h ON h.id = s.new AND h.undone_at IS NULL
+			WHERE s.document_id = ? AND s.field = ? AND s.at = ? AND s.old = ? AND h.id <> ?)`,
+		reason, doc, doc, hid, doc, fieldSettled, at, doubt.String, hid)
 	if err != nil {
 		return err
 	}

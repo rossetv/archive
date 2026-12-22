@@ -555,7 +555,7 @@ type HealthResponse struct {
 	Todo []Todo `json:"todo,omitempty"`
 }
 
-// Todo is one thing left to set up. Link is the web route that does it.
+// Todo is one thing left to set up or see to. Link is the web route that does it, or a guide's address.
 type Todo struct {
 	Key  string `json:"key"`
 	Text string `json:"text"`

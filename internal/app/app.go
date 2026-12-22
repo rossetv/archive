@@ -105,6 +105,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return nil, err
 	}
+	// Before anything is made there.
+	if err := checkNothingLeftBehind(cfg.Data); err != nil {
+		return nil, err
+	}
 	keyFile := cfg.KeyFile
 	if keyFile == "" {
 		keyFile = filepath.Join(cfg.Data, "archive.key")
@@ -135,7 +139,6 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.PDF = pdf.New(pdf.WithHeavy(a.Heavy), pdf.WithIdle(limits.PdfiumIdleClose),
 		pdf.WithCacheDir(filepath.Join(cfg.Data, "cache", "pdfium")))
 	a.Files = files.New(filepath.Join(cfg.Data, "files"))
-	a.Files.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), d.R, sha) }
 	a.Settings = settings.New(d)
 
 	var err error
@@ -182,6 +185,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
+	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
 	verifier := cfaccess.NewVerifier()

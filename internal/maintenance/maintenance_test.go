@@ -16,7 +16,6 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/settings"
-	"github.com/rossetv/archive/internal/store"
 )
 
 var noon = time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
@@ -41,7 +40,7 @@ func newEnv(t *testing.T) env {
 		Auth: &auth.Service{DB: d, Now: now},
 		Mail: &mail.Service{DB: d, Now: now},
 	}
-	s.Files.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), d.R, sha) }
+	s.Files.InUse = s.KeepsPictures
 	exec(t, d, `INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 0)`)
 	exec(t, d, `INSERT INTO collections (id, name) VALUES (1, 'Household')`)
 	return env{s, dir}
@@ -69,6 +68,13 @@ func addDoc(t *testing.T, e env, id int64, blob string, trashedAt any, viaClaude
 	t.Helper()
 	exec(t, e.DB, `INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, trashed_at, trashed_via_claude)
 		VALUES (?, 1, 1, ?, 'upload', 0, 0, ?, ?)`, id, blob, trashedAt, viaClaude)
+}
+
+// deleted makes sha the file of a document that was since deleted for good.
+func deleted(t *testing.T, e env, sha string) {
+	t.Helper()
+	addDoc(t, e, 999, sha, nil, 0)
+	exec(t, e.DB, `DELETE FROM documents WHERE id = 999`)
 }
 
 func stepErr(r Result, name string) string {
@@ -186,6 +192,7 @@ func TestOrphanSweepMovesOrphansAndKeepsReferencedBlobs(t *testing.T) {
 	if err := os.Chtimes(derived, old, old); err != nil {
 		t.Fatal(err)
 	}
+	deleted(t, e, orphanSHA)
 	addDoc(t, e, 1, docSHA, nil, 0)
 	exec(t, e.DB, `INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('a@example.com', 0, ?, 1, ?)`,
 		heldSHA, noon.Add(time.Hour).Unix())
@@ -221,6 +228,8 @@ func TestQuarantinedFilesAreDeletedOnlyAfterThirtyDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale, recent := filepath.Join(dir, sha('a')), filepath.Join(dir, sha('b'))
+	deleted(t, e, sha('a'))
+	deleted(t, e, sha('b'))
 	for p, age := range map[string]time.Duration{stale: OrphanRetention + time.Hour, recent: OrphanRetention - time.Hour} {
 		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -264,6 +273,7 @@ func TestMovedOrphanStartsItsThirtyDaysWhenMoved(t *testing.T) {
 	ctx := context.Background()
 	// Older than the retention on disk, yet it must survive the run that moves it.
 	p, h := putOld(t, e, "old orphan", noon.Add(-OrphanRetention-24*time.Hour))
+	deleted(t, e, h)
 	if _, err := e.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -434,5 +444,29 @@ func TestPruneDropsStagedPagesOfAbandonedRereadsOnly(t *testing.T) {
 	}
 	if n := count(t, e.DB, `SELECT count(*) FROM reread WHERE document_id > 1`) + count(t, e.DB, `SELECT count(*) FROM reread_pages WHERE document_id > 1`); n != 4 {
 		t.Fatalf("%d rows of the other re-reads left, want 4", n)
+	}
+}
+
+func TestPicturesStayWhileAFileNeverDeletedHereIsStillOnDisk(t *testing.T) {
+	e := newEnv(t)
+	// Neither is known, as beside the wrong database: one left in place, one set aside.
+	_, inPlace := putOld(t, e, "left in place", noon.Add(-48*time.Hour))
+	setAside(t, e, sha('a'))
+	// Deleted here, its file still waiting out its days set aside.
+	deleted(t, e, sha('b'))
+	setAside(t, e, sha('b'))
+	old := files.New(filepath.Join(e.dir, "files"))
+	for _, s := range []string{inPlace, sha('a'), sha('b')} {
+		if err := old.CachePage(s, 1, "view", []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Set aside long ago by the clock of the run, yet not due: the one deleted here must outlive it.
+	e.Now = func() time.Time { return noon.Add(-OrphanRetention) }
+	run(t, e)
+	for s, want := range map[string]bool{inPlace: true, sha('a'): true, sha('b'): false} {
+		if got := exists(filepath.Join(e.dir, "files", "cache", s, "1-view.jpg")); got != want {
+			t.Errorf("%s: pictures kept=%v, want %v", s[:8], got, want)
+		}
 	}
 }

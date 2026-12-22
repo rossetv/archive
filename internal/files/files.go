@@ -39,7 +39,7 @@ var (
 type Store struct {
 	root        string
 	CacheBudget int64
-	// InUse reports whether a document or held message still has the file.
+	// InUse reports whether the file may still be wanted, so that its pictures stay.
 	InUse func(sha string) (bool, error)
 	// cacheMu keeps cacheSize true, and a picture from landing after its file's were dropped.
 	cacheMu   sync.Mutex
@@ -515,6 +515,37 @@ func (s *Store) quarantineOne(p, sha, to string, referenced func(string) (bool, 
 	slog.Info("moved unreferenced file to orphans", "sha", sha, "to", to)
 	now := time.Now()
 	return true, os.Chtimes(to, now, now)
+}
+
+// Reinstate moves a file that was set aside at from back to where the blob sha
+// lives, and reports whether it did. Where the blob is already there, whole,
+// the set-aside copy is removed.
+func (s *Store) Reinstate(from, sha string) (bool, error) {
+	to, err := s.Path(sha)
+	if err != nil {
+		return false, err
+	}
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
+	have, err := os.Lstat(to)
+	switch {
+	case err == nil:
+		old, err := os.Lstat(from)
+		if err != nil || !have.Mode().IsRegular() || have.Size() != old.Size() {
+			return false, err
+		}
+		return false, os.Remove(from)
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return false, err
+	}
+	err = s.rename(from, to)
+	if errors.Is(err, syscall.EXDEV) {
+		err = copyThenRemove(from, to)
+	}
+	return err == nil, err
 }
 
 // copyThenRemove moves a file across devices: the copy is synced under a

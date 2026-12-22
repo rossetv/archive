@@ -189,3 +189,39 @@ test('one\u2019s own upload brings the card as one line, without moving the rows
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
   await noSidewaysScroll(page);
 });
+
+test('Show stays on an open card once nothing is arriving', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  const now = { arriving: 1, needs: 2 };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: documents.slice(0, now.arriving).map((d) => ({ ...d, status: 'processing' })), processing_total: now.arriving,
+      needs_look: documents.slice(1, 1 + now.needs).map((d) => ({ ...d, status: 'needs' })), needs_look_total: now.needs,
+    },
+  }));
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.goto('/#/library');
+  const card = page.locator('#results .arrivals');
+  await expect(card.locator('.entry')).toHaveCount(3);
+  now.arriving = 0;
+  await look();
+  await expect(card).not.toContainText('arriving');
+  const show = card.getByRole('button', { name: 'Show documents that need a look' });
+  await expect(show).toBeVisible();
+});
+
+test('the keyboard stays on Show when its name changes', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  let arriving = 0;
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: documents.slice(0, arriving).map((d) => ({ ...d, status: 'processing' })), processing_total: arriving,
+      needs_look: documents.slice(1, 3).map((d) => ({ ...d, status: 'needs' })), needs_look_total: 2,
+    },
+  }));
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Show documents that need a look' }).focus();
+  arriving = 1;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('button', { name: 'Show arriving documents' })).toBeFocused();
+});

@@ -217,8 +217,9 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 
 // ChangePassword stores a new password and ends every session but keep and the
 // unused passkey links. Claude stays connected: most new passwords replace a
-// forgotten one, and cutting it off would surprise the person.
-func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64) error {
+// forgotten one, and cutting it off would surprise the person. linkToken is as
+// for spendOwnLink.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64, linkToken string) error {
 	h, err := HashPassword(ctx, password)
 	if err != nil {
 		return err
@@ -230,10 +231,37 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
 			return err
 		}
+		// Before the links are spent below.
+		if err := s.spendOwnLink(ctx, tx, userID, keep, linkToken); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
 			s.now().Unix(), userID, LinkPasskey)
 		return err
 	})
+}
+
+// spendOwnLink uses up linkToken, when it is a live passkey link of the person's
+// own, and makes the session keep a fresh sign-in, so that whatever their way of
+// signing in still lacks can be set up next. Any other token does nothing.
+func (s *Service) spendOwnLink(ctx context.Context, tx *sql.Tx, userID, keep int64, linkToken string) error {
+	if linkToken == "" {
+		return nil
+	}
+	now := s.now()
+	l, err := liveLinkFor(ctx, tx, LinkPasskey, linkToken, now.Unix())
+	if errors.Is(err, ErrInvalidLink) || err == nil && l.UserID != userID {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE id = ?`, now.Unix(), l.ID); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE sessions SET fresh_until = ? WHERE id = ? AND user_id = ?`,
+		now.Add(limits.FreshSignIn).Unix(), keep, userID)
+	return err
 }
 
 // ClaudeConnections counts the Claude clients that can still act as the person.

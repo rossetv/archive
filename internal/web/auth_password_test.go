@@ -79,6 +79,10 @@ func TestANewPasswordFromALinkEndsTheOtherSessionsButNotThisOne(t *testing.T) {
 
 func TestANewPasswordFromAccountNeedsAFreshSignInOrAPasskeyCheck(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
+	// Sam can sign in already, so changing how takes proof.
+	if _, err := e.DB.W.ExecContext(context.Background(), `UPDATE users SET password_hash = 'x', totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
 	stale, other := e.session(t, e.Sam, auth.KindNormal, false), e.session(t, e.Sam, auth.KindNormal, false)
 	authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, stale), http.StatusForbidden)
 
@@ -91,6 +95,107 @@ func TestANewPasswordFromAccountNeedsAFreshSignInOrAPasskeyCheck(t *testing.T) {
 	}
 	// The check can be asked for: without a passkey that is a conflict, not an unknown action.
 	authWantStatus(t, e.do("POST", "/api/stepup/begin", `{"action":"change_password"}`, stale), http.StatusConflict)
+}
+
+func TestANewPasswordFromOnesOwnLinkLetsTheCodeBeSetUpNext(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	// Sam can sign in already, so changing how takes proof.
+	if _, err := e.DB.W.ExecContext(ctx, `UPDATE users SET password_hash = 'x', totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
+	linkFor := func(uid int64) string {
+		link, err := e.Auth.IssueLink(ctx, auth.LinkPasskey, &uid, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	old := e.session(t, e.Sam, auth.KindNormal, false)
+	authWantStatus(t, e.do("PUT", "/api/password?link="+linkFor(e.Alex), newPasswordBody, old), http.StatusForbidden)
+	authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, old), http.StatusForbidden)
+	authWantStatus(t, e.do("POST", "/api/totp/begin", "", old), http.StatusForbidden)
+
+	link := linkFor(e.Sam)
+	authWantStatus(t, e.do("PUT", "/api/password?link="+link, newPasswordBody, old), http.StatusNoContent)
+	rec := e.do("POST", "/api/totp/begin?link="+link, "", old)
+	authWantStatus(t, rec, http.StatusOK)
+	var begin api.TOTPBeginResponse
+	authDecodeInto(t, rec, &begin)
+	authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, old, authCookie(rec, totpCookie)), http.StatusNoContent)
+}
+
+// The page sends someone to set a way up when told they need one, so it is told only while one would be accepted.
+func TestMeAsksForAFirstWayOnlyWhileOneWouldBeAccepted(t *testing.T) {
+	e := newAuthEnv(t)
+	uid, c := e.signedInUser(t)
+	needs := func(c *http.Cookie) bool {
+		t.Helper()
+		rec := e.do("GET", "/api/me", "", c)
+		authWantStatus(t, rec, 200)
+		return strings.Contains(rec.Body.String(), `"needs_method":true`)
+	}
+	if !needs(c) {
+		t.Fatal("not asked while the session is young")
+	}
+	e.ageSessions(t, time.Hour+time.Second)
+	if needs(c) {
+		t.Error("asked after the hour, when adding one is refused")
+	}
+	for name, kind := range map[string]string{"fresh sign-in": auth.KindNormal, "recovery": auth.KindRecovery} {
+		tok, err := e.auth.CreateSession(context.Background(), uid, kind, "192.0.2.9", "test", kind == auth.KindNormal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.ageSessions(t, 2*time.Hour)
+		if !needs(&http.Cookie{Name: SessionCookie, Value: tok}) {
+			t.Errorf("%s: not asked, though adding one is allowed", name)
+		}
+	}
+}
+
+func TestACodeSetUpThroughOnesOwnLinkLetsThePasswordBeSetNext(t *testing.T) {
+	// Sam has no way to sign in and signed in too long ago to add one without the link.
+	for name, c := range map[string]struct {
+		meanwhile string
+		fresh     bool
+	}{
+		"live link":              {"", true},
+		"link spent meanwhile":   {`UPDATE links SET used_at = 1`, false},
+		"link expired meanwhile": {`UPDATE links SET expires_at = 1`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newFixEnv(t, nil, nil)
+			link, err := e.Auth.IssueLink(context.Background(), auth.LinkPasskey, &e.Sam, nil, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := e.session(t, e.Sam, auth.KindNormal, false)
+			if _, err := e.DB.W.Exec(`UPDATE sessions SET created_at = created_at - 7200`); err != nil {
+				t.Fatal(err)
+			}
+			rec := e.do("POST", "/api/totp/begin?link="+link, "", old)
+			authWantStatus(t, rec, http.StatusOK)
+			var begin api.TOTPBeginResponse
+			authDecodeInto(t, rec, &begin)
+			if c.meanwhile != "" {
+				if _, err := e.DB.W.Exec(c.meanwhile); err != nil {
+					t.Fatal(err)
+				}
+			}
+			authWantStatus(t, e.do("POST", "/api/totp/confirm", `{"code":"`+authTOTPCode(begin.Secret, 0)+`"}`, old, authCookie(rec, totpCookie)), http.StatusNoContent)
+
+			if asked := strings.Contains(e.do("GET", "/api/me", "", old).Body.String(), `"needs_method":true`); asked != c.fresh {
+				t.Errorf("asked for the password = %v, want %v", asked, c.fresh)
+			}
+			want := http.StatusForbidden
+			if c.fresh {
+				want = http.StatusNoContent
+				authWantStatus(t, e.do("GET", "/api/passkey-link/"+link, ""), http.StatusNotFound)
+			}
+			authWantStatus(t, e.do("PUT", "/api/password", newPasswordBody, old), want)
+		})
+	}
 }
 
 func TestNoPasswordIsSetWhilePasswordSignInIsOffExceptInRecovery(t *testing.T) {

@@ -27,6 +27,7 @@ var userWords = map[string]string{ //nolint:gosec // wording, not credentials
 	"updated":          "Changed a user",
 	"deleted":          "Removed a user",
 	"invited":          "Invited someone",
+	"joined":           "Joined from an invite",
 	"invite_cancelled": "Cancelled an invite",
 	"invite_renewed":   "Renewed an invite",
 	"passkey_link":     "Made a passkey link",

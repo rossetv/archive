@@ -52,7 +52,8 @@ type PasskeyLinkInfoResponse struct {
 
 // InviteAcceptRequest is the body of POST /api/invites/{token}/accept (no
 // sign-in). Method is "passkey" or "password"; Password is required for
-// "password", write-only and never in any response.
+// "password", write-only and never in any response. Behind a gateway both are
+// ignored and the answer is 204: the person is made, and not signed in.
 type InviteAcceptRequest struct {
 	Method   string `json:"method"`
 	Password string `json:"password,omitempty"`

@@ -34,8 +34,8 @@ func (s *Service) BeginTOTP(ctx context.Context, userID int64) (secret, url stri
 }
 
 // ConfirmTOTP checks a code against the secret from BeginTOTP and stores the
-// secret, sealed.
-func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code string) error {
+// secret, sealed. keep and linkToken are as for spendOwnLink.
+func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code string, keep int64, linkToken string) error {
 	now := s.now()
 	step, ok := matchStep(secret, code, 0, now)
 	if !ok {
@@ -53,7 +53,7 @@ func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code st
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return s.spendOwnLink(ctx, tx, userID, keep, linkToken)
 	})
 }
 

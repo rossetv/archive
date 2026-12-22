@@ -43,3 +43,17 @@ test('the list turns into a grid and back', async ({ page }) => {
   await expect(grid).toHaveCount(0);
   await expect(entry(docs[0].title)).toBeVisible();
 });
+
+test('the navigation counts what the arrivals poll says is waiting, and nothing at zero', async ({ page }) => {
+  let count = 41;
+  await page.route('**/api/arrivals', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ json: { ...(await res.json()), activity_count: count } });
+  });
+  await page.reload();
+  await expect(page.getByLabel('41 waiting')).toBeVisible();
+  count = 0;
+  await page.reload();
+  await expect(entry(docs[0].title)).toBeVisible();
+  await expect(page.getByLabel(/ waiting$/)).toHaveCount(0);
+});

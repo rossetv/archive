@@ -1,0 +1,32 @@
+// The theme, set before the first paint: a plain script, so it runs ahead of every module.
+(() => {
+  const KEY = 'archive-theme';
+  const lightSystem = matchMedia('(prefers-color-scheme: light)');
+  let chosen = 'dark';
+  try { chosen = localStorage.getItem(KEY) || chosen; } catch { /* private mode */ }
+
+  function apply() {
+    const root = document.documentElement;
+    root.dataset.switching = '';
+    root.dataset.theme = chosen === 'system' ? (lightSystem.matches ? 'light' : 'dark') : chosen === 'light' ? 'light' : 'dark';
+    // Reading a size has the new colours computed while nothing may ease.
+    void root.offsetWidth;
+    delete root.dataset.switching;
+    // The server renders the Claude connection page, which runs no script, so it reads the choice from here.
+    document.cookie = `theme=${window.archiveTheme.get()}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+    // The browser's own bars, and the standalone app's, take the page colour.
+    document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--colour-bg').trim();
+  }
+
+  lightSystem.addEventListener('change', apply);
+  addEventListener('storage', (e) => { if (e.key === KEY) { chosen = e.newValue || 'dark'; apply(); } });
+  window.archiveTheme = {
+    get: () => (chosen === 'light' || chosen === 'system' ? chosen : 'dark'),
+    set: (t) => {
+      chosen = t;
+      try { localStorage.setItem(KEY, t); } catch { /* private mode: lasts until reload */ }
+      apply();
+    },
+  };
+  apply();
+})();

@@ -1,7 +1,4 @@
 /* The health pill must never reach the centred navigation. */
 .health-lbl { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.upload-report { list-style: none; display: grid; gap: var(--space-12); }
-.upload-report li { display: flex; gap: var(--space-8); align-items: flex-start; }
-.upload-report li.ok .i { color: var(--colour-ok); }
-.upload-report li.bad .i { color: var(--colour-bad); }
-.upload-report .t { overflow-wrap: anywhere; }
+/* A change of theme is made at once: colours easing one by one look half done. */
+:root[data-switching] *, :root[data-switching] *::before, :root[data-switching] *::after { transition: none !important; }

@@ -1,0 +1,63 @@
+/* ---------- Toasts ---------- */
+.toasts { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); left: 0; right: 0; z-index: var(--z-toast); display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--space-8); pointer-events: none; }
+.toast { position: relative; overflow: hidden; display: flex; align-items: center; gap: var(--space-10); width: max-content; max-width: min(var(--width-toast-max), calc(100vw - var(--space-24))); min-height: var(--size-bar-phone); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-20); border-radius: var(--radius-toast); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); pointer-events: auto; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
+.toast.leaving { position: fixed; pointer-events: none; animation: toast-out var(--duration-exit) var(--easing-in) both; }
+@keyframes toast-out { to { opacity: 0; transform: translateY(var(--motion-rise)); } }
+/* Undo sits nearest the thumb, with everything else above it. */
+.toast.running { order: 1; }
+.toast.undo { order: 2; }
+.toast .dot { background-color: var(--colour-accent); }
+.toast.ok .dot { background-color: var(--colour-ok); }
+.toast.bad .dot { background-color: var(--colour-bad); }
+.toast .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast .pct { color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.toast .acts { display: flex; flex: none; align-items: center; gap: var(--space-8); }
+.toast:not(:has(button)) { padding-right: var(--space-20); }
+.toast .meter { position: absolute; bottom: 0; left: 0; width: 100%; height: var(--size-meter); background-color: var(--colour-accent); transform-origin: left; transition: scale var(--duration-standard) var(--easing-linear); }
+.toast .meter[hidden] { display: none; }
+@media (width < 700px) {
+  .toasts { bottom: calc(var(--safe-bottom) + 150px); }
+  .on-doc .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+}
+/* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. */
+html:has(.overlay) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
+html:has(.overlay) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
+@media (width < 700px) {
+  html:has(.menu) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
+  html:has(.menu) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
+  .sheet-layer > .panel, html:has(.toast) .drop.sheetable { max-height: calc(100dvh - max(var(--safe-top) + var(--space-24), var(--toasts-room, 0px))); }
+}
+/* A short screen under a sheet has room for one message: the others wait behind it. */
+@media (height < 500px) {
+  html:has(.overlay) .toast.behind { display: none; }
+}
+@media (width < 700px) and (height < 500px) {
+  html:has(.menu) .toast.behind { display: none; }
+}
+@media (width >= 700px) {
+  .sheet-layer > .panel { max-height: calc(100dvh - max(var(--space-56), 2 * var(--toasts-room, 0px))); }
+}
+@media (width >= 700px) and (height < 600px) {
+  .sheet-layer { padding-top: max(var(--space-24), var(--toasts-room, 0px)); }
+  .sheet-layer > .panel { max-height: calc(100dvh - max(var(--space-24), var(--toasts-room, 0px)) - var(--space-24)); }
+  /* Side by side, they leave a short screen more of the sheet. */
+  html:has(.overlay) .toasts { flex-flow: row wrap; justify-content: center; align-content: flex-start; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-layer { transition: padding-top var(--duration-standard) var(--easing-out); }
+  .sheet-layer > .panel:not(.dragging), html:has(.toast) .drop.sheetable:not(.dragging) { transition: translate var(--duration-sheet) var(--easing-spring), max-height var(--duration-standard) var(--easing-out); }
+}
+
+/* ---------- Upload report ---------- */
+.upload-report { list-style: none; display: grid; gap: var(--space-12); }
+.upload-report li { display: flex; gap: var(--space-8); align-items: flex-start; }
+.upload-report li > div { flex: 1; min-width: 0; }
+.upload-report li.ok .i { color: var(--colour-ok); }
+.upload-report li.bad .i { color: var(--colour-bad); }
+.upload-report .t { overflow-wrap: anywhere; }
+/* On a short screen only the rows scroll, so opening at the Retry button cannot push the first failures out of sight. */
+@media (height < 500px) {
+  .sheet-layer > .panel:has(.upload-report) { padding: var(--space-16) var(--space-24); }
+  .panel:has(.upload-report) .panel-body { min-height: 0; overflow-y: auto; gap: var(--space-8); margin-top: var(--space-8); }
+  .panel:has(.upload-report) .panel-foot { position: static; margin: var(--space-12) 0 0; padding: 0; background: none; }
+}

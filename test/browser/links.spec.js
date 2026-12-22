@@ -11,12 +11,24 @@ test('an invite link offers a way to sign in', async ({ page, standin, expectErr
   await expect(page.getByRole('radio').first()).toBeVisible();
 });
 
-test('a recovery link signs in and lands on the settings', async ({ page, standin, expectError }) => {
+test('a recovery link signs in and lands on your own sign-in', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   await page.goto(await link(standin, 'recovery'));
-  await expect(page).toHaveURL(/#\/settings\/signin$/);
+  await expect(page).toHaveURL(/#\/settings\/account$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(200);
+});
+
+test('a recovery session is not sent on to authorise anything', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(await link(standin, 'recovery'));
+  await expect(page).toHaveURL(/#\/settings\/account$/);
+  // Stands in for the server, which would only send a recovery session back to sign-in.
+  let asked = 0;
+  await page.route('**/oauth/authorize**', (route) => { asked++; return route.fulfill({ contentType: 'text/html', body: 'authorise' }); });
+  await page.goto('/#/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dc');
+  await expect(page).toHaveURL(/#\/settings\/account$/);
+  expect(asked).toBe(0);
 });
 
 test('a passkey link offers a new authenticator code', async ({ page, standin, expectError }) => {

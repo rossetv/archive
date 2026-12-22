@@ -7,5 +7,6 @@
   "warnings": [
     {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"}
   ],
-  "activity_count": 4
+  "activity_count": 4,
+  "needs_method": true
 }

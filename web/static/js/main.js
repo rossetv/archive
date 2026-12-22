@@ -1,7 +1,8 @@
 import { h } from './dom.js';
-import { api } from './api.js';
-import { register, start, navigate } from './router.js';
+import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
+import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
+import { forgetPerson } from './upload.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -17,13 +18,56 @@ register('invite/:token', () => import('./setup.js'));
 
 const frame = shell.mount(document.getElementById('app'));
 
-async function loadMe() {
-  try {
-    shell.setMe(await api.get('/api/me'));
-  } catch {
-    shell.setMe(null);
+// Whoever this page has shown. Its screens and pending requests hold what they saw, so anyone else gets a fresh page.
+let person = null;
+
+function setMe(me) {
+  if (me && person && me.user.id !== person) {
+    // Stops an upload, whose leave-page question would otherwise keep the old page up.
+    forgetPerson();
+    if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
+    location.reload();
+    return new Promise(() => {});
   }
+  if (me) person = me.user.id;
+  shell.setMe(me);
+  return undefined;
 }
+
+// Only a 401 means signed out; any other failure keeps who is signed in, or is the caller's to show.
+async function loadMe() {
+  let me = null;
+  try {
+    me = await api.get('/api/me');
+  } catch (e) {
+    if (e.status !== 401) {
+      if (shell.me()) return;
+      throw e;
+    }
+  }
+  await setMe(me);
+}
+
+onSignedOut(() => {
+  const was = shell.me();
+  if (!was) return null;
+  return import('./signin.js').then(async (signin) => {
+    if (was.mode === 'sso') return signin.offerReload();
+    // The gateway may have been switched on since this page asked who is signed in.
+    const on = await signin.methods();
+    if (on.mode === 'sso') {
+      setMode(on.mode);
+      return signin.offerReload();
+    }
+    if (!await signin.signInAgain(was, on)) {
+      toSignIn(was.user.id);
+      shell.setMe(null);
+      return false;
+    }
+    await setMe(await api.get('/api/me', { ask: false }));
+    return true;
+  });
+});
 
 const ctx = {
   api,
@@ -42,12 +86,105 @@ const ctx = {
   refreshMe: loadMe,
 };
 
-function unavailable() {
-  return h('div', { class: 'column' }, h('div', { class: 'empty' },
-    h('h2', null, 'This page isn’t available'),
-    h('p', null, 'It may not be set up yet. You can go back to the library.'),
-    h('a', { class: 'btn', href: '#/library' }, 'Go to the library')));
+let pause = 2000;
+let failedAt = 0;
+
+// Keeps asking, less often each time, until the server answers; then runs back.
+function cantReach(back) {
+  if (Date.now() - failedAt > 60000) pause = 2000;
+  failedAt = Date.now();
+  let timer;
+  let trying = false;
+  const show = (on) => {
+    trying = on;
+    again.setAttribute('aria-disabled', on);
+    again.setAttribute('aria-busy', on);
+    if (on) again.prepend(spinner);
+    else spinner.remove();
+  };
+  const attempt = async () => {
+    if (trying || !el.isConnected) return;
+    clearTimeout(timer);
+    show(true);
+    try {
+      await api.get('/healthz');
+    } catch {
+      failedAt = Date.now();
+      show(false);
+      wait();
+      return;
+    }
+    // Left trying: what comes back takes this screen's place.
+    back();
+  };
+  const wait = () => {
+    timer = setTimeout(attempt, pause);
+    pause = Math.min(pause * 2, 30000);
+  };
+  const spinner = h('span', { class: 'spinner', 'aria-hidden': 'true' });
+  const again = h('button', { type: 'button', class: 'btn', onclick: attempt }, 'Try again');
+  const el = h('div', { class: 'column' }, h('div', { class: 'empty', role: 'alert' },
+    h('h2', null, 'Can’t reach the archive'),
+    h('p', null, 'It may be restarting. This page keeps trying and comes back by itself.'),
+    h('div', { class: 'actions' }, again)));
+  wait();
+  return el;
 }
 
-await loadMe();
-await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, unavailable });
+function unavailable(problem, retry) {
+  if (problem === 'unreachable') return cantReach(retry);
+  const unknown = problem === 'unknown';
+  return h('div', { class: 'column' }, h('div', { class: 'empty' },
+    h('h2', null, unknown ? 'There’s no page here' : 'This page couldn’t load'),
+    h('p', null, unknown ? 'Check the address, or go back to the library.' : 'Try again, or go back to the library.'),
+    h('div', { class: 'actions' },
+      !unknown && h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'),
+      h('a', { class: 'btn', href: '#/library' }, 'Go to the library'))));
+}
+
+// The address that was opened, when setting up a way to sign in was put in its place.
+const OPENED = 'archive-opened';
+
+const allow = (next) => {
+  // Setup ends at the library, finished or put off: go on to what was opened instead.
+  if (next.hash === '#/library' && current()?.name === 'setup') {
+    const opened = session.get(OPENED);
+    session.drop(OPENED);
+    if (opened && opened !== next.hash) {
+      location.replace(opened);
+      return false;
+    }
+  }
+  if (shell.me() || ENTRY.test('#/' + next.name)) return true;
+  toSignIn();
+  return false;
+};
+
+const styled = shell.loadStyles('signin');
+
+async function boot() {
+  const spinner = waiting();
+  let settled = false;
+  styled.then(() => { if (!settled) document.body.append(spinner); });
+  try {
+    await loadMe();
+  } catch {
+    spinner.remove();
+    shell.setMe(null);
+    frame.entryRoot.replaceChildren(cantReach(boot));
+    return;
+  } finally {
+    settled = true;
+  }
+  await styled;
+  frame.entryRoot.replaceChildren();
+  // With no way to sign in again, setting one up comes before the page that was asked for.
+  const who = shell.me();
+  if (who?.needs_method && !who.recovery && !ENTRY.test(location.hash)) {
+    session.set(OPENED, location.hash);
+    history.replaceState(null, '', '#/setup');
+  }
+  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable, spinner });
+}
+
+await boot();

@@ -1,0 +1,327 @@
+// Adding files: the picker, drops, sending them and saying what became of each.
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { api } from './api.js';
+import { can, me, setMe } from './shell.js';
+import { navigate } from './router.js';
+import { sheet } from './sheet.js';
+import { toast, clearToasts } from './toast.js';
+
+let picker;
+
+export function openPicker() {
+  if (!picker) {
+    // No capture attribute: phones offer the camera and the library, and nothing is forced.
+    picker = h('input', {
+      type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
+      onchange: () => {
+        const files = [...picker.files];
+        picker.value = '';
+        if (files.length) dispatchEvent(new CustomEvent('archive:upload', { detail: { files } }));
+      },
+    });
+    document.body.appendChild(picker);
+  }
+  picker.click();
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const open = (id) => ({ label: 'Open', fn: () => navigate(`#/doc/${id}`) });
+const who = () => me()?.user?.email;
+
+// What the server takes in one file; a larger one is refused there.
+const MAX_FILE = 100 * 1024 * 1024;
+
+// After these the next file would fail the same way, so the rest are not tried.
+const stopsAll = (e) => !e.status || [401, 403, 429].includes(e.status) || e.status >= 500;
+
+// A file moved, changed or deleted after it was picked fails to send just as a lost connection does.
+const readable = (file) => file.slice(0, 1).arrayBuffer().then(() => true, () => false);
+const UNREADABLE = 'Couldn’t be read: it was moved, changed or deleted. Pick it again.';
+
+// Goes up when the person leaves, so nothing started for them says or keeps anything afterwards.
+let era = 0;
+const running = new Map(); // abort controller to the rows it sends
+const lists = new Set();
+const kept = new Set(); // files not sent, still offered to be sent again
+
+let sending = 0;
+const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
+
+// How many files are still on their way.
+export const uploading = () => [...running.values()].flat().filter((r) => !r.sent && !r.reason).length;
+// How many files failed or were cancelled and would be lost with the page.
+export const unsent = () => kept.size + [...running.values()].flat().filter((r) => r.retry).length;
+// Files on their way, or offered to be sent again, exist only in this page.
+function holdPage(change = 0) {
+  sending += change;
+  if (sending || kept.size) addEventListener('beforeunload', warnLeaving);
+  else removeEventListener('beforeunload', warnLeaving);
+}
+const keep = (files) => { files.forEach((f) => kept.add(f)); holdPage(); };
+const letGo = (files) => { files.forEach((f) => kept.delete(f)); holdPage(); };
+
+// Drops everything held for whoever was here: uploads under way, unsent files, lists and messages.
+export function forgetPerson() {
+  era++;
+  kept.clear();
+  for (const abort of running.keys()) abort.abort();
+  holdPage(-sending);
+  // Those still waiting first, or closing the open one would show the next.
+  for (const list of [...lists].reverse()) list.close();
+  clearToasts();
+}
+
+// Says why, and returns false, when files can't be sent right now.
+function maySend(user) {
+  if (who() === user && can('upload')) return true;
+  toast(who() ? 'You can’t add files' : 'Sign in to send these files', { kind: 'bad' });
+  return false;
+}
+
+// Lists what happened to each file. Files that could not be sent are kept until the person lets them go.
+function report(rows, user) {
+  if (who() && who() !== user) return;
+  const mine = era;
+  const again = rows.filter((r) => r.retry).map((r) => r.file);
+  keep(again);
+  const failed = rows.filter((r) => r.reason && !r.skipped);
+  let box;
+  let retried = false;
+  const content = document.createDocumentFragment();
+  content.append(
+    h('div', { class: 'panel-head' }, h('h2', null, failed.length ? 'Some files weren’t added' : 'Upload results'),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => box.close() }, icon('close'))),
+    h('div', { class: 'panel-body' },
+      failed.length > 0 && h('p', { class: 'strong' }, `${failed.length} not added`),
+      again.length > 0 && h('p', { class: 't2' }, 'Keep this page open to try again: leaving it lets these files go.'),
+      h('ul', { class: 'upload-report' }, [...rows].sort((a, b) => Boolean(b.reason) - Boolean(a.reason)).map((r) => h('li', { class: r.reason ? 'bad' : 'ok' },
+        icon(r.reason ? 'warning' : 'check', 's'),
+        h('div', null, h('div', { class: 't' }, r.name), h('div', { class: 'fn t2' }, r.reason || (r.duplicate ? 'Already in the archive' : 'Added'))),
+        r.id && h('a', { class: 'btn small', href: `#/doc/${r.id}`, 'aria-label': `Open ${r.name}` }, 'Open'))))),
+    h('div', { class: 'panel-foot' },
+      h('button', { type: 'button', class: ['btn', !again.length && 'primary'], onclick: () => box.close() }, again.length ? 'Close' : 'Done'),
+      again.length > 0 && h('button', {
+        type: 'button', class: 'btn primary', onclick: () => {
+          if (!maySend(user)) return;
+          retried = true;
+          box.close();
+          letGo(again);
+          uploadFiles(again);
+        },
+      }, again.length === 1 ? 'Retry' : `Retry ${again.length} files`)));
+  box = sheet(content, {
+    label: 'Upload results',
+    queue: true,
+    onClose: () => {
+      lists.delete(box);
+      // A tap outside or a change of screen must not lose a photo that exists nowhere else.
+      if (retried || !again.length || mine !== era) return;
+      toast(`${plural(again.length, 'file wasn’t', 'files weren’t')} sent`, {
+        kind: 'bad', sticky: true, dismiss: () => letGo(again), action: { label: 'Show', fn: () => report(rows, user) },
+      });
+    },
+  });
+  lists.add(box);
+}
+
+const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
+
+// Says what the new documents were filed as. A few requests with growing gaps, none while the tab is hidden;
+// those not seen filed by then are counted, and left for Activity to show.
+async function watch(ids, user, said) {
+  const waiting = new Set(ids);
+  const reading = new Set();
+  const done = [];
+  for (const gap of GAPS) {
+    await new Promise((resolve) => setTimeout(resolve, gap));
+    if (document.hidden) await new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true }));
+    if (who() !== user) return;
+    let docs;
+    try {
+      docs = waiting.size === 1
+        ? [await api.get(`/api/documents/${[...waiting][0]}`)]
+        : (await api.get('/api/documents?sort=added&limit=100')).documents;
+    } catch { continue; }
+    for (const d of docs) {
+      if (d.status === 'processing') reading.add(d.id);
+      else if (waiting.delete(d.id)) done.push(d);
+    }
+    if (!waiting.size) break;
+  }
+  if (who() !== user) return;
+  said?.close();
+  const needs = done.filter((d) => d.status === 'needs');
+  const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;
+  if (waiting.size) {
+    // One beyond the newest listed, or out of this person's sight, may well have been filed.
+    const left = [...waiting].every((id) => reading.has(id)) ? 'still being read' : 'not confirmed yet';
+    const filed = done.length - needs.length;
+    const parts = [filed && `${filed} filed`, looks, `${waiting.size} ${done.length ? '' : waiting.size === 1 ? 'document ' : ''}${left}`];
+    toast(parts.filter(Boolean).join(', '), { action: { label: 'Activity', fn: () => navigate('#/activity') } });
+    return;
+  }
+  if (done.length === 1) {
+    const [d] = done;
+    const title = d.title || d.file;
+    toast(needs.length ? `${title} needs a look` : `Filed: ${title}`, { kind: needs.length ? '' : 'ok', action: open(d.id) });
+    return;
+  }
+  const text = needs.length
+    ? `${done.length - needs.length} filed, ${looks}`
+    : `${done.length} documents filed`;
+  toast(text, {
+    kind: needs.length ? '' : 'ok',
+    action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: () => navigate('#/library') },
+  });
+}
+
+// Sends one file per request, filling in each row, so a cancel or a lost connection costs only the files not yet sent.
+async function send(rows, signal, message) {
+  const total = rows.reduce((n, r) => n + r.file.size, 0) || 1;
+  let before = 0;
+  for (const [i, row] of rows.entries()) {
+    if (!await readable(row.file)) {
+      row.reason = UNREADABLE;
+      before += row.file.size;
+      continue;
+    }
+    if (signal.aborted) return;
+    try {
+      const reply = await api.upload('/api/documents', [row.file], {
+        signal,
+        onProgress: (part) => {
+          if (i === rows.length - 1 && part >= 1) message.update({ text: 'Filing…', progress: null, action: null });
+          else message.update({ progress: (before + part * row.file.size) / total });
+        },
+      });
+      const result = reply?.results?.[0];
+      if (!result) throw new Error('The archive didn’t say what happened to this file.');
+      if (result.error) row.reason = sentence(result.error);
+      else Object.assign(row, { id: result.document_id, duplicate: Boolean(result.duplicate), sent: true });
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      const gone = !e.status && !await readable(row.file);
+      Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+      if (!gone && stopsAll(e)) {
+        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
+        return;
+      }
+    }
+    before += row.file.size;
+  }
+}
+
+// Sends files from anywhere in the app; `archive:uploaded` then tells the open screen to refresh.
+// skipped lists what a dropped folder held that was not taken.
+export async function uploadFiles(files, skipped = []) {
+  if (!can('upload') || !(files.length || skipped.length)) return;
+  const user = who();
+  const mine = era;
+  const rows = files.map((file) => ({ file, name: file.name, reason: file.size > MAX_FILE ? 'Too large: files over 100 MB can’t be added' : '' }));
+  const sendable = rows.filter((r) => !r.reason);
+  const abort = new AbortController();
+  if (sendable.length) {
+    const label = sendable.length === 1 ? `Uploading ${sendable[0].name}…` : `Uploading ${sendable.length} files…`;
+    const message = toast(label, { sticky: true, progress: 0, action: { label: 'Cancel', fn: () => abort.abort() } });
+    holdPage(1);
+    running.set(abort, sendable);
+    try {
+      await send(sendable, abort.signal, message);
+    } finally {
+      running.delete(abort);
+      if (mine === era) holdPage(-1);
+      message.close();
+    }
+  }
+  if (mine !== era) return;
+  const sent = rows.filter((r) => r.sent);
+  const added = sent.filter((r) => !r.duplicate);
+  if (sent.length) {
+    dispatchEvent(new CustomEvent('archive:uploaded'));
+    api.get('/api/me').then(setMe).catch(() => {});
+  }
+  // A plain message, which the one saying what was filed then takes the place of.
+  let said;
+  const all = rows.concat(skipped);
+  const unfinished = abort.signal.aborted ? sendable.filter((r) => !r.sent && !r.reason) : [];
+  if (abort.signal.aborted && !all.some((r) => r.reason)) {
+    const rest = unfinished.map((r) => r.file);
+    keep(rest);
+    toast(sent.length ? `Upload cancelled. ${sent.length} of ${files.length} files were sent` : 'Upload cancelled', {
+      sticky: true, dismiss: () => letGo(rest),
+      // A refusal is a bad message, which keeps this one and with it the files.
+      action: { label: 'Retry', fn: () => { if (maySend(user)) { letGo(rest); uploadFiles(rest); } } },
+    });
+  } else if (abort.signal.aborted || rows.some((r) => r.reason)) {
+    for (const r of unfinished) Object.assign(r, { reason: 'Not sent: the upload was cancelled', retry: true });
+    report(all, user);
+  } else if (all.length === 1 && sent.length) {
+    const [r] = sent;
+    toast(r.duplicate ? `${r.name} is already in the archive` : `${r.name} added`, { kind: r.duplicate ? '' : 'ok', action: open(r.id) });
+  } else {
+    const dupes = sent.length - added.length;
+    const out = [
+      added.length && `${plural(added.length, 'file', 'files')} added`,
+      dupes && `${dupes} already in the archive`,
+      skipped.length && `${skipped.length} skipped`,
+    ].filter(Boolean);
+    const more = Boolean(dupes || skipped.length);
+    // What was left out stays until it is dismissed, so news of the filing cannot take its place.
+    const message = toast(out.join(', ') || 'Nothing was added', {
+      kind: added.length ? 'ok' : '',
+      ...(more && { sticky: true, dismiss: () => {}, action: { label: 'Details', fn: () => report(all, user) } }),
+    });
+    if (!more) said = message;
+  }
+  if (added.length) watch(added.map((r) => r.id), user, said);
+}
+
+const SUPPORTED = /\.(pdf|jpe?g|png|heic)$/i;
+
+async function walk(entry, files, skipped, inFolder) {
+  // Hidden files are the system's own, not something anyone meant to add.
+  if (inFolder && entry.name.startsWith('.')) return;
+  const skip = (why) => skipped.push({ name: entry.name, reason: `Skipped: ${why}`, skipped: true });
+  try {
+    if (entry.isDirectory) {
+      const reader = entry.createReader();
+      // A reader hands out a folder in batches, ending with an empty one.
+      for (;;) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child, files, skipped, true);
+      }
+    } else if (inFolder && !SUPPORTED.test(entry.name)) skip('not a PDF or photo');
+    else files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+  } catch {
+    skip('it couldn’t be read');
+  }
+}
+
+// Sends what was dropped, looking inside folders. The entries must be taken before the drop event ends.
+export async function dropFiles(transfer) {
+  const entries = [...transfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  const loose = [...transfer.files];
+  if (!entries.some((e) => e.isDirectory)) return uploadFiles(loose);
+  const files = [];
+  const skipped = [];
+  for (const entry of entries) await walk(entry, files, skipped, false);
+  if (!files.length && !skipped.length) toast('There are no files in that folder');
+  return uploadFiles(files, skipped);
+}
+
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+
+// Takes files picked or dropped anywhere; the library handles its own drops.
+export function listenForUploads(routeName) {
+  addEventListener('archive:signout', forgetPerson);
+  addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
+  addEventListener('dragover', (e) => { if (routeName() !== 'library' && hasFiles(e)) e.preventDefault(); });
+  addEventListener('drop', (e) => {
+    if (routeName() === 'library' || !hasFiles(e)) return;
+    e.preventDefault();
+    dropFiles(e.dataTransfer);
+  });
+}

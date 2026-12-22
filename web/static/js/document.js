@@ -3,6 +3,7 @@
 import { h, clear, mark } from './dom.js';
 import { icon } from './icons.js';
 import { api, passkey } from './api.js';
+import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -56,9 +57,7 @@ export function thumb(d, extra) {
 }
 
 export function addStylesheet(href) {
-  if (!document.head.querySelector(`link[href="${href}"]`)) {
-    document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
+  loadStyles(href.slice('/css/'.length, -'.css'.length));
 }
 
 /* ---------- the passkey check before deleting for good ---------- */
@@ -79,6 +78,7 @@ export const sendStepup = (method, path, token) => {
 export function confirmStepUp(ctx, { action, title, what, run }) {
   return new Promise((resolve) => {
     let ok = false;
+    let shut = false;
     let sheet;
     const desc = h('p', { class: 'desc' }, 'This can’t be undone, and Claude can’t do it for you. Archive asks for your passkey to be sure it’s you.');
     const body = h('div', { class: 'panel-body' });
@@ -105,6 +105,8 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       } catch (e) {
         return ask(e.message);
       }
+      // Cancelled while the passkey was being checked.
+      if (shut) return;
       waiting(true, 'Confirmed', 'Deleting…');
       clear(foot);
       try {
@@ -120,7 +122,7 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
       h('div', { class: 'panel-head' }, h('h2', null, title),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => sheet.close() }, icon('close'))),
       desc, body, foot);
-    sheet = ctx.sheet(content, { label: title, onClose: () => resolve(ok) });
+    sheet = ctx.sheet(content, { label: title, onClose: () => { shut = true; resolve(ok); } });
     ask();
   });
 }

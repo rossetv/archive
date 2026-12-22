@@ -168,7 +168,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   const query = params.toString();
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
-  const before = same && snapshot();
+  // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
+  const before = (same || more) && snapshot();
   const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.matched, T.error]);
   const was = quiet && answer();
   if (!quiet) T.seen = '';

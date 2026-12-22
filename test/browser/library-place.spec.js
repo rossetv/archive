@@ -487,3 +487,39 @@ test('a very long sender leaves the collection readable in a row', async ({ page
   await expect(name).toBeVisible();
   expect((await name.boundingBox()).width).toBeGreaterThan(30);
 });
+
+for (const view of ['list', 'grid']) {
+  // A jump draws rows that have only stood at an estimate, and not every browser holds the view while they grow or shrink.
+  test(`Show more in the ${view} is still under a press aimed before the rows around it were drawn`, async ({ page }) => {
+    await longList(page);
+    await page.goto(`/#/library?view=${view}`);
+    await expect(rows(page)).toHaveCount(60);
+    const { x, y } = await page.locator('#results .more-row button').evaluate(async (button) => {
+      await new Promise((done) => setTimeout(done, 300));
+      button.scrollIntoView({ block: 'end' });
+      const box = button.getBoundingClientRect();
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))));
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await page.mouse.click(x, y);
+    await expect(rows(page)).toHaveCount(120);
+  });
+
+  test(`Show more in the ${view} leaves the rows being read where they are`, async ({ page }) => {
+    await longList(page);
+    await page.goto(`/#/library?view=${view}`);
+    await expect(rows(page)).toHaveCount(60);
+    // Read down to the button, so that the rows have been drawn.
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+        scrollTo(0, y);
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 30)));
+      }
+    });
+    const stillThere = await reading(page);
+    // Not a click of the test's own, which scrolls to the button first.
+    await page.evaluate(() => document.querySelector('#results .more-row button').click());
+    await expect(rows(page)).toHaveCount(120);
+    await stillThere();
+  });
+}

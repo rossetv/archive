@@ -44,8 +44,17 @@ export function drawMain() {
   const refocus = holdFocus(main);
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
+  drawTheEnd(main);
   if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
   refocus();
+}
+
+// The entries by the end are drawn wherever the reader is: a jump to "Show more" would otherwise draw them there,
+// and one that grew or shrank would move the button from under the press.
+const AT_END = 24;
+function drawTheEnd(main) {
+  const all = main.querySelectorAll('.entry');
+  all.forEach((el, i) => el.toggleAttribute('data-end', i >= all.length - AT_END));
 }
 
 // Drawing takes the focused control away: this finds the one that stands for it afterwards.
@@ -144,6 +153,7 @@ export function redrawMain(keep) {
     // A tick or the current mark may have moved since the old row was built.
     if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
   }
+  drawTheEnd(main);
   // An old row put back takes its focus again.
   if (at?.isConnected) at.focus({ preventScroll: true });
   const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);

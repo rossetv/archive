@@ -60,4 +60,5 @@
    of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */
 .lib .entry { content-visibility: auto; contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio)); }
 .lib .cards .entry { contain-intrinsic-size: auto var(--size-thumb) auto var(--tile-height, 360px); }
+.lib .entry[data-end] { content-visibility: visible; }
 .lib .entry:has(.match) { contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio) + var(--space-20)); }

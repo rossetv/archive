@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
 )
 
@@ -105,8 +106,18 @@ func term(w string, typing bool) string {
 	return strings.Join(out, " OR ")
 }
 
-// forms is what a typed word is found as: itself, and its singular or plural.
+// forms is what a typed word is found as: as typed and, if that differs, in
+// plain letters.
 func forms(w string, typing bool) []form {
+	out := endingForms(w, typing)
+	if stroked(w) {
+		out = append(out, endingForms(db.Fold(w), typing)...)
+	}
+	return out
+}
+
+// endingForms is w, and its singular or plural.
+func endingForms(w string, typing bool) []form {
 	if day := dayOf(w); day != "" {
 		return []form{{w, typing}, {day, false}}
 	}
@@ -176,17 +187,20 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 			singles = append(singles, f)
 		}
 	}
-	if visible && len(numbers)+len(singles) == 0 {
-		return "", nil, at, nil
-	}
 	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil, at, nil
 		}
 		return "", nil, at, fmt.Errorf("search: page text: %w", err)
 	}
+	found, words := matcher(all), splitWords(text)
+	plain := slices.IndexFunc(words, func(w word) bool { return stroked(w.text) && found(w.text) })
+	if plain >= 0 {
+		at = [2]int{words[plain].at, words[plain].at + len(words[plain].text)}
+	} else if visible && len(numbers)+len(singles) == 0 {
+		return "", nil, at, nil
+	}
 	// The index marks a number printed as it was typed.
-	words := splitWords(text)
 	singles = slices.DeleteFunc(singles, func(f form) bool {
 		found := matcher([]form{f})
 		return slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
@@ -194,6 +208,9 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 	if spans = printed(text, numbers, singles); len(spans) > 0 {
 		at = spans[0]
 		return text, withWords(text, spans, others), at, nil
+	}
+	if plain >= 0 {
+		return text, withWords(text, printed(text, all, nil), all), at, nil
 	}
 	if visible {
 		return "", nil, at, nil
@@ -342,6 +359,13 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	// typed in groups is marked in parts, or elsewhere on the page.
 	for id, b := range best {
 		if b.rid%pageStride == 0 {
+			h, err := markDetails(ctx, r, b.rid, q, hits[id])
+			if err != nil {
+				return nil, err
+			}
+			if len(h.Ranges) > 0 {
+				hits[id] = h
+			}
 			continue
 		}
 		text, spans, at, err := spelledOn(ctx, r, b.rid, q, len(hits[id].Ranges) > 0)
@@ -355,6 +379,34 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 		}
 	}
 	return hits, nil
+}
+
+// markDetails is h, or the detail that holds a word of q in other letters than
+// it was typed in, which FTS5 does not mark.
+func markDetails(ctx context.Context, r DBTX, rid int64, q string, h Hit) (Hit, error) {
+	var cols [4]string
+	err := r.QueryRowContext(ctx, `SELECT title, sender, tags, notes FROM fts WHERE rowid = ?`, rid).
+		Scan(&cols[0], &cols[1], &cols[2], &cols[3])
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return h, fmt.Errorf("search: details: %w", err)
+	}
+	var all []form
+	for _, a := range parse(q) {
+		all = append(append(all, a.forms...), a.whole...)
+	}
+	found := matcher(all)
+	for _, col := range cols {
+		ws := splitWords(col)
+		i := slices.IndexFunc(ws, func(w word) bool { return stroked(w.text) && found(w.text) })
+		if i < 0 {
+			continue
+		}
+		at := [2]int{ws[i].at, ws[i].at + len(ws[i].text)}
+		if text, rg := around(col, at, withWords(col, nil, all)); len(rg) > len(h.Ranges) {
+			h = Hit{DocID: rid / pageStride, Text: text, Ranges: rg}
+		}
+	}
+	return h, nil
 }
 
 func marks(n int) string {

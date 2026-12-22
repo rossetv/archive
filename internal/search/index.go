@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/rossetv/archive/internal/db"
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
@@ -315,12 +317,18 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 		if len(run) > 1 {
 			s := join(run)
 			yield(s, run)
+			if stroked(s) {
+				yield(db.Fold(s), run)
+			}
 			if reference(run) {
 				endings(s, run)
 			}
 		}
 	}
 	for i, w := range ws {
+		if stroked(w.text) {
+			yield(db.Fold(w.text), ws[i:i+1])
+		}
 		endings(w.text, ws[i:i+1])
 		if day := dayOf(w.text); day != "" {
 			yield(day, ws[i:i+1])
@@ -349,8 +357,15 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 	}
 }
 
-// fold drops case and accents, as the index does.
-func fold(s string) string {
+// stroked reports whether s holds a letter, such as ł or ß, that the index
+// cannot reduce to plain letters by itself.
+func stroked(s string) bool {
+	ascii := func(r rune) bool { return r < utf8.RuneSelf }
+	return strings.IndexFunc(s, func(r rune) bool { return !ascii(r) }) >= 0 && db.Fold(s) != unaccented(s)
+}
+
+// unaccented drops case and accents, as the index does.
+func unaccented(s string) string {
 	return strings.ToLower(strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
@@ -389,10 +404,10 @@ func printed(text string, fs, whole []form) [][2]int {
 func matcher(fs []form) func(string) bool {
 	want := make([]form, len(fs))
 	for i, f := range fs {
-		want[i] = form{fold(f.text), f.prefix}
+		want[i] = form{db.Fold(f.text), f.prefix}
 	}
 	return func(s string) bool {
-		s = fold(s)
+		s = db.Fold(s)
 		return slices.ContainsFunc(want, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) })
 	}
 }

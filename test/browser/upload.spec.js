@@ -28,6 +28,29 @@ test('an uploaded file arrives and is filed', async ({ page, standin }) => {
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(doc.title);
 });
 
+test('Show on the filing message lists the new documents first, from a search and from that same list', async ({ page, standin }) => {
+  await page.goto('/#/library?q=invoice');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  const add = async () => {
+    const files = [newPDF(standin), newPDF(standin)];
+    const added = [];
+    page.on('response', async (r) => { if (r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/documents') added.push((await r.json()).results[0].document_id); });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    await (await chooser).setFiles(files);
+    await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    return added;
+  };
+  const ids = await add();
+  await expect(page).toHaveURL(/#\/library\?sort=added$/);
+  await expect(page.locator('#q')).toHaveValue('');
+  for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
+  await page.evaluate(() => scrollTo(0, 2000));
+  await add();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('a file already in the archive is said to be', async ({ page, standin }) => {
   const file = newPDF(standin);
   await page.goto('/#/library');

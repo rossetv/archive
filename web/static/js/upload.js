@@ -6,6 +6,7 @@ import { can, me, setMe } from './shell.js';
 import { navigate } from './router.js';
 import { sheet, leave } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
+import { getPlace, setPlace } from './library/context.js';
 
 let picker;
 
@@ -128,6 +129,15 @@ function report(rows, user) {
   lists.add(box);
 }
 
+// The Library with the latest additions first and no search or filter in the way, at its top, in the view last used.
+function showAdded() {
+  const last = location.hash.startsWith('#/library') ? location.hash : getPlace()?.query;
+  const hash = `#/library?sort=added${last?.includes('view=grid') ? '&view=grid' : ''}`;
+  if (location.hash === hash) return scrollTo(0, 0);
+  setPlace(null);
+  navigate(hash);
+}
+
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
 const LIST_WAIT = 3000;
 
@@ -192,7 +202,7 @@ async function watch(ids, user, said) {
     : `${done.length} documents filed`;
   say(text, {
     kind: needs.length ? '' : 'ok',
-    action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: () => navigate('#/library') },
+    action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: showAdded },
   });
 }
 

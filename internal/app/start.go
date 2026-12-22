@@ -65,7 +65,8 @@ func checkNothingLeftBehind(data string) error {
 	if len(snapshots) > 0 {
 		slices.SortFunc(snapshots, func(a, b string) int { return strings.Compare(filepath.Base(b), filepath.Base(a)) })
 		found = append(found, "the database snapshot "+snapshots[0])
-		todo = "In the data folder, run: rm -f archive.db-wal archive.db-shm && cp " + snapshots[0] + " archive.db. Then start again"
+		from := "/data/" + filepath.ToSlash(snapshots[0])
+		todo = "Restore it as docs/backup.md shows, in a container that has the data volume at /data: cp " + from + " /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm && chown 65532:65532 /data/archive.db. Then start again"
 	}
 	return fmt.Errorf("the data folder has no archive.db but holds %s, so no empty archive was made, as it would know none of these documents. %s. To start a new archive instead, first move files, orphans, backup and any snapshot out of the data folder",
 		strings.Join(found, " and "), todo)

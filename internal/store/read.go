@@ -464,15 +464,11 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	}
 	if field == "tags" {
 		var parts []string
-		for _, t := range n {
-			if !slices.Contains(o, t) {
-				parts = append(parts, "Added tag "+t)
-			}
+		if added := without(n, o); len(added) > 0 {
+			parts = append(parts, "Added "+tagNames(added))
 		}
-		for _, t := range o {
-			if !slices.Contains(n, t) {
-				parts = append(parts, "Removed tag "+t)
-			}
+		if removed := without(o, n); len(removed) > 0 {
+			parts = append(parts, "Removed "+tagNames(removed))
 		}
 		return strings.Join(parts, ", ")
 	}
@@ -486,6 +482,19 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Cleared " + field + " (was " + on + ")"
 	}
 	return field + " changed from " + on + " to " + nn
+}
+
+func without(names, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
+}
+
+// tagNames is "tag a", or "tags a, b and c".
+func tagNames(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return "tag " + names[0]
+	}
+	return "tags " + strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

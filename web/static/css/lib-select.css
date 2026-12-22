@@ -1,5 +1,4 @@
 /* Acting on a selection: its bar above the search bar, and the value finder. */
-#barhost .bar.fit { width: max-content; }
 #barhost .bar.selection { flex-wrap: wrap; justify-content: center; height: auto; min-height: var(--size-bar); border-radius: var(--radius-toast); bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); }
 .bar .sel-note { display: flex; flex: 1 0 100%; align-items: center; justify-content: center; gap: var(--space-4); padding-top: var(--space-6); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 .bar .sel-note[hidden] { display: none; }

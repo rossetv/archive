@@ -369,7 +369,7 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 /* ---------- Floating bars (LibraryBar / DocumentBar) ---------- */
 .bar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20)); left: 50%; z-index: var(--z-bar); display: flex; align-items: center; gap: var(--space-2); width: min(calc(var(--width-column) - var(--space-40)), calc(100% - var(--space-24) * 2)); height: var(--size-bar); padding: 0 var(--space-8) 0 var(--space-20); border-radius: var(--radius-pill); translate: -50% 0; transition: box-shadow var(--duration-standard) var(--easing-out); animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
 .bar:focus-within { box-shadow: var(--glass-edge), var(--elevation-lifted); }
-.bar.fit { width: auto; max-width: calc(100% - var(--space-24) * 2); padding: 0 var(--space-6); }
+.bar.fit { width: max-content; max-width: calc(100% - var(--space-24) * 2); padding: 0 var(--space-6); }
 .bar .find { display: flex; flex: 1; align-items: center; gap: var(--space-10); min-width: 0; height: 100%; color: var(--colour-text-tertiary); }
 .bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; font-size: var(--font-size-field-touch); color: var(--colour-text-primary); appearance: none; outline: none; }
 .bar input::placeholder { color: var(--colour-text-tertiary); }

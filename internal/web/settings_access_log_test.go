@@ -5,6 +5,16 @@ import (
 	"testing"
 )
 
+func TestTheOverviewNamesWhoDidTheLastThingAsTheLogDoes(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO security_log (at, kind, detail, ip) VALUES (1700000000, 'recovery_link', '{"actor":"system/CLI"}', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(out, "by The recover command,") {
+		t.Errorf("overview: %s", out)
+	}
+}
+
 func TestProxyAddressesInIPv6FormAreReadAsTheIPv4TheyAre(t *testing.T) {
 	e := newSettingsEnv(t)
 	out := e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["::ffff:192.0.2.7","::ffff:198.51.100.0/120"],"header":"X-Forwarded-For"}`)

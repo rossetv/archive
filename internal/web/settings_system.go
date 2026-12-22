@@ -518,18 +518,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	logSummary, logAt := "Nothing yet", ""
 	if s.Log != nil {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
-			k, ok := logKinds[es[0].Kind]
-			if !ok {
-				k = [2]string{"settings", es[0].Kind}
-			}
-			who := "Someone"
-			if es[0].UserID != nil {
-				if n := s.userName(ctx, *es[0].UserID); n != "" {
-					who = n
-				}
-			}
+			_, what := logWords(es[0])
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + k[1] + " by " + who + ", " + time.Unix(es[0].At, 0).UTC().Format("2 Jan 15:04")
+			logSummary = "Last: " + what + " by " + s.logWho(ctx, es[0]) + ", " + time.Unix(es[0].At, 0).UTC().Format("2 Jan 15:04")
 		}
 	}
 

@@ -111,8 +111,10 @@ test('a new collection can take a rule at once, and removing it names the rule t
   await expect.poll(stored).not.toContain('garden@archive.example > Garden');
 });
 
-test('a save from a page opened before someone added a collection is refused and keeps what was typed', async ({ page, expectError }) => {
+test('a save from a page opened before someone added a collection is refused, says so until dealt with and keeps what was typed', async ({ page, expectError }) => {
   expectError(409, '/api/collections');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
   await open(page, 'collections', 'Collections');
   const { collections, default_id: fallback } = await (await page.request.get('/api/collections')).json();
   const added = await page.request.put('/api/collections', {
@@ -123,11 +125,24 @@ test('a save from a page opened before someone added a collection is refused and
   const name = page.getByRole('textbox', { name: 'Collection name' }).first();
   await name.fill('Renamed here');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.toast', { hasText: 'reload the page' })).toBeVisible();
+  const refusal = page.locator('.toast', { hasText: 'changed since you opened it' });
+  await expect(refusal).toBeVisible();
+  await page.clock.fastForward(60_000);
+  await expect(refusal.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'changed since you opened it' })).toHaveCount(1);
+  const bar = page.getByRole('region', { name: 'Unsaved changes' });
+  await expect.poll(async () => {
+    const said = await refusal.boundingBox();
+    return said.y + said.height <= (await bar.boundingBox()).y;
+  }).toBe(true);
   await expect(name).toHaveValue('Renamed here');
   const now = (await (await page.request.get('/api/collections')).json()).collections.map((c) => c.name);
   expect(now).toContain('Cellar');
   expect(now).not.toContain('Renamed here');
+  await refusal.getByRole('button', { name: 'Reload' }).click();
+  await expect(refusal).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Collection name' })).toHaveCount(now.length);
 });
 
 test('a delete says how many of the documents are in Trash', async ({ page }) => {

@@ -58,7 +58,9 @@ func TestASaveFromAnEarlierReadRemovesNoCollectionRuleOrGrantMadeSince(t *testin
 
 	// The page opened before Garden was made renames another, and a client that sends no version leaves Garden out.
 	e.ok(t, 409, "PUT", "/api/collections", body(opened, `{"id":`+alex+`,"name":"Home"},{"id":`+sam+`,"name":"Sam household"}`))
-	e.ok(t, 409, "PUT", "/api/collections", body("", two))
+	if said := e.ok(t, 409, "PUT", "/api/collections", body("", two)); !strings.Contains(said, `"stale":true`) {
+		t.Errorf("the refusal is not marked: %s", said)
+	}
 
 	beforeRule := filingNow(t, e)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"version":"`+beforeRule+`","rules":[{"kind":"ai","value":"Seed catalogues","collection_id":`+itoa(garden)+`}]}`)

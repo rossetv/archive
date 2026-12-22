@@ -193,8 +193,9 @@ func visibleDocs(p authz.Principal, alias string) (string, []any) {
 	return "(" + live + " OR " + trash + ")", append(la, ta...)
 }
 
-// errStale refuses a save that could undo what was changed after its sender read it.
-var errStale = &apiErr{http.StatusConflict, "This may have changed since you opened it, so nothing was saved. Copy anything you want to keep, then reload the page."}
+// errStale refuses a save that could undo what was changed after its sender read
+// it. Its answer is marked "stale", by which the pages know it from other refusals.
+var errStale = &apiErr{http.StatusConflict, "This has changed since it was read, so nothing was saved. Read it again, then send your change with the version you get."}
 
 // versionOf stands for what was read, so that a save can say which state it started from.
 func versionOf(v any) string {

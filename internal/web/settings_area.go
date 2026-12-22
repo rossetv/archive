@@ -149,6 +149,8 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
 	switch {
+	case errors.Is(err, errStale):
+		JSON(w, errStale.status, map[string]any{"error": errStale.msg, "stale": true})
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):

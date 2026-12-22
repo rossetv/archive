@@ -167,13 +167,19 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
+// What a page says when a save is refused because someone changed what it was made from.
+const STALE = 'Not saved: this changed since you opened it. What you typed stays here until you reload.';
+
 // A save button that runs fn, shows its error in the dialog and closes on success.
-export function submitter(label, fn, { danger } = {}) {
+export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
-    try { await fn(); } catch (e) { note.append(notice(e.message)); }
+    try { await fn(); } catch (e) {
+      note.append(notice(e.stale ? STALE : e.message));
+      if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+    }
   }));
   return { note, btn };
 }
@@ -240,6 +246,8 @@ export function canLeave() {
 export function savebar(ctx, onSave, onDiscard, state) {
   let bar = null;
   let gone = false;
+  // The message that a save was refused as out of date, which stays until that is dealt with.
+  let refusal = null;
   const now = () => JSON.stringify(state());
   const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
@@ -258,6 +266,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
   };
   const remove = () => {
     if (!bar) return;
+    refusal?.close();
     animateOut(bar);
     bar = null;
     unsaved = null;
@@ -277,6 +286,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
         saving = location.hash;
         // What is typed now would not be in what is sent, and would go when the page is drawn afresh.
         page.inert = true;
+        refusal?.close();
         try {
           if (await onSave() === false) return;
           const left = gone;
@@ -289,7 +299,9 @@ export function savebar(ctx, onSave, onDiscard, state) {
           }
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
-          ctx.toast(e.message, { kind: 'bad' });
+          if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
+          // Nothing to say on a page that has since been left.
+          else if (!gone) refusal = ctx.toast(STALE, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
         } finally {
           saving = null;
           page.inert = false;

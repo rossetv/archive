@@ -72,11 +72,14 @@ export const lost = () => losses;
 
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
+  let stale = false;
   try {
     const body = await res.json();
     if (body && typeof body.error === 'string') message = body.error;
+    stale = body?.stale === true;
   } catch { /* not JSON: keep the status text */ }
-  return new ApiError(res.status, message);
+  // Set on a save refused because what it was made from has changed.
+  return Object.assign(new ApiError(res.status, message), { stale });
 }
 
 async function request(method, path, body, opts, again) {

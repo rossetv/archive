@@ -677,12 +677,14 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 
 	people, invites := 0, 0
+	// Behind a gateway somebody who has not come yet has no link waiting.
+	signIn, _ := s.Store.SignIn(ctx)
 	if users, err := s.Auth.ListUsers(ctx); err == nil {
 		for _, u := range users {
 			if u.Disabled {
 				continue
 			}
-			if m, err := s.managedUser(r, u, nil); err == nil && m.Invited {
+			if m, err := s.managedUser(r, u, nil); err == nil && m.Invited && signIn.Mode != settings.ModeCloudflare {
 				invites++
 				continue
 			}

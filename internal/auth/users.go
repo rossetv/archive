@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/collections"
@@ -19,14 +20,15 @@ type User struct {
 	HasPassword bool
 	HasTOTP     bool
 	CreatedAt   int64
+	LastSeenAt  int64 // last visit through the gateway; 0 is never
 	GroupIDs    []int64
 }
 
-const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at`
+const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at, last_seen_at`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt)
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt, &u.LastSeenAt)
 	return u, err
 }
 
@@ -99,6 +101,14 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error
 	}
 	u.GroupIDs, err = loadGroupIDs(ctx, s.DB.R, u.ID)
 	return u, err
+}
+
+// Seen notes that the person has just come through the gateway.
+func (s *Service) Seen(ctx context.Context, id int64, at time.Time) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE users SET last_seen_at = ? WHERE id = ?`, at.Unix(), id)
+		return err
+	})
 }
 
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {

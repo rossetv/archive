@@ -99,21 +99,21 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 		if err != nil {
 			return m, err
 		}
-		// Behind a gateway there is nothing to set up, so only the log tells who has been here.
-		// Only entries since the account was made are its own.
+		// Behind a gateway there is nothing to set up: only having come counts.
 		if cfg.Mode == settings.ModeCloudflare {
-			if err := s.DB.R.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM security_log
-				WHERE user_id = ? AND at >= ? AND kind IN (?, ?))`, u.ID, u.CreatedAt, seclog.SignIn, seclog.ClaudeConnected).Scan(&m.Invited); err != nil {
-				return m, err
-			}
+			m.Invited = u.LastSeenAt == 0
 		}
 	}
-	var seen *int64
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&seen); err != nil {
+	var session *int64
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&session); err != nil {
 		return m, err
 	}
-	if seen != nil {
-		m.LastSeenAt = settingsTime(*seen)
+	seen := u.LastSeenAt
+	if session != nil {
+		seen = max(seen, *session)
+	}
+	if seen > 0 {
+		m.LastSeenAt = settingsTime(seen)
 	}
 	return m, nil
 }

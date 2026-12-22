@@ -49,7 +49,7 @@ function peopleTable(ctx, all) {
           h('div', { class: 'grow' }, h('div', null, p.name), h('div', { class: 'fn t3' }, p.email),
             p.signin === 'needs_setup' && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
         h('td', null, badges(p.groups)),
-        h('td', { class: 'hide-phone t2' }, p.invited ? h('span', { class: 'badge tiny accent' }, 'Invited') : SIGNIN_LABELS[p.signin] || p.signin),
+        h('td', { class: 'hide-phone t2' }, p.invited ? h('span', { class: 'badge tiny accent' }, ctx.me().mode === 'sso' ? 'Not signed in yet' : 'Invited') : SIGNIN_LABELS[p.signin] || p.signin),
         h('td', { class: 'hide-phone t2' }, p.last_seen_at ? when(p.last_seen_at) : '—'));
     }))));
 }
@@ -123,7 +123,10 @@ function inviteDialog(ctx, { groups, collections, draw }) {
 function userDialog(ctx, p, { groups, collections, draw }) {
   const who = p.name || p.email;
   const more = p.groups.some((mine) => groups.some((g) => g.id === mine.id && beyond(ctx, g, collections)));
-  dialog(ctx, { title: who, desc: p.invited ? 'Invited, hasn’t joined yet.' : p.email }, (close) => {
+  // Behind a gateway there is no link to cancel: they are removed like anybody else.
+  const linked = p.invited && ctx.me().mode !== 'sso';
+  const waiting = linked ? 'Invited, hasn’t joined yet.' : `${p.email}. Not signed in yet.`;
+  dialog(ctx, { title: who, desc: p.invited ? waiting : p.email }, (close) => {
     if (more) {
       return {
         body: [badges(p.groups), h('p', { class: 'hint' }, 'They have more than you do, so only someone who has as much can change or remove them.')],
@@ -149,11 +152,11 @@ function userDialog(ctx, p, { groups, collections, draw }) {
     const remove = h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => {
       close();
       confirmDialog(ctx, {
-        title: p.invited ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
-        desc: p.invited ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
-        label: p.invited ? 'Cancel invite' : 'Remove access',
+        title: linked ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
+        desc: linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
+        label: linked ? 'Cancel invite' : 'Remove access',
       }, async () => { await api.del('/api/users/' + p.id); await draw(); });
-    } }, p.invited ? 'Cancel invite' : 'Remove access');
+    } }, linked ? 'Cancel invite' : 'Remove access');
     return {
       body: [field('Name', name), field('Email', email), boxList('Groups', boxes), link,
         h('p', { class: 'hint' }, 'Lets them add a passkey and set up a new authenticator.'), note],

@@ -152,4 +152,39 @@ func TestBehindAGatewaySomeoneWhoSignedInIsNotAnInvite(t *testing.T) {
 	if !maps.Equal(invited, want) {
 		t.Errorf("invited = %v, want %v", invited, want)
 	}
+	// The log is cleared in time; having been here is not forgotten.
+	if _, err := e.DB.W.Exec(`DELETE FROM security_log`); err != nil {
+		t.Fatal(err)
+	}
+	got = api.UsersResponse{}
+	authDecodeInto(t, get("alex@example.com", "/api/users"), &got)
+	for _, u := range got.Users {
+		if u.Email == "sam@example.com" && (u.Invited || u.LastSeenAt == "") {
+			t.Errorf("with the log gone: invited %v, last seen %q", u.Invited, u.LastSeenAt)
+		}
+	}
+
+	// Reading again soon after writes nothing.
+	if _, err := e.DB.W.Exec(`UPDATE users SET last_seen_at = 1 WHERE email = 'sam@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	get("sam@example.com", "/api/me")
+	var at int64
+	if err := e.DB.R.QueryRowContext(ctx, `SELECT last_seen_at FROM users WHERE email = 'sam@example.com'`).Scan(&at); err != nil || at != 1 {
+		t.Errorf("written again within the hour: %d, %v", at, err)
+	}
+}
+
+func TestTheOverviewCountsNobodyBehindAGatewayAsAnInviteWaiting(t *testing.T) {
+	e, _ := lockEnv(t)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web-aud"}); err != nil {
+		t.Fatal(err)
+	}
+	// Sam has neither a passkey nor a password, and has never come.
+	rec := httptest.NewRecorder()
+	(&settingsAPI{e.deps}).health(rec, httptest.NewRequest("GET", "/api/health", nil))
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "waiting") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
 }

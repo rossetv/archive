@@ -72,13 +72,14 @@ func TestWithoutAKeyTheTypedTextIsStoredAndTheScanReadOnceOneIsSet(t *testing.T)
 	}
 }
 
-// answerPages makes the reading model give these texts, one per image, to every call.
+// answerPages makes the reading model give these texts to every call, one per
+// image, a call with fewer images getting the last of them.
 func answerPages(e *env, t *testing.T, texts ...string) {
 	t.Helper()
 	e.onReading(t, func(w http.ResponseWriter, _, images int) bool {
 		pages := make([]map[string]any, images)
 		for i := range pages {
-			pages[i] = map[string]any{"page": i + 1, "text": texts[i]}
+			pages[i] = map[string]any{"page": i + 1, "text": texts[len(texts)-images+i]}
 		}
 		text, _ := json.Marshal(map[string]any{"pages": pages})
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{

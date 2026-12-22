@@ -201,3 +201,15 @@ test('a tag that failed to save keeps its suggestions when the panel is redrawn'
   await input.fill('min');
   await expect(options).toHaveAttribute('value', 'for-min');
 });
+
+test('a second tag starts empty while the first is still being saved', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('first-tag');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await expect(input).toHaveValue('');
+  release();
+});

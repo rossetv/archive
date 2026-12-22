@@ -248,7 +248,8 @@ function tagPicker() {
     st.addingTag = false;
     draw();
   };
-  const picker = namePicker('tag', value('tag', ''), 'New tag', {
+  // Only a failed name comes back; one still on its way is not typed again.
+  const picker = namePicker('tag', st.drafts.tag?.failed ? st.drafts.tag.value : '', 'New tag', {
     pick: (name, ref) => {
       // Left open after a failure, and left again as it was.
       if (st.drafts.tag?.failed && name === st.drafts.tag.value) return;

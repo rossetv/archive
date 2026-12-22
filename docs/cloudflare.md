@@ -2,6 +2,8 @@
 
 With a gateway in front of Archive, here Cloudflare Access, Archive checks the Access token (header `Cf-Access-Jwt-Assertion`) on every request: signature, issuer, audience and expiry. It finds the user by the token's email, so the person must already be an invited Archive user; anyone else Access lets in is refused.
 
+So to add somebody, invite them in Archive and add the same email to the allow policy of the Web app application (and of MCP, if they will connect Claude). Without that, Access stops them before they reach Archive.
+
 ## Set up
 
 Create three Access applications for your hostname (here `archive.example.com`):

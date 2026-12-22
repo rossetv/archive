@@ -1,6 +1,6 @@
 # Connecting Claude
 
-Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts as the signed-in user, with that user's permissions and collections. Claude can search, read, look at a page as a picture, edit, tag, re-read, trash and restore documents, say that one which needs a look is right, list the Trash, and undo a change or a whole bulk change ("undo that"). Its answers link to each document in the web app, once Archive's public address is set. It cannot change settings, users or collections, read a saved key, empty the Trash or delete for good.
+Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts as the signed-in user, with that user's permissions and collections. Claude can search (sorted by date for keyword searches), read (starting at a given page if asked), look at a page as a picture, edit, tag, re-read, trash and restore documents, say that one which needs a look is right, list the Trash, and undo a change or a whole bulk change ("undo that"). Its answers link to each document in the web app, once Archive's public address is set. It cannot change settings, users or collections, read a saved key, empty the Trash or delete for good.
 
 ## Add the connector
 
@@ -17,7 +17,7 @@ Settings, Claude connector names who has connected, since when and when Claude l
 
 ## Uploading from Claude
 
-When you attach a file and ask Claude to add it, Claude asks Archive for a one-time upload link and sends the file from its code sandbox to `https://archive.example.com/drop/<token>`. The document is filed as you. The link works once, for one file, for about 15 minutes. Filing carries on after the upload, so the title and status can still change for a little while.
+When you attach a file and ask Claude to add it, Claude asks Archive for a one-time upload link and sends the file from its code sandbox to `https://archive.example.com/drop/<token>`. The document is filed as you, in the collection you name if you name one. The link works once, for one file, for about 15 minutes. Filing carries on after the upload, so the title and status can still change for a little while.
 
 The sandbox can only reach hosts on an allow list. In Claude, open Settings, then Capabilities:
 

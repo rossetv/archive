@@ -384,3 +384,80 @@ test.describe('on a dense laptop', () => {
     expect([...new Set(asked)]).toEqual(['1:1600', '2:1600', '2:2400']);
   });
 });
+
+test.describe('a low window with a mouse', () => {
+  test.use({ viewport: { width: 1280, height: 460 }, hasTouch: false, isMobile: false });
+
+  const open = async (page) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const stage = page.locator('.viewer-stage');
+    const shown = viewer(page).getByRole('img');
+    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    return {
+      stage,
+      shown,
+      button: (name) => viewer(page).getByRole('button', { name }),
+      down: () => stage.evaluate((el) => el.scrollTop),
+      whole: () => stage.evaluate((el) => el.querySelector('img').offsetHeight <= el.clientHeight),
+    };
+  };
+
+  test('the page zooms out until all of it is seen, and stays so when the screen turns', async ({ page }) => {
+    const { stage, shown, button, whole } = await open(page);
+    const width = () => shown.evaluate((img) => img.offsetWidth);
+    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
+    const turned = async () => {
+      await page.setViewportSize({ width: 460, height: 1280 });
+      await expect.poll(width).toBeLessThanOrEqual(460);
+      await page.setViewportSize({ width: 1280, height: 460 });
+    };
+    await button('Zoom out').click();
+    await expect.poll(width).toBeLessThan(700);
+    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 100; }));
+    const was = await place();
+    await turned();
+    await expect.poll(place).toBeCloseTo(was, 1);
+    await button('Zoom out').focus();
+    while (await button('Zoom out').isEnabled()) await page.keyboard.press('Enter');
+    expect(await whole()).toBe(true);
+    await turned();
+    await expect.poll(whole).toBe(true);
+    await expect(button('Zoom out')).toBeDisabled();
+    // The button that had the focus is off now, and the keys still reach the viewer.
+    await page.keyboard.press('+');
+    await expect.poll(whole).toBe(false);
+    // The width the page opens at is a stop on the way in.
+    await page.keyboard.press('+');
+    await page.keyboard.press('+');
+    await expect.poll(width).toBe(700);
+  });
+
+  test('a mouse drags the page at the width it opens at', async ({ page }) => {
+    const { stage, down } = await open(page);
+    const { x, y, width, height } = await stage.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2, y + height / 2 - 80, { steps: 4 });
+    await page.mouse.up();
+    expect(await down()).toBe(80);
+  });
+
+  test('the keys that move the page work from the button just pressed', async ({ page }) => {
+    const { button, shown, down } = await open(page);
+    await button('Next page').focus();
+    await page.keyboard.press('Enter');
+    await expect(shown).toHaveAccessibleName('Page 2 of 12');
+    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(down).toBeGreaterThan(0);
+    const after = await down();
+    await page.keyboard.press('PageDown');
+    await expect.poll(down).toBeGreaterThan(after);
+    await page.keyboard.press('Home');
+    await expect.poll(down).toBe(0);
+    await page.keyboard.press(' ');
+    await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  });
+});

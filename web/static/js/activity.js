@@ -113,12 +113,12 @@ export async function act(promise, message) {
 }
 
 // Names a section and its rows, so that a refresh can tell which is which.
-function keyed(section, name, rows = []) {
+function keyed(section, name, rows) {
   if (!section) return section;
   section.dataset.key = name;
   section.dataset.box = '';
   const list = section.querySelector(':scope > div');
-  if (list) {
+  if (list && rows) {
     list.dataset.box = '';
     [...list.children].forEach((row, i) => { row.dataset.key = rows[i].id; });
   }
@@ -127,7 +127,7 @@ function keyed(section, name, rows = []) {
 
 function draw() {
   const { ctx, data, root, stale } = A.st;
-  const needs = keyed(needsLook(), 'needs', data.needs_look);
+  const needs = keyed(needsLook(), 'needs');
   const coming = keyed(arriving(), 'arriving', data.processing);
   const sections = [
     health(),

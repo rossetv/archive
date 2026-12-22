@@ -1,36 +1,71 @@
-// Documents that could not be filed without a person.
+// Documents that could not be filed without a person, as one pile.
 import { h } from '../dom.js';
-import { icon } from '../icons.js';
-import { fmtDate, thumb } from '../common.js';
-import { act } from '../activity.js';
+import { showFirstPage, thumb } from '../common.js';
+import { needsKey, openReview, retryable, reviewable } from '../review/pile.js';
+import { load } from '../activity.js';
 import { A, count } from './ui.js';
 
+const plural = (n) => `${n} ${n === 1 ? 'document' : 'documents'}`;
+
 export function needsLook() {
-  const rows = A.st.data.needs_look;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look ', count(A.st.data.needs_look_total || 'Nothing waiting')),
-    rows.length ? h('div', { class: 'card list-card' }, rows.map(needsRow)) : h('p', { class: 't2' }, 'Everything has been filed.'),
-    A.st.data.needs_look_total > rows.length && h('p', { class: 't2' }, h('a', {
-      href: '#/library',
-      onclick: (e) => { e.preventDefault(); import('../library.js').then((lib) => { lib.showNeedsLook(); A.st.ctx.navigate('#/library'); }); },
-    }, `Show all ${A.st.data.needs_look_total} in the Library`)));
+  const { needs_look: rows, needs_look_total: total } = A.st.data;
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look ', count(total ? '' : 'Nothing waiting')),
+    total ? pile(rows, total) : h('p', { class: 't2' }, 'Everything has been filed.'));
 }
 
-function needsRow(d) {
-  const name = d.title || d.file;
-  let fix;
-  if (!A.st.ctx.can('edit')) fix = null;
-  else if (d.fix === 'date') {
-    const input = h('input', { class: 'field compact auto', type: 'date', 'aria-label': `Date for ${name}` });
-    fix = [input, h('button', { type: 'button', class: 'btn primary small', onclick: () => {
-      if (!input.value) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-      act(A.st.ctx.api.patch(`/api/documents/${d.id}`, { date: input.value }), `Filed under ${fmtDate(input.value)}`);
-    } }, 'Set date'),
-    h('button', { type: 'button', class: 'btn small', onclick: () => act(A.st.ctx.api.post(`/api/documents/${d.id}/no-date`), 'Filed without a date') }, 'It has no date')];
-  } else if (d.fix === 'retry') {
-    fix = h('button', { type: 'button', class: 'btn primary small', onclick: () => act(A.st.ctx.api.post(`/api/documents/${d.id}/rerun`, { what: 'retry' }), 'Trying again') }, icon('refresh', 's'), 'Retry');
-  } else fix = h('a', { class: 'btn primary small', href: '#/doc/' + d.id }, 'Open');
-  return h('div', { class: 'li col' }, thumb(d), h('div', { class: 'grow' },
-    h('a', { class: 't', href: '#/doc/' + d.id }, name),
-    h('div', { class: 's' }, icon('warning', 's'), ' ' + (d.reason || ''))),
-  h('div', { class: 'acts' }, fix));
+function words(rows, total) {
+  const key = rows.filter(needsKey).length;
+  const unsure = total - key;
+  const more = `${key} more ${key === 1 ? 'is' : 'are'} waiting for an AI key`;
+  if (unsure) return [`The AI wasn’t sure about ${plural(unsure)}`, key ? more : unsure > 1 ? 'Each one takes a few seconds' : 'It takes a few seconds'];
+  return [`${plural(key)} ${key === 1 ? 'is' : 'are'} waiting for an AI key`, A.st.ctx.can('manage_settings') ? 'One key files them all' : 'An admin can add it in Settings'];
+}
+
+function pile(rows, total) {
+  const { ctx } = A.st;
+  const [headline, sub] = words(rows, total);
+  const mine = reviewable(rows, total, ctx.can);
+  const top = rows.slice(0, 3).reverse();
+  const retry = ctx.can('edit') && rows.some(retryable);
+  const card = h('div', { class: 'card pile' },
+    h('span', { class: 'pile-stack', 'aria-hidden': 'true' }, top.map((d) => showFirstPage(thumb(d), d))),
+    h('div', { class: 'grow' }, h('div', { class: 'headline' }, headline), h('div', { class: 's' }, sub)),
+    h('div', { class: 'pile-acts' },
+      retry && h('button', { type: 'button', class: 'btn', onclick: retryAll }, 'Retry all'),
+      mine > 0
+        ? h('button', { type: 'button', class: 'btn primary', onclick: () => openReview(ctx.navigate) }, `Review ${mine}`)
+        : h('button', { type: 'button', class: 'btn', onclick: showInLibrary }, 'Show in the Library')));
+  // Thumbnails load into the card, so it is compared by what it was built from.
+  card.dataset.as = JSON.stringify([headline, sub, mine, retry, top.map((d) => d.id)]);
+  return card;
+}
+
+function showInLibrary() {
+  const { ctx } = A.st;
+  import('../library.js').then((lib) => { lib.showNeedsLook(); ctx.navigate('#/library'); });
+}
+
+let retrying = false;
+
+// The list holds only so many, so it is read again until there is nothing left that has not been sent.
+async function retryAll() {
+  if (retrying) return;
+  retrying = true;
+  const { ctx, data } = A.st;
+  const sent = new Set();
+  let count = 0;
+  try {
+    for (let rows = data.needs_look; ;) {
+      const ids = rows.filter((d) => retryable(d) && !sent.has(d.id)).map((d) => d.id);
+      if (!ids.length) break;
+      ids.forEach((id) => sent.add(id));
+      count += (await ctx.api.post('/api/bulk', { op: 'rerun', what: 'retry', ids })).count;
+      rows = (await ctx.api.get('/api/activity')).needs_look;
+    }
+    ctx.toast(`Trying ${plural(count)} again`, { kind: 'ok' });
+  } catch (e) {
+    ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+  }
+  retrying = false;
+  if (A.st) await load();
 }

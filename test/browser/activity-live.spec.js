@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
-const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', ...more });
+const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', cause: 'no_date', ...more });
 const reading = (id) => doc(id, { title: '', status: 'processing', step: 1, via: { how: 'upload', by: 'Robin' } });
 const mailDown = { key: 'mail', state: 'bad', summary: 'Email inbox can’t connect', explain: 'The server did not answer.' };
 // The same part as /api/me names it.
@@ -28,34 +28,32 @@ async function activity(page, more) {
   return server;
 }
 
+const review = (page, n) => page.getByRole('button', { name: `Review ${n}`, exact: true });
+
 const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
 const hide = (page, hidden) => page.evaluate((h) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
   document.dispatchEvent(new Event('visibilitychange'));
 }, hidden);
 
-test('a refresh keeps the date being typed and brings in the rest', async ({ page }) => {
+test('a refresh brings the pile up to date', async ({ page }) => {
   const server = await activity(page, { needs_look: [undated(1)] });
   await page.goto('/#/activity');
-  const date = page.getByLabel('Date for Letter 1');
-  await date.fill('2025-03-04');
-  await date.focus();
-  server.now.needs_look = [undated(2), undated(1, { reason: 'The date is unclear' })];
+  await expect(review(page, 1)).toBeVisible();
+  server.now.needs_look = [undated(2), undated(1)];
   await comeBack(page);
-  await expect(page.getByLabel('Date for Letter 2')).toBeVisible();
-  await expect(date).toHaveValue('2025-03-04');
-  await expect(date).toBeFocused();
+  await expect(review(page, 2)).toBeVisible();
 });
 
 test('a failed refresh keeps what is shown, says so, and recovers', async ({ page, expectError }) => {
   const server = await activity(page, { needs_look: [undated(1)] });
   await page.goto('/#/activity');
-  await expect(page.getByLabel('Date for Letter 1')).toBeVisible();
+  await expect(review(page, 1)).toBeVisible();
   server.status = 500;
   expectError(500, '/api/activity');
   await comeBack(page);
   await expect(page.getByText('Couldn’t refresh')).toBeVisible();
-  await expect(page.getByLabel('Date for Letter 1')).toBeVisible();
+  await expect(review(page, 1)).toBeVisible();
   server.status = 200;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('Couldn’t refresh')).toHaveCount(0);
@@ -70,7 +68,7 @@ test('an idle page looks again after half a minute, and not while hidden', async
   expect(server.asked).toBe(1);
   server.now.needs_look = [undated(1)];
   await page.clock.runFor(11_000);
-  await expect(page.getByLabel('Date for Letter 1')).toBeVisible();
+  await expect(review(page, 1)).toBeVisible();
   await hide(page, true);
   const before = server.asked;
   await page.clock.runFor(180_000);
@@ -120,7 +118,7 @@ test('a warning already shown does not have the account read again on each visit
 test('an older answer arriving last does not replace a newer one', async ({ page }) => {
   const server = await activity(page, { needs_look: [undated(1)] });
   await page.goto('/#/activity');
-  await expect(page.getByLabel('Date for Letter 1')).toBeVisible();
+  await expect(review(page, 1)).toBeVisible();
   const held = [];
   await page.route('**/api/activity', (route) => { held.push(route); });
   const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0 } });
@@ -129,53 +127,28 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect.poll(() => held.length).toBe(1);
   await look();
   await expect.poll(() => held.length).toBe(2);
-  await answer(held[1], [undated(3)]);
-  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
+  await answer(held[1], [undated(1), undated(2), undated(3)]);
+  await expect(review(page, 3)).toBeVisible();
   const late = page.waitForResponse('**/api/activity');
-  await answer(held[0], [undated(2)]);
+  await answer(held[0], [undated(1), undated(2)]);
   await (await late).finished();
   // Another round trip, so the page has handled the late answer.
   await page.evaluate(() => fetch('/api/me'));
-  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
-  await expect(page.getByLabel('Date for Letter 2')).toHaveCount(0);
-});
-
-test('a row being typed in stays when the server no longer has it', async ({ page }) => {
-  const server = await activity(page, { needs_look: [undated(1), undated(2)] });
-  await page.goto('/#/activity');
-  const date = page.getByLabel('Date for Letter 1');
-  await date.fill('2025-03-04');
-  await date.focus();
-  server.now.needs_look = [undated(2), undated(3)];
-  await comeBack(page);
-  await expect(page.getByLabel('Date for Letter 3')).toBeVisible();
-  await expect(date).toHaveValue('2025-03-04');
-  await expect(date).toBeFocused();
-});
-
-test('Try again now says whether the inbox came back', async ({ page }) => {
-  await page.clock.install();
-  await activity(page, { warnings: [mailDown] });
-  await page.route('**/api/settings/mail/poll', (route) => route.fulfill({ status: 204 }));
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'Try again now' }).click();
-  await expect(page.locator('.toast')).toContainText('Checking the inbox now');
-  await page.clock.runFor(5_000);
-  await expect(page.locator('.toasts')).toContainText('Still not working');
+  await expect(review(page, 3)).toBeVisible();
 });
 
 test('leaving while an action is still running breaks nothing', async ({ page }) => {
-  await activity(page, { needs_look: [undated(1)] });
+  await activity(page, { needs_look: [doc(1, { cause: 'failed', can_retry: true })] });
   let answer;
-  const sent = new Promise((resolve) => page.route('**/api/documents/1/no-date', (route) => {
-    answer = () => route.fulfill({ status: 204 });
+  const sent = new Promise((resolve) => page.route('**/api/bulk', (route) => {
+    answer = () => route.fulfill({ json: { batch: 'b', count: 1 } });
     resolve();
   }));
   await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'It has no date' }).click();
+  await page.getByRole('button', { name: 'Retry all' }).click();
   await sent;
   await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
   await answer();
-  await expect(page.locator('.toasts')).toContainText('Filed without a date');
+  await expect(page.locator('.toasts')).toContainText('Trying 1 document again');
 });

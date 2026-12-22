@@ -110,7 +110,20 @@ test('saving from the bar with the keyboard leaves it on what was being changed'
   await expect(first).toBeFocused();
 });
 
-const elsewhere = (page) => page.locator('.snav').getByRole('link', { name: 'Collections' }).click();
+// The way to a settings page: the list beside a laptop's page, or a phone's overview.
+const wayTo = (page, name) => page.locator('.snav').getByRole('link', { name })
+  .or(page.locator('.overview a').filter({ has: page.getByText(name, { exact: true }) })).filter({ visible: true });
+// A tap towards another settings page. A phone shows no list beside a page, so it goes by the way back.
+const leaveFor = async (page, name) => {
+  const link = wayTo(page, name);
+  await (await link.isVisible() ? link : page.locator('.s-back')).click();
+};
+const elsewhere = (page) => leaveFor(page, 'Collections');
+// Once left, the page is there to open: already open on a laptop, one more tap on a phone.
+const arrive = async (page, name) => {
+  await wayTo(page, name).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+};
 const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 // A save of the rules that waits to be answered.
 const heldSave = async (page) => {
@@ -132,7 +145,7 @@ test('a setting put back as it was leaves without a question', async ({ page }) 
   await first.click();
   expect(await warnsOnClose(page)).toBe(false);
   await elsewhere(page);
-  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
+  await arrive(page, 'Collections');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -153,7 +166,7 @@ test('a save that succeeds answers the question about leaving', async ({ page })
   await expect(page.getByRole('dialog')).toBeVisible();
   release({ json: {} });
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
+  await arrive(page, 'Collections');
 });
 
 test('the save bar never covers the field being typed in', async ({ page }) => {
@@ -241,7 +254,7 @@ test.describe('while a save runs', () => {
     const release = await heldByKeyboard(page);
     await elsewhere(page);
     await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-    await page.locator('.snav').getByRole('link', { name: 'Classification rules' }).click();
+    await arrive(page, 'Classification rules');
     await expect(page.getByText('No rules of your own yet.')).toBeVisible();
     release();
     await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
@@ -252,7 +265,7 @@ test('a late save answers no other page’s question, and that page does not cla
   const release = await heldSave(page);
   await elsewhere(page);
   await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-  await page.locator('.snav').getByRole('link', { name: 'Email inbox' }).click();
+  await arrive(page, 'Email inbox');
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill('mail.example.com');
   await elsewhere(page);
   const question = page.getByRole('dialog');

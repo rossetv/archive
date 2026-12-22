@@ -718,25 +718,42 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	aiCfg, _ := s.Store.AI(ctx)
 	var keyed []string
 	reenter := ""
-	for _, p := range []struct{ name, label string }{{"anthropic", "Anthropic"}, {"openai", "OpenAI"}} {
-		if st, err := s.Secrets.Status(ctx, providers[p.name].secret); err == nil && st.Set {
-			keyed = append(keyed, p.label)
+	labels := map[string]string{"anthropic": "Anthropic", "openai": "OpenAI"}
+	for _, name := range []string{"anthropic", "openai"} {
+		if st, err := s.Secrets.Status(ctx, providers[name].secret); err == nil && st.Set {
+			keyed = append(keyed, labels[name])
 			if st.NeedsReentry {
-				reenter = p.label
+				reenter = labels[name]
 			}
 		}
 	}
 	aiCard := card("ai", "AI providers", "info", "No key saved")
-	working := seen(health.AIAnthropic) && last[health.AIAnthropic].OK || seen(health.AIOpenAI) && last[health.AIOpenAI].OK
+	// missing names the first chosen step whose provider has no key; ready, that every chosen step's provider has answered.
+	missing, ready := "", true
+	for _, st := range []struct{ provider, does string }{{aiCfg.OCR.Provider, "reading"}, {aiCfg.Classify.Provider, "classifying"}, {aiCfg.Embed.Provider, "search by meaning"}} {
+		p, chosen := providers[st.provider]
+		if !chosen {
+			continue
+		}
+		if label := labels[st.provider]; !slices.Contains(keyed, label) && missing == "" {
+			missing = "the " + label + " key, which " + st.does + " uses"
+		}
+		ready = ready && seen(p.part) && last[p.part].OK
+	}
 	switch {
 	case reenter != "":
 		aiCard = card("ai", "AI providers", "bad", "Enter the "+reenter+" key again.")
 	case failed(health.AIAnthropic, health.AIOpenAI) != "":
 		aiCard = card("ai", "AI providers", "bad", failed(health.AIAnthropic, health.AIOpenAI))
-	case len(keyed) > 0 && working:
+	case missing != "":
+		aiCard = card("ai", "AI providers", "bad", "Add "+missing)
+	case len(keyed) == 0:
+	case aiCfg.OCR.Provider == "" || aiCfg.Classify.Provider == "":
+		aiCard = card("ai", "AI providers", "info", "Key saved; no models chosen yet")
+	case ready:
 		aiCard = card("ai", "AI providers", "ok", "Working")
-	case len(keyed) > 0:
-		aiCard = card("ai", "AI providers", "info", "Key saved")
+	default:
+		aiCard = card("ai", "AI providers", "info", "Key saved, not tested yet")
 	}
 	if aiCard.State != "bad" && len(keyed) > 0 && aiCfg.Embed.Provider != "openai" {
 		aiCard.Summary += "; search by keyword only"
@@ -765,6 +782,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(keyed) == 0:
 		add("ai_key", "Add an AI key, so that documents can be read and filed", "ai")
+	case missing != "":
+		add("ai_key", "Add "+missing, "ai")
 	case aiCfg.OCR.Provider == "" || aiCfg.Classify.Provider == "":
 		add("ai_models", "Choose which models read and file documents", "ai")
 	}

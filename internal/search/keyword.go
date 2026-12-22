@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
 )
 
@@ -41,7 +42,11 @@ type asked struct {
 	joined string   // the term for them written as one, if there is more than one
 	forms  []form   // every token the words look for
 	whole  []form   // and those for them written as one
+	split  []split  // the words that are also looked for as two
 }
+
+// split is one word's terms as typed, and as the two words it may be printed as.
+type split struct{ word, halves string }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
 // a prefix when it is the one being typed or a word long enough to mean
@@ -66,8 +71,21 @@ func parse(q string) []asked {
 		var a asked
 		for _, w := range g {
 			n++
-			a.words = append(a.words, term(w.text, n == len(ws)))
-			a.forms = append(a.forms, forms(w.text, n == len(ws))...)
+			t, fs := term(w.text, n == len(ws)), forms(w.text, n == len(ws))
+			// Two words typed may be printed as one, and one as two.
+			for _, i := range []int{n - 2, n - 1} {
+				if i >= 0 && i+1 < len(ws) && letters(ws[i].text) && letters(ws[i+1].text) {
+					one := join(ws[i : i+2])
+					t += " OR " + term(one, i+2 == len(ws))
+					fs = append(fs, forms(one, i+2 == len(ws))...)
+				}
+			}
+			if two := halved(w.text); two != "" {
+				a.split = append(a.split, split{t, two})
+				t += " OR " + two
+			}
+			a.words = append(a.words, t)
+			a.forms = append(a.forms, fs...)
 		}
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
@@ -76,6 +94,41 @@ func parse(q string) []asked {
 		out = append(out, a)
 	}
 	return out
+}
+
+func letters(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !indexed(r) || unicode.IsNumber(r) })
+}
+
+// halved is the terms for w as two whole words side by side, or "". Short words
+// cut in two read as others ("car pet", "not ice"), so w is left alone unless it
+// has seven letters before any plural, and longer strings than any compound are
+// too.
+func halved(w string) string {
+	rs := []rune(w)
+	if len(rs) > 1 && (rs[len(rs)-1] == 's' || rs[len(rs)-1] == 'S') {
+		rs = rs[:len(rs)-1]
+	}
+	if len(rs) < 7 || len(rs) > 30 || !letters(w) {
+		return ""
+	}
+	var out []string
+	for i := 3; i <= len(rs)-3; i++ {
+		two := string(rs[:i]) + " " + string(rs[i:])
+		out = append(out, `"`+two+`"`, `"`+two+`s"`)
+	}
+	return strings.Join(out, " OR ")
+}
+
+// joinedNumbers matches the rows holding a number of q written as one, or "".
+func joinedNumbers(q string) string {
+	var out []string
+	for _, a := range parse(q) {
+		if a.joined != "" && slices.ContainsFunc(a.whole, func(f form) bool { return strings.ContainsFunc(f.text, unicode.IsDigit) }) {
+			out = append(out, a.joined)
+		}
+	}
+	return strings.Join(out, " OR ")
 }
 
 // lateLetters are letters to Go but marks in FTS5's older Unicode tables.
@@ -105,8 +158,18 @@ func term(w string, typing bool) string {
 	return strings.Join(out, " OR ")
 }
 
-// forms is what a typed word is found as: itself, and its singular or plural.
+// forms is what a typed word is found as: as typed and, if that differs, in
+// plain letters.
 func forms(w string, typing bool) []form {
+	out := endingForms(w, typing)
+	if stroked(w) {
+		out = append(out, endingForms(db.Fold(w), typing)...)
+	}
+	return out
+}
+
+// endingForms is w, and its singular or plural.
+func endingForms(w string, typing bool) []form {
 	if day := dayOf(w); day != "" {
 		return []form{{w, typing}, {day, false}}
 	}
@@ -149,10 +212,16 @@ func typedDate(q string) string {
 // q; which documents hold every word is MatchClause's to say.
 func anyTerm(q string) string {
 	var all []string
+	seen := map[string]bool{}
 	for _, a := range parse(q) {
-		all = append(all, a.words...)
-		if a.joined != "" {
-			all = append(all, a.joined)
+		for _, terms := range append(a.words, a.joined) {
+			// A term twice is scored twice, on every row it matches.
+			for _, t := range strings.Split(terms, " OR ") {
+				if t != "" && !seen[t] {
+					seen[t] = true
+					all = append(all, t)
+				}
+			}
 		}
 	}
 	return strings.Join(all, " OR ")
@@ -176,17 +245,35 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 			singles = append(singles, f)
 		}
 	}
-	if visible && len(numbers)+len(singles) == 0 {
-		return "", nil, at, nil
-	}
 	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil, at, nil
 		}
 		return "", nil, at, fmt.Errorf("search: page text: %w", err)
 	}
+	// Splitting every page shown is slow, so it is done only if something needs it.
+	odd, split := stroked(text), mayBreak(text)
+	if visible && !odd && !split && len(numbers)+len(singles) == 0 {
+		return "", nil, at, nil
+	}
+	found, words := matcher(all), splitWords(text)
+	plain := slices.IndexFunc(words, func(w word) bool { return odd && stroked(w.text) && found(w.text) })
+	var elsewhere [][2]int
+	if !visible || plain >= 0 || split {
+		elsewhere = printed(text, all, nil)
+	}
+	broken := slices.IndexFunc(elsewhere, func(s [2]int) bool {
+		return slices.ContainsFunc(words, func(w word) bool { return w.at > s[0] && w.at < s[1] && lineBroken(w.sep) })
+	})
+	switch {
+	case plain >= 0:
+		at = [2]int{words[plain].at, words[plain].at + len(words[plain].text)}
+	case broken >= 0:
+		at = elsewhere[broken]
+	case visible && len(numbers)+len(singles) == 0:
+		return "", nil, at, nil
+	}
 	// The index marks a number printed as it was typed.
-	words := splitWords(text)
 	singles = slices.DeleteFunc(singles, func(f form) bool {
 		found := matcher([]form{f})
 		return slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
@@ -195,13 +282,21 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 		at = spans[0]
 		return text, withWords(text, spans, others), at, nil
 	}
+	if plain >= 0 || broken >= 0 {
+		return text, withWords(text, elsewhere, all), at, nil
+	}
 	if visible {
 		return "", nil, at, nil
 	}
-	if spans = printed(text, all, nil); len(spans) > 0 {
-		at = spans[0]
+	if len(elsewhere) > 0 {
+		at = elsewhere[0]
 	}
-	return text, spans, at, nil
+	return text, elsewhere, at, nil
+}
+
+// mayBreak reports whether text may hold a word split at the end of a line.
+func mayBreak(text string) bool {
+	return strings.ContainsAny(text, "\x02\u00ad") || slices.ContainsFunc([]string{"-\n", "-\r", "‐\n", "‐\r"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
 // MatchClause is the filter clause "the document matches q", for the library
@@ -230,21 +325,48 @@ func MatchClause(q string) (c query.Clause, ok bool) {
 }
 
 // Rank orders every document p may see that matches f (including f.Q) by
-// relevance, best first. The title weighs most.
+// relevance, best first. The title weighs most; a number typed is worth more
+// whole than in parts, a word as typed more than split in two, and of equal
+// matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
 	c, ok := MatchClause(f.Q)
 	if !ok {
 		return nil, nil
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
+	expr := anyTerm(f.Q)
+	all := []any{expr, expr}
+	whole, first := "", ""
+	if n := joinedNumbers(f.Q); n != "" {
+		whole = fmt.Sprintf(`, w AS MATERIALIZED (SELECT rowid / %[1]d AS did FROM fts WHERE fts MATCH ?
+			UNION SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
+		first = "d.id IN (SELECT did FROM w) DESC,"
+		all = append(all, n, n)
+	}
+	holding := func(name, terms string) {
+		whole += fmt.Sprintf(`, %s AS MATERIALIZED (SELECT rowid / %[2]d AS did FROM fts WHERE fts MATCH ?
+			UNION SELECT rowid / %[2]d FROM fts_extra WHERE fts_extra MATCH ?)`, name, pageStride)
+		all = append(all, terms, terms)
+	}
+	n := 0
+	for _, a := range parse(f.Q) {
+		for _, s := range a.split {
+			halves, word := fmt.Sprintf("h%d", n), fmt.Sprintf("o%d", n)
+			holding(halves, s.halves)
+			holding(word, s.word)
+			// Only its halves, so below every document with the word itself.
+			first += fmt.Sprintf("d.id IN (SELECT did FROM %s) AND d.id NOT IN (SELECT did FROM %s),", halves, word)
+			n++
+		}
+	}
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (%s),
-		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)
+		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)%s
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, g.score, d.id`, matches, pageStride, where),
-		append(append([]any{anyTerm(f.Q), anyTerm(f.Q)}, args...), typedDate(f.Q))...)
+		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, %s g.score, d.doc_date DESC, d.id DESC`, matches, pageStride, whole, where, first),
+		append(append(all, args...), typedDate(f.Q))...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}
@@ -342,6 +464,13 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	// typed in groups is marked in parts, or elsewhere on the page.
 	for id, b := range best {
 		if b.rid%pageStride == 0 {
+			h, err := markDetails(ctx, r, b.rid, q, hits[id])
+			if err != nil {
+				return nil, err
+			}
+			if len(h.Ranges) > 0 {
+				hits[id] = h
+			}
 			continue
 		}
 		text, spans, at, err := spelledOn(ctx, r, b.rid, q, len(hits[id].Ranges) > 0)
@@ -354,7 +483,65 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 			hits[id] = h
 		}
 	}
+	for id, h := range hits {
+		h.Text, h.Ranges = mended(h.Text, h.Ranges)
+		hits[id] = h
+	}
 	return hits, nil
+}
+
+// mended takes out the character PDFium puts where a word was broken over two
+// lines, with the line break after it, and moves the ranges to match.
+func mended(text string, ranges [][2]int) (string, [][2]int) {
+	if !strings.ContainsRune(text, '\x02') {
+		return text, ranges
+	}
+	var b strings.Builder
+	// at[i] is where rune i of text lands.
+	var at []int
+	n, broken := 0, false
+	for _, r := range text {
+		at = append(at, n)
+		broken = r == '\x02' || broken && (r == '\r' || r == '\n')
+		if !broken {
+			b.WriteRune(r)
+			n++
+		}
+	}
+	at = append(at, n)
+	out := make([][2]int, len(ranges))
+	for i, r := range ranges {
+		out[i] = [2]int{at[r[0]], at[r[1]]}
+	}
+	return b.String(), out
+}
+
+// markDetails is h, or the detail that holds a word of q in other letters than
+// it was typed in, which FTS5 does not mark.
+func markDetails(ctx context.Context, r DBTX, rid int64, q string, h Hit) (Hit, error) {
+	var cols [4]string
+	err := r.QueryRowContext(ctx, `SELECT title, sender, tags, notes FROM fts WHERE rowid = ?`, rid).
+		Scan(&cols[0], &cols[1], &cols[2], &cols[3])
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return h, fmt.Errorf("search: details: %w", err)
+	}
+	var all []form
+	for _, a := range parse(q) {
+		all = append(append(all, a.forms...), a.whole...)
+	}
+	found := matcher(all)
+	for _, col := range cols {
+		ws := splitWords(col)
+		i := slices.IndexFunc(ws, func(w word) bool { return stroked(w.text) && found(w.text) })
+		if i < 0 {
+			continue
+		}
+		at := [2]int{ws[i].at, ws[i].at + len(ws[i].text)}
+		if text, rg := around(col, at, withWords(col, nil, all)); len(rg) > len(h.Ranges) {
+			h = Hit{DocID: rid / pageStride, Text: text, Ranges: rg}
+		}
+	}
+	return h, nil
 }
 
 func marks(n int) string {
@@ -396,10 +583,11 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 	case err != nil:
 		return "", nil, err
 	case len(spans) > 0:
-		t, rg := excerpt(text, "", "", 0, len(text), spans)
+		t, rg := mended(excerpt(text, "", "", 0, len(text), spans))
 		return t, rg, nil
 	case len(ranges) > 0:
-		return marked, ranges, nil
+		t, rg := mended(marked, ranges)
+		return t, rg, nil
 	}
 	return "", nil, nil
 }

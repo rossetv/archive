@@ -7,6 +7,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -99,7 +100,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(req.Name)
 	for _, v := range vs {
-		if v.ID != id && strings.EqualFold(v.Name, name) {
+		if v.ID != id && db.SameName(v.Name, name) {
 			settingsFail(w, settingsConflict("that name exists; merge the two instead"))
 			return
 		}

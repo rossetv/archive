@@ -117,12 +117,15 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	if name, err = cleanName(name); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO "+k.table+" (name) VALUES (?) ON CONFLICT(name) DO NOTHING", name); err != nil { //nolint:gosec // table names come from a fixed map
+	id, err := db.Named(ctx, tx, k.table, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	r, err := tx.ExecContext(ctx, "INSERT INTO "+k.table+" (name) VALUES (?)", name) //nolint:gosec // table names come from a fixed map
+	if err != nil {
 		return 0, err
 	}
-	var id int64
-	err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ?", name).Scan(&id)
-	return id, err
+	return r.LastInsertId()
 }
 
 // Values lists values attached to live documents p can see, most used first,
@@ -291,8 +294,7 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
-		var other int64
-		err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
+		other, err := db.Named(ctx, tx, k.table, name, id)
 		switch {
 		case err == nil:
 			if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {

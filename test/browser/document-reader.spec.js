@@ -182,3 +182,27 @@ test('zooming in by key or pinch asks for the sharper picture, and only then', a
   await page.keyboard.press('0');
   await expect.poll(width).toBeCloseTo(fitted, 0);
 });
+
+test('a refused Back after turning pages asks only once', async ({ page, expectError }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const doc = documents.find((d) => d.pages > 1 && d.status === 'ready');
+  await page.route(`**/api/documents/${doc.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${doc.id}`);
+  let asked = 0;
+  page.on('dialog', (dialog) => { asked++; dialog.dismiss(); });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, doc.id);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Keep me');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/\?page=2$/);
+  await page.goBack();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/\?page=2$/);
+  // A second question would follow the way back at once.
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
+});

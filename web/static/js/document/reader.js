@@ -2,6 +2,7 @@
 import { h, clear, mark } from '../dom.js';
 import { stepLabel, thumb } from '../common.js';
 import { draw } from '../document.js';
+import { replace } from '../router.js';
 import { icon } from '../icons.js';
 import { drawBar } from './bar.js';
 import { openViewer } from './viewer.js';
@@ -102,7 +103,7 @@ function keepPage() {
   if (st.page > 1) q.set('page', st.page);
   else q.delete('page');
   const rest = q.toString();
-  history.replaceState(history.state, '', rest ? `${path}?${rest}` : path);
+  replace(rest ? `${path}?${rest}` : path);
 }
 
 const KEYS = { ArrowLeft: -1, k: -1, ArrowRight: 1, j: 1 };

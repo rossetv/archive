@@ -135,3 +135,30 @@ test('dates the wrong way round are named', async ({ page }) => {
   await page.getByRole('button', { name: /^Remove From/ }).click();
   await expect(rows(page).first()).toBeVisible();
 });
+
+test('the Library link on the Library shows the whole list, and with nothing to take off only goes to the top', async ({ page }) => {
+  await longList(page);
+  await page.goto('/#/library');
+  const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' });
+  const entries = () => page.evaluate(() => history.length);
+
+  await billChip(page).click();
+  await expect(page).toHaveURL(/type=/);
+  const filtered = await entries();
+  await link.click();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page).toHaveURL(/#\/library$/);
+  expect(await entries()).toBe(filtered + 1);
+  await page.goBack();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'true');
+  await link.click();
+  await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
+
+  await showAll(page);
+  await page.evaluate(() => scrollTo(0, 2000));
+  const before = await entries();
+  await link.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(rows(page)).toHaveCount(130);
+  expect(await entries()).toBe(before);
+});

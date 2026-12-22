@@ -9,6 +9,7 @@ import { searchBar, drawBarCount } from './library/search.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
+import { setPlace } from './library/context.js';
 import { onKey } from './library/keys.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
@@ -33,7 +34,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, busy: false, stale: false, retry: null, unwritten: false, since: Date.now(), hash: location.hash,
+    query: null, busy: false, stale: false, retry: null, unwritten: false, since: Date.now(),
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -53,12 +54,27 @@ export async function render(root, params, c) {
   listen(document, 'visibilitychange', onVisibility);
   // What could not be written while a sheet was open. Later, so that the router has heard of the change first.
   listen(window, 'popstate', () => { if (T.unwritten) setTimeout(writeAddress); });
-  // The router does not redraw for the address the page was opened on, so the current choice goes back in it.
-  listen(window, 'hashchange', () => { if (location.hash === T.hash) setTimeout(writeAddress); });
+  listen(document, 'click', onLibraryLink);
   dropEvents();
   longPress(root);
   const lib = T.lib;
   if (await load({ count: place?.count }) && place && T.lib === lib) scrollTo(0, place.y);
+}
+
+// A link to the Library, followed while on it: a search or filters come off, as one step in history; with
+// none there is nowhere to go but the top.
+function onLibraryLink(e) {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/library"]')) return;
+  if (plain()) {
+    e.preventDefault();
+    scrollTo(0, 0);
+    return;
+  }
+  // Before the link is followed: the router then draws the whole list, with no earlier place to go back to.
+  resetFilters();
+  if (S.sort === 'best') S.sort = null;
+  setPlace(null);
+  T.loaded = false;
 }
 
 // Opens the Library on documents that need a look, dropping any search or filter left from an earlier visit.

@@ -49,6 +49,12 @@ export function navigate(hash) {
   else location.hash = hash;
 }
 
+// Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
+export function replace(hash) {
+  history.replaceState(history.state, '', hash);
+  if (active?.name === parse(hash).name) active.hash = location.hash;
+}
+
 export const current = () => (active ? { name: active.name, params: active.params } : null);
 
 // A sign of life for a slow load; the stylesheet holds it back so that a quick one shows nothing.

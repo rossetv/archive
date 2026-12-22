@@ -1,5 +1,5 @@
 // Fetching the documents, keeping them up to date, and the address and place that bring this view back.
-import { parse } from '../router.js';
+import { parse, replace } from '../router.js';
 import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
@@ -50,7 +50,7 @@ export function writeAddress() {
   if (T.unwritten) return;
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
-  if (location.hash !== hash) history.replaceState(history.state, '', hash);
+  if (location.hash !== hash) replace(hash);
 }
 
 export function keepPlace() {

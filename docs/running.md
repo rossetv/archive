@@ -65,6 +65,10 @@ Give the proxy a fixed address and enter that alone. A range trusts everything i
 
 Do not name a header the proxy passes through untouched: anyone could forge it.
 
+## Outgoing proxy
+
+If the server reaches the internet only through a proxy, set `HTTPS_PROXY` on the container, for example `-e HTTPS_PROXY=http://proxy.example.com:3128`; the AI calls and the mailbox connection then go through it, except to hosts named in `NO_PROXY`. The proxy must allow `CONNECT` to the mail server's port (993, or 143 for STARTTLS), and many proxies allow only 443 until told otherwise.
+
 ## Sign-in modes
 
 - Archive's own sign-in: passkeys, or password plus authenticator code, and Archive is its own OAuth server for Claude. Needs nothing else.

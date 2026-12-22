@@ -42,7 +42,7 @@ To restore: stop Archive, replace `archive.db` with a snapshot, delete `archive.
 
 ## What the encryption key protects
 
-API keys and mailbox passwords are stored encrypted with a key Archive creates on first start, in `archive.key` beside the database. That protects you if someone gets a copy of the database alone, such as a leaked backup file. It does not protect you if someone gets the whole data folder, because the key sits in it. To separate them, point `ARCHIVE_KEY` at a file on another volume. If the key is lost Archive still starts; you enter the keys and passwords again (and people who used an authenticator code ask an admin for a recovery link to set it up again). The AI client honours `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` if they are set.
+API keys and mailbox passwords are stored encrypted with a key Archive creates on first start, in `archive.key` beside the database. That protects you if someone gets a copy of the database alone, such as a leaked backup file. It does not protect you if someone gets the whole data folder, because the key sits in it. To separate them, point `ARCHIVE_KEY` at a file on another volume. If the key is lost Archive still starts; you enter the keys and passwords again (and people who used an authenticator code ask an admin for a recovery link to set it up again). The AI client honours `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` if they are set, and the mailbox connection honours `HTTPS_PROXY` and `NO_PROXY`.
 
 ## Changing settings from a script
 

@@ -1,6 +1,5 @@
 // The Library: filter rail, arrivals, the list by month, a preview pane, search, selection and upload.
 import { h, clear } from './dom.js';
-import { loadStyles } from './shell.js';
 import { FACETS, put, S, T, M, plain } from './library/state.js';
 import { load } from './library/data.js';
 import { drawRail } from './library/rail.js';
@@ -28,9 +27,6 @@ export function drawAll() {
 
 export async function render(root, params, c) {
   M.ctx = c;
-  const mine = ++M.seq;
-  await Promise.all(['lib-filters', 'lib-select', 'arrivals'].map(loadStyles));
-  if (mine !== M.seq) return;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,

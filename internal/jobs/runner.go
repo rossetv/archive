@@ -142,9 +142,9 @@ func (r *Runner) work(ctx context.Context) {
 			}
 			slog.Error("job claim failed", "err", err)
 			delay = time.Second
-		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has && at.After(q.now()) {
-			// A job already due that was not claimed waits for a running one: finishing wakes us.
-			delay = at.Sub(q.now())
+		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has {
+			// A job already due may have come due since the claim, with nothing left to wake us.
+			delay = max(at.Sub(q.now()), time.Second)
 		}
 		var timer <-chan time.Time
 		var t *time.Timer

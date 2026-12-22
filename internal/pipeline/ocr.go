@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"slices"
@@ -67,7 +68,9 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		return nil, "Too many pages", nil
 	case errors.Is(err, pdf.ErrInvalid):
 		return nil, "Could not be read as a PDF", nil
-	case errors.Is(err, pdf.ErrFailed):
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, "This file could not be read", nil
+	case errors.Is(err, pdf.ErrFailed), errors.Is(err, pdf.ErrUnread):
 		return nil, "", fileProblem(err)
 	case err != nil:
 		return nil, "", err // the engine failing to start does not name the file

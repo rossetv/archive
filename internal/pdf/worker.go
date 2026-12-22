@@ -252,13 +252,13 @@ func broke(err error) bool {
 func (w *worker) do(q request) (a answer, err error) {
 	f, err := os.Open(q.Path)
 	if err != nil {
-		return a, err
+		return a, fmt.Errorf("%w: %v", ErrUnread, err)
 	}
 	defer func() { _ = f.Close() }()
 	src := &source{File: f}
 	defer func() {
 		if src.err != nil && !errors.Is(err, ErrFailed) {
-			err = fmt.Errorf("pdf: read the file: %w", src.err)
+			err = fmt.Errorf("%w: %v", ErrUnread, src.err)
 		}
 	}()
 	doc, err := w.load(src)
@@ -317,7 +317,7 @@ func (s *source) Read(p []byte) (int, error) {
 func (w *worker) load(src *source) (references.FPDF_DOCUMENT, error) {
 	info, err := src.Stat()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %v", ErrUnread, err)
 	}
 	if info.Size() == 0 {
 		return "", ErrInvalid

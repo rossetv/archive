@@ -51,7 +51,7 @@ type answer struct {
 }
 
 // kinds are the errors that keep their identity on the way out of the child.
-var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrFailed}
+var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed}
 
 func (a answer) image() []byte {
 	if len(a.Images) == 0 {

@@ -25,6 +25,9 @@ var (
 	ErrTooManyPages = errors.New("pdf: too many pages")
 	// ErrInvalid means the file is not a readable PDF.
 	ErrInvalid = errors.New("pdf: invalid or corrupt")
+	// ErrUnread means the file could not be read this time, which says nothing of
+	// what is in it.
+	ErrUnread = errors.New("pdf: the file could not be read")
 	// ErrClosed means the document's engine was closed under it.
 	ErrClosed = errors.New("pdf: document closed")
 	// ErrFailed means the engine broke down during the call. Its process has
@@ -231,9 +234,13 @@ type Doc struct {
 }
 
 // Open opens the PDF at path. It returns ErrEncrypted, ErrTooManyPages or
-// ErrInvalid for the files that cannot be read, and ErrFailed for one that
+// ErrInvalid for the files that are no use, ErrUnread for one that cannot be
+// read now, fs.ErrNotExist for one that is gone, and ErrFailed for one that
 // breaks the engine or takes too long.
 func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
 	if err := e.acquire(ctx); err != nil {
 		return nil, err
 	}

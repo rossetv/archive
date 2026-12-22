@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -393,6 +394,19 @@ func TestEngineFailingOnAFileIsGivenUpByReadingAndOCR(t *testing.T) {
 		if got != "failed:3" {
 			t.Errorf("%s job: %s, want it given up after three tries", kind, got)
 		}
+	}
+}
+
+type engineWithout struct{ err error }
+
+func (e engineWithout) Open(context.Context, string) (*pdf.Doc, error) { return nil, e.err }
+
+func TestAMissingFileIsReportedAtOnce(t *testing.T) {
+	e := newEnvWith(t, 0, engineWithout{&fs.PathError{Op: "stat", Path: "scan", Err: fs.ErrNotExist}})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.until(t, `SELECT status || ':' || reason FROM documents WHERE id = ?`, []any{id}, "needs_look:This file could not be read")
+	if got := e.str(t, `SELECT group_concat(attempts) FROM jobs WHERE document_id = ?`, id); got != "1" {
+		t.Errorf("tries: %s, want one", got)
 	}
 }
 

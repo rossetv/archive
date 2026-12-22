@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -66,7 +67,9 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return p.needsLook(ctx, d.id, "Too many pages", "")
 	case errors.Is(err, pdf.ErrInvalid):
 		return p.needsLook(ctx, d.id, "Could not be read as a PDF", "")
-	case errors.Is(err, pdf.ErrFailed):
+	case errors.Is(err, fs.ErrNotExist):
+		return p.needsLook(ctx, d.id, "This file could not be read", "")
+	case errors.Is(err, pdf.ErrFailed), errors.Is(err, pdf.ErrUnread):
 		return fileProblem(err)
 	case err != nil:
 		return err // the engine failing to start does not name the file

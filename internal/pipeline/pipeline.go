@@ -75,7 +75,7 @@ func fileProblem(err error) error {
 // mayPass reports whether err, from a page of a PDF, is one that the job's next
 // try may not meet, and there is one: the machine or the disk had a bad moment.
 func mayPass(err error, job jobs.Job) bool {
-	return errors.Is(err, pdf.ErrTooSlow) && job.Attempts < fileAttempts
+	return (errors.Is(err, pdf.ErrTooSlow) || errors.Is(err, pdf.ErrUnread)) && job.Attempts < fileAttempts
 }
 
 // ErrBusy answers a rerun of a document that is being processed.

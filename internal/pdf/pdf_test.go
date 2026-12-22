@@ -174,6 +174,9 @@ func TestOpenErrors(t *testing.T) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
 		}
 	}
+	if _, err := e.Open(ctx, filepath.Join(t.TempDir(), "gone.pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing file: %v", err)
+	}
 	// The engine still works after the failures.
 	d, err := e.Open(ctx, write(t, textPDF("ok")))
 	if err != nil {

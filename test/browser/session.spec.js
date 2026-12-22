@@ -44,12 +44,13 @@ test('someone else signing in over an unsaved document is not asked to keep it',
 });
 
 test('signing out from a document with an unsaved change asks once', async ({ page, standin, expectError }) => {
-  const questions = await unsaved(page, standin, expectError, (d) => d.accept());
+  const native = await unsaved(page, standin, expectError);
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
   await expect(signInHeading(page)).toBeVisible();
-  expect(questions).toEqual(['confirm']);
+  expect(native).toEqual([]);
 });
 
 test('the sign-in question over an unsaved document says what leaving would lose', async ({ page, standin, expectError }) => {

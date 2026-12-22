@@ -72,7 +72,7 @@ function build() {
 
 // The bar is kept and updated, so that it neither blinks nor drops the focus.
 export function selectionBar() {
-  if (!el || !T.barHost.contains(el)) el = build();
+  if (!el || el.inert || !T.barHost.contains(el)) el = build();
   const n = T.picked.size;
   const can = sendable().length;
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -112,7 +112,9 @@ function redraw() {
   placeBar();
 }
 
+// Nothing is ticked, and so nothing can be done to a document, until a kept list has been confirmed.
 function add(ids) {
+  if (T.unchecked) return;
   for (const id of ids) {
     if (T.picked.has(id)) continue;
     if (T.picked.size >= BULK_CAP) return M.ctx.toast(`Up to ${BULK_CAP} documents at a time`);
@@ -121,6 +123,7 @@ function add(ids) {
 }
 
 export function pick(id, range = shift) {
+  if (T.unchecked) return;
   const ids = shownIds();
   const from = ids.indexOf(anchor);
   const to = ids.indexOf(id);
@@ -138,7 +141,7 @@ export function pick(id, range = shift) {
 // that place, else Select.
 function keepKeyboard(at) {
   if (document.activeElement !== document.body) return;
-  if (el.isConnected) return parts.count.focus({ preventScroll: true });
+  if (el.isConnected && !el.inert) return parts.count.focus({ preventScroll: true });
   const all = rows();
   (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
 }
@@ -206,6 +209,7 @@ function forgetMatched() {
 }
 
 async function selectMenu(e) {
+  if (T.unchecked) return;
   const at = e.currentTarget;
   let all = null;
   const listed = T.docs;
@@ -248,10 +252,13 @@ async function bulk(body, message, undo = true) {
   drawBar();
   try {
     const r = await M.ctx.api.post('/api/bulk', { ids, ...body });
-    if (!r.count) M.ctx.toast('Nothing to change');
+    const reasons = {};
+    for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
+    const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
+    if (!r.count) M.ctx.toast(why || 'Nothing to change');
     else {
       const rest = ids.length - r.count;
-      M.ctx.toast(message(r.count) + (rest > 0 ? ` (${fmtN(rest)} unchanged)` : ''), {
+      M.ctx.toast(message(r.count) + (why ? `; ${why}` : rest > 0 ? ` (${fmtN(rest)} unchanged)` : ''), {
         undo: undo && r.undoable !== false ? async () => {
           try {
             const u = await M.ctx.api.post(`/api/bulk/${r.batch}/undo`);
@@ -387,7 +394,7 @@ export function longPress(root) {
   let fired = false;
   listen(root, 'pointerdown', (e) => {
     const r = e.target.closest('.entry');
-    if (!r || e.pointerType !== 'touch' || !M.ctx.can('edit')) return;
+    if (!r || e.pointerType !== 'touch' || !M.ctx.can('edit') || T.unchecked) return;
     fired = false;
     timer = setTimeout(() => {
       fired = true;

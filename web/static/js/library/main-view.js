@@ -168,22 +168,30 @@ function picturesInSight() {
   return at;
 }
 
-// Each picture seen before and after moves from its old place to its new one, and the words fade in.
+// Each picture seen before and after moves from its old place to its new one; words and newcomers fade in once
+// the pictures have all but landed, and in the same time.
 function glide(from) {
   const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const move = { duration: parseFloat(token('--duration-sheet')), easing: token('--easing-spring') };
-  const fade = { duration: parseFloat(token('--duration-standard')), easing: token('--easing-out') };
+  const quick = parseFloat(token('--duration-quick'));
+  // Held unseen until their turn.
+  const fade = { duration: quick, delay: move.duration - quick, easing: token('--easing-out'), fill: 'backwards' };
   for (const [id, { row, thumb, box }] of picturesInSight()) {
     const old = from.get(id);
-    if (!old) continue;
+    if (!old) {
+      row.animate([{ opacity: 0 }, { opacity: 1 }], fade);
+      continue;
+    }
     // A row clips what reaches past its box.
     row.style.contentVisibility = 'visible';
+    // Over the words and month labels it passes on the way.
     const flight = thumb.animate([{
-      transformOrigin: '0 0', transform: `translate(${old.box.left - box.left}px, ${old.box.top - box.top}px) scale(${old.box.width / box.width}, ${old.box.height / box.height})`,
-    }, { transformOrigin: '0 0', transform: 'none' }], move);
+      zIndex: 3, transformOrigin: '0 0', transform: `translate(${old.box.left - box.left}px, ${old.box.top - box.top}px) scale(${old.box.width / box.width}, ${old.box.height / box.height})`,
+    }, { zIndex: 3, transformOrigin: '0 0', transform: 'none' }], move);
     flight.finished.then(() => row.style.removeProperty('content-visibility'), () => {});
     for (const words of row.querySelectorAll(':scope > .text, :scope > .side')) words.animate([{ opacity: 0 }, { opacity: 1 }], fade);
   }
+  for (const month of T.main.querySelectorAll('.group-h')) month.animate([{ opacity: 0 }, { opacity: 1 }], fade);
 }
 
 function failure() {

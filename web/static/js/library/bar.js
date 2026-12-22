@@ -1,5 +1,6 @@
 // The floating bars: search, and above it the selection tools.
 import { clear } from '../dom.js';
+import { leave } from '../sheet.js';
 import { T, selectionOn, filterCount } from './state.js';
 import { drawBarCount } from './search.js';
 import { selectionBar } from './select.js';
@@ -8,12 +9,21 @@ export function drawBar() {
   if (!T.barHost) return;
   // A phone gives the navigation's room to the choosing.
   document.getElementById('app').classList.toggle('choosing', !T.empty && selectionOn());
-  if (T.empty) return clear(T.barHost);
+  if (T.empty) {
+    clear(T.barHost);
+    return placeBar();
+  }
   // Never taken out and put back: that would drop the focus and replay the entrance.
   if (!T.barHost.contains(T.searchEl)) T.barHost.append(T.searchEl, T.said);
-  const old = T.barHost.querySelector('.selection');
+  const old = T.barHost.querySelector('.selection:not(.leaving)');
   const tools = selectionOn() ? selectionBar() : null;
-  if (old && old !== tools) old.remove();
+  if (old && old !== tools) {
+    // Or what had the focus is still taken to have it while the bar leaves.
+    if (old.contains(document.activeElement)) document.activeElement.blur();
+    // leave() strips the names inside it, not its own.
+    old.removeAttribute('role');
+    leave(old);
+  }
   if (tools && !tools.isConnected) T.barHost.prepend(tools);
   // Choosing has begun, so there is nothing for Select to do.
   if (T.selectBtn) {
@@ -29,6 +39,7 @@ export function drawBar() {
 
 // A floating bar stays inside the list column on wide screens.
 export function placeBar() {
+  centreMessages();
   for (const bar of T.barHost ? T.barHost.querySelectorAll('.bar') : []) {
     bar.classList.remove('tight');
     bar.style.removeProperty('left');
@@ -40,4 +51,12 @@ export function placeBar() {
       if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
     }
   }
+}
+
+// Messages stand over the list, as the bars do: how far its middle is from the window's.
+function centreMessages() {
+  const page = document.documentElement;
+  const r = innerWidth >= 700 && T.barHost?.firstChild && T.main?.getBoundingClientRect();
+  if (r?.width) page.style.setProperty('--bar-shift', `${r.left + r.width / 2 - page.clientWidth / 2}px`);
+  else page.style.removeProperty('--bar-shift');
 }

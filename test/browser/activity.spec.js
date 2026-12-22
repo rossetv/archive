@@ -33,6 +33,33 @@ test('a document the AI refused is in the pile, and Retry all files it, leaving 
   expect((await filed(page, id)).status).toBe('ready');
 });
 
+test.describe('someone who may only view, after an update', () => {
+  test.use({ user: 'robin' });
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('"Show in the Library" keeps its filter across the reload on the way', async ({ page }) => {
+    let release = '';
+    await page.route('**/api/**', async (route) => {
+      const response = await route.fetch();
+      const headers = { ...response.headers(), ...(release && { 'Archive-Version': release }) };
+      if (!route.request().url().endsWith('/api/activity')) return route.fulfill({ response, headers });
+      const json = await response.json();
+      return route.fulfill({ response, headers, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });
+    });
+    // Registered last, so that it is asked first.
+    await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+    await page.goto('/#/activity');
+    const show = page.getByRole('button', { name: 'Show in the Library' });
+    await expect(show).toBeVisible();
+    release = '0000000000000000';
+    await page.evaluate(async () => (await window.appModule('api.js')).api.get('/api/me'));
+    await page.evaluate(() => { window.samePage = true; });
+    await show.click();
+    await expect.poll(() => page.evaluate(() => Boolean(window.samePage)).catch(() => true)).toBe(false);
+    await expect(page).toHaveURL(/#\/library\?status=needs$/);
+  });
+});
+
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 

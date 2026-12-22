@@ -18,6 +18,36 @@ test('a document moves to the Trash and is restored from it', async ({ page, sta
   expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
 });
 
+for (const [action, trashed] of [['Move to Trash', false], ['Restore', true]]) {
+  test(`a refused ${action} shows the document as it now is, and keeps what was not saved`, async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    const api = (method, path, data) => page.request.fetch(`/api/documents/${id}${path}`, { method, data, headers: { 'X-Archive': '1', Origin: standin.url } });
+    if (trashed) await api('POST', '/trash');
+    const path = `/api/documents/${id}/${trashed ? 'restore' : 'trash'}`;
+    await page.route(`**${path}`, (route) => route.fulfill({ status: 409, json: { error: 'It changed meanwhile' } }));
+    expectError(409, path);
+    await page.goto(`/#/doc/${id}`);
+    await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible();
+    if (!trashed) {
+      await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+      expectError(500, `/api/documents/${id}`);
+      await page.getByRole('textbox', { name: 'Note' }).fill('Keep me');
+      await page.getByRole('textbox', { name: 'Note' }).blur();
+      await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+      // Someone else renames it while the page is open.
+      expect((await page.request.patch(`/api/documents/${id}`, { data: { title: 'Renamed elsewhere' }, headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: action }).click();
+      await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Renamed elsewhere');
+      await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Keep me');
+    } else {
+      await api('POST', '/restore');
+      await page.getByRole('button', { name: action, exact: true }).first().click();
+      await expect(page.getByText('This document is in the Trash.')).toHaveCount(0);
+    }
+  });
+}
+
 test('deleting for good with no passkey leads to adding one, and back', async ({ page, standin, expectError }) => {
   await page.addInitScript(() => {
     const bytes = new Uint8Array(4).buffer;
@@ -34,7 +64,7 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: {}, user: { id: 'AAAA' }, challenge: 'AAAA' } } } }));
   await page.route('**/api/passkeys/finish', (route) => route.fulfill({ status: 204 }));
   await page.goto('/#/trash');
-  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete forever…' }).click();
+  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
   await page.getByRole('link', { name: 'Add a passkey' }).click();
   await expect(page).toHaveURL(/#\/settings\/account$/);

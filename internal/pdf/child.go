@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/rossetv/archive/internal/limits"
@@ -90,9 +91,10 @@ func (a answer) err() error {
 type child struct {
 	in     *gob.Encoder
 	out    *gob.Decoder
-	end    func() // ends the process at once, whatever it is doing
-	broken bool   // it was ended, or can no longer be used
-	lost   bool   // it ended by itself, without an answer
+	files  *os.File // hands it the PDFs, which it cannot open; nil in a test's stand-in
+	end    func()   // ends the process at once, whatever it is doing
+	broken bool     // it was ended, or can no longer be used
+	lost   bool     // it ended by itself, without an answer
 }
 
 func startChild(cacheDir string) (*child, error) {
@@ -111,10 +113,19 @@ func startChild(cacheDir string) (*child, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	ours, theirs, err := filePipe()
+	if err != nil {
 		return nil, err
 	}
-	c := &child{in: gob.NewEncoder(in), out: gob.NewDecoder(out), end: func() {
+	cmd.ExtraFiles = []*os.File{theirs}
+	err = cmd.Start()
+	_ = theirs.Close()
+	if err != nil {
+		_ = ours.Close()
+		return nil, err
+	}
+	c := &child{in: gob.NewEncoder(in), out: gob.NewDecoder(out), files: ours, end: func() {
+		_ = ours.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	}}
@@ -132,9 +143,61 @@ func startChild(cacheDir string) (*child, error) {
 	return c, nil
 }
 
+// filePipe is a pair of sockets that carries open files to a child.
+func filePipe() (ours, theirs *os.File, err error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return nil, nil, os.NewSyscallError("socketpair", err)
+	}
+	syscall.CloseOnExec(fds[0])
+	syscall.CloseOnExec(fds[1])
+	return os.NewFile(uintptr(fds[0]), "files"), os.NewFile(uintptr(fds[1]), "files"), nil
+}
+
+// giveFile sends f over a filePipe, for takeFile in the child.
+func giveFile(to, f *os.File) error {
+	return os.NewSyscallError("sendmsg",
+		syscall.Sendmsg(int(to.Fd()), []byte{0}, syscall.UnixRights(int(f.Fd())), nil, 0))
+}
+
+// takeFile is the child's side: the PDF of the request it just read.
+func takeFile(path string) (*os.File, error) {
+	rights := make([]byte, syscall.CmsgSpace(4))
+	_, n, _, _, err := syscall.Recvmsg(3, make([]byte, 1), rights, 0)
+	if err != nil {
+		return nil, os.NewSyscallError("recvmsg", err)
+	}
+	msgs, err := syscall.ParseSocketControlMessage(rights[:n])
+	if err != nil {
+		return nil, err
+	}
+	if len(msgs) != 1 {
+		return nil, errors.New("no file came with the request")
+	}
+	fds, err := syscall.ParseUnixRights(&msgs[0])
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fds[0]), path), nil
+}
+
 // ask waits for the answer to q. A page that takes too long, or that nobody
 // waits for any more, costs the child its life.
 func (c *child) ask(ctx context.Context, q request) (answer, error) {
+	if c.files != nil {
+		f, err := os.Open(q.Path)
+		if err != nil {
+			return answer{}, fmt.Errorf("%w: %v", ErrUnread, err)
+		}
+		err = giveFile(c.files, f)
+		_ = f.Close()
+		if err != nil {
+			c.lost, c.broken = true, true
+			return answer{}, fmt.Errorf("%w: its process ended: %v", ErrFailed, err)
+		}
+	}
 	type reply struct {
 		answer
 		err error

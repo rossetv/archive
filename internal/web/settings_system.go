@@ -960,12 +960,25 @@ const (
 	maxSessionDays = 365
 )
 
+// The headers a proxy commonly names the visitor in, the likeliest sign of one first.
+var addressHeaders = []string{"CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"}
+
+// headerName writes a known header as people do, not as Go canonicalises it.
+func headerName(h string) string {
+	for _, known := range addressHeaders {
+		if strings.EqualFold(h, known) {
+			return known
+		}
+	}
+	return h
+}
+
 // proxyWarning says why the setting leaves everyone behind a proxy looking like the
 // proxy, going by this request's headers; "" when it does not. It only reports:
 // nothing is trusted because of it.
 func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySettings) string {
 	var arrived string // the header a proxy in front seems to use
-	for _, h := range []string{"CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"} {
+	for _, h := range addressHeaders {
 		if out.Forwarded[h] != "" {
 			arrived = h
 			break
@@ -978,9 +991,9 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 	same := out.ClientIP == out.Peer && (arrived != "" || named)
 	var said []string
 	if missing {
-		s := "The header " + tp.Header + " did not arrive with this request."
+		s := "The header " + headerName(tp.Header) + " did not arrive with this request."
 		if arrived != "" {
-			s = "The header " + tp.Header + " did not arrive with this request, but " + arrived + " did: name that one under Address header."
+			s = "The header " + headerName(tp.Header) + " did not arrive with this request, but " + arrived + " did: name that one under Address header."
 		}
 		said = append(said, s)
 	}
@@ -992,7 +1005,7 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 		}
 		said = append(said, s+".")
 	case same && !missing:
-		said = append(said, "The header "+tp.Header+" names no visitor, so Archive takes your address to be the proxy’s own, "+out.Peer+".")
+		said = append(said, "The header "+headerName(tp.Header)+" names no visitor, so Archive takes your address to be the proxy’s own, "+out.Peer+".")
 	}
 	return strings.Join(said, " ")
 }
@@ -1001,7 +1014,7 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 func proxyResponse(r *http.Request, tp settings.TrustedProxies) api.ProxySettings {
 	out := api.ProxySettings{CIDRs: tp.CIDRs, Header: tp.Header, ClientIP: resolveIP(r, tp),
 		Peer: resolveIP(r, settings.TrustedProxies{}), Forwarded: map[string]string{}, Version: versionOf(tp)}
-	for _, h := range []string{"X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"} {
+	for _, h := range addressHeaders {
 		if v := r.Header.Values(h); len(v) > 0 {
 			out.Forwarded[h] = strings.Join(v, ", ")
 		}

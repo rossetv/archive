@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
+import { uncovered } from '../steps.js';
 import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
@@ -24,7 +25,7 @@ function actions() {
     if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
     if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
-    if (can('delete_forever')) items.push({ label: 'Delete forever…', icon: 'trash', danger: true, fn: deleteForever });
+    if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });
   }
   return items;
 }
@@ -119,6 +120,8 @@ async function walk(by, button) {
 async function stepTo(id, button) {
   const mine = st;
   if (!await canLeave() || st !== mine) return;
+  await uncovered();
+  if (st !== mine) return;
   // Asked already: the router is not to ask again.
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;

@@ -7,6 +7,7 @@ import { reader, strip } from './document/reader.js';
 import { callout } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
+import { askLeave } from './settings/ui.js';
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -56,7 +57,18 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
   const left = Object.values(mine.drafts);
   if (st !== mine || !left.length) return true;
-  return confirm(left.some((d) => d.failed) ? 'A change was not saved. Leave and lose it?' : 'A change is still being saved. Leave without waiting for it?');
+  return askLeave(mine.ctx, lossOf(Object.entries(mine.drafts))).answer;
+}
+
+// The question, in words that name what would be lost.
+function lossOf(drafts) {
+  const failed = drafts.filter(([, d]) => d.failed);
+  const lost = failed.length ? failed : drafts;
+  const names = [...new Set(lost.map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
+  const one = lost.length === 1;
+  const what = `Your ${one ? 'change' : 'changes'} to the ${new Intl.ListFormat('en-GB').format(names)}`;
+  if (failed.length) return `${what} ${one ? 'was' : 'were'} not saved. If you leave, ${one ? 'it is' : 'they are'} lost.`;
+  return `${what} ${one ? 'is' : 'are'} still being saved. If that fails, ${one ? 'it is' : 'they are'} lost.`;
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.

@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
+const { account } = require('./support/session');
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -37,4 +38,92 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
   const second = await upload(page, file);
   await expect(message(page)).toContainText(`${file.name} is already in the archive`);
   expect(second.document_id).toBe(first.document_id);
+});
+
+// A file held over the window, as the browser reports it.
+const drag = (page, type) => page.evaluate((kind) => {
+  const data = new DataTransfer();
+  data.items.add(new File(['%PDF dragged'], 'dragged.pdf', { type: 'application/pdf' }));
+  document.body.dispatchEvent(new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }));
+}, type);
+const veil = (page) => page.getByRole('heading', { name: 'Drop to add to Archive' });
+
+test('the drop sign shows on every page and goes with the drag', async ({ page }) => {
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ name: 'dragged.pdf', error: 'refused' }] } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  for (const where of ['library', 'activity', 'trash']) {
+    await page.goto(`/#/${where}`);
+    await drag(page, 'dragenter');
+    await expect(veil(page)).toHaveCount(1);
+    await drag(page, 'dragleave');
+    await expect(veil(page)).toHaveCount(0);
+  }
+  await drag(page, 'dragenter');
+  await page.keyboard.press('Escape');
+  await expect(veil(page)).toHaveCount(0);
+  await drag(page, 'dragenter');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(veil(page)).toHaveCount(0);
+  await drag(page, 'dragenter');
+  await drag(page, 'drop');
+  await expect(veil(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
+});
+
+test('the drop sign goes when a drag leaves for nowhere, however many it was told it entered', async ({ page }) => {
+  await page.goto('/#/activity');
+  await expect(account(page)).toBeVisible();
+  // A row redrawn under the pointer is entered and never left.
+  await drag(page, 'dragenter');
+  await drag(page, 'dragenter');
+  await drag(page, 'dragleave');
+  await expect(veil(page)).toHaveCount(0);
+});
+
+test.describe('someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('is shown no drop sign', async ({ page }) => {
+    await page.goto('/#/activity');
+    await expect(account(page)).toBeVisible();
+    await drag(page, 'dragenter');
+    await expect(veil(page)).toHaveCount(0);
+  });
+});
+
+test('the upload results stay where they are when a message arrives', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ name: 'a.txt', error: 'refused' }] } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'a.txt')]));
+  const results = page.getByRole('dialog', { name: 'Upload results' });
+  const top = () => results.evaluate(async (el) => {
+    await Promise.all([el.parentElement, el, ...document.querySelectorAll('.toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
+    return el.getBoundingClientRect().top;
+  });
+  const before = await top();
+  await page.evaluate(async () => (await window.appModule('toast.js')).toast('Filed: Water bill', { action: { label: 'Open', fn: () => {} } }));
+  await expect(page.locator('.toast')).toBeVisible();
+  expect(await top()).toBe(before);
+});
+
+test('the drop sign fades away, and goes at once where motion is reduced', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  // Read in the same breath as the file leaves, before the sign is taken out.
+  const leaving = () => page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'a.pdf'));
+    for (const type of ['dragenter', 'dragleave']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }));
+    const sign = document.querySelector('.drop-veil');
+    return sign && { display: getComputedStyle(sign).display, motion: sign.getAnimations().map((a) => a.animationName) };
+  });
+  expect((await leaving()).motion).toContain('fade-out');
+  await expect(page.locator('.drop-veil')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await leaving()).display).toBe('none');
 });

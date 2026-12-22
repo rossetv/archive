@@ -61,6 +61,8 @@ test('the Activity badge follows the count that comes with the arrivals', async 
 });
 
 test('the search box counts no documents before the count is known', async ({ page }) => {
+  // A phone's box never counts them.
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(entry(docs[0].title)).toBeVisible();
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

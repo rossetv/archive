@@ -63,7 +63,7 @@ export function callout() {
       d.status === 'processing' && h('p', null, 'Filing paused while in the Trash.'),
       h('div', { class: 'c-actions' },
         can('restore') && h('button', { type: 'button', class: 'btn primary small', onclick: () => after(restore) }, icon('restore', 's'), 'Restore'),
-        can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete forever…'))));
+        can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete for good…'))));
   }
   if (d.status !== 'needs') delete st.textless;
   // One filed in doubt, or with pages left out, was read: it keeps "Looks right".

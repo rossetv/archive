@@ -134,6 +134,13 @@ func TestTheProcessEndsWithItsParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ours, theirs, err := filePipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ours.Close()
+	defer theirs.Close()
+	cmd.ExtraFiles = []*os.File{theirs}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +152,14 @@ func TestTheProcessEndsWithItsParent(t *testing.T) {
 	// The answer is too long for the pipe and nobody reads it, so the request is
 	// never done.
 	path := write(t, textPDF(longText(200_000)))
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := giveFile(ours, f); err != nil {
+		t.Fatal(err)
+	}
 	if err := gob.NewEncoder(in).Encode(request{Op: opText, Path: path, Page: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +283,7 @@ func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {
 
 func TestATrapIsAFailureAndNotAnInvalidFile(t *testing.T) {
 	t.Parallel()
-	var w worker
+	w := worker{open: os.Open}
 	if err := w.start(New().cacheDir); err != nil {
 		t.Fatal(err)
 	}

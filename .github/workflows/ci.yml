@@ -39,7 +39,8 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
-      - run: go test -tags nodynamic,wasm2go -p 4 ./...
+      # Without cgo, as the image is built: only then does the sandbox take hold.
+      - run: CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 ./...
 
       # The tags above leave out the browser tests' stand-in, so its own tests run apart.
       - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin

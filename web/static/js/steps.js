@@ -30,6 +30,13 @@ function step(delta, then = settle) {
 }
 async function landed() { while (way) await way; }
 
+// Takes away the extra entry of what has just closed, ahead of its own time. To be awaited before the app
+// rewrites the address: the step back would otherwise land on top of the new one.
+export async function uncovered() {
+  uncover();
+  await landed();
+}
+
 function hear() {
   if (location.href === told) return;
   told = location.href;
@@ -112,9 +119,16 @@ export function cover() {
 export function uncover() {
   if (way || locked || covered === null) return;
   covered = null;
-  const done = () => { history.scrollRestoration = 'auto'; };
-  if (history.state?.overlay) step(-1, () => { done(); settle(); });
-  else done();
+  const auto = () => { history.scrollRestoration = 'auto'; };
+  // WebKit puts the old scroll back after popstate unless restoration is still manual then, undoing a scroll
+  // made meanwhile. A page waiting to be opened takes a new entry, so then this one is set back at once.
+  const back = () => {
+    if (held !== null) auto();
+    else setTimeout(() => { if (covered === null && !locked) auto(); });
+    settle();
+  };
+  if (history.state?.overlay) step(-1, back);
+  else auto();
 }
 
 // Until the returned function is called, Back and navigation leave the page and what is over it alone.

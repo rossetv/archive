@@ -49,6 +49,8 @@ export function forget() {
   clearList();
   session.drop(PLACE);
   session.drop(PERSON);
+  // What one recovery finished says nothing of the next.
+  session.drop('archive-secured');
 }
 
 // Notes whose this tab is now, and says whether it was someone else's, whose search is then forgotten.

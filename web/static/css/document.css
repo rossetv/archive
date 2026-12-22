@@ -77,7 +77,6 @@
   .viewer .bar .sep { margin: 0 var(--space-2); }
   .viewer .bar .zoom { min-width: 3.5em; }
 }
-.step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
 @media (width < 700px) {
   .bar.doc > :is(.seg, .get), .bar.doc .pages > button, .bar.doc .docs .count > .i { display: none; }
   /* Out of sight, and still said when a page turns. */

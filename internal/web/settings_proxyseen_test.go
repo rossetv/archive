@@ -66,8 +66,9 @@ func TestAProxySettingThatDoesNotWorkIsWarnedAboutWhileItDoesNot(t *testing.T) {
 	wrong := `{"cidrs":["192.0.2.11"],"header":"X-Forwarded-For"}`
 	has("a wrong address, saved", ask("PUT", wrong, forwarded...), "192.0.2.10")
 	has("a wrong address, reloaded", ask("GET", "", forwarded...), "192.0.2.10")
-	has("a wrong header name", ask("PUT", `{"cidrs":["192.0.2.10"],"header":"CF-Connecting-IP"}`, forwarded...), "Cf-Connecting-Ip", "X-Forwarded-For")
-	has("a header that never arrives", ask("GET", ""), "Cf-Connecting-Ip")
+	has("a wrong header name", ask("PUT", `{"cidrs":["192.0.2.10"],"header":"CF-Connecting-IP"}`, forwarded...), "CF-Connecting-IP", "X-Forwarded-For")
+	has("a header that never arrives", ask("GET", ""), "CF-Connecting-IP")
+	has("the other header name", ask("PUT", `{"cidrs":["192.0.2.10"],"header":"x-real-ip"}`, forwarded...), "X-Real-IP")
 	has("set up right", ask("PUT", `{"cidrs":["192.0.2.10"],"header":"X-Forwarded-For"}`, forwarded...))
 }
 

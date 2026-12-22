@@ -56,7 +56,7 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		})
 		switch {
 		case errors.Is(err, imaging.ErrTooLarge):
-			return nil, "This picture is too large. Save it under 25 megapixels and add it again.", nil
+			return nil, "This picture is too large. Take or save it under 25 megapixels (on an iPhone, turn off Resolution Control, or ProRAW & Resolution Control, in Settings, Camera, Formats) and add it again.", nil
 		case errors.Is(err, imaging.ErrUnsupported):
 			return nil, "This kind of image is not supported", nil
 		case errors.Is(err, imaging.ErrHEIC):

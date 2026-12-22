@@ -224,7 +224,7 @@ export async function account(c, ctx) {
   const preparing = gateway && manages;
   // Deleting for good asks for a passkey, however the person signs in.
   const deletes = !me.link_session && me.perms.includes('empty_trash');
-  const on = await read('/api/login/next').then((n) => n, () => ({ passkeys: true, password_code: true }));
+  const on = await read('/api/login/next').then((n) => n, () => ({ passkeys: true, password_code: true, unknown: true }));
   const passkeysOn = preparing || deletes || (own && on.passkeys);
   const passwords = preparing || (own && on.password_code);
   const u = me.user;
@@ -274,7 +274,11 @@ export async function account(c, ctx) {
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
     stranded.hidden = !noWayIn;
-    const whole = (on.passkeys && made.has('passkey')) || (made.has('password') && made.has('code')) || session.get('archive-secured');
+    // It may understate, never overstate: what was made here has still to be there, and known to sign people in.
+    const secured = session.get('archive-secured');
+    const byPasskey = on.passkeys && passkeys.some((k) => !k.other_address) && (made.has('passkey') || secured);
+    const byCode = on.password_code && password && code && ((made.has('password') && made.has('code')) || secured);
+    const whole = !on.unknown && (byPasskey || byCode);
     recovering.textContent = me.recovery && me.mode !== 'sso' && !noWayIn && whole ? 'You’re set. Sign out, then sign in to see your documents.' : unset;
     for (const n of adding) n.hidden = Boolean(noWayIn);
     hasPassword = Boolean(password);

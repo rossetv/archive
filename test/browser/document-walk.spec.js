@@ -32,16 +32,63 @@ test('a change that was not saved is asked about once before stepping', async ({
   await note.blur();
   await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
 
-  const answers = ['dismiss', 'accept'];
-  let asked = 0;
-  page.on('dialog', (dialog) => dialog[answers[asked++] || 'dismiss']());
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
   await next(page).click();
-  await expect.poll(() => asked).toBe(1);
+  await expect(question).toContainText('Your change to the note was not saved');
+  await question.getByRole('button', { name: 'Keep editing' }).click();
   await onDocument(page, first);
   await expect(note).toHaveValue('Keep me');
   await next(page).click();
+  await question.getByRole('button', { name: 'Leave' }).click();
   await onDocument(page, second);
-  expect(asked).toBe(2);
+});
+
+const question = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+
+// Opens a document of a two-long list, reached from the Library, with a note that cannot be saved.
+async function openUnsaved(page, expectError, at) {
+  const ids = (await seeded(page)).slice(0, 2);
+  await page.route(`**/api/documents/${ids[at]}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback()));
+  expectError(500, `/api/documents/${ids[at]}`);
+  await page.goto('/#/library');
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), ids);
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[at]);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Keep me');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  return ids;
+}
+
+for (const [name, at, go, to] of [
+  ['Next', 0, (page) => next(page).click(), 1],
+  ['Previous', 1, (page) => bar(page).getByRole('button', { name: 'Previous document' }).click(), 0],
+  ['the Library link', 0, (page) => bar(page).getByRole('link', { name: 'Library' }).click()],
+  ['Back', 0, (page) => page.goBack()],
+]) {
+  test(`leaving a change behind by ${name} arrives, and Back stays in step`, async ({ page, expectError }) => {
+    const ids = await openUnsaved(page, expectError, at);
+    await go(page);
+    await question(page).getByRole('button', { name: 'Leave' }).click();
+    await expect(question(page)).toHaveCount(0);
+    if (to === undefined) return expect(page).toHaveURL(/#\/library$/);
+    await onDocument(page, ids[to]);
+    await expect(page.getByRole('textbox', { name: 'Note' })).not.toHaveValue('Keep me');
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/library$/);
+  });
+}
+
+test('the question names every change that would be lost', async ({ page, expectError }) => {
+  const [id] = await openUnsaved(page, expectError, 0);
+  expectError(500, `/api/documents/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await title.fill('Another title');
+  await title.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'Not saved' })).toHaveCount(2);
+  await bar(page).getByRole('link', { name: 'Library' }).click();
+  await expect(question(page)).toContainText('Your changes to the note and title were not saved. If you leave, they are lost.');
 });
 
 // A list of the seeded documents, stored as the Library stores one, with the first of them opened.

@@ -2,14 +2,11 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
+import { fold } from '../common.js';
 import { plural, holdHere, head, notice, failed, dialog, submitter } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
-
-// Neither case nor accents have to be typed to find a name.
-const PLAIN = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', đ: 'd', œ: 'oe', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };
-const fold = (s) => s.normalize('NFD').replace(/\p{Mn}/gu, '').toLowerCase().replace(/[øłßæđœðþħı]/g, (c) => PLAIN[c]);
 
 export async function taxonomy(c, ctx) {
   // The touch sizes of the buttons in the table live with the rules' styles.

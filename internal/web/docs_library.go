@@ -132,7 +132,7 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, c := range fc.Collection {
 			id, _ := strconv.ParseInt(c.Value, 10, 64)
-			if strings.Contains(db.Fold(c.Name), db.Fold(q)) {
+			if strings.Contains(db.Fold(db.Straight(c.Name)), db.Fold(db.Straight(q))) {
 				out.Values = append(out.Values, api.Value{ID: id, Name: c.Name, Count: c.Count})
 			}
 		}

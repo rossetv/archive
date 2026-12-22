@@ -16,16 +16,16 @@ type BulkRequest struct {
 // edit or trash, as the batch). Count is how many documents changed or were
 // restored; Batch is the id to undo with. Undoable is false when the call
 // cannot be undone (a rerun); it is left out otherwise. Skipped lists the
-// documents an undo left as they are, and only those the caller may hear of.
+// documents an undo or a rerun left as they are, and only those the caller may
+// hear of.
 type BulkResponse struct {
-	Batch    string `json:"batch"`
-	Count    int    `json:"count"`
-	Undoable *bool  `json:"undoable,omitempty"`
-	// Skipped is set only by an undo.
-	Skipped []SkippedDocument `json:"skipped,omitempty"`
+	Batch    string            `json:"batch"`
+	Count    int               `json:"count"`
+	Undoable *bool             `json:"undoable,omitempty"`
+	Skipped  []SkippedDocument `json:"skipped,omitempty"`
 }
 
-// SkippedDocument is a document a batch undo left as it is, and why.
+// SkippedDocument is a document a batch undo or rerun left as it is, and why.
 type SkippedDocument struct {
 	ID  int64  `json:"id"`
 	Why string `json:"why"`

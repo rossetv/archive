@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { showFirstPage, thumb } from '../common.js';
 import { KEY, keyless, openReview, reviewable } from '../review/pile.js';
 import { load } from '../activity.js';
+import { S } from '../library/state.js';
 import { A } from './ui.js';
 
 const plural = (n) => `${n} ${n === 1 ? 'document' : 'documents'}`;
@@ -61,7 +62,14 @@ function pile(rows, total) {
 
 function showInLibrary() {
   const { ctx } = A.st;
-  import('../library.js').then((lib) => { lib.showNeedsLook(); ctx.navigate('#/library'); });
+  import('../library.js').then((lib) => {
+    lib.showNeedsLook();
+    // The address carries the filter, so that it outlasts a reload made on the way there.
+    const q = new URLSearchParams({ status: 'needs' });
+    if (S.sort) q.set('sort', S.sort);
+    if (S.view === 'grid') q.set('view', 'grid');
+    ctx.navigate(`#/library?${q}`);
+  });
 }
 
 let retrying = false;

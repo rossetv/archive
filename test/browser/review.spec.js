@@ -13,6 +13,7 @@ const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
 const toast = (page) => page.locator('.toasts');
+const question = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
 
 // Documents the AI refused, newest first, so that they are the first ones reviewed.
 async function waiting(page, standin, count) {
@@ -351,20 +352,15 @@ test('leaving with something typed asks once, and staying keeps it', async ({ pa
   await button(bar(page), 'Another title').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Typed, not filed');
-  const asked = [];
-  let leave = false;
-  page.on('dialog', (d) => {
-    asked.push(d.message());
-    return leave ? d.accept() : d.dismiss();
-  });
   await button(page, 'Leave review').click();
-  await expect.poll(() => asked.length).toBe(1);
+  await expect(question(page)).toContainText('What you typed is not saved');
+  await button(question(page), 'Keep editing').click();
+  await expect(question(page)).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
   await expect(title).toHaveValue('Typed, not filed');
-  leave = true;
   await button(page, 'Leave review').click();
+  await button(question(page), 'Leave').click();
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
-  expect(asked).toHaveLength(2);
 });
 
 test('a page that could not be read can be filed as it is, and taken back', async ({ page, standin }) => {
@@ -553,33 +549,31 @@ test('the field is read-only while its save runs', async ({ page, standin }) => 
 test('a typed first answer counts as typed when leaving', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('title', 'The top is cut off', null), doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
-  const asked = dialogs(page, () => false);
   await page.goto(`/#/review/${id}`);
   const field = await typeTitle(page, 'Typed first');
   await read_it(page);
   await field.press('Enter');
   await expect(bar(page)).toContainText('Someone else signed it');
   await page.keyboard.press('Escape');
-  await expect.poll(() => asked.length).toBe(1);
+  await expect(question(page)).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
 });
 
 test('Undo on the message asks before it loses what is typed on the next document', async ({ page, standin }) => {
   const [first, second] = await waiting(page, standin, 2);
   for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
-  let yes = false;
-  const asked = dialogs(page, () => yes);
   await page.goto(`/#/review/${first}`);
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   const field = await typeTitle(page, 'Typed, not filed');
   await button(toast(page), 'Undo').click();
-  await expect.poll(() => asked.length).toBe(1);
+  await button(question(page), 'Keep editing').click();
+  await expect(question(page)).toHaveCount(0);
   await expect(field).toHaveValue('Typed, not filed');
   expect((await read(page, first)).status).toBe('ready');
-  yes = true;
   await button(toast(page), 'Undo').click();
+  await button(question(page), 'Leave').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
   expect((await read(page, first)).status).toBe('needs');
 });

@@ -37,7 +37,6 @@ const PAGES = {
 const STYLED = ['account', 'signin', 'users', 'ai', 'email', 'taxonomy', 'claude'];
 
 export async function render(root, params, ctx) {
-  const here = location.hash;
   // A recovery session may fix sign-in and nothing else; a passkey link's session cannot even open the sign-in settings.
   const recovering = Boolean(ctx.me().recovery);
   const groups = NAV.map(([cap, items]) => [cap, items.filter(([k, , , perm]) => (!perm || ctx.can(perm)) && (!recovering || k === 'account' || (k === 'signin' && !ctx.me().link_session)))]).filter(([, items]) => items.length);
@@ -48,8 +47,11 @@ export async function render(root, params, ctx) {
   if (!allowed.has(page)) page = 'account';
 
   // Everything the page needs arrives before anything is drawn, so it never shows unstyled.
+  // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
+  const waiting = root.appendChild(h('div'));
   const [mod] = await Promise.all([PAGES[page](), loadStyles('settings'), STYLED.includes(page) && loadStyles(`settings/${page}`)]);
-  if (location.hash !== here) return;
+  if (!waiting.isConnected) return;
+  waiting.remove();
 
   const bad = new Set((ctx.me().warnings || []).filter((w) => w.state === 'bad').map((w) => w.key));
   const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, groups.map(([cap, items]) => h('div', { class: 'grp' },

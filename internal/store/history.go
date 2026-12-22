@@ -257,7 +257,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				return invalid("bad history entry")
 			}
 			if field == "collection" {
-				if !e.canSeeCollection(t.ID) {
+				if t.ID == 0 || !e.canSeeCollection(t.ID) {
 					return invalid("unknown collection")
 				}
 				r, err := e.resolve("collections", api.SetRef{ID: t.ID})

@@ -260,7 +260,9 @@ export async function account(c, ctx) {
         `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && !noWayIn && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'Archive will no longer accept it.', label: 'Remove' }, async (btn) => {
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: k.only_way
+          ? 'It is your only way to sign in: once you sign out, you need a recovery link from an admin to get back in.'
+          : 'Archive will no longer accept it.', label: 'Remove' }, async (btn) => {
           try {
             await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), gateway, () => btn.closest('[inert]'));
           } catch (e) {

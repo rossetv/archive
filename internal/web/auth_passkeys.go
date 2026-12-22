@@ -35,15 +35,98 @@ func (d *AuthDeps) passkeyList(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
+	only, err := d.onlyPasskeyIn(r.Context(), id.Principal.UserID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
 	out := api.PasskeysResponse{Passkeys: []api.Passkey{}, HasPassword: u.HasPassword, HasCode: u.HasTOTP, NoWayIn: stranded}
 	for _, p := range list {
-		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt), OtherAddress: p.OtherAddress}
+		k := api.Passkey{ID: p.ID, Name: p.Name, AddedAt: authISO(p.CreatedAt), OtherAddress: p.OtherAddress, OnlyWay: p.ID == only}
 		if p.LastUsed > 0 {
 			k.LastUsedAt = authISO(p.LastUsed)
 		}
 		out.Passkeys = append(out.Passkeys, k)
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// onlyPasskeyIn returns the passkey without which the person could not sign in
+// again, 0 when there is no such one.
+func (d *AuthDeps) onlyPasskeyIn(ctx context.Context, uid int64) (int64, error) {
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil || cfg.Mode != settings.ModeDirect || !cfg.Passkeys {
+		return 0, err
+	}
+	if cfg.PasswordCode {
+		u, err := d.Auth.GetUser(ctx, uid)
+		if err != nil {
+			return 0, err
+		}
+		if u.HasPassword {
+			if ok, err := d.Auth.TOTPReadable(ctx, uid); ok || err != nil {
+				return 0, err
+			}
+		}
+	}
+	list, err := d.Passkeys.List(ctx, uid)
+	if err != nil {
+		return 0, err
+	}
+	var usable []int64
+	for _, p := range list {
+		if !p.OtherAddress {
+			usable = append(usable, p.ID)
+		}
+	}
+	if len(usable) != 1 {
+		return 0, nil
+	}
+	return usable[0], nil
+}
+
+// keepsAWayIn refuses to remove the only way in of someone nobody else could let back:
+// an owner, with no other owner able to sign in.
+func (d *AuthDeps) keepsAWayIn(ctx context.Context, uid, kid int64) error {
+	only, err := d.onlyPasskeyIn(ctx, uid)
+	if err != nil || only != kid {
+		return err
+	}
+	// Anyone else can be given a recovery link by an owner.
+	if p, err := d.Auth.PrincipalFor(ctx, uid); err != nil || !coversEverything(&p) {
+		return err
+	}
+	users, err := d.Auth.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if u.ID == uid || u.Disabled {
+			continue
+		}
+		p, err := d.Auth.PrincipalFor(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !coversEverything(&p) {
+			continue
+		}
+		if needs, err := d.needsMethod(ctx, u.ID, cfg); err != nil || !needs {
+			return err
+		}
+	}
+	return errOnlyWay{passwordFirst(cfg.PasswordCode)}
+}
+
+// errOnlyWay says how to make another way in before this one goes.
+type errOnlyWay struct{ otherwise string }
+
+func (e errOnlyWay) Error() string {
+	return "this passkey is your only way to sign in, and nobody else could let you back in: add another passkey first, or " + e.otherwise
 }
 
 // stranded reports that the person has no way to sign in again and that this
@@ -216,11 +299,17 @@ func (d *AuthDeps) passkeyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := IdentityFrom(r.Context())
+	keeps := func() error { return d.keepsAWayIn(r.Context(), id.Principal.UserID, kid) }
+	// Asked before the proof too, so a refusal costs no step-up grant.
+	if err := keeps(); err != nil {
+		passkeyFail(w, err)
+		return
+	}
 	link, ok := d.allowSignInChange(w, r, id, passkey.ActionRemovePasskey)
 	if !ok {
 		return
 	}
-	if err := d.Passkeys.Delete(r.Context(), id.Principal.UserID, kid); err != nil {
+	if err := d.Passkeys.Delete(r.Context(), id.Principal.UserID, kid, keeps); err != nil {
 		passkeyFail(w, err)
 		return
 	}

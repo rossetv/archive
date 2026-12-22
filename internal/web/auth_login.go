@@ -307,7 +307,10 @@ func writeAuthBegin(w http.ResponseWriter, opts any, ceremony string) {
 
 // passkeyFail maps a passkey service error to a status; internals stay hidden.
 func passkeyFail(w http.ResponseWriter, err error) {
+	var only errOnlyWay
 	switch {
+	case errors.As(err, &only):
+		Error(w, http.StatusConflict, only.Error())
 	case errors.Is(err, passkey.ErrNoPublicURL):
 		Error(w, http.StatusConflict, "set the public address in settings first")
 	case errors.Is(err, passkey.ErrNotAuthorized), errors.Is(err, passkey.ErrGrant):

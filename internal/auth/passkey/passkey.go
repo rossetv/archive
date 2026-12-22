@@ -672,16 +672,22 @@ func (s *Service) Rename(ctx context.Context, userID, id int64, name string) err
 	if name == "" {
 		return errors.New("name is empty")
 	}
-	return s.changeOne(ctx, `UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?`, truncate(name, maxNameLen), id, userID)
+	return s.changeOne(ctx, `UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?`, []any{truncate(name, maxNameLen), id, userID})
 }
 
-// Delete removes a passkey.
-func (s *Service) Delete(ctx context.Context, userID, id int64) error {
-	return s.changeOne(ctx, `DELETE FROM passkeys WHERE id = ? AND user_id = ?`, id, userID)
+// Delete removes a passkey. allow, when given, is asked once nothing else can
+// write, so what it saw still holds when the passkey goes.
+func (s *Service) Delete(ctx context.Context, userID, id int64, allow ...func() error) error {
+	return s.changeOne(ctx, `DELETE FROM passkeys WHERE id = ? AND user_id = ?`, []any{id, userID}, allow...)
 }
 
-func (s *Service) changeOne(ctx context.Context, q string, args ...any) error {
+func (s *Service) changeOne(ctx context.Context, q string, args []any, allow ...func() error) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		for _, ok := range allow {
+			if err := ok(); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
 			return err

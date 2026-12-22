@@ -487,3 +487,57 @@ func TestAnOwnerWithPasskeysOnlyIsToldHowToChangeTheAddress(t *testing.T) {
 	// The recover command's session changes the address without them.
 	says(e.session(t, e.Alex, auth.KindRecovery, true), false)
 }
+
+func TestAPasskeyThatIsTheOnlyWayInIsNotTakenFromTheOneWhoLetsOthersIn(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	makeOwner(t, &settingsEnv{f: e.sweepFixture})
+	passkey := func(uid int64, cred byte) string {
+		res, err := e.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at, host) VALUES (?, ?, x'01', 1, 'archive.example.com')`, uid, []byte{byte(uid), cred})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "/api/passkeys/" + itoa(id)
+	}
+	owner, sam := e.session(t, e.Alex, auth.KindNormal, true), e.session(t, e.Sam, auth.KindNormal, true)
+	listed := func(c *http.Cookie) []api.Passkey {
+		var out api.PasskeysResponse
+		authDecodeInto(t, e.do("GET", "/api/passkeys", "", c), &out)
+		return out.Passkeys
+	}
+
+	first := passkey(e.Alex, 1)
+	rec := e.do("DELETE", first, "", owner)
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "only way") {
+		t.Errorf("the only owner's last passkey: %d %s", rec.Code, body)
+	}
+	// Someone else can be let back in by the owner, so it is theirs to remove, once warned.
+	theirs := passkey(e.Sam, 1)
+	if got := listed(sam); len(got) != 1 || !got[0].OnlyWay {
+		t.Errorf("sam's list: %+v", got)
+	}
+	authWantStatus(t, e.do("DELETE", theirs, "", sam), http.StatusNoContent)
+
+	passkey(e.Alex, 2)
+	if got := listed(owner); len(got) != 2 || got[0].OnlyWay || got[1].OnlyWay {
+		t.Errorf("with two: %+v", got)
+	}
+	authWantStatus(t, e.do("DELETE", first, "", owner), http.StatusNoContent)
+	if err := e.Auth.SetPassword(ctx, e.Alex, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, err := e.Auth.BeginTOTP(ctx, e.Alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.ConfirmTOTP(ctx, e.Alex, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(owner); len(got) != 1 || got[0].OnlyWay {
+		t.Errorf("with a password and code: %+v", got)
+	}
+}

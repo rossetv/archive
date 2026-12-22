@@ -261,3 +261,23 @@ test('a long sender with nowhere to break stays inside the panel', async ({ page
   // Beside the page the panel scrolls by itself, and must not do so sideways.
   if (page.viewportSize().width >= 1100) expect(await page.locator('.doc-side').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('the scrolled panel stays put when the question comes back above it', async ({ page }) => {
+  // Short enough for the panel to scroll on its own.
+  await page.setViewportSize({ width: 1440, height: 600 });
+  const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+  const { id } = documents.find((d) => d.reason.includes('two different dates'));
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Looks right' }).click();
+  await expect(page.locator('.doc-side .callout')).toBeHidden();
+  const panel = page.locator('.doc-side');
+  const heading = panel.getByRole('heading', { name: /^History/ });
+  await panel.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const undo = panel.getByRole('button', { name: 'Undo' }).first();
+  await undo.scrollIntoViewIfNeeded();
+  expect(await panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const before = (await heading.boundingBox()).y;
+  await undo.click();
+  await expect(panel.locator('.callout')).toContainText('Needs a look.');
+  await expect.poll(async () => Math.abs((await heading.boundingBox()).y - before)).toBeLessThan(2);
+});

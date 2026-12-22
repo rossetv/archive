@@ -97,9 +97,12 @@ export function draw() {
   const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList());
   let frame = root.querySelector('.docframe');
   const field = typing();
+  let putBack;
   // A picker stays whole: its field fills the suggestions that sit beside it.
-  if (frame) sync(frame.lastChild, side, field?.closest('.picker') || field);
-  else {
+  if (frame) {
+    putBack = holdPanel(frame.lastChild);
+    sync(frame.lastChild, side, field?.closest('.picker') || field);
+  } else {
     frame = h('div', { class: 'docframe' }, h('div', { class: 'reader' }), side);
     clear(root).append(frame);
     st.shown = '';
@@ -114,6 +117,27 @@ export function draw() {
   drawBar();
   document.title = (doc.title || doc.file) + ' · Archive';
   scrollTo(0, y);
+  // After the title has been given its height.
+  if (putBack) queueMicrotask(() => putBack(frame.lastChild));
+}
+
+// Notes where the panel is being read, and returns what puts it back there once it has been drawn again.
+function holdPanel(panel) {
+  const top = panel.scrollTop;
+  const edge = panel.getBoundingClientRect().top;
+  const sections = [...panel.children];
+  const read = sections.find((el) => el.getBoundingClientRect().top >= Math.max(0, edge)) || sections.at(-1);
+  const at = read?.getBoundingClientRect().top;
+  return (now) => {
+    now.scrollTop = top;
+    // At the panel's start, what appears above is there to be seen.
+    if (!top && edge >= 0) return;
+    const same = [...now.children].find((el) => el.dataset.key === read?.dataset.key);
+    if (!same) return;
+    const moved = same.getBoundingClientRect().top - at;
+    if (top) now.scrollTop += moved;
+    else scrollBy(0, moved);
+  };
 }
 
 const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset?.key;

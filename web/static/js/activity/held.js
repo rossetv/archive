@@ -1,22 +1,71 @@
-// Mail from senders not on the allow-list, and what an admin does with it.
-import { h } from '../dom.js';
+// Mail held back from filing, and what an admin does with it.
+import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
-import { when } from '../common.js';
-import { act } from '../activity.js';
+import { fmtSize, when } from '../common.js';
+import { act, load } from '../activity.js';
 import { A, count } from './ui.js';
+
+const WHY = {
+  unknown: 'The sender is not on the allow-list.',
+  auth: 'It could not be checked that this sender really sent it, so it may be forged.',
+  no_upload: 'The person this sender’s mail is filed for may not upload documents.',
+  failed: 'Filing it failed several times.',
+};
+
+// Messages with a request on its way, so a row drawn again meanwhile stays busy.
+const busy = new Set();
+
+const attachments = (n) => `${n} ${n === 1 ? 'attachment' : 'attachments'}`;
+
+const mayAllow = (m) => m.can_allow !== false && m.reason !== 'auth' && !!m.from && !m.from.includes('*');
 
 export function held() {
   const rows = A.st.data.held;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Held mail ', count(rows.length ? 'From senders not on the allow-list' : 'None')),
-    rows.length > 0 && h('div', { class: 'card list-card' }, rows.map((m) => h('div', { class: 'li col' },
-      h('span', { class: 'avatar small' }, icon('mail', 's')),
-      h('div', { class: 'grow' }, h('div', { class: 't' }, m.subject),
-        h('div', { class: 's' }, `${m.from} · ${m.files} ${m.files === 1 ? 'attachment' : 'attachments'} · ${when(m.received_at)}`)),
-      h('div', { class: 'acts' },
-        h('button', { type: 'button', class: 'btn small', onclick: () => holdSheet(m, true) }, 'Allow sender…'),
-        h('button', { type: 'button', class: 'btn small', onclick: () => holdSheet(m, false) }, 'File once'),
-        h('button', { type: 'button', class: 'btn ghost small', onclick: () => act(A.st.ctx.api.post(`/api/held/${m.id}/drop`), 'Message dropped') }, 'Drop'))))),
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Held mail ', count(rows.length ? `${rows.length} waiting` : 'None')),
+    rows.length > 0 && h('div', { class: 'card list-card' }, rows.map(row)),
     rows.length > 0 && h('p', { class: 'hint held-hint' }, 'Held mail is not read by the AI until you file it.'));
+}
+
+function row(m) {
+  const button = (label, onclick, kind) => h('button', { type: 'button', class: ['btn small', kind], disabled: busy.has(m.id), onclick }, label);
+  return h('div', { class: 'li col held-row', 'data-id': m.id },
+    h('span', { class: 'avatar small' }, icon('mail', 's')),
+    h('div', { class: 'grow' }, h('div', { class: 't' }, h('bdi', null, m.subject || '(no subject)')),
+      h('div', { class: 's' }, h('bdi', null, m.from || 'Unknown sender'), ` · ${attachments(m.files)} · ${when(m.received_at)}`),
+      WHY[m.reason] && h('div', { class: ['s held-why', m.reason] }, WHY[m.reason])),
+    h('div', { class: 'acts' },
+      // Only a server that can say whether a sender may be allowed also serves the attachments.
+      typeof m.can_allow === 'boolean' && m.files > 0 && button('Preview', () => previewSheet(m)),
+      mayAllow(m) && button('Allow sender…', () => holdSheet(m, true)),
+      button('File once', () => holdSheet(m, false)),
+      button('Drop', () => drop(m), 'ghost')));
+}
+
+const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
+
+// One request per message at a time: a second tap would find it already gone.
+async function run(m, send, message) {
+  if (busy.has(m.id)) return;
+  const focused = [...buttonsOf(m.id)].find((b) => b === document.activeElement);
+  focused?.blur();
+  busy.add(m.id);
+  buttonsOf(m.id).forEach((b) => { b.disabled = true; });
+  await act(send(), message);
+  busy.delete(m.id);
+  buttonsOf(m.id).forEach((b) => { b.disabled = false; });
+  if (focused?.isConnected && document.activeElement === document.body) focused.focus();
+}
+
+function drop(m) {
+  const { ctx } = A.st;
+  const undo = async () => {
+    await ctx.api.post(`/api/held/${m.id}/undrop`);
+    if (A.st) await load();
+  };
+  run(m, async () => {
+    const r = await ctx.api.post(`/api/held/${m.id}/drop`);
+    ctx.toast('Message dropped', r?.undo ? { kind: 'ok', undo } : { kind: 'ok' });
+  });
 }
 
 // The user list needs a permission an admin may lack; then the admin can only file as themselves.
@@ -29,28 +78,64 @@ async function people() {
   }
 }
 
+const sheetHead = (heading, close) => h('div', { class: 'panel-head' }, h('h2', null, heading),
+  h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
+
 // allow: add the sender to the allow-list as well as filing the message; otherwise file it just this once.
 async function holdSheet(m, allow) {
   const { ctx } = A.st;
   const users = await people();
   if (!A.st) return;
   const select = h('select', { class: 'field', 'aria-label': 'File as' }, users.map((u) => h('option', { value: u.id }, u.name)));
-  const attach = `${m.files} ${m.files === 1 ? 'attachment' : 'attachments'}`;
+  const attach = attachments(m.files);
+  const mail = m.from ? `Mail from ${m.from}` : 'This mail';
   let sheet;
   const go = h('button', { type: 'button', class: 'btn primary', onclick: () => {
     sheet.close();
-    act(ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, { user_id: Number(select.value) }),
+    run(m, () => ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, { user_id: Number(select.value) }),
       allow ? `${m.from} allowed, ${attach} sent for filing` : `${attach} sent for filing`);
   } }, allow ? 'Allow and file' : 'File once');
   const heading = allow ? 'Allow this sender?' : 'File this mail once?';
   const content = document.createDocumentFragment();
   content.append(
-    h('div', { class: 'panel-head' }, h('h2', null, heading),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => sheet.close() }, icon('close'))),
-    h('p', { class: 'desc' }, allow
-      ? `Mail from ${m.from} is filed with the permissions of the person you choose, and later mail from them is filed the same way.`
-      : `Mail from ${m.from} is filed with the permissions of the person you choose. The sender stays off the allow-list.`),
+    sheetHead(heading, () => sheet.close()),
+    h('p', { class: 'desc held-text' }, allow
+      ? `${mail} is filed with the permissions of the person you choose, and later mail from them is filed the same way.`
+      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to the allow-list.' : ''}`),
+    m.reason === 'auth' && h('p', { class: 'desc held-text' }, WHY.auth),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });
+}
+
+// The first page of each attachment, as a picture the server draws: the file itself never reaches the browser.
+function previewSheet(m) {
+  const { ctx } = A.st;
+  const body = h('div', { class: 'panel-body' });
+  const list = async () => {
+    clear(body).append(h('p', { class: 't2', role: 'status' }, 'Loading…'));
+    let files;
+    try {
+      ({ files } = await ctx.api.get(`/api/held/${m.id}/files`));
+    } catch (e) {
+      clear(body).append(h('p', { role: 'alert' }, e.message),
+        h('button', { type: 'button', class: 'btn', onclick: list }, 'Try again'));
+      return;
+    }
+    clear(body).append(...files.map((f, n) => {
+      const name = f.name || 'Unnamed file';
+      const image = h('img', { class: 'held-page', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`, loading: 'lazy',
+        onerror: () => image.replaceWith(h('p', { class: 'hint' }, 'No preview of this file')) });
+      return h('figure', null, h('figcaption', { class: 'held-text' }, h('bdi', null, name), h('span', { class: 't3' }, ` · ${fmtSize(f.size)}`)), image);
+    }));
+    if (!files.length) body.append(h('p', { class: 't2' }, 'No attachments to show.'));
+  };
+  let sheet;
+  const content = document.createDocumentFragment();
+  content.append(
+    sheetHead('Attachments', () => sheet.close()),
+    h('p', { class: 'desc held-text' }, `${m.subject || '(no subject)'}. Only first pages are shown; nothing is filed.`),
+    body);
+  sheet = ctx.sheet(content, { label: 'Attachments' });
+  list();
 }

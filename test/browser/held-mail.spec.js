@@ -1,0 +1,102 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+const row = (page, subject) => page.locator('.held-row', { hasText: subject });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+// Stands in for fields the server may send with held mail.
+async function holds(page, rows) {
+  await page.route('**/api/activity', async (route) => {
+    const response = await route.fetch();
+    const held = rows().map((m, i) => ({ id: 9000 + i, from: 'sam@example.net', subject: `Letter ${i}`, files: 1, received_at: '2026-03-04T12:00:00Z', ...m }));
+    await route.fulfill({ response, json: { ...await response.json(), held } });
+  });
+}
+
+test('a stranger’s mail is shown as plain text and Drop is sent once', async ({ page, standin }) => {
+  const subject = `<img src=x onerror=alert(1)> ${Date.now()}`;
+  await standin.control('/mail', { from: 'robin@example.net', subject });
+  await expect.poll(async () => (await (await page.request.get('/api/activity')).json()).held.map((m) => m.subject)).toContain(subject);
+
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let drops = 0;
+  await page.route('**/api/held/*/drop', async (route) => {
+    drops++;
+    await released;
+    await route.continue();
+  });
+  await page.goto('/#/activity');
+  const mail = row(page, subject);
+  await expect(mail).toContainText('robin@example.net');
+  await expect(mail.locator('img')).toHaveCount(0);
+  await expect(button(mail, 'Preview')).toHaveCount(0);
+  await button(mail, 'Drop').click();
+  await expect(button(mail, 'Drop')).toBeDisabled();
+  await expect(button(mail, 'File once')).toBeDisabled();
+  release();
+  await expect(mail).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Message dropped');
+  await expect(button(page.locator('.toast'), 'Undo')).toHaveCount(0);
+  expect(drops).toBe(1);
+});
+
+test('allowing the sender is offered only when it may be trusted', async ({ page }) => {
+  const long = 'x'.repeat(200);
+  await holds(page, () => [
+    { subject: 'Forged', reason: 'auth', can_allow: true, from: `${long}@example.net` },
+    { subject: 'Stranger', reason: 'unknown', can_allow: true },
+    { subject: 'Refused', reason: 'no_upload', can_allow: false },
+    { subject: 'Nobody', from: '' },
+    { subject: 'Whole domain', from: '*@example.net' },
+    { subject: long, reason: '' },
+  ]);
+  await page.goto('/#/activity');
+  await expect(row(page, 'Forged')).toContainText('may be forged');
+  await expect(button(row(page, 'Stranger'), 'Allow sender…')).toBeVisible();
+  for (const subject of ['Forged', 'Refused', 'Nobody', 'Whole domain']) {
+    await expect(button(row(page, subject), 'File once')).toBeVisible();
+    await expect(button(row(page, subject), 'Allow sender…')).toHaveCount(0);
+  }
+  await noSidewaysScroll(page);
+  await button(row(page, 'Forged'), 'File once').click();
+  await expect(page.getByRole('dialog')).toContainText('may be forged');
+  await noSidewaysScroll(page);
+});
+
+test('a drop the server can take back offers Undo', async ({ page }) => {
+  let dropped = false;
+  await holds(page, () => (dropped ? [] : [{ subject: 'Come back' }]));
+  await page.route('**/api/held/9000/drop', (route) => { dropped = true; return route.fulfill({ json: { undo: true } }); });
+  await page.route('**/api/held/9000/undrop', (route) => { dropped = false; return route.fulfill({ status: 204 }); });
+  await page.goto('/#/activity');
+  await button(row(page, 'Come back'), 'Drop').click();
+  await expect(row(page, 'Come back')).toHaveCount(0);
+  await button(page.locator('.toast'), 'Undo').click();
+  await expect(row(page, 'Come back')).toBeVisible();
+});
+
+test('attachments can be looked at before deciding', async ({ page, expectError }) => {
+  await holds(page, () => [{ subject: 'Two files', files: 2, can_allow: true }]);
+  let asked = 0;
+  await page.route('**/api/held/9000/files', (route) => (asked++
+    ? route.fulfill({ json: { files: [{ name: 'scan.pdf', size: 2048 }, { name: '<b>odd</b>.zip', size: 10 }] } })
+    : route.fulfill({ status: 500, json: { error: 'Could not list the files' } })));
+  // A 1x1 picture.
+  const picture = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+  await page.route('**/api/held/9000/files/0/preview', (route) => route.fulfill({ contentType: 'image/gif', body: picture }));
+  await page.route('**/api/held/9000/files/1/preview', (route) => route.fulfill({ status: 404, json: { error: 'no preview' } }));
+  expectError(500, '/api/held/9000/files');
+  expectError(404, '/api/held/9000/files/1/preview');
+
+  await page.goto('/#/activity');
+  await button(row(page, 'Two files'), 'Preview').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Could not list the files');
+  await button(dialog, 'Try again').click();
+  await expect(dialog).toContainText('<b>odd</b>.zip');
+  await expect(dialog.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
+  // A lazy picture is asked for only once it is near the screen.
+  await dialog.locator('figure').nth(1).scrollIntoViewIfNeeded();
+  await expect(dialog).toContainText('No preview of this file');
+});

@@ -1,2 +1,8 @@
 /* Mail held for an admin. */
 .held-hint { margin-top: var(--space-8); }
+/* Strangers write the names here: long unbroken ones wrap, and the buttons move below rather than crush the text. */
+.held-row .grow { flex-basis: 50%; }
+.held-row .acts { margin-left: auto; }
+.held-row .s, .held-text { overflow-wrap: anywhere; }
+.held-row .s.held-why.auth { color: var(--colour-bad); }
+.held-page { display: block; width: 100%; height: auto; margin-top: var(--space-6); border-radius: var(--radius-card); background-color: var(--colour-fill); }

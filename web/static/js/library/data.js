@@ -57,7 +57,16 @@ export function writeAddress() {
 }
 
 export function keepPlace() {
-  if (T.lib && T.loaded) setPlace({ query: addressQuery(), count: T.docs.length, y: scrollY, current: T.current });
+  if (T.lib && T.loaded && !T.left) setPlace({ query: addressQuery(), count: T.docs.length, y: scrollY, current: T.current });
+}
+
+// Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
+export function onPopstate() {
+  if (parse().name !== 'library') {
+    keepPlace();
+    T.left = true;
+  // What could not be written while a sheet was open. Later, so that the router has heard of the change first.
+  } else if (T.unwritten) setTimeout(writeAddress);
 }
 
 /* ---------- fetching ---------- */

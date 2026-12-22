@@ -278,3 +278,16 @@ test('a filtered list with a document being read refreshes until it is, and not 
   await page.clock.runFor(120_000);
   expect(asked).toBe(done);
 });
+
+test('Back and then Forward to the Library finds the place again', async ({ page }) => {
+  await longList(page);
+  await page.goto('/#/activity');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await showAll(page);
+  await page.evaluate(() => scrollTo(0, 3000));
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(0);
+  await page.goForward();
+  await expect(rows(page)).toHaveCount(130);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(3000);
+});

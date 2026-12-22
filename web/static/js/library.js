@@ -1,7 +1,7 @@
 // The Library: filter rail, arrivals, the list by month, a preview pane, search, selection and upload.
 import { h, clear } from './dom.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
-import { load, openView, writeAddress, keepPlace, onVisibility } from './library/data.js';
+import { load, openView, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview } from './library/preview.js';
@@ -34,7 +34,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, busy: false, stale: false, retry: null, unwritten: false, since: Date.now(),
+    query: null, busy: false, stale: false, left: false, retry: null, unwritten: false, since: Date.now(),
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -52,8 +52,7 @@ export async function render(root, params, c) {
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
   listen(document, 'visibilitychange', onVisibility);
-  // What could not be written while a sheet was open. Later, so that the router has heard of the change first.
-  listen(window, 'popstate', () => { if (T.unwritten) setTimeout(writeAddress); });
+  listen(window, 'popstate', onPopstate);
   listen(document, 'click', onLibraryLink);
   dropEvents();
   longPress(root);

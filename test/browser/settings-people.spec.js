@@ -116,3 +116,20 @@ test('a group change that ends invites says how many', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.toast', { hasText: '2 unused invites ended' })).toBeVisible();
 });
+
+test.describe('your own name', () => {
+  test.use({ ownStandin: true });
+
+  test('is changed under Users and groups, and shows at once', async ({ page }) => {
+    await page.goto('/#/settings/account');
+    await page.getByRole('link', { name: 'Change it under Users and groups' }).click();
+    await page.locator('tr', { hasText: 'alex@' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('textbox', { name: 'Email' })).not.toBeEditable();
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Alex Rivera');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.evaluate(() => { location.hash = '#/settings/account'; });
+    await expect(page.getByText('Alex Rivera', { exact: true }).first()).toBeVisible();
+  });
+});

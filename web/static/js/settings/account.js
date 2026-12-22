@@ -221,9 +221,11 @@ export async function account(c, ctx) {
         : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.'),
       h('div', { class: 'acts' }, leave)));
   }
+  // A link session reaches no page but this one.
+  const renames = !me.link_session && me.perms.includes('manage_users');
   c.append(sgroup('Profile', '', [
-      srow('Name', h('span', null, u.name)),
-      srow('Email', h('span', { class: 't2' }, u.email), 'Ask an admin to change either.'),
+      srow('Name', h('span', null, u.name), renames ? h('a', { href: '#/settings/users' }, 'Change it under Users and groups') : 'An admin can change it.'),
+      srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),
       srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
       srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
       srow('Can do', h('div', { class: 'row-flex' }, perms.map((p) => h('span', { class: 'badge accent' }, p)))),

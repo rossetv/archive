@@ -143,10 +143,12 @@ function userDialog(ctx, p, { groups, collections, draw }) {
       };
     }
     const name = h('input', { class: 'field', value: p.name, 'aria-label': 'Name' });
-    const email = h('input', { class: 'field', type: 'email', value: p.email, 'aria-label': 'Email' });
+    const email = h('input', { class: 'field', type: 'email', value: p.email, 'aria-label': 'Email', readonly: true });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), p.groups.map((g) => g.id));
     const { note, btn } = submitter('Save', async () => {
       sayEnded(ctx, await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: email.value.trim(), group_ids: ticked(boxes) }));
+      // Your own name and permissions show all over the app.
+      if (p.id === ctx.me().user.id) await ctx.refreshMe();
       close();
       await draw();
     });
@@ -167,7 +169,8 @@ function userDialog(ctx, p, { groups, collections, draw }) {
       }, async () => { sayEnded(ctx, await api.del('/api/users/' + p.id)); await draw(); });
     } }, linked ? 'Cancel invite' : 'Remove access');
     return {
-      body: [field('Name', name), field('Email', email), boxList('Groups', boxes), link,
+      body: [field('Name', name), field('Email', email),
+        h('p', { class: 'hint' }, 'An email address can’t be changed. A new address needs a new invite.'), boxList('Groups', boxes), link,
         h('p', { class: 'hint' }, 'For a lost passkey or authenticator, or a forgotten password.'), note],
       foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };

@@ -24,10 +24,15 @@
   .drop.sheetable .m-item { min-height: var(--size-control-sheet); font-size: var(--font-size-headline); }
   .menu-layer.scrim { background: var(--colour-scrim); }
 }
+/* A second line saying when to use the choice. */
+.drop .m-item small { display: block; font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
+.drop .m-item.hinted, .drop.sheetable .m-item.hinted { min-height: 54px; padding-block: var(--space-6); }
 
 /* ---------- Modal / sheet ---------- */
 .sheet-layer { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-24); }
 .scrim { position: absolute; inset: 0; background-color: var(--colour-scrim); animation: fade-in var(--duration-quick) var(--easing-out) both; }
+/* Beside its button a menu needs no dimmed page behind it. */
+@media (width >= 700px) { .menu-layer.scrim { background: none; } }
 .panel { --pad: var(--space-28); position: relative; display: flex; flex-direction: column; width: 100%; max-width: var(--width-modal); max-height: calc(100dvh - var(--space-56)); padding: var(--pad); overflow-y: auto; border-radius: var(--radius-modal); outline: none; overscroll-behavior: contain; animation: fade-in var(--duration-quick) var(--easing-out) both, grow-in var(--duration-standard) var(--easing-spring) both; }
 .panel.wide { max-width: 560px; }
 .panel .grabber { display: none; }

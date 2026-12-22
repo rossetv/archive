@@ -38,7 +38,7 @@ test('the next page replaces the one shown only once it has arrived, and starts 
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
-  await bar(page).getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('group', { name: 'Pages' }).getByRole('button', { name: 'Page 2' }).click();
   await expect(page.getByRole('article', { name: 'Page 2 of 12' })).toHaveAttribute('aria-busy', 'true');
   await expect(pageImage(page, 1)).toBeVisible();
   release();
@@ -75,7 +75,8 @@ test('a swipe turns the page', async ({ page }) => {
   await expect(pageImage(page, 2)).toBeVisible();
 });
 
-test('the bar stays in place as pages turn, with every control named and on screen', async ({ page }) => {
+test('the bar stays in place as pages turn, with every control named and on screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar holds neither page arrows nor Download');
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
   await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
@@ -103,7 +104,7 @@ test('a document trashed while still being read shows its pages', async ({ page 
   });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeVisible();
+  await expect(bar(page).getByRole('status')).toHaveText('p. 1 of 12');
 });
 
 test('previous and next follow the list the document was opened from', async ({ page }) => {

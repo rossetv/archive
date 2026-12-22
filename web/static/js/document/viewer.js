@@ -21,7 +21,7 @@ export function openViewer({ page, pages, shown, onClose }) {
   let shape = shown?.naturalHeight / shown?.naturalWidth || 0;
   let zoom = 1;
   let img = null;
-  const box = h('div', { class: 'viewer-page' });
+  const box = h('div', { class: ['viewer-page', st.doc.photo && 'photo'] });
   const stage = h('div', { class: 'viewer-stage', tabindex: '0' }, box);
   const count = h('span', { class: 'count', role: 'status' });
   const tool = (label, content, fn) => h('button', { type: 'button', class: 'tool', 'aria-label': label, onclick: fn }, content);
@@ -34,8 +34,16 @@ export function openViewer({ page, pages, shown, onClose }) {
   const next = tool('Next page', icon('chevron-right'), () => go(n + 1));
   const out = tool('Zoom out', '−', () => step(1 / STEP));
   const inn = tool('Zoom in', icon('plus'), () => step(STEP));
-  const content = h('div', { class: 'viewer' }, stage, h('div', { class: 'viewer-bar glass solid' },
-    pages > 1 && [prev, count, next], out, inn, tool('Close', icon('close'), () => view.close())));
+  const level = tool('', '', () => zoomTo(1));
+  level.classList.add('zoom');
+  const say = (ratio) => {
+    level.textContent = `${Math.round(ratio * 100)}%`;
+    level.setAttribute('aria-label', `${level.textContent}, fit the page`);
+  };
+  const close = tool('Close', icon('close'), () => view.close());
+  close.classList.add('viewer-close', 'glass', 'dense');
+  const content = h('div', { class: 'viewer' }, stage, h('div', { class: 'bar glass dense fit' },
+    pages > 1 && [prev, count, next, h('span', { class: 'sep' })], out, level, inn), close);
   const view = sheet(content, { label: 'Full screen', onClose: () => { removeEventListener('resize', resized); onClose(n); } });
   view.panel.classList.add('viewer-panel');
 
@@ -56,6 +64,7 @@ export function openViewer({ page, pages, shown, onClose }) {
   function fit() {
     if (!img?.isConnected) return;
     img.style.width = whole() * zoomed() + 'px';
+    say(zoomed());
     enable(out, zoomed() > least());
     enable(inn, zoomed() < most());
     stage.classList.toggle('scrolls', stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth);
@@ -108,6 +117,7 @@ export function openViewer({ page, pages, shown, onClose }) {
     zoom = 1;
     img = null;
     count.textContent = `${n} of ${pages}`;
+    say(1);
     enable(prev, n > 1);
     enable(next, n < pages);
     enable(out, false);

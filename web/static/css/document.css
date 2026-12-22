@@ -35,35 +35,51 @@
 .sheet-layer:has(.viewer-panel) { place-items: stretch; padding: 0; }
 .panel.viewer-panel { max-width: none; max-height: none; height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; }
 .panel.viewer-panel .grabber { display: none; }
-.viewer { position: relative; display: flex; flex-direction: column; height: 100%; }
+.viewer { position: relative; display: flex; flex-direction: column; height: 100%; padding-bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); background: var(--colour-bg); }
 .viewer-stage { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
 .viewer-stage.scrolls { cursor: grab; }
 .viewer-stage.dragging { cursor: grabbing; }
 .viewer-page { flex: none; margin: auto; }
 .viewer-page img { display: block; max-width: none; height: auto; }
-/* White paper needs the ground and shadow it has elsewhere, or its edge is lost. */
-:root[data-theme='light'] .viewer-stage { background: var(--colour-bg); }
-:root[data-theme='light'] .viewer-page img { box-shadow: var(--elevation-page); }
+.viewer-page { background: var(--colour-paper); isolation: isolate; }
+.viewer-page img { mix-blend-mode: multiply; box-shadow: var(--elevation-page); }
+.viewer-page.photo { background: none; }
+.viewer-page.photo img { mix-blend-mode: normal; }
 .viewer-page .page-fail { pointer-events: auto; }
-.viewer-bar { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-8) calc(var(--safe-bottom) + var(--space-8)); border-radius: 0; }
-.viewer-bar .count { padding: 0 var(--space-8); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.viewer-bar .tool:disabled { opacity: 0.4; }
+.viewer .bar { position: absolute; bottom: calc(var(--safe-bottom) + var(--space-20)); }
+.viewer .bar .count { padding: 0 var(--space-8); }
+.viewer .bar .tool:disabled { opacity: var(--opacity-disabled); }
+.viewer .bar .zoom { min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.viewer .viewer-close { position: absolute; top: calc(var(--safe-top) + var(--space-14)); right: calc(var(--safe-right) + var(--space-14)); width: var(--size-touch); padding: 0; }
 @media (orientation: landscape) and (height < 500px) {
-  .viewer { padding-inline: var(--safe-left) var(--safe-right); }
+  .viewer { padding-inline: var(--safe-left) var(--safe-right); padding-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-16)); }
+  .viewer .bar { bottom: calc(var(--safe-bottom) + var(--space-8)); }
   /* Or a scrollbar that takes room appears beside a page already fitted to the width, and pushes it sideways. */
   .viewer-stage { scrollbar-gutter: stable; }
 }
+/* Six controls and a count on the narrowest phone. */
+@media (width < 400px) {
+  .viewer .bar { gap: 0; max-width: calc(100% - var(--space-8)); }
+  .viewer .bar .tool { padding: 0; }
+  .viewer .bar .count { padding: 0 var(--space-4); }
+  .viewer .bar .sep { margin: 0 var(--space-2); }
+  .viewer .bar .zoom { min-width: 3.5em; }
+}
 .step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
 @media (width < 700px) {
-  /* The paging controls get a row of their own above the rest. */
-  .bar.doc:has(.walk) { flex-wrap: wrap; height: auto; padding-block: var(--space-4); border-radius: var(--radius-sheet); }
-  /* The id outweighs the rule that sizes every fitted bar to its contents. */
-  #barhost .bar.doc { width: calc(100% - var(--space-24)); }
-  /* Very long counts put the pages under the documents. */
-  .bar.doc .walk { display: flex; flex-wrap: wrap; flex-basis: 100%; order: -1; justify-content: center; }
+  .bar.doc > :is(.seg, .get), .bar.doc .pages > button, .bar.doc .docs .count > .i { display: none; }
+  /* Out of sight, and still said when a page turns. */
+  .bar.doc .pages { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bar.doc .count { padding: 0 var(--space-4); }
-  .on-doc .page:has(~ #barhost .walk) { padding-bottom: calc(var(--safe-bottom) + 96px + var(--size-touch)); }
-  .on-doc:where(:has(#barhost .walk)) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }
+}
+@media (width >= 700px) { .bar.doc > .phone-only { display: none; } }
+/* The paper runs to the foot of the screen: a fade over it would smear it. */
+.on-doc .fade-bottom { display: none; }
+/* A phone on its side has room for the page or the menu, not both. */
+@media screen and (orientation: landscape) and (height < 500px) {
+  .on-doc .top, .on-doc .nav, .on-doc .fade-top { display: none; }
+  .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-16)); }
+  .on-doc :is(.reader, .text-page, .paper.text-mode mark) { scroll-margin-top: calc(var(--safe-top) + var(--space-16)); }
 }
 .callout > div, .btn.keep { min-width: 0; }
 .btn.keep { flex: 0 1 auto; }

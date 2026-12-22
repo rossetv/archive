@@ -19,8 +19,8 @@ function actions() {
   const items = [];
   if (!d.in_trash) {
     if (can('rerun')) {
-      items.push({ label: 'Re-read text', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') },
-        { label: 'Classify again', icon: 'sparkle', fn: () => rerun('classify', 'Classifying again') });
+      items.push({ label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') },
+        { label: 'Work out the details again', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Classifying again') });
     }
     if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
@@ -28,6 +28,25 @@ function actions() {
     if (can('delete_forever')) items.push({ label: 'Delete forever…', icon: 'trash', danger: true, fn: deleteForever });
   }
   return items;
+}
+
+// What a phone's bar has no room for, which its menu holds instead.
+function barItems() {
+  const d = st.doc;
+  const items = [];
+  if (!beingRead(d)) {
+    const text = st.mode === 'text';
+    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => { st.mode = text ? 'page' : 'text'; draw(); } });
+  }
+  if (can('download')) items.push({ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() });
+  return items;
+}
+
+function menuItems() {
+  const own = actions();
+  if (!matchMedia('(width < 700px)').matches) return own;
+  const moved = barItems();
+  return [...moved, ...(moved.length && own.length ? [{ sep: true }] : []), ...own];
 }
 
 // Where the open document stands in the list it came from, if it is in one.
@@ -119,7 +138,8 @@ export function drawBar() {
   const { ctx, doc: d } = st;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
   const here = place();
-  const next = h('div', { class: 'bar glass fit doc', role: 'toolbar', 'aria-label': 'Document' },
+  const acts = actions().length > 0;
+  const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
     h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
     (here || paged) && h('span', { class: 'walk' },
       here && documents(here), here && h('span', { class: 'sep' }),
@@ -132,8 +152,8 @@ export function drawBar() {
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => { st.mode = m; draw(); } },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
     h('span', { class: 'sep' }),
-    can('download') && h('a', { class: 'tool', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
-    actions().length > 0 && h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, actions()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
+    can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
+    (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');
   if (bar) {

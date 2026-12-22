@@ -22,7 +22,7 @@ export function closeMenu() {
   return true;
 }
 
-// items: {label, icon, fn, danger, checked, count} | {sep: true} | {title} | {row: name, items: choices side by side}.
+// items: {label, hint, icon, fn, danger, checked, count} | {sep: true} | {title} | {row: name, items: choices side by side}.
 // head: a node shown above the items.
 export function openMenu(anchor, items, head) {
   closeMenu();
@@ -32,14 +32,14 @@ export function openMenu(anchor, items, head) {
     const radio = it.checked !== undefined;
     return h('button', {
       type: 'button',
-      class: ['m-item', it.danger && 'danger'],
+      class: ['m-item', it.danger && 'danger', it.hint && 'hinted'],
       role: radio ? 'menuitemradio' : 'menuitem',
       'aria-checked': radio ? String(it.checked) : null,
       onclick: () => { closeMenu(); if (it.fn) it.fn(); },
     },
     radio && ticked && h('span', { class: 'ck' }, icon('check')),
     !radio && it.icon && icon(it.icon),
-    h('span', null, it.label),
+    h('span', null, it.label, it.hint && h('small', null, it.hint)),
     it.count != null && h('span', { class: 'c' }, it.count));
   };
   const entries = items.map((it) => {

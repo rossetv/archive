@@ -61,6 +61,8 @@ test('after an update, what is typed and not saved stays until it is saved or gi
 test('a script an update took away is said to be one, and an upload under way is not cut off', async ({ page, expectError }) => {
   // The router logs the failed import, as it should.
   await page.addInitScript(() => { console.error = () => {}; });
+  // Or the code fetched ahead for the document page would bring the script in first, or ask for it a second time.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   await open(page, '/#/library');
   await page.route('**/js/trash.js', (route) => route.fulfill({ status: 404, body: 'gone' }));
   expectError(404, '/js/trash.js');

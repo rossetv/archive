@@ -1,0 +1,358 @@
+// What the settings pages share: small helpers, dialogs, the unsaved-changes bar and what a page must undo.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { busy, CHANGED } from '../api.js';
+import { leave as animateOut } from '../sheet.js';
+
+/* ---------- small helpers ---------- */
+
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const DAY_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+function parse(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+export const date = (iso) => { const d = parse(iso); return d ? DAY_YEAR.format(d) : ''; };
+export const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)}, ${CLOCK.format(d)}` : ''; };
+export function when(iso) {
+  const d = parse(iso);
+  if (!d) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return `Today ${CLOCK.format(d)}`;
+  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)}, ${CLOCK.format(d)}`;
+}
+export const midSentence = (iso) => when(iso).replace('Today', 'today');
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
+  h('div', { class: 'head' }, h('span', null, label)),
+  h('div', { class: 'control' }, control),
+  hint && h('p', { class: 'hint' }, hint));
+
+export const sgroup = (title, sub, inner, extra) => h('section', { class: 'sgroup' },
+  h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, title), sub && h('div', { class: 'subt' }, sub)), extra),
+  h('div', { class: 'card' }, inner));
+
+export const head = (title, sub, action) => h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+
+export const status = (kind, text) => h('span', { class: ['status', kind === 'bad' && 'err'] }, h('span', { class: ['dot', kind] }), h('span', null, text));
+
+export const input = (attrs) => h('input', { class: 'field compact', ...attrs });
+
+export function select(options, value, attrs) {
+  const el = h('select', { class: 'field compact auto', ...attrs },
+    options.map(([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label)));
+  el.value = String(value);
+  return el;
+}
+
+export function toggle(on, label, onchange) {
+  const b = h('button', { type: 'button', class: 'toggle', role: 'switch', 'aria-checked': String(on), 'aria-label': label });
+  b.addEventListener('click', () => {
+    const next = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(next));
+    onchange(next);
+  });
+  return b;
+}
+
+export function seg(options, value, label, onpick) {
+  const g = h('div', { class: 'seg', role: 'group', 'aria-label': label });
+  const paint = (v) => [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === v)));
+  options.forEach(([v, text]) => g.append(h('button', { type: 'button', onclick: () => { paint(v); onpick(v); } }, text)));
+  paint(value);
+  return g;
+}
+
+// A labelled tick box; get() says whether it is ticked.
+export function checkbox(label, sub, on, onchange) {
+  const box = h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-checked': String(on) }, icon('check', 's'));
+  box.addEventListener('click', () => {
+    box.setAttribute('aria-checked', String(box.getAttribute('aria-checked') !== 'true'));
+    // A dialog counts a tick as something typed.
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    if (onchange) onchange();
+  });
+  return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
+}
+
+export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
+
+export function failed(e, retry) {
+  return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'),
+    retry && h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'));
+}
+
+async function copy(ctx, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ctx.toast('Copied');
+  } catch {
+    ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
+  }
+}
+
+export const copyline = (ctx, text, what) => h('div', { class: 'copyline' }, h('code', null, text),
+  h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}`, onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
+
+/* ---------- the keyboard's place ---------- */
+
+const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
+const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled'));
+const nameOf = (el) => el.getAttribute('aria-label') || el.textContent;
+const ROWS = 'tr,.rule,.srow';
+// What tells a row from the others after it has been drawn anew.
+const rowOf = (row) => row && (row.dataset.row || row.querySelector('.head,.body,input')?.value || row.querySelector('.head,.body,td')?.textContent);
+
+function placeOf(el) {
+  const page = el?.closest?.('.spage');
+  if (!page) return null;
+  return { el, name: nameOf(el), row: rowOf(el.closest(ROWS)), at: controls(page).indexOf(el) };
+}
+
+// The same control, else the same row's, else the nearest one of that name, else whatever stands there now.
+function find({ el, name, row, at }) {
+  if (el.isConnected && !el.matches(':disabled')) return el;
+  const page = document.querySelector('.spage');
+  if (!page) return null;
+  const all = controls(page);
+  const near = (list) => list.sort((a, b) => Math.abs(all.indexOf(a) - at) - Math.abs(all.indexOf(b) - at))[0];
+  const same = row && [...page.querySelectorAll(ROWS)].find((r) => rowOf(r) === row);
+  if (same) {
+    const mine = controls(same);
+    if (mine.length) return mine.find((x) => nameOf(x) === name) || mine[0];
+  }
+  return near(all.filter((x) => nameOf(x) === name)) || all[Math.min(at, all.length - 1)];
+}
+
+let letGo = () => {};
+
+// Holds the keyboard at `place` while the page is drawn anew under it, until the person moves on.
+function hold(place) {
+  letGo();
+  if (!place) return;
+  const root = document.getElementById('page');
+  const put = () => {
+    const at = document.activeElement;
+    if (!at || at === document.body || at === root) find(place)?.focus();
+  };
+  const watch = new MutationObserver(put);
+  const moved = ['pointerdown', 'keydown', 'hashchange'];
+  letGo = () => {
+    watch.disconnect();
+    moved.forEach((type) => removeEventListener(type, letGo, true));
+  };
+  watch.observe(root, { childList: true, subtree: true });
+  moved.forEach((type) => addEventListener(type, letGo, true));
+  put();
+}
+
+/* ---------- dialogs ---------- */
+
+// build(close) returns {body, foot}; the dialog is a sheet over the page.
+export function dialog(ctx, { title, desc, wide, onClose }, build) {
+  let handle;
+  const place = placeOf(document.activeElement);
+  const close = () => handle.close();
+  const { body, foot } = build(close);
+  const content = document.createDocumentFragment();
+  content.append(
+    h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+    desc ? h('p', { class: 'desc' }, desc) : '',
+    h('div', { class: 'panel-body' }, body),
+    foot ? h('div', { class: 'panel-foot' }, foot) : '');
+  handle = ctx.sheet(content, { label: title, wide, onClose: () => { onClose?.(); queueMicrotask(() => hold(place)); } });
+  return handle;
+}
+
+// A save button that runs fn, shows its error in the dialog and closes on success.
+export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
+  const note = h('div', { class: 'dlg-note' });
+  const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
+  btn.addEventListener('click', () => busy(btn, async () => {
+    note.replaceChildren();
+    try { await fn(); } catch (e) {
+      note.append(notice(e.stale ? CHANGED : e.message));
+      if (e.stale) {
+        note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+        // Centred, so that buttons pinned to the foot of a sheet do not cover it.
+        note.scrollIntoView({ block: 'center' });
+      }
+    }
+  }));
+  return { note, btn };
+}
+
+export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel' }, fn) {
+  dialog(ctx, { title, desc }, (close) => {
+    const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
+    return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, keep), btn] };
+  });
+}
+
+export function showLink(ctx, title, desc, link) {
+  dialog(ctx, { title, desc }, (close) => ({
+    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${midSentence(link.expires_at)}.`)],
+    foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
+  }));
+}
+
+/* ---------- unsaved changes ---------- */
+
+let cleanup = [];
+
+export function destroy() {
+  const fns = cleanup;
+  cleanup = [];
+  fns.forEach((fn) => fn());
+}
+
+export const addCleanup = (fn) => cleanup.push(fn);
+
+// Whoever signs out, or takes this page over, takes nothing unsaved with them.
+addEventListener('archive:signout', destroy);
+
+// The visit to the page with a save bar up. Its save and the question about leaving it are its own, so that
+// a save that lands late says and answers nothing on another page.
+let unsaved = null;
+const warn = (e) => { if (unsaved?.dirty()) e.preventDefault(); };
+// Asked before a session that has ended is left.
+addEventListener('archive:unsaved', warn);
+
+// Asked by the router before another page replaces this one.
+export function canLeave() {
+  const visit = unsaved;
+  if (!visit?.dirty()) return true;
+  const desc = visit.sending ? 'Your changes are still being saved. If that fails, they are lost.' : 'What you changed on this page is not saved.';
+  visit.question = new Promise((resolve) => {
+    let leave = false;
+    dialog(visit.ctx, { title: 'Leave without saving?', desc, onClose: () => { visit.question = visit.leave = null; resolve(leave); } }, (close) => {
+      visit.leave = () => { leave = true; close(); };
+      return {
+        body: [],
+        foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
+          h('button', { type: 'button', class: 'btn danger', onclick: visit.leave }, 'Leave')],
+      };
+    });
+  });
+  return visit.question;
+}
+
+// A floating bar that appears when something changes. onSave resolves when saved, or with false when the
+// person changed their mind; the page is then drawn afresh. It is handed asking(question), to wait through
+// for an answer from the person, during which nothing is being saved. state() is what a save would send, by which a
+// change that has been put back is told from one that would be lost.
+export function savebar(ctx, onSave, onDiscard, state) {
+  let bar = null;
+  let gone = false;
+  // The message that a save was refused as out of date, which stays until that is dealt with.
+  let refusal = null;
+  const now = () => JSON.stringify(state());
+  const before = now();
+  // Where the last change was made: the keyboard goes back there once the bar has gone.
+  let changed = null;
+  const visit = { ctx, dirty: () => now() !== before, sending: false, question: null, leave: null };
+  // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
+  const uncover = () => {
+    const at = document.activeElement;
+    if (!bar || !at?.matches('.spage :is(input, textarea, select)')) return;
+    const under = at.getBoundingClientRect().bottom + 8 - bar.offsetTop;
+    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+  };
+  const watch = (method) => {
+    document[method]('focusin', uncover);
+    document[method]('input', uncover);
+    window[method]('resize', uncover);
+  };
+  const remove = () => {
+    if (!bar) return;
+    refusal?.close();
+    animateOut(bar);
+    bar = null;
+    unsaved = null;
+    removeEventListener('beforeunload', warn);
+    watch('removeEventListener');
+  };
+  cleanup.push(() => { gone = true; remove(); });
+  return {
+    mark() {
+      changed = placeOf(document.activeElement) || changed;
+      if (bar) return;
+      const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
+      const discard = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard');
+      const said = h('span', { class: 'vh', role: 'status' });
+      save.addEventListener('click', (e) => busy(save, async () => {
+        // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
+        const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
+        const page = document.querySelector('.spage');
+        const at = location.hash;
+        // What is changed or discarded now would not be in what is sent, and the save lands all the same.
+        page.inert = discard.disabled = true;
+        let slow;
+        // Only a request slow enough to be noticed is told of.
+        const sending = (on) => {
+          visit.sending = on;
+          clearTimeout(slow);
+          if (on) {
+            slow = setTimeout(() => { save.textContent = 'Saving…'; said.textContent = 'Saving'; }, 333);
+          } else {
+            save.textContent = 'Save';
+            said.textContent = '';
+          }
+        };
+        const asking = async (question) => {
+          sending(false);
+          try { return await question(); } finally { sending(true); }
+        };
+        let saved = false;
+        refusal?.close();
+        sending(true);
+        try {
+          if (await onSave(asking) === false) return;
+          saved = true;
+          const left = gone;
+          remove();
+          // A question still open is moot, and its answer draws the next page.
+          if (visit.leave) visit.leave();
+          // Left and come back to while it ran, the page was read before the save landed.
+          else if (!left || location.hash === at) {
+            reload(ctx);
+            if (!left) hold(back);
+          }
+          ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
+        } catch (e) {
+          sending(false);
+          // An open question stays in front: the refusal is told once it is answered.
+          const leaving = await visit.question;
+          if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
+          // Nothing to say on a page that has since been left.
+          else if (!gone && !leaving) refusal = ctx.toast(CHANGED, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
+        } finally {
+          sending(false);
+          page.inert = discard.disabled = false;
+          // The page was out of reach while it ran, which took the keyboard's place with it.
+          if (!saved && !gone && back) find(back)?.focus();
+        }
+      }));
+      bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
+        h('span', { class: 'msg' }, 'Unsaved changes'),
+        discard,
+        save,
+        said);
+      ctx.barHost.append(bar);
+      unsaved = visit;
+      addEventListener('beforeunload', warn);
+      watch('addEventListener');
+      uncover();
+    },
+  };
+}
+
+export const reload = (ctx) => ctx.navigate(location.hash);
+
+export const PERM_LABELS = {
+  view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
+  restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
+};

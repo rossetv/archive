@@ -190,6 +190,24 @@ test('Cancel while the passkey is being checked keeps the passkey', async ({ pag
   expect(deletes).toBe(1);
 });
 
+test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError }) => {
+  await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
+  let saves = 0;
+  await page.route('**/api/password', (route) => route.fulfill(saves++ ? { status: 204 } : { status: 403, json: { error: 'recent' } }));
+  expectError(403, '/api/password');
+  await page.goto('/#/settings/account');
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await slowPasskey(page);
+  await dialog(page).getByLabel('New password').fill('a long enough password');
+  await dialog(page).getByRole('button', { name: 'Save' }).click();
+  await page.waitForFunction(() => window.touch);
+  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await touch(page);
+  await quiet(page);
+  expect(saves).toBe(1);
+});
+
 test('leaving "Sign in again" while the passkey is being checked does not sign in', async ({ page, expectError, isMobile }) => {
   let finished = 0;
   await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });

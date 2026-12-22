@@ -1,8 +1,8 @@
 // First-run setup (a one-time link creates the first admin) and invite acceptance. Both end with
 // the person enrolling a passkey or an authenticator code.
-import { h, clear } from './dom.js';
+import { h, clear, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, session } from './api.js';
+import { api, busy, passkey, recoverCommand, session, CHANGED } from './api.js';
 import { loadStyles, signOut } from './shell.js';
 import { methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
@@ -134,12 +134,7 @@ function enrol(root, reply, { n, done, other, email }) {
     return;
   }
   const { secret, uri } = reply.totp;
-  const code = h('input', { class: 'field code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code' });
-  // Codes are often copied with a space in the middle; a maxlength would cut the last digit off.
-  code.addEventListener('input', () => {
-    const digits = code.value.replace(/\D/g, '').slice(0, 6);
-    if (digits !== code.value) code.value = digits;
-  });
+  const code = codeField({ name: 'code', required: true });
   const submit = h('button', { class: 'btn primary end', type: 'submit' }, 'Confirm');
   const form = h('form', { class: 'entry-form' },
     h('div', { class: 'entry-group' },
@@ -168,7 +163,7 @@ function enrol(root, reply, { n, done, other, email }) {
   code.focus();
 }
 
-const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask an admin for a recovery link; if you are the only admin, run “archive recover” on the server.';
+const TOO_LATE = `It’s been too long since you signed in to do this here. Ask an admin for a recovery link; if you are the only admin, run “${recoverCommand()}” on the server.`;
 
 // For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
 async function secureIt(root, ctx, { n, done }) {
@@ -277,7 +272,7 @@ async function setup(root, token, ctx) {
           } }, 'Use a password');
           note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
             h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}.`),
-            h('p', null, 'To carry on there, click the address bar at the top of your browser. Replace everything before ', h('code', { class: 'mono' }, '/#/'),
+            h('p', null, 'To carry on there, in the address bar replace everything before ', h('code', { class: 'mono' }, '/#/'),
               ' with ', h('code', { class: 'mono' }, there), ', leave the rest as it is, and press Enter.'),
             h('p', null, 'If nothing answers there yet, use a password for now and add a passkey later.'),
             h('div', { class: 'row-flex' }, instead)));
@@ -354,7 +349,7 @@ async function setup(root, token, ctx) {
           }
           ai();
         } catch (e) {
-          note.append(alertBox(e.message));
+          note.append(alertBox(e.stale ? CHANGED : e.message));
         }
       }));
       root.append(stepper(3), h('p', { class: 'eyebrow' }, 'Step 3 of 5'), h('h1', { class: 'entry-title' }, 'How will everyone sign in?'),
@@ -392,7 +387,7 @@ async function setup(root, token, ctx) {
       await ctx.refreshMe().catch(() => {});
     } catch (e) {
       // Sign-in has just moved to a gateway that this page did not come through.
-      if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run the recover command on the server.', []));
+      if (e.status === 401) return view(() => notice(root, 'Carry on behind your gateway', 'Sign-in now goes through the gateway, and this page did not come through it. Open Archive at the address the gateway protects to finish in Settings. If the gateway values were wrong, run “' + recoverCommand() + '” on the server.', []));
       return view(() => notice(root, 'Couldn’t load the AI settings', e.message));
     }
     view(() => {
@@ -430,7 +425,8 @@ async function setup(root, token, ctx) {
           if (!r.ok) {
             // A key that does not work must not stay saved; it stays in the field to be put right.
             if (!had) await api.put('/api/settings/ai', { [picked + '_key']: null });
-            return say(false, r.message || 'The key didn’t work.');
+            const why = r.message || 'The key didn’t work.';
+            return say(false, had ? why : `${why} The key was not saved: paste it again in a few minutes, or skip for now and add it in Settings.`);
           }
           await chooseSteps(picked);
           key.value = '';
@@ -457,17 +453,26 @@ async function setup(root, token, ctx) {
     addEventListener('hashchange', () => reached.set(''), { once: true });
     let ready = false;
     let filed = false;
+    let mail = false;
+    let claude = false;
+    let invited = false;
     try {
-      const a = await api.get('/api/settings/ai');
-      ready = !!a.read.model && !!a[a.read.provider + '_key']?.set;
+      const { parts, todo: left = [] } = await api.get('/api/health');
+      const part = (key) => parts.find((p) => p.key === key);
+      const asked = (...keys) => left.some((t) => keys.includes(t.key));
+      ready = !asked('ai_key', 'ai_models') && part('ai')?.state !== 'bad';
+      mail = !asked('mail', 'mail_sender') && ['ok', 'info'].includes(part('email')?.state);
+      claude = part('claude')?.state === 'ok';
+      // The card counts the people and the invites still waiting; one person alone is whoever is reading.
+      invited = !['1 person', undefined].includes(part('users')?.summary);
       filed = (await api.get('/api/documents?limit=1')).total > 0;
     } catch { /* listed as still to do */ }
     const todo = [
       !ready && ['sparkle', 'Add an AI key, so that documents get read and filed', '#/settings/ai'],
       [filed ? 'check' : 'upload', 'Upload or photograph your first document', '#/library', filed],
-      ['mail', 'Set up the email inbox, to forward documents to', '#/settings/email'],
-      ['plug', 'Connect Claude', '#/settings/claude'],
-      ['users', 'Invite the rest of the household', '#/settings/users'],
+      [mail ? 'check' : 'mail', 'Set up the email inbox, to forward documents to', '#/settings/email', mail],
+      [claude ? 'check' : 'plug', 'Connect Claude', '#/settings/claude', claude],
+      [invited ? 'check' : 'users', 'Invite the rest of the household', '#/settings/users', invited],
     ].filter(Boolean);
     view(() => root.append(stepper(5), h('p', { class: 'eyebrow' }, 'Done'), h('h1', { class: 'entry-title' }, 'Archive is ready'),
       h('p', { class: 'lede' }, 'Here is what’s left to do, now or later.'),
@@ -582,9 +587,10 @@ async function passkeyLink(root, link, ctx) {
   const note = h('div', { class: 'form-note' });
   const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
   // The link is used up as the session starts, so the session is started once, by whichever choice comes first.
-  const start = async () => {
+  const start = async (query = '') => {
     if (ctx.me()) return;
-    await api.post('/api/passkey-link/' + encodeURIComponent(link));
+    // Said first, so that the server can refuse a passkey at the wrong address before the link is used up.
+    await api.post('/api/passkey-link/' + encodeURIComponent(link) + query);
     await ctx.refreshMe();
   };
   const finished = async () => {
@@ -594,11 +600,26 @@ async function passkeyLink(root, link, ctx) {
     ctx.toast('Sign-in updated', { kind: 'ok' });
     ctx.navigate(ctx.me()?.recovery ? '#/settings/account' : '#/library');
   };
+  // An old sign-in is not sent to set up what is missing, so a code alone must not pass for done.
+  const codeSaved = async () => {
+    await ctx.refreshMe();
+    const me = ctx.me();
+    if (me?.needs_method || me?.mode === 'sso') return finished();
+    const { has_password: hasPassword, no_way_in: noWayIn } = await api.get('/api/passkeys');
+    if (hasPassword) return finished();
+    clear(root);
+    notice(root, 'You still need a password', noWayIn
+      ? `Your code is saved, but it only works together with a password, so you can’t sign in yet. Ask an admin for a new recovery link to set one; if you are the only admin, run “${recoverCommand()}” on the server.`
+      : 'Your code is saved, but it only works together with a password. You can set one under Your account.',
+    h('a', { class: 'btn primary', href: '#/settings/account' }, 'Your account'));
+  };
+  // Someone with no way in must not be told to sign in again.
+  const why = async (e) => (e.status === 403 && (await api.get('/api/passkeys')).no_way_in ? TOO_LATE : e.message);
   const goPasskey = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Add a passkey');
   goPasskey.addEventListener('click', () => busy(goPasskey, async () => {
     note.replaceChildren();
     try {
-      await start();
+      await start('?for=passkey');
       const begin = await api.post('/api/passkeys/begin?link=' + encodeURIComponent(link));
       const credential = await passkey(begin.options);
       // The other way in was chosen while the passkey was being checked.
@@ -606,7 +627,7 @@ async function passkeyLink(root, link, ctx) {
       await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: name.value.trim() });
       await finished();
     } catch (e) {
-      note.append(alertBox(e.message));
+      note.append(alertBox(await why(e)));
     }
   }));
   const goCode = h('button', { type: 'button', class: [allowed.passkeys ? 'btn' : 'btn primary', 'large wide'] }, 'Set up a new authenticator code');
@@ -618,9 +639,9 @@ async function passkeyLink(root, link, ctx) {
     try {
       await start();
       const reply = await api.post('/api/totp/begin?link=' + encodeURIComponent(link));
-      enrol(root, { totp: reply }, { done: finished, email: ctx.me()?.user.email });
+      enrol(root, { totp: reply }, { done: codeSaved, email: ctx.me()?.user.email });
     } catch (e) {
-      at.append(alertBox(e.status === 403 && ctx.me()?.needs_method ? TOO_LATE : e.message));
+      at.append(alertBox(await why(e)));
     }
   };
 
@@ -660,7 +681,7 @@ async function passkeyLink(root, link, ctx) {
           if ((await api.get('/api/passkeys')).has_code) saved(r?.claude_connections || 0);
           else await newCode(after);
         } catch (err) {
-          after.append(alertBox(err.message));
+          after.append(alertBox(await why(err)));
         }
       });
     });
@@ -687,7 +708,7 @@ async function recover(root, token, ctx) {
   } catch (e) {
     const gone = e.status === 404 || e.status === 410;
     return notice(root, gone ? 'This recovery link has expired or was already used' : 'This recovery link isn’t working',
-      gone ? 'Recovery links work once. Run the recover command on the server again to get a new one.' : e.message);
+      gone ? `Recovery links work once. Run “${recoverCommand()}” on the server to get a new one.` : e.message);
   }
   await ctx.refreshMe();
   ctx.toast('Signed in with a recovery link. Fix your sign-in below.', { kind: 'ok' });

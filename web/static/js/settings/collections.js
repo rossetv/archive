@@ -1,0 +1,209 @@
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { api } from '../api.js';
+import { loadStyles } from '../shell.js';
+import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, reload } from './ui.js';
+
+const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
+
+const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
+const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
+
+export async function collections(c, ctx) {
+  const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules')]);
+  if (!(ctx.can('view') && ctx.me().all_collections)) {
+    readOnly(c, ctx, cols, rulesReply.rules);
+    return;
+  }
+  // Mail arrives at these addresses only, so no other can match a rule.
+  const accepted = (await api.get('/api/settings/mail')).accept_for.split(',').map((a) => a.trim()).filter(Boolean);
+  const neverMatches = (r) => r.kind === 'recipient' && !accepted.includes(r.value.toLowerCase())
+    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Accept mail for”.`
+      : 'Never matches yet: list the address under Email inbox, “Accept mail for”.');
+  let people = [];
+  if (ctx.can('manage_users')) people = (await api.get('/api/users')).users;
+  // What each save says it started from, so that it cannot undo what someone else made since.
+  const read = { collections: cols.version, rules: rulesReply.version };
+  const rows = cols.collections.map((x) => ({ ...x }));
+  let defaultId = cols.default_id;
+  // A collection that is not saved yet has a negative id, so rules can already point to it.
+  let tempId = 0;
+  const rules = rulesReply.rules.map((r) => ({ kind: r.kind, value: r.value || '', user: r.user || null, removed: Boolean(r.user_removed), collection: r.collection.id }));
+  const nameOf = (id) => rows.find((x) => x.id === id)?.name.trim() || 'Unnamed collection';
+  let colsDirty = false;
+  let rulesDirty = false;
+  const bar = savebar(ctx, async () => {
+    if (colsDirty) {
+      if (rows.some((r) => !r.name.trim())) throw new Error('Every collection needs a name.');
+      const saved = await api.put('/api/collections', { version: read.collections, collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId });
+      // The rules may follow this save only if they were read in the same state.
+      if (read.rules === read.collections) read.rules = saved.version;
+      read.collections = saved.version;
+      for (const r of rows.filter((x) => x.id < 0)) {
+        const { id } = saved.collections.find((x) => x.name.toLowerCase() === r.name.trim().toLowerCase());
+        rules.forEach((rule) => { if (rule.collection === r.id) rule.collection = id; });
+        r.id = id;
+      }
+      colsDirty = false;
+    }
+    if (rulesDirty) {
+      await api.put('/api/collection-rules', { version: read.rules, rules: rules.filter((r) => !r.removed).map((r) => ({
+        kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
+      })) });
+    }
+  }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
+  const touchCols = () => { colsDirty = true; bar.mark(); };
+  const touchRules = () => { rulesDirty = true; bar.mark(); };
+
+  const removeCollection = (row) => {
+    const pointing = rules.filter((r) => r.collection === row.id);
+    const remove = () => {
+      rows.splice(rows.indexOf(row), 1);
+      touchCols();
+      if (pointing.length) {
+        pointing.forEach((r) => rules.splice(rules.indexOf(r), 1));
+        touchRules();
+      }
+      draw();
+    };
+    if (!pointing.length) { remove(); return; }
+    confirmDialog(ctx, {
+      title: `Remove “${nameOf(row.id)}”?`, label: 'Remove',
+      desc: pointing.length === 1 ? 'This rule files documents into it and is removed with it.' : 'These rules file documents into it and are removed with it.',
+      extra: h('ul', { class: 'gone' }, pointing.map((r) => h('li', null, describeRule(r)))),
+    }, remove);
+  };
+
+  const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, accepted, onsave);
+
+  const draw = () => {
+    c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.',
+      h('button', { type: 'button', class: 'btn', onclick: () => { rows.push({ id: --tempId, name: '', seen_by: [], documents: 0 }); touchCols(); draw(); } }, icon('plus', 's'), 'New collection')));
+    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents.', h('table', { class: 'tbl' },
+      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th'))),
+      h('tbody', null, rows.map((r) => h('tr', null,
+        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } })),
+        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
+        h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB')),
+        h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
+          type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
+        }, icon('trash', 's')))))))));
+    const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
+      r.removed ? 'This person was removed. The rule is dropped the next time the rules are saved.' : neverMatches(r),
+      h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); } }, icon('chevron-up', 's')),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); } }, icon('chevron-down', 's')),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; touchRules(); draw(); }) }, icon('edit', 's')),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); } }, icon('trash', 's')))));
+    const otherwise = h('div', { class: 'rule' }, h('span', { class: 'num' }, '—'),
+      h('div', { class: 'body t2' }, 'Otherwise → ', select(rows.filter((r) => r.id > 0).map((r) => [r.id, r.name]), defaultId, { 'aria-label': 'Default collection', onchange: (e) => { defaultId = Number(e.target.value); touchCols(); } })));
+    c.append(sgroup('Rules', 'Checked from the top; the first that matches decides.',
+      [...ruleRows, otherwise],
+      h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); touchRules(); draw(); }) }, icon('plus', 's'), 'Add rule')),
+      h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Re-run → Classify again.'));
+  };
+  draw();
+}
+
+// Somebody who does not see everything could not tell what a change would reach.
+function readOnly(c, ctx, cols, rules) {
+  const counts = ctx.can('view');
+  const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name || 'another collection';
+  c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.'),
+    h('p', { class: 'hint' }, ctx.me().all_collections ? NO_VIEW : PARTIAL),
+    sgroup('Collections', '', h('table', { class: 'tbl' },
+      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
+      h('tbody', null, cols.collections.map((r) => h('tr', null,
+        h('td', { class: 'wraps' }, r.name),
+        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
+        counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
+    sgroup('Rules', 'Checked from the top; the first that matches decides.', [
+      ...rules.map((r, i) => ruleRow(r, i, r.collection.name, r.user_removed && 'This person was removed.')),
+      h('div', { class: 'rule' }, h('span', { class: 'num' }, '—'), h('div', { class: 'body t2' }, 'Otherwise → ', nameOf(cols.default_id))),
+    ]));
+}
+
+function ruleRow(r, i, target, note, acts) {
+  return h('div', { class: 'rule' },
+    h('span', { class: 'num' }, i + 1),
+    h('div', { class: 'body' }, describeRule(r), h('div', { class: 's' },
+      r.kind === 'ai' ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), 'AI checks'), ' '] : [h('span', { class: 'badge tiny' }, 'Fixed'), ' '], '→ ', h('span', { 'data-col': r.collection.id ?? r.collection }, target)),
+      note && h('div', { class: 's' }, note)),
+    acts);
+}
+
+function describeRule(r) {
+  if (r.kind === 'recipient') return ['Received at ', h('span', { class: 'mono' }, r.value)];
+  if (r.kind === 'sender') {
+    const domain = /^\*?@(.*)$/.exec(r.value)?.[1];
+    return [domain ? 'Email from anyone at ' : 'Email from ', h('span', { class: 'mono' }, domain || r.value)];
+  }
+  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload or email'];
+  return `“${r.value}”`;
+}
+
+function dialogFor(ctx, rule, targets, people, accepted, onsave) {
+  dialog(ctx, { title: rule ? 'Edit rule' : 'Add rule' }, (close) => {
+    let kind = rule ? rule.kind : 'recipient';
+    const value = h('input', { class: 'field', value: rule ? rule.value : '', 'aria-label': 'Value' });
+    // Without that list, an existing rule still shows who it names.
+    const named = rule?.kind === 'uploader';
+    const who = people.length
+      ? select([['', 'Choose a person'], ...people.map((p) => [p.id, p.name])], named && !rule.removed ? rule.user.id : '', { class: 'field auto', 'aria-label': 'Person' })
+      : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
+    const valueLabel = h('span', { class: 'label' });
+    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even with Re-run.');
+    const addressHint = h('span', { class: 'hint', id: 'address-hint' }, accepted.length
+      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Accept mail for”.`
+      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Accept mail for”.');
+    const valueRow = h('label', null, valueLabel, value, senderHint, addressHint,
+      h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a }))));
+    const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who,
+      h('span', { class: 'hint' }, 'Everything they add: what they upload, email in or have Claude file.'),
+      !people.length && h('span', { class: 'hint' }, 'Only someone who may manage people can choose another person.'));
+    const target = select(targets, rule ? rule.collection : targets[0][0], { 'aria-label': 'Collection' });
+    const paint = () => {
+      valueRow.hidden = kind === 'uploader';
+      whoRow.hidden = kind !== 'uploader';
+      const [label, placeholder] = {
+        recipient: ['Address received at', 'name@archive.example'],
+        sender: ['Sent from', 'billing@example.com'],
+      }[kind] || ['Rule, in plain language', 'Payslips for Alex are private to Alex.'];
+      valueLabel.textContent = label;
+      value.placeholder = placeholder;
+      senderHint.hidden = kind !== 'sender';
+      addressHint.hidden = kind !== 'recipient';
+      const hint = { sender: senderHint, recipient: addressHint }[kind];
+      if (hint) value.setAttribute('aria-describedby', hint.id);
+      else value.removeAttribute('aria-describedby');
+      if (kind === 'recipient') value.setAttribute('list', 'accepted-addresses');
+      else value.removeAttribute('list');
+    };
+    // Only people who manage users can list who there is to choose from.
+    const noPeople = !people.length && !named;
+    const kinds = RULE_KINDS.map(([k, label]) => [k, k === 'uploader' && noPeople ? `${label} (needs someone who manages people)` : label]);
+    const type = select(kinds, kind, { 'aria-label': 'Kind', onchange: (e) => { kind = e.target.value; paint(); } });
+    type.querySelector('[value="uploader"]').disabled = noPeople;
+    paint();
+    const { note, btn } = submitter('Save rule', async () => {
+      const collection = Number(target.value);
+      if (kind === 'uploader') {
+        const p = people.find((x) => x.id === Number(who.value));
+        if (people.length && !p) throw new Error('Pick the person.');
+        onsave({ kind, value: '', user: p ? { id: p.id, name: p.name } : rule.user, removed: !p && rule.removed, collection });
+      } else {
+        if (!value.value.trim()) throw new Error('Enter the rule.');
+        // A rule already there stays as it is; a new one has to be able to match.
+        if (kind === 'recipient' && value.value.trim() !== rule?.value && !/^[^\s@*,]+@[^\s@*,]+$/.test(value.value.trim())) {
+          throw new Error('Enter one whole address, such as name@example.com. A rule of this kind matches nothing else.');
+        }
+        onsave({ kind, value: value.value.trim(), user: null, removed: false, collection });
+      }
+      close();
+    });
+    return {
+      body: [h('label', null, h('span', { class: 'label' }, 'When'), type), valueRow, whoRow, h('label', null, h('span', { class: 'label' }, 'Send it to'), target), note],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+    };
+  });
+}

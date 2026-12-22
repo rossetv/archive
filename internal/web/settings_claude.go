@@ -27,8 +27,19 @@ func (s *settingsAPI) myClaude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.MyClaudeResponse{Clients: []api.ConnectorClient{}}
-	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
-		out.Mode = "sso"
+	cfg, err := s.Store.SignIn(ctx)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	pub := s.publicURL(ctx)
+	// Archive signs Claude in only at a saved address; a gateway needs an audience for it.
+	out.SetUp = pub != ""
+	if cfg.Mode == settings.ModeCloudflare {
+		out.Mode, out.SetUp = "sso", cfg.MCPAudience != ""
+	}
+	if out.SetUp && pub != "" {
+		out.URL = pub + "/mcp"
 	}
 	for _, c := range cs {
 		if c.UserID == me.UserID {

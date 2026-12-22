@@ -46,7 +46,7 @@ func TestEmptyingTheTrashIsLoggedWithTheCountAndWhoDidIt(t *testing.T) {
 
 func TestHeldMailDecisionsAreLoggedWithWhoMadeThem(t *testing.T) {
 	e := newDocsEnv(t)
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
 		t.Fatalf("accept: %d", rec.Code)

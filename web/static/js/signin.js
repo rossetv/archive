@@ -1,8 +1,8 @@
 // Sign-in: a passkey, or email and password followed by a 6-digit code. The same pieces ask again, over the
 // page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
-import { h } from './dom.js';
+import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, session, takeReturn } from './api.js';
+import { api, busy, passkey, recoverCommand, session, takeReturn, writeWaiting } from './api.js';
 import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
 import { leave } from './sheet.js';
 import { lock } from './steps.js';
@@ -62,7 +62,7 @@ export async function methods() {
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
-const lostHint = () => h('p', { class: 'hint centred' }, 'Forgot your password, or lost your passkey or authenticator? Ask an admin for a recovery link.');
+const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link.');
 
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });
@@ -129,15 +129,7 @@ function passwordForm({ back, onCode, onDone }) {
 
 function codeForm({ back, onDone }) {
   const note = h('div', { class: 'form-note' });
-  const field = h('input', {
-    class: 'field code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code',
-    pattern: '[0-9]{6}', placeholder: '••••••', required: true, 'aria-label': 'Code',
-  });
-  // Codes are often copied with a space in the middle; a maxlength would cut the last digit off.
-  field.addEventListener('input', () => {
-    const digits = field.value.replace(/\D/g, '').slice(0, 6);
-    if (digits !== field.value) field.value = digits;
-  });
+  const field = codeField({ name: 'code', required: true });
   // Tells a password manager whose code to fill.
   const user = h('input', { class: 'vh', type: 'email', autocomplete: 'username', name: 'email', value: typed.email, readonly: true, tabindex: '-1', 'aria-hidden': 'true' });
   const submit = h('button', { class: 'btn primary end', type: 'submit' }, 'Sign in');
@@ -181,7 +173,7 @@ function gateway(root, stranger) {
     h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
     h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
     h('div', { class: 'entry-form' }, again,
-      h('p', { class: 'hint centred' }, 'Locked out? The recover command on the server gives a one-time link.')));
+      h('p', { class: 'hint centred' }, `Locked out? Run “${recoverCommand()}” on the server for a one-time link.`)));
   again.focus();
 }
 
@@ -283,6 +275,10 @@ function overlay(title, text, build) {
   });
 }
 
+// What leaving would drop: a save held for this sign-in, a page's unsaved changes, what was typed into a dialog.
+const unsaved = () => writeWaiting() || !dispatchEvent(new Event('archive:unsaved', { cancelable: true }))
+  || Boolean(document.querySelector('.sheet-layer:not([inert]) [data-typed]'));
+
 // Resolves true once signed in again, false to leave for the sign-in page.
 export async function signInAgain(me, on) {
   await loadStyles('signin');
@@ -304,7 +300,7 @@ export async function signInAgain(me, on) {
         },
       })));
     first();
-    body.append(stage, leave);
+    body.append(stage, ...(unsaved() ? [h('p', { class: 'hint centred' }, 'If you leave this page, what you have not saved is lost.')] : []), leave);
   });
   forget();
   return signedIn;

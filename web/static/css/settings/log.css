@@ -1,0 +1,10 @@
+.tbl.log { width: 100%; }
+.tbl.log td { overflow-wrap: anywhere; }
+.tbl.log .when { white-space: nowrap; overflow-wrap: normal; }
+.tbl.log .on-phone { display: none; }
+/* A column of its own width, so a name or an address is broken only when it is very long. */
+.tbl.log .unbroken { width: max-content; max-width: min(24ch, 15vw); }
+@media (width < 700px) {
+  .tbl.log .on-phone { display: block; }
+  .tbl.log .when { white-space: normal; vertical-align: top; }
+}

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
@@ -70,13 +70,12 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if _, err := mail.ParseAddress(req.Email); err != nil || req.Name == "" || len(req.Email) > maxCredential || len(req.Name) > maxCredential {
+	if req.Name == "" || len(req.Name) > maxCredential {
 		Error(w, http.StatusBadRequest, "a name and a valid email are required")
 		return
 	}
-	// Nobody can change an email later, so one missing its ending is caught here.
-	if _, domain, _ := strings.Cut(req.Email, "@"); !strings.Contains(strings.Trim(domain, "."), ".") {
-		Error(w, http.StatusBadRequest, "check the email: after the @ there is no ending such as .com")
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
 		return
 	}
 	if !validEnrol(w, req.Method, req.Password) {
@@ -154,6 +153,11 @@ func (d *AuthDeps) setupPublicURL(w http.ResponseWriter, r *http.Request, method
 			Error(w, http.StatusBadRequest, err.Error())
 			return "", false
 		}
+		// Refused before the link is spent: no passkey can be made at a bare IP address.
+		if method == "passkey" && !passkey.Works(pub) {
+			Error(w, http.StatusBadRequest, "a passkey needs an address with a name, not a bare IP: choose a password, or open Archive by a name")
+			return "", false
+		}
 		return pub, true
 	}
 	if method != "passkey" {
@@ -213,6 +217,9 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		Fail(w, err)
+		return
+	}
+	if !gateway && req.Method == "passkey" && d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
 		return
 	}
 	uid, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
@@ -339,6 +346,8 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 
 // passwordChange needs the same proof as a code reset, so a stolen session
 // cannot set a password of its own. It ends the person's other sessions and links.
+// Behind a gateway, whoever manages settings may set theirs ahead of leaving it:
+// password sign-in stays off there.
 func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	var req api.PasswordChangeRequest
 	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
@@ -346,8 +355,14 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	id, _ := IdentityFrom(ctx)
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	preparing := cfg.Mode == settings.ModeCloudflare && id.Principal.Has(authz.ManageSettings)
 	// Before the proof, so a refusal costs no step-up grant.
-	if !id.Recovery && !d.methodOn(w, r, false) {
+	if !id.Recovery && !preparing && !d.methodOn(w, r, false) {
 		return
 	}
 	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {
@@ -446,9 +461,15 @@ func (d *AuthDeps) addingFirstWay(ctx context.Context, id Identity, passkeys boo
 }
 
 // needsMethod reports that the person has no complete way to sign in that is
-// switched on: neither a passkey nor a password with a code.
+// switched on: neither a passkey for the public address nor a password with a code.
+// A passkey whose address was never recorded counts, as it may well work here.
 func (d *AuthDeps) needsMethod(ctx context.Context, uid int64, cfg settings.SignIn) (needs bool, err error) {
+	public, err := d.Settings.PublicURL(ctx)
+	if err != nil {
+		return false, err
+	}
 	err = d.Auth.DB.R.QueryRowContext(ctx, `SELECT NOT (? AND password_hash IS NOT NULL AND totp_secret_enc IS NOT NULL
-		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)) FROM users WHERE id = ?`, cfg.PasswordCode, cfg.Passkeys, uid).Scan(&needs)
+		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND host IN ('', ?))) FROM users WHERE id = ?`,
+		cfg.PasswordCode, cfg.Passkeys, hostname(public), uid).Scan(&needs)
 	return needs, err
 }

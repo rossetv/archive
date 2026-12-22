@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -241,5 +242,62 @@ func TestTheLinkPageAndAccountSayWhatThePersonCanUse(t *testing.T) {
 	}
 	if got := has(); !got.HasPassword || got.HasCode {
 		t.Errorf("with a password only: %+v", got)
+	}
+}
+
+// Only a young sign-in may add a first way in, so the page has to say what an old one cannot do.
+func TestAnOldSignInWithNoWayToSignInAgainIsSaidToTheirOwnAccountOnly(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	c := e.session(t, e.Sam, auth.KindNormal, false)
+	noWayIn := func() bool {
+		var out api.PasskeysResponse
+		authDecodeInto(t, e.do("GET", "/api/passkeys", "", c), &out)
+		return out.NoWayIn
+	}
+	if noWayIn() {
+		t.Error("a sign-in young enough to add a first way in was told there is none")
+	}
+	if _, err := e.DB.W.Exec(`UPDATE sessions SET created_at = created_at - ?`, int64(2*limits.RecoverySessionTTL/time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if !noWayIn() {
+		t.Error("an old sign-in with no passkey or password was not told")
+	}
+	if err := e.Auth.SetPassword(ctx, e.Sam, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if !noWayIn() {
+		t.Error("a password without a code is no way in yet")
+	}
+	if _, err := e.DB.W.Exec(`UPDATE users SET totp_secret_enc = x'01' WHERE id = ?`, e.Sam); err != nil {
+		t.Fatal(err)
+	}
+	if noWayIn() {
+		t.Error("someone with a password and a code was told there is no way in")
+	}
+}
+
+// A passkey made for the address Archive has left signs nobody in.
+func TestAPasskeyForAnotherAddressDoesNotCountAsAWayIn(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	c := e.session(t, e.Sam, auth.KindNormal, true)
+	needs := func(host string) bool {
+		if _, err := e.DB.W.Exec(`INSERT OR REPLACE INTO passkeys (user_id, credential_id, public_key, created_at, host) VALUES (?, x'01', x'02', 1, ?)`, e.Sam, host); err != nil {
+			t.Fatal(err)
+		}
+		var out api.MeResponse
+		authDecodeInto(t, e.do("GET", "/api/me", "", c), &out)
+		return out.NeedsMethod
+	}
+	if !needs("old.example.com") {
+		t.Error("a passkey for another address was counted")
+	}
+	if needs("archive.example.com") {
+		t.Error("a passkey for this address was not counted")
+	}
+	// Its address was never recorded, so it may well work here.
+	if needs("") {
+		t.Error("a passkey of unknown address was not counted")
 	}
 }

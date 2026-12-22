@@ -9,6 +9,7 @@ package mail
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -81,6 +82,9 @@ type Service struct {
 	lastErr string
 	// progress says how far a backlog has got, while one is being read.
 	progress string
+	// Checks are numbered as they begin: begun is the latest, done the latest
+	// finished, and came the messages that one handled.
+	begun, done, came int
 }
 
 // Status is the mailbox state shown in settings. State is "ok", "error" or
@@ -90,6 +94,9 @@ type Status struct {
 	Message       string
 	CheckedAt     time.Time
 	MessagesToday int
+	// ChecksBegun and ChecksDone number the latest check to begin and to finish;
+	// Read counts the messages the finished one handled.
+	ChecksBegun, ChecksDone, Read int
 	// Failing counts messages still being retried after an error.
 	Failing int
 	// RecentSkipped lists mail left unfiled in the last week, losses first;
@@ -167,6 +174,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	s.stateMu.Lock()
 	st.CheckedAt, st.Message = s.checked, s.lastErr
 	progress := s.progress
+	st.ChecksBegun, st.ChecksDone, st.Read = s.begun, s.done, s.came
 	s.stateMu.Unlock()
 	switch {
 	case cfg.Host == "":
@@ -215,6 +223,32 @@ func (s *Service) failing(ctx context.Context, box string) (n int, err error) {
 	return n, err
 }
 
+// dial opens a client that the end of ctx closes, from before the server's first
+// word: a server that goes silent cannot hold the caller. stop releases that.
+func dial(ctx context.Context, security, addr string) (c *imapclient.Client, stop func() bool, err error) {
+	d := &net.Dialer{Timeout: dialTimeout}
+	var conn net.Conn
+	if security == "none" || security == "starttls" {
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = (&tls.Dialer{NetDialer: d, Config: &tls.Config{NextProtos: []string{"imap"}}}).DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
+	if security != "starttls" {
+		return imapclient.New(conn, nil), stop, nil
+	}
+	host, _, _ := net.SplitHostPort(addr) // it was dialled, so it splits
+	c, err = imapclient.NewStartTLS(conn, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}})
+	if err != nil {
+		stop()
+		return nil, nil, err
+	}
+	return c, stop, nil
+}
+
 // connect dials, logs in and selects the read folder. The caller calls stop
 // when finished with the client, which releases the context hook.
 func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settings.Mail, uv uint32, stop func(), err error) {
@@ -233,19 +267,10 @@ func (s *Service) connect(ctx context.Context) (c *imapclient.Client, cfg settin
 		cfg.Security = "tls"
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg)))
-	opts := &imapclient.Options{Dialer: &net.Dialer{Timeout: dialTimeout}}
-	switch cfg.Security {
-	case "none":
-		c, err = imapclient.DialInsecure(addr, opts)
-	case "starttls":
-		c, err = imapclient.DialStartTLS(addr, opts)
-	default:
-		c, err = imapclient.DialTLS(addr, opts)
-	}
+	c, stopHook, err := dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return nil, cfg, 0, nil, &stepError{"connect", err}
 	}
-	stopHook := context.AfterFunc(ctx, func() { _ = c.Close() })
 	closeAll := func() { stopHook(); _ = c.Close() }
 	if err := c.Login(cfg.Username, pw).Wait(); err != nil {
 		closeAll()
@@ -333,8 +358,20 @@ func (s *Service) Test(ctx context.Context) error {
 func (s *Service) Poll(ctx context.Context) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stateMu.Lock()
+	s.begun++
+	check := s.begun
+	s.stateMu.Unlock()
+	// read and total count the messages the search returned; fresh, those this poll handled.
+	var read, total, fresh int
 	// Deferred first so that it runs last, over what the others recorded on the way out.
 	defer func() {
+		// The check is over only once what it found has been recorded.
+		defer func() {
+			s.stateMu.Lock()
+			s.done, s.came = check, fresh
+			s.stateMu.Unlock()
+		}()
 		if v := recover(); v != nil {
 			logPanic("mail check caused a panic", v)
 			err = errPanic
@@ -363,8 +400,6 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}
 	defer stop()
 	defer func() { _ = c.Close() }()
-	// read and total count the messages the search returned; fresh, those this poll handled.
-	var read, total, fresh int
 	defer func() {
 		// The poll's own time running out, with mail getting through, is a backlog and no fault.
 		if fresh > 0 && ctx.Err() != nil && parent.Err() == nil {
@@ -827,7 +862,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, messageRef(mailboxKey(cfg), uv, uid))
+			n, err := s.file(ctx, p, raw, cfg, messageRef(mailboxKey(cfg), uv, uid))
 			if err != nil {
 				return "", err
 			}
@@ -934,7 +969,7 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 
 // file ingests each attachment of raw as a document filed as p. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, ref string) (int, error) {
+func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg settings.Mail, ref string) (int, error) {
 	e, err := readEntity(raw)
 	if err != nil {
 		return 0, nil
@@ -944,7 +979,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		base = ref
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
-	to := deliveredTo(e.Header, accepted)
+	to := deliveredTo(e.Header, cfg.AcceptAddresses)
+	proven := provenSender(e.Header, trustedAuthserv(cfg))
 	n, unread := 0, 0
 	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
@@ -954,7 +990,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		tr := &trackReader{r: r}
 		_, err := s.Ingest.Ingest(ctx, p, ingest.Input{
 			Reader: tr, Filename: name, Source: "email", SourceDetail: detail,
-			ReceivedAtAddress: to, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
+			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
 		case errors.Is(err, ingest.ErrUnsupported):

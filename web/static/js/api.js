@@ -7,6 +7,9 @@ export class ApiError extends Error {
   }
 }
 
+// What a page says when a save is refused because someone changed what it was made from.
+export const CHANGED = 'Not saved: this changed since you opened it. What you typed stays here until you reload.';
+
 // A wrong password or code answers 401 too; those screens show the message themselves.
 const OWN_401 = /^\/api\/(login|setup|invites)\b/;
 // The pages a signed-out visitor may be on.
@@ -28,8 +31,11 @@ export const session = {
 let mode = 'own';
 export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 
+// The id of whom this tab's pages belong to, kept past a reload with an ended session.
+export const PERSON = 'archive-person';
+
 // Goes to sign-in, remembering the page (and whose it was) to come back to.
-export function toSignIn(user) {
+export function toSignIn(user = Number(session.get(PERSON)) || undefined) {
   if (ENTRY.test(location.hash)) return;
   session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
   location.hash = '#/login';
@@ -49,6 +55,9 @@ let askAgain = () => null;
 export const onSignedOut = (fn) => { askAgain = fn; };
 let asking = null;
 let signIns = 0;
+let writes = 0;
+// Whether a save is held back until someone signs in again.
+export const writeWaiting = () => writes > 0;
 
 // Whether a request refused with 401 should be sent again. Every request refused meanwhile waits on the one question.
 async function resend(sentAt) {
@@ -58,6 +67,10 @@ async function resend(sentAt) {
   if (mode === 'own') toSignIn();
   return false;
 }
+
+// The command that prints a recovery link to this page's address, for somebody to paste: nothing is put in it
+// that a shell would read as more than an address.
+export const recoverCommand = () => `archive recover --base ${/^https?:\/\/[\w.:[\]-]+$/.test(location.origin) ? location.origin : 'https://YOUR-ADDRESS'}`;
 
 const signedOutMessage = () => (mode === 'sso'
   ? 'Your sign-in has ended. Reload the page to sign in again.'
@@ -69,11 +82,14 @@ export const lost = () => losses;
 
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
+  let stale = false;
   try {
     const body = await res.json();
     if (body && typeof body.error === 'string') message = body.error;
+    stale = body?.stale === true;
   } catch { /* not JSON: keep the status text */ }
-  return new ApiError(res.status, message);
+  // Set on a save refused because what it was made from has changed.
+  return Object.assign(new ApiError(res.status, message), { stale });
 }
 
 async function request(method, path, body, opts, again) {
@@ -102,7 +118,13 @@ async function request(method, path, body, opts, again) {
     }
     if (res.status === 401 && !OWN_401.test(path)) {
       // A 401 means nothing was done, so sending it again is safe.
-      if (!again && opts?.ask !== false && await resend(sentAt)) return request(method, path, body, opts, true);
+      if (!again && opts?.ask !== false) {
+        const write = method === 'GET' ? 0 : 1;
+        writes += write;
+        try {
+          if (await resend(sentAt)) return request(method, path, body, opts, true);
+        } finally { writes -= write; }
+      }
       err.message = signedOutMessage();
     }
     throw err;

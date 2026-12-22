@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func (c *fakeClaude) RevokeUserClient(context.Context, int64, int64) error { return nil }
@@ -102,4 +103,45 @@ func TestAManagerDisconnectsOnePersonsClaude(t *testing.T) {
 		t.Errorf("log says %q disconnected %q", l.Who, l.Subject)
 	}
 	e.ok(t, http.StatusNotFound, "DELETE", path, "")
+}
+
+func TestAPersonIsToldWhereToConnectClaudeOnlyOnceItIsSetUp(t *testing.T) {
+	e := claudeEnv(t)
+	verifier, token := fakeAccess(t)
+	e.h = New(Deps{Auth: e.f.Auth, Settings: e.f.Settings, Verifier: verifier, Static: testShell()}, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	ctx := context.Background()
+	put := func(key string, v any) {
+		t.Helper()
+		if err := e.f.Settings.Put(ctx, key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := func() (out api.MyClaudeResponse) {
+		t.Helper()
+		// The token signs Sam in behind the gateway, the cookie without one.
+		code, body := e.call(e.f.SamCookie, token("sam@example.com", "web"), "GET", "/api/me/claude", "")
+		if err := json.Unmarshal([]byte(body), &out); err != nil || code != http.StatusOK {
+			t.Fatalf("status %d %s: %v", code, body, err)
+		}
+		return out
+	}
+	gateway := settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web"}
+
+	put(settings.KeyPublicURL, "")
+	if g := got(); g.SetUp {
+		t.Errorf("own sign-in with no public address says Claude can connect: %+v", g)
+	}
+	put(settings.KeyPublicURL, "https://archive.example.com/")
+	if g := got(); !g.SetUp || g.URL != "https://archive.example.com/mcp" {
+		t.Errorf("own sign-in: %+v", g)
+	}
+	put(settings.KeySignIn, gateway)
+	if g := got(); g.SetUp {
+		t.Errorf("a gateway with no audience for Claude says Claude can connect: %+v", g)
+	}
+	gateway.MCPAudience = "mcp"
+	put(settings.KeySignIn, gateway)
+	if g := got(); !g.SetUp || g.URL != "https://archive.example.com/mcp" || g.Mode != "sso" {
+		t.Errorf("behind a gateway: %+v", g)
+	}
 }

@@ -281,7 +281,7 @@ func TestListModels(t *testing.T) {
 	}
 	s2, _ := serve(t, 200, `{"data":[{"id":"gpt-5"},{"id":"o3"},{"id":"text-embedding-3-small"},{"id":"whisper-1"},{"id":"gpt-4o-realtime-preview"},{"id":"dall-e-3"},{"id":"omni-moderation-latest"}]}`, nil)
 	ms, err = New(OpenAI, fakeKey, WithBaseURL(s2.URL)).ListModels(context.Background())
-	if err != nil || len(ms) != 3 || !ms[2].Embedding || ms[0].Embedding {
+	if err != nil || len(ms) != 3 || ms[0].ID != "text-embedding-3-small" || !ms[0].Embedding || ms[1].Embedding {
 		t.Fatalf("ms=%v err=%v", ms, err)
 	}
 }
@@ -381,10 +381,11 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
 	s, _ := serve(t, 400, `{"type":"error","error":{"type":"invalid_request_error","message":"tool_choice is not\nsupported, key `+fakeKey+` `+strings.Repeat("x", 500)+`"}}`, nil)
 	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
-	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic rejected the request (HTTP 400): tool_choice is not supported, key [key] x") {
+	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic refused this document; open it to press Retry or fill in its details. Anthropic said: tool_choice is not supported, key [key] x") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(err.Error()) > 300 {
+	// The provider's words are cut off, whatever they run to.
+	if !strings.HasSuffix(err.Error(), "…") || len(err.Error()) > 400 {
 		t.Fatalf("message is %d bytes long", len(err.Error()))
 	}
 }

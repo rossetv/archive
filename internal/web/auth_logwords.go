@@ -47,7 +47,9 @@ func logWords(e seclog.Entry) (group, what string) {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	switch e.Kind {
 	case seclog.SettingChanged:
-		if w, ok := settingWords[str("setting")]; ok {
+		if tested, _ := e.Detail["tested"].(bool); tested {
+			what = "Tried the mail connection with weaker security"
+		} else if w, ok := settingWords[str("setting")]; ok {
 			what = w
 		} else if str("setting") == "taxonomy" {
 			what = fmt.Sprintf("Changed the list of %s values (%s)", str("kind"), str("action"))

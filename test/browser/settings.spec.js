@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, overflows } = require('./support/helpers');
+const { noSidewaysScroll } = require('./support/helpers');
 const { addDocument } = require('./support/documents');
 
 const PAGES = {
@@ -8,14 +8,12 @@ const PAGES = {
   taxonomy: 'Tags, types and senders', claude: 'Claude connector', log: 'Security log',
 };
 
-test('every settings page opens for an admin', async ({ page, isMobile }) => {
+test('every settings page opens for an admin', async ({ page }) => {
   for (const [name, heading] of Object.entries(PAGES)) {
     await test.step(name, async () => {
       await page.goto(`/#/settings/${name}`);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-      // The people list and the mail page do not fit a phone yet; once one does, delete its name here.
-      if (isMobile && ['users', 'email'].includes(name)) await overflows(page);
-      else await noSidewaysScroll(page);
+      await noSidewaysScroll(page);
     });
   }
 });
@@ -67,4 +65,261 @@ test.describe('saving', () => {
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File anything about the boiler under Home');
   });
+});
+
+const tags = [{ id: 1, name: 'Boiler', count: 0 }, { id: 2, name: 'Car', count: 0 }, { id: 3, name: 'Dentist', count: 0 }];
+
+// The senders list, made up: renaming and deleting change it and nothing on the server.
+async function madeUpSenders(page) {
+  let values = tags.map((t) => ({ ...t }));
+  await page.route('**/api/taxonomy/sender**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const [, id, op] = /sender\/(\d+)(?:\/(\w+))?$/.exec(pathname) || [];
+    if (op === 'impact') return route.fulfill({ json: { documents: 0, samples: [] } });
+    if (op === 'rename') values.find((v) => v.id === Number(id)).name = route.request().postDataJSON().name;
+    else if (route.request().method() === 'DELETE') values = values.filter((v) => v.id !== Number(id));
+    else return route.fulfill({ json: { values: [...values].sort((a, b) => a.name.localeCompare(b.name)) } });
+    return route.fulfill({ json: {} });
+  });
+}
+
+const actions = (page, name) => page.getByRole('button', { name: `Actions for ${name}` });
+
+async function fromActions(page, name, item) {
+  await actions(page, name).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
+  await madeUpSenders(page);
+  await page.goto('/#/settings/taxonomy');
+  await fromActions(page, 'Boiler', 'Rename');
+  await page.getByRole('textbox', { name: 'New name' }).fill('Water heater');
+  await page.keyboard.press('Enter');
+  await expect(actions(page, 'Water heater')).toBeFocused();
+  await fromActions(page, 'Dentist', 'Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(actions(page, 'Water heater')).toBeFocused();
+});
+
+// The bar as it is in the same turn as the button that dismisses it was pressed.
+const leavingBar = (page) => page.getByRole('button', { name: 'Discard' }).evaluate((button) => {
+  button.click();
+  const bar = document.querySelector('.savebar');
+  return bar && { leaving: bar.classList.contains('leaving'), animation: getComputedStyle(bar).animationName, display: getComputedStyle(bar).display };
+});
+
+test('the save bar leaves as it came, and at once with reduced motion', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
+  await expect(page.locator('.savebar')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  expect(await leavingBar(page)).toMatchObject({ display: 'none' });
+});
+
+test('saving from the bar with the keyboard leaves it on what was being changed', async ({ page }) => {
+  await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.goto('/#/settings/rules');
+  const first = page.getByRole('switch').first();
+  await first.focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Save', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  await expect(first).toHaveAttribute('aria-checked', 'true');
+  await expect(first).toBeFocused();
+});
+
+// The way to a settings page: the list beside a laptop's page, or a phone's overview.
+const wayTo = (page, name) => page.locator('.snav').getByRole('link', { name })
+  .or(page.locator('.overview a').filter({ has: page.getByText(name, { exact: true }) })).filter({ visible: true });
+// A tap towards another settings page. A phone shows no list beside a page, so it goes by the way back.
+const leaveFor = async (page, name) => {
+  const link = wayTo(page, name);
+  await (await link.isVisible() ? link : page.locator('.s-back')).click();
+};
+const elsewhere = (page) => leaveFor(page, 'Collections');
+// Once left, the page is there to open: already open on a laptop, one more tap on a phone.
+const arrive = async (page, name) => {
+  await wayTo(page, name).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+};
+const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+// A save of the rules that waits to be answered.
+const heldSave = async (page) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rules', async (route) => (route.request().method() === 'PUT' ? route.fulfill(await held) : route.fallback()));
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  return release;
+};
+
+test('a setting put back as it was leaves without a question', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  const first = page.getByRole('switch').first();
+  await first.click();
+  expect(await warnsOnClose(page)).toBe(true);
+  await first.click();
+  expect(await warnsOnClose(page)).toBe(false);
+  await elsewhere(page);
+  await arrive(page, 'Collections');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('leaving while a save is under way asks, and a failed save keeps what was typed', async ({ page, expectError }) => {
+  expectError(500, '/api/rules');
+  const release = await heldSave(page);
+  expect(await warnsOnClose(page)).toBe(true);
+  await elsewhere(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
+  release({ status: 500, json: { error: 'no room left' } });
+  await expect(page.getByText('no room left').first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+});
+
+test('a save that succeeds answers the question about leaving', async ({ page }) => {
+  const release = await heldSave(page);
+  await elsewhere(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  release({ json: {} });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await arrive(page, 'Collections');
+});
+
+test('the save bar never covers the field being typed in', async ({ page }) => {
+  const rules = { builtin: [], own: Array.from({ length: 20 }, (_, i) => `Rule number ${i + 1}`), max: 30 };
+  await page.route('**/api/rules', (route) => route.fulfill({ json: rules }));
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto('/#/settings/rules');
+  const clearOfBar = () => expect.poll(() => page.evaluate(() => document.querySelector('.savebar').offsetTop - document.activeElement.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+  // Where the bar is about to appear.
+  const atTheBottom = (name) => page.getByRole('textbox', { name, exact: true }).evaluate((el) => {
+    el.scrollIntoView({ block: 'end' });
+    el.focus({ preventScroll: true });
+  });
+  await atTheBottom('Rule 12');
+  await page.keyboard.type('x');
+  await clearOfBar();
+  await atTheBottom('Rule 16');
+  await clearOfBar();
+});
+
+test.describe('removing what a page read', () => {
+  test.use({ ownStandin: true });
+  const save = async (page) => {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  };
+
+  test('a filing rule and an email sender deleted on their pages are gone', async ({ page }) => {
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await save(page);
+    await page.getByRole('button', { name: 'Delete rule 1' }).click();
+    await save(page);
+    await page.reload();
+    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+
+    await page.goto('/#/settings/email');
+    const senders = page.getByRole('textbox', { name: 'Sender address' });
+    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
+    const before = await senders.count();
+    await page.getByRole('button', { name: 'Add sender' }).click();
+    await senders.last().fill('robin@example.com');
+    await save(page);
+    await page.getByRole('button', { name: 'Remove robin@example.com' }).click();
+    await save(page);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
+    await expect(senders).toHaveCount(before);
+  });
+});
+
+test.describe('while a save runs', () => {
+  test.use({ ownStandin: true });
+  // A save from the keyboard that waits until let through, to the server or to a failure.
+  const heldByKeyboard = async (page) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/rules', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const answer = await held;
+      return answer ? route.fulfill(answer) : route.continue();
+    });
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await page.getByRole('button', { name: 'Save', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    return release;
+  };
+
+  test('nothing can be discarded, it says so, and a failure gives the keyboard back', async ({ page, expectError }) => {
+    expectError(500, '/api/rules');
+    const release = await heldByKeyboard(page);
+    await expect(page.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
+    release({ status: 500, json: { error: 'no room left' } });
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
+  });
+
+  test('a page left and come back to shows what was saved', async ({ page }) => {
+    const release = await heldByKeyboard(page);
+    await elsewhere(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+    await arrive(page, 'Classification rules');
+    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+    release();
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+  });
+});
+
+test('a late save answers no other page’s question, and that page does not claim to be saving', async ({ page }) => {
+  const release = await heldSave(page);
+  await elsewhere(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+  await arrive(page, 'Email inbox');
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('mail.example.com');
+  await elsewhere(page);
+  const question = page.getByRole('dialog');
+  await expect(question).toBeVisible();
+  release({ json: {} });
+  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
+  await expect(question).toContainText('is not saved');
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByRole('textbox', { name: 'Server', exact: true })).toHaveValue('mail.example.com');
+});
+
+test('a save refused while the question is open leaves the keyboard in the question', async ({ page, expectError }) => {
+  expectError(500, '/api/rules');
+  const release = await heldSave(page);
+  await elsewhere(page);
+  const keep = page.getByRole('dialog').getByRole('button', { name: 'Keep editing' });
+  await keep.focus();
+  const failed = page.waitForResponse((r) => r.status() === 500);
+  release({ status: 500, json: { error: 'no room left' } });
+  await failed;
+  await expect(keep).toBeFocused();
+  await expect(page.getByText('no room left')).toHaveCount(0);
+  await keep.click();
+  await expect(page.getByText('no room left').first()).toBeVisible();
+});
+
+test('adding a sender is not offered to someone who cannot see every collection', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), all_collections: false } });
+  });
+  await page.goto('/#/settings/email');
+  await expect(page.getByRole('button', { name: 'Add sender' })).toBeDisabled();
 });

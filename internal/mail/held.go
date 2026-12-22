@@ -209,7 +209,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if err != nil {
 		return a, err
 	}
-	n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+sha)
+	n, err := s.file(ctx, p, raw, cfg, "held/"+sha)
 	if err != nil {
 		return a, err
 	}
@@ -272,7 +272,7 @@ func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg setti
 			a.Unverified++
 			continue
 		}
-		n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+m.sha)
+		n, err := s.file(ctx, p, raw, cfg, "held/"+m.sha)
 		if err == nil && n > 0 {
 			if err = s.DropHeld(ctx, m.id); err == nil {
 				a.Released = append(a.Released, m.id)

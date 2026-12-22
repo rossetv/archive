@@ -48,6 +48,9 @@ export function parse(hash = location.hash) {
 
 export const navigate = (hash) => steps.navigate(hash);
 
+// What the screen on show says to being left for good, as by signing out.
+export const canLeave = () => active?.mod.canLeave?.() ?? true;
+
 // Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
 export function replace(hash) {
   history.replaceState(history.state, '', hash);

@@ -1,1 +1,1 @@
-{"cidrs": ["192.0.2.0/24", "198.51.100.7"], "header": "X-Forwarded-For"}
+{"cidrs": ["192.0.2.0/24", "198.51.100.7"], "header": "X-Forwarded-For", "version": "d41a7c0e9b52f386"}

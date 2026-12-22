@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -740,4 +741,25 @@ func jpegPhoto() []byte {
 		panic(err)
 	}
 	return b.Bytes()
+}
+
+func TestSenderRuleStillHoldsAfterClassification(t *testing.T) {
+	e := newEnv(t, 1)
+	var private int64
+	err := e.db.W.QueryRow(`INSERT INTO collections (name) VALUES ('Private') RETURNING id`).Scan(&private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.W.Exec(`INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (1, 'sender', '*@example.com', ?)`, private); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.ing.Ingest(context.Background(), e.alex, ingest.Input{Reader: bytes.NewReader(pdfOf("Water bill")),
+		Filename: "bill.pdf", Source: "email", VerifiedFrom: "billing@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.status(t, res.DocumentID, "ready")
+	if got := e.str(t, `SELECT collection_id FROM documents WHERE id = ?`, res.DocumentID); got != strconv.FormatInt(private, 10) {
+		t.Errorf("classification moved it to collection %s, want %d", got, private)
+	}
 }

@@ -353,7 +353,7 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(context.Background(), p, raw, []string{acceptAddr}, "x"); err != nil {
+	if _, err := e.svc.file(context.Background(), p, raw, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "x"); err != nil {
 		t.Fatal(err)
 	}
 	c := e.client()
@@ -795,4 +795,24 @@ func TestAMissingPasswordIsReportedToHealthAsASentence(t *testing.T) {
 	if !found {
 		t.Fatal("the mail part was not reported to health")
 	}
+}
+
+func TestStatusSaysWhenACheckHasFinishedAndHowManyMessagesItHandled(t *testing.T) {
+	e := newEnv(t)
+	check := func(begun, read int) {
+		t.Helper()
+		st, err := e.svc.Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.ChecksBegun != begun || st.ChecksDone != begun || st.Read != read {
+			t.Errorf("begun %d done %d read %d, want %d checks and %d read", st.ChecksBegun, st.ChecksDone, st.Read, begun, read)
+		}
+	}
+	check(0, 0)
+	e.deliver(msg("alex@example.org", acceptAddr, "a@example.org", "mx.example.com; dmarc=pass header.from=example.org", att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+	e.poll()
+	check(1, 1)
+	e.poll()
+	check(2, 0)
 }

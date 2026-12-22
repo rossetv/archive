@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
 
 const rows = (page) => page.locator('#results .entry');
 const row = (page, title) => page.locator('#results').getByRole('link', { name: title, exact: true });
@@ -51,14 +52,84 @@ test('filters are in the address, and both it and the bare one bring them back',
   await expect(page.locator('#results .cards .entry')).toHaveCount(count);
 });
 
-test('the next sign-in starts without the last search', async ({ page }) => {
+test('the next sign-in starts without the last search', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
   await page.goto('/#/library');
   await billChip(page).click();
   await expect(page).toHaveURL(/type=/);
-  await page.evaluate(() => { location.hash = '#/login'; });
-  await page.evaluate(() => { location.hash = '#/library'; });
+  await endsSession(page);
+  expectError(401, '/api/me');
+  await signOutFromMenu(page);
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'alex');
   await expect(billChip(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(page).not.toHaveURL(/type=/);
+});
+
+// Leaves the Library for a page that does not load it again, with its list and place kept.
+async function leftLibrary(page) {
+  await answerFirstPages(page);
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/settings/account'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+}
+const KEPT = ['archive-list', 'archive-place', 'archive-person'];
+const stored = (page) => page.evaluate((keys) => keys.filter((k) => sessionStorage.getItem(k) !== null), KEPT);
+const search = (page) => page.getByRole('searchbox', { name: 'Search' });
+async function searched(page) {
+  await answerFirstPages(page);
+  await page.goto('/#/library');
+  await search(page).fill('water');
+  await expect(page).toHaveURL(/q=water/);
+}
+
+test('signing out forgets the last search', async ({ page, expectError }) => {
+  await leftLibrary(page);
+  expect(await stored(page)).toEqual(KEPT);
+  await endsSession(page);
+  expectError(401, '/api/me');
+  await signOutFromMenu(page);
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(await stored(page)).toEqual([]);
+});
+
+test('leaving the sign-in question from a search forgets it', async ({ page, expectError }) => {
+  await searched(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await page.getByRole('button', { name: 'Leave this page' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(await stored(page)).toEqual([]);
+});
+
+for (const [who, q, name] of [
+  ['sam', '', 'someone else signing in gets the Library plain'],
+  ['alex', 'water', 'signing in again after a session expired returns to the search'],
+]) {
+  test(name, async ({ page, standin, expectError }) => {
+    await searched(page);
+    await page.context().clearCookies();
+    expectError(401, '/api/me');
+    await page.reload();
+    await page.getByRole('link', { name: 'Use email and password' }).click();
+    await signIn(page, standin, who);
+    await expect(search(page)).toHaveValue(q);
+    await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
+  });
+}
+
+test('a link opened by someone signed out still leads there after signing in', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/me');
+  await page.goto('/#/library?q=water');
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'sam');
+  await expect(search(page)).toHaveValue('water');
 });
 
 test('coming back finds the pages loaded and the place in them, also after a reload', async ({ page }) => {

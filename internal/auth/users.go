@@ -3,9 +3,13 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/collections"
 )
 
 // User is an account. Secrets are never part of it.
@@ -17,14 +21,15 @@ type User struct {
 	HasPassword bool
 	HasTOTP     bool
 	CreatedAt   int64
+	LastSeenAt  int64 // last visit through the gateway; 0 is never
 	GroupIDs    []int64
 }
 
-const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at`
+const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at, last_seen_at`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt)
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt, &u.LastSeenAt)
 	return u, err
 }
 
@@ -100,6 +105,14 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error
 	return u, err
 }
 
+// Seen notes that the person has just come through the gateway.
+func (s *Service) Seen(ctx context.Context, id int64, at time.Time) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE users SET last_seen_at = ? WHERE id = ?`, at.Unix(), id)
+		return err
+	})
+}
+
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
 	if err != nil {
@@ -160,7 +173,8 @@ var userOwnedRows = []string{
 // owns documents cannot be removed without them, so they are retired
 // instead: disabled, their credentials, sessions, tokens and groups ended and
 // their email freed, with the documents and the name kept. Retiring an
-// already retired user is ErrNotFound.
+// already retired user is ErrNotFound. A removed account's collection rules go
+// with it.
 func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) error {
 	return s.write(ctx, guards, func(tx *sql.Tx) error {
 		var owned int
@@ -170,7 +184,11 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
-		err := keepAccess(ctx, tx, func() error {
+		groups, err := loadGroupIDs(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		err = keepAccess(ctx, tx, func() error {
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
 			}
@@ -181,9 +199,14 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			if n, _ := res.RowsAffected(); n == 0 {
 				return ErrNotFound
 			}
-			return nil
+			_, err = tx.ExecContext(ctx, `DELETE FROM collection_rules WHERE kind = ? AND value = ?`, collections.BroughtBy, strconv.FormatInt(id, 10))
+			return err
 		})
 		if err != nil {
+			return err
+		}
+		// The group made to invite them goes with them.
+		if err := s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: groups}}); err != nil {
 			return err
 		}
 		return s.endOutgrownInvites(ctx, tx)
@@ -214,7 +237,24 @@ func (s *Service) SetUserGroups(ctx context.Context, userID int64, groupIDs []in
 
 // changeGroups moves an existing user between groups.
 func (s *Service) changeGroups(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
-	return s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) })
+	had, err := loadGroupIDs(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	// A group somebody is put into by hand is more than its invite's.
+	for _, g := range groupIDs {
+		if !slices.Contains(had, g) {
+			if _, err := tx.ExecContext(ctx, `UPDATE groups SET for_invite = 0 WHERE id = ?`, g); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) }); err != nil {
+		return err
+	}
+	// The group made to invite somebody goes once they are moved out of it.
+	left := slices.DeleteFunc(had, func(g int64) bool { return slices.Contains(groupIDs, g) })
+	return s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: left}})
 }
 
 // changeAccess runs a change to what users hold, under keepAccess.
@@ -267,32 +307,32 @@ func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64
 // keepAccess runs change and rolls it back when it would leave nobody to run
 // Archive: no enabled admin, or nobody left holding everything where someone did.
 func keepAccess(ctx context.Context, tx *sql.Tx, change func() error) error {
-	had, err := someoneHoldsEverything(ctx, tx)
+	had, err := owners(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if err := change(); err != nil {
 		return err
 	}
-	if had {
-		has, err := someoneHoldsEverything(ctx, tx)
+	if len(had) > 0 {
+		has, err := owners(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if !has {
+		if len(has) == 0 {
 			return ErrFullAccess
 		}
 	}
 	return guardAdmin(ctx, tx)
 }
 
-// someoneHoldsEverything reports whether an enabled user holds every permission
-// and all collections, possibly through different groups.
-func someoneHoldsEverything(ctx context.Context, tx *sql.Tx) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT m.user_id, g.perms, g.all_collections FROM users u
+// owners lists the enabled users who hold every permission and all collections,
+// possibly through different groups.
+func owners(ctx context.Context, q queryer) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT m.user_id, g.perms, g.all_collections FROM users u
 		JOIN group_members m ON m.user_id = u.id JOIN groups g ON g.id = m.group_id WHERE u.disabled = 0`)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	perms, all := map[int64]authz.Perm{}, map[int64]bool{}
@@ -300,17 +340,18 @@ func someoneHoldsEverything(ctx context.Context, tx *sql.Tx) (bool, error) {
 		var id, p int64
 		var a bool
 		if err := rows.Scan(&id, &p, &a); err != nil {
-			return false, err
+			return nil, err
 		}
 		perms[id] |= authz.Perm(p)
 		all[id] = all[id] || a
 	}
+	var out []int64
 	for id, p := range perms {
 		if all[id] && p&EveryPerm == EveryPerm {
-			return true, rows.Err()
+			out = append(out, id)
 		}
 	}
-	return false, rows.Err()
+	return out, rows.Err()
 }
 
 // guardAdmin fails with ErrLastAdmin, rolling the change back, when no enabled

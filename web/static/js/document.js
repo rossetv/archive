@@ -17,6 +17,8 @@ export async function render(root, params, ctx) {
   addEventListener('resize', placeBar);
   document.addEventListener('visibilitychange', onVisibility);
   addEventListener('beforeunload', beforeUnload);
+  // Asked before a session that has ended is left.
+  addEventListener('archive:unsaved', beforeUnload);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
   if (st === mine) await load();
 }
@@ -26,6 +28,7 @@ export function destroy() {
   removeEventListener('resize', placeBar);
   document.removeEventListener('visibilitychange', onVisibility);
   removeEventListener('beforeunload', beforeUnload);
+  removeEventListener('archive:unsaved', beforeUnload);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -59,7 +62,7 @@ async function mayLeave(mine) {
 // Typed into a box and not handed over yet. A box writes every line ending its own way.
 const typed = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].some((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
 
-// A reload or closing the tab goes past canLeave.
+// A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
   // Not once signed out, when nothing can be saved, nor once the page has been emptied for someone else.
   if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;

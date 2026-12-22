@@ -193,9 +193,11 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas := docs.Areas()
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
-	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Verifier: verifier,
+	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy,
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
-		Restart: a.Pipeline.RestartStopped,
+		Verifier: verifier,
+		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
+		Restart:  a.Pipeline.RestartStopped,
 		Reindex: func(ctx context.Context) (bool, int) {
 			r, err := a.Pipeline.ReindexStatus(ctx)
 			if err != nil {
@@ -342,6 +344,12 @@ func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal
 		return authz.Principal{}, oauth.ErrInvalidToken
 	}
 	if err == nil {
+		// Connecting Claude is a visit too; at most hourly, so that its calls do not each write.
+		if now := v.a.now(); now.Sub(time.Unix(u.LastSeenAt, 0)) >= time.Hour {
+			if err := v.a.Auth.Seen(ctx, u.ID, now); err != nil {
+				slog.Error("app: note last seen", "err", err)
+			}
+		}
 		v.logConnected(ctx, claims.Email, u.ID)
 	}
 	return p, err

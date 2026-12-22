@@ -1,6 +1,6 @@
-// Fails when the web app could turn text into markup: run before shipping the static files.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+// Fails when the web app could turn text into markup or a settings module does not load: run before shipping the static files.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,6 +68,26 @@ for (const name of ['library', 'document', 'activity', 'trash']) {
   await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
 }
 
+// Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
+async function settingsModulesLoad() {
+  const js = join(staticDir, 'js');
+  for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {
+    const name = basename(f, '.js');
+    try {
+      const mod = await import(pathToFileURL(f).href);
+      // A page module exports a function of its own name, which settings.js calls.
+      // ui and connect hold what pages share; they are no page of their own.
+      if (!['ui', 'connect', 'settings'].includes(name) && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: no exported function ${name}`);
+    } catch (e) {
+      problems.push(`${relative(root, f)}: ${e.message}`);
+    }
+  }
+  // Importing settings.js never runs its page imports, so their paths are read from its source.
+  for (const [, path] of readFileSync(join(js, 'settings.js'), 'utf8').matchAll(/\bimport\('(\.\/settings\/[^']+)'\)/g)) {
+    if (!existsSync(join(js, path))) problems.push(`web/static/js/settings.js: imports ${path}, which does not exist`);
+  }
+}
+await settingsModulesLoad();
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);

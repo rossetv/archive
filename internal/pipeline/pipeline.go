@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +56,12 @@ const (
 // reasonProviderDown is shown on a document whose AI call failed for a
 // reason that may pass; the retry that follows takes it back to processing.
 const reasonProviderDown = store.ReasonProviderDown
+
+const reasonNoKey = "Set a model and its key in Settings"
+
+// reasonGaveUp says a job ran out of tries. One the AI had stopped was waiting
+// for the provider all along.
+const reasonGaveUp = "Processing failed after several tries"
 
 // fileAttempts is how many tries a file that cannot be read gets: waiting does
 // not change it, unlike a provider outage.
@@ -203,14 +211,16 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
 		restored := false
 		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
-			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false)
+			var e *ai.Error
+			outage := errors.As(err, &e) && e.Kind == ai.Temporary
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false, outage)
 			return werr
 		})
 		if werr == nil && restored {
 			return
 		}
 	}
-	reason, fix := "Processing failed after several tries", fixRetry
+	reason, fix := reasonGaveUp, fixRetry
 	switch {
 	case errors.Is(err, jobs.ErrInterrupted):
 		reason, fix = "This file stopped Archive while processing; it was set aside", ""
@@ -280,7 +290,7 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 	}
 	switch {
 	case errors.Is(err, ErrNoKey):
-		return p.blocked(ctx, id, "Set a model and its key in Settings")
+		return p.blocked(ctx, id, reasonNoKey)
 	case errors.As(err, &e) && e.Kind != ai.Temporary:
 		return p.blocked(ctx, id, e.Message)
 	}
@@ -316,9 +326,9 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 var errStale = errors.New("the AI settings changed during the call")
 
 // withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result. cfg and c are
-// what the job began with.
-func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
+// limiter, and reports the provider's health from the result. document is the one
+// the call is about; cfg and c are what the job began with.
+func (p *Pipeline) withLimit(ctx context.Context, document int64, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
@@ -335,13 +345,25 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
+	refusedInARow := 0
+	// A refusal that names no fault of the key or the model is about the document.
+	if errors.As(err, &e) && e.Kind == ai.Permanent && e.Summary != "" && e.Fault == "" {
+		refusedInARow = p.Health.Refused(part, document)
+	}
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
-	case errors.As(err, &e) && e.Kind == ai.Billing:
-		p.Health.SetFailed(part, health.FaultBilling, health.OutOfCredit(part), e.Message)
-	case errors.As(err, &e) && (e.Kind == ai.Temporary || e.Kind == ai.Auth):
-		p.Health.Set(part, false, e.Message)
+		key := secrets.OpenAIKey
+		if part == health.AIAnthropic {
+			key = secrets.AnthropicKey
+		}
+		if merr := secrets.MarkUsed(ctx, p.DB, key); merr != nil {
+			slog.Warn("could not record that a key works", "err", merr)
+		}
+	case errors.As(err, &e) && (e.Kind != ai.Permanent || e.NoModel):
+		p.Health.SetFailed(part, e.Fault, e.Summary, e.Message)
+	case refusedInARow >= 3:
+		p.Health.SetFailed(part, health.FaultModel, ai.Provider(provider).Name()+" has refused several documents in a row; the model may be the cause, so choose another in the AI settings.", e.Message)
 	}
 	return err
 }
@@ -416,30 +438,40 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 	changed, err := p.changes(ctx)
 	if err == nil {
 		// Restarting comes first: Resume leaves alone a document that is processing.
-		err = errors.Join(p.restartBlocked(ctx, &changed), p.Resume(ctx))
+		err = errors.Join(p.restartBlocked(ctx, &changed, ""), p.Resume(ctx))
 	}
 	if err != nil {
 		slog.Error("could not apply the AI settings", "err", err)
 	}
 }
 
-// RestartStopped starts every document the AI stopped again, changed or not: an
-// account topped up at the provider changes nothing here.
-func (p *Pipeline) RestartStopped(ctx context.Context) {
+// RestartStopped starts again the documents that stopped for a provider's key,
+// account or connection: an account topped up at the provider changes nothing
+// here. What a model or a document was refused for waits for another model, or
+// for a person to retry it.
+func (p *Pipeline) RestartStopped(ctx context.Context, provider ai.Provider) {
 	ctx = context.WithoutCancel(ctx)
-	if err := errors.Join(p.restartBlocked(ctx, nil), p.Resume(ctx)); err != nil {
+	if err := errors.Join(p.restartBlocked(ctx, nil, provider), p.reembedFinished(ctx, provider)); err != nil {
 		slog.Error("could not restart the documents the AI stopped", "err", err)
 	}
 }
 
 // restartBlocked queues the documents the AI stopped from the step that failed,
-// all of them when changed is nil, those in the Trash too, whose jobs wait until
-// they are taken out.
+// those in the Trash too, whose jobs wait until they are taken out. With changed
+// nil they are the ones stoppedFor provider, never one whose unread pages were
+// given up on: reading those is paid for again.
 // One a person has accepted with no text is read as well. It is the archive
 // acting, not a person, so no one's scope applies.
-func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
-	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
+func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider ai.Provider) error {
+	cfg, err := p.Settings.AI(ctx)
+	if err != nil {
+		return err
+	}
+	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
+		// An accepted document keeps why it had stopped with its acceptance.
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready', d.ai_blocked, d.step, d.reason,
+			CASE WHEN d.status = 'ready' THEN COALESCE((SELECT json_extract(h.old, '$.reason') FROM history h
+				WHERE h.document_id = d.id AND h.field = 'confirmed' ORDER BY h.id DESC LIMIT 1), '') ELSE d.reason END,
 			`+withText+`, `+filedByAI+` FROM documents d WHERE d.ai_blocked <> 0
 			AND (d.status = 'needs_look' OR d.status = 'ready' AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND TRIM(g.text) <> ''))
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
@@ -450,6 +482,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 			id       int64
 			accepted bool // by a person, with no text
 			blocked  int
+			stopped  string // why the AI had stopped it
 			was      filed
 			// What it has so far, which says what its restart runs on.
 			hasText, classified bool
@@ -457,7 +490,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 		var docs []stopped
 		for rows.Next() {
 			var d stopped
-			if err := rows.Scan(&d.id, &d.accepted, &d.blocked, &d.was.Step, &d.was.Reason, &d.hasText, &d.classified); err != nil {
+			if err := rows.Scan(&d.id, &d.accepted, &d.blocked, &d.was.Step, &d.was.Reason, &d.stopped, &d.hasText, &d.classified); err != nil {
 				_ = rows.Close()
 				return err
 			}
@@ -471,7 +504,19 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 			if err != nil {
 				return err
 			}
-			if !changed.restarts(kind, d.blocked == pagesLeftByAI || d.accepted, d.hasText, d.classified) {
+			// Proving a key changes nothing that was read or given up on, so a filing
+			// that stopped is all that is done again.
+			if changed == nil && d.hasText {
+				if kind, step, payload, err = stoppedFiling(ctx, tx, d.id, kind, step, payload); err != nil {
+					return err
+				}
+			}
+			unasked := d.blocked == pagesNeverAsked && cfg.OCR.Provider == string(provider)
+			if changed == nil && !unasked && (d.blocked != stoppedByAI || !stoppedFor(d.stopped, kind, cfg, provider)) {
+				continue
+			}
+			leftPages := d.blocked == pagesLeftByAI || d.blocked == pagesNeverAsked
+			if !changed.restarts(kind, leftPages || d.accepted, d.hasText, d.classified) {
 				continue
 			}
 			// Reading it replaces the acceptance, which must not be undone after.
@@ -489,7 +534,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 				// A payload here asks for a forced read that was left unfinished.
 				forced := payload != nil
 				pl := extractPayload{ForceOCR: forced, KeepBlank: true}
-				if d.accepted || d.blocked == pagesLeftByAI && !forced {
+				if d.accepted || leftPages && !forced {
 					if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
 						return err
 					}
@@ -507,6 +552,39 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// stoppedFor reports whether a document stopped at a job of kind for something
+// that a working key and account of provider put right.
+func stoppedFor(reason, kind string, cfg settings.AI, provider ai.Provider) bool {
+	for _, refusal := range []string{" is out of credit", " refused the key", " key was refused", " refused this key", " refused access"} {
+		if strings.HasPrefix(reason, provider.Name()+refusal) {
+			return true
+		}
+	}
+	if reason != reasonProviderDown && reason != reasonNoKey && reason != reasonGaveUp {
+		return false
+	}
+	// These name no provider: it is the one set for the step the document is at.
+	at := map[string][]settings.AIChoice{KindExtract: {cfg.OCR, cfg.Classify}, KindOCR: {cfg.OCR}, KindClassify: {cfg.Classify}, KindEmbed: {cfg.Embed}}
+	return slices.ContainsFunc(at[kind], func(c settings.AIChoice) bool { return c.Provider == string(provider) })
+}
+
+// stoppedFiling gives the plan for the document's newest job when that filed or
+// embedded it, and the one given otherwise.
+func stoppedFiling(ctx context.Context, tx *sql.Tx, id int64, kind, step string, payload any) (string, string, any, error) {
+	var last, had string
+	err := tx.QueryRowContext(ctx, `SELECT kind, payload FROM jobs WHERE document_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&last, &had)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return "", "", nil, err
+	case last == KindClassify:
+		return last, stepClassifying, json.RawMessage(had), nil
+	case last == KindEmbed:
+		return last, stepFiling, nil, nil
+	}
+	return kind, step, payload, nil
 }
 
 // requeue replaces the document's queued jobs with a new chain starting at kind.

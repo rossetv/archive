@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 const inviteTTL = 7 * 24 * time.Hour
@@ -35,8 +37,23 @@ func initials(name, email string) string {
 	return string(out)
 }
 
+var errNoName = settingsBad("a person needs a name")
+
 func validEmail(e string) bool {
 	return len(e) <= 254 && strings.Contains(e, "@") && !strings.ContainsAny(e, " \t\r\n")
+}
+
+// emailProblem says what is wrong with the address given for a new person, "" when nothing is.
+func emailProblem(e string) string {
+	// ParseAddress also reads "Name <address>", which is not an address.
+	if a, err := mail.ParseAddress(e); err != nil || a.Address != e || !validEmail(e) {
+		return "email is not valid"
+	}
+	// Nobody can change an email later, so one missing its ending is caught here.
+	if _, domain, _ := strings.Cut(e, "@"); !strings.Contains(strings.Trim(domain, "."), ".") {
+		return "check the email: after the @ there is no ending such as .com"
+	}
+	return ""
 }
 
 func (s *settingsAPI) groupNames(r *http.Request) (map[int64]string, error) {
@@ -92,15 +109,75 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 			m.Signin = "needs_setup"
 		}
 	}
+	m.Version = personVersion(u.Name, u.GroupIDs)
 	m.Invited = m.Signin == "none"
-	var seen *int64
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&seen); err != nil {
+	if m.Invited {
+		cfg, err := s.Store.SignIn(ctx)
+		if err != nil {
+			return m, err
+		}
+		// Behind a gateway there is nothing to set up: only having come counts.
+		if cfg.Mode == settings.ModeCloudflare {
+			m.Invited = u.LastSeenAt == 0
+		}
+	}
+	var session *int64
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&session); err != nil {
 		return m, err
 	}
-	if seen != nil {
-		m.LastSeenAt = settingsTime(*seen)
+	seen := u.LastSeenAt
+	if session != nil {
+		seen = max(seen, *session)
 	}
-	return m, nil
+	if seen > 0 {
+		m.LastSeenAt = settingsTime(seen)
+	}
+	var err error
+	if p, _ := PrincipalFrom(ctx); p.Admin() {
+		m.Senders, err = s.senderAddresses(ctx, u.ID)
+	}
+	return m, err
+}
+
+// senderAddresses lists the allowed mail senders filed as a user.
+func (s *settingsAPI) senderAddresses(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT address FROM mail_senders WHERE user_id = ? ORDER BY address`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// personVersion stands for what an edit of a person replaces.
+func personVersion(name string, groups []int64) string {
+	ids := slices.Clone(groups)
+	slices.Sort(ids)
+	return versionOf([]any{name, ids})
+}
+
+// personUnchanged refuses an edit of a person who is not as the caller read
+// them, and one that names no version but would take a group away.
+func personUnchanged(id int64, next []int64, version string) auth.Guard {
+	return func(v auth.View) error {
+		name, err := v.UserName(id)
+		if err != nil {
+			return err
+		}
+		old, err := v.UserGroups(id)
+		if err == nil && (version == "" && len(without(old, next)) > 0 || version != "" && version != personVersion(name, old)) {
+			return errStale
+		}
+		return err
+	}
 }
 
 func (s *settingsAPI) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -135,8 +212,12 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if !validEmail(req.Email) {
-		Error(w, http.StatusBadRequest, "email is not valid")
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
+		return
+	}
+	if req.Name == "" {
+		settingsFail(w, errNoName)
 		return
 	}
 	names, err := s.groupNames(r)
@@ -162,7 +243,7 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 	s.writeUser(w, r, id, http.StatusCreated, names, 0)
 }
 
-func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string, ended int) {
+func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string, ended int, deleted ...string) {
 	u, err := s.Auth.GetUser(r.Context(), id)
 	if err != nil {
 		settingsFail(w, err)
@@ -173,7 +254,7 @@ func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64
 		settingsFail(w, err)
 		return
 	}
-	m.InvitesEnded = ended
+	m.InvitesEnded, m.GroupsDeleted = ended, deleted
 	JSON(w, status, m)
 }
 
@@ -211,11 +292,15 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		settingsFail(w, errNoName)
+		return
+	}
 	ended, err := s.endingInvites(r.Context(), func() error {
 		return s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
 			old, err := v.UserGroups(id)
 			return slices.Concat(old, gids), err
-		}))
+		}), s.keepsAnOwnerIn(r), personUnchanged(id, gids, req.Version))
 	})
 	if err != nil {
 		settingsFail(w, err)
@@ -229,7 +314,18 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 	renamed["groups_added"] = named(without(gids, u.GroupIDs), names)
 	renamed["groups_removed"] = named(without(u.GroupIDs, gids), names)
 	s.auditUser(r, "updated", u, renamed)
-	s.writeUser(w, r, id, http.StatusOK, names, ended)
+	// Moving someone out of the group made for their invite removes it.
+	var deleted []string
+	if left, err := s.groupNames(r); err != nil {
+		slog.Error("web: name the deleted groups", "err", err) // the change is made
+	} else {
+		for _, g := range u.GroupIDs {
+			if _, ok := left[g]; !ok {
+				deleted = append(deleted, names[g])
+			}
+		}
+	}
+	s.writeUser(w, r, id, http.StatusOK, names, ended, deleted...)
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +337,8 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 	var ended int
 	if err == nil { // a person who owns documents is disabled, and the documents stay
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }))
+			return s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }),
+				s.keepsAnOwnerIn(r))
 		})
 	}
 	if err != nil {
@@ -299,9 +396,13 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 	if !settingsDecode(w, r, &req) {
 		return
 	}
-	req.Email = strings.TrimSpace(req.Email)
-	if !validEmail(req.Email) {
-		Error(w, http.StatusBadRequest, "email is not valid")
+	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
+		return
+	}
+	if req.Name == "" {
+		settingsFail(w, errNoName)
 		return
 	}
 	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
@@ -313,10 +414,18 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	gids, err := groupsExist(names, req.GroupIDs)
-	if err != nil {
-		settingsFail(w, err)
-		return
+	gids := append([]int64{}, req.GroupIDs...)
+	slices.Sort(gids)
+	gids = slices.Compact(gids)
+	// Judged inside the invite's own write: a group can be removed while the form is open.
+	allThere := func(v auth.View) error {
+		groups, err := v.Groups()
+		for _, id := range gids {
+			if !slices.ContainsFunc(groups, func(g auth.Group) bool { return g.ID == id }) {
+				return settingsBad("Nothing was sent. Press Create invite link again.")
+			}
+		}
+		return err
 	}
 	// The new invite voids any pending one for the address, which cancels it.
 	involved := func(v auth.View) ([]int64, error) {
@@ -329,7 +438,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		}
 		return ids, err
 	}
-	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL, mayGrant(r, involved))
+	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL, mayGrant(r, involved), allThere)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -351,7 +460,7 @@ func (s *settingsAPI) listInvites(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.InvitesResponse{Invites: []api.Invite{}}
 	for _, in := range pending {
-		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt), Ended: in.Ended}
+		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt), Ended: in.Ended, By: in.By}
 		for _, g := range in.GroupIDs {
 			if n, ok := names[g]; ok {
 				i.Groups = append(i.Groups, api.Ref{ID: g, Name: n})
@@ -462,12 +571,45 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 	s.link(w, r, tok, "setup/link/", passkeyLinkTTL)
 }
 
-func (s *settingsAPI) apiGroup(g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
-	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID]}
+// apiGroup names the collections the caller may see, and says only that there are others.
+func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
+	p, _ := PrincipalFrom(r.Context())
+	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID], ForInvite: g.ForInvite}
+	others := false
 	for _, c := range g.Collections {
-		out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
+		if p.AllCollections || slices.Contains(p.Collections, c) {
+			out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
+		} else {
+			others = true
+		}
 	}
+	if others {
+		out.Collections = append(out.Collections, api.Ref{Name: "another collection"})
+	}
+	var seen []int64
+	for _, c := range out.Collections {
+		seen = append(seen, c.ID)
+	}
+	out.Version = versionOf([]any{out.Name, out.Perms, out.AllCollections, seen})
 	return out
+}
+
+// unchanged refuses an edit of a group that is not as the caller read it, and
+// one that names no version but would take a collection away.
+func (s *settingsAPI) unchanged(r *http.Request, next auth.Group, version string) auth.Guard {
+	return func(v auth.View) error {
+		groups, err := v.Groups()
+		i := slices.IndexFunc(groups, func(g auth.Group) bool { return g.ID == next.ID })
+		if err != nil || i < 0 {
+			return err
+		}
+		old := groups[i]
+		takes := !next.AllCollections && (old.AllCollections || len(without(old.Collections, next.Collections)) > 0)
+		if version == "" && takes || version != "" && version != s.apiGroup(r, old, nil, nil).Version {
+			return errStale
+		}
+		return nil
+	}
 }
 
 func (s *settingsAPI) collectionNames(r *http.Request) (map[int64]string, error) {
@@ -527,7 +669,13 @@ func (s *settingsAPI) writeGroups(w http.ResponseWriter, r *http.Request, gs []a
 	}
 	out := api.GroupsResponse{Groups: []api.Group{}}
 	for _, g := range gs {
-		out.Groups = append(out.Groups, s.apiGroup(g, cn, mc))
+		out.Groups = append(out.Groups, s.apiGroup(r, g, cn, mc))
+	}
+	p, _ := PrincipalFrom(r.Context())
+	for _, id := range slices.Sorted(maps.Keys(cn)) {
+		if p.AllCollections || slices.Contains(p.Collections, id) {
+			out.Collections = append(out.Collections, api.Ref{ID: id, Name: cn[id]})
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }
@@ -558,7 +706,7 @@ func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64)
 			return auth.Group{}, settingsConflict("a group with that name exists")
 		}
 	}
-	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs}, nil
+	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs, ForInvite: req.ForInvite}, nil
 }
 
 func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int64, status, ended int) {
@@ -578,7 +726,7 @@ func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int6
 	}
 	for _, g := range gs {
 		if g.ID == id {
-			out := s.apiGroup(g, cn, mc)
+			out := s.apiGroup(r, g, cn, mc)
 			out.InvitesEnded = ended
 			JSON(w, status, out)
 			return
@@ -623,7 +771,7 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	var ended int
 	if err == nil {
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
+			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g), s.unchanged(r, g, req.Version), s.keepsAnOwnerIn(r))
 		})
 	}
 	if err != nil {
@@ -646,8 +794,15 @@ func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	var ended int
 	if err == nil {
+		empty := func(auth.View) error {
+			members, err := s.memberCounts(r)
+			if err == nil && members[id] > 0 {
+				err = settingsConflict("people are still in this group: move them to another group first")
+			}
+			return err
+		}
 		ended, err = s.endingInvites(r.Context(), func() error {
-			return s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)))
+			return s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)), empty)
 		})
 	}
 	if err != nil {

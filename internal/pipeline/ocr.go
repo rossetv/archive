@@ -148,7 +148,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	// newPage is false for the later calls of a tall page: parking between them
 	// would lose what was read of it, to be paid for again.
 	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
-		err = p.withLimit(ctx, cfg, cfg.OCR.Provider, c, func() (err error) {
+		err = p.withLimit(ctx, d.id, cfg, cfg.OCR.Provider, c, func() (err error) {
 			// Asked before each page is begun: a long scan can be trashed half way.
 			if newPage {
 				if err := p.putOffTrashed(ctx, d.id); err != nil {
@@ -514,7 +514,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 					return err
 				}
 				if was != nil {
-					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
+					if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true, false); err != nil || restored {
 						return err
 					}
 				}
@@ -550,7 +550,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 			return err
 		}
 		if was != nil {
-			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true); err != nil || restored {
+			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true, false); err != nil || restored {
 				return err
 			}
 		}

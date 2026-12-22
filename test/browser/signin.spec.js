@@ -26,7 +26,7 @@ test('the password then the code sign in, and a wrong code is refused', async ({
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
 
-  // Not computed here: a code another test has signed in with is refused.
+  // A code works once, and another test sharing this Archive may just have signed Sam in with this one.
   await code.fill((await standin.control('/totp', { user: 'sam' })).code);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();

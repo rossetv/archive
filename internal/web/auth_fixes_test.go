@@ -489,18 +489,20 @@ func TestAPasskeyLinkLetsSomeoneNotSignedInAddAPasskey(t *testing.T) {
 func TestSigninSettingChangeIsNamedInTheLogRevokesClaudeAndTestsInRecovery(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	claude := &fakeClaude{}
-	reg := Routes(Areas{Settings: SettingsArea(SettingsDeps{DB: e.DB, Auth: e.Auth, Store: e.Settings, Log: e.log, OAuth: claude})})
+	verifier, token := fakeAccess(t)
+	reg := Routes(Areas{Settings: SettingsArea(SettingsDeps{DB: e.DB, Auth: e.Auth, Store: e.Settings, Log: e.log, OAuth: claude, Verifier: verifier})})
 	h := New(Deps{Auth: e.Auth, Settings: e.Settings, Verifier: noVerifier{}, Static: testShell()}, reg)
 	do := func(c *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set(CSRFHeader, "1")
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		r.AddCookie(c)
+		r.Header.Set(cfaccess.Header, token("alex@example.com", "aud"))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
 		return rec
 	}
-	body := `{"mode":"sso","passkeys":true,"password_code":true,"session_days":7,"gateway":{"team_name":"acme.cloudflareaccess.com","audiences":["aud"]}}`
+	body := `{"mode":"sso","passkeys":true,"password_code":true,"session_days":7,"gateway":{"team_name":"team.cloudflareaccess.com","audiences":["aud"]}}`
 	makeOwner(t, &settingsEnv{f: e.sweepFixture})
 	rc := e.session(t, e.Alex, auth.KindRecovery, true) // the only kind of session that still works in the new mode
 	authWantStatus(t, do(e.AlexCookie, "PUT", "/api/settings/signin", body), 200)

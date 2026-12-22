@@ -78,6 +78,7 @@ func TestMailIntervalAndSecurityAreChecked(t *testing.T) {
 
 func TestMailSettingsShowTheLastCheckAndSkippedMail(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	at := time.Date(2026, 12, 21, 9, 44, 0, 0, time.UTC)
 	e.mail.status = mail.Status{State: "error", Message: "x", CheckedAt: at, RecentSkipped: []mail.Skipped{{At: at, From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}}
 	var out struct {

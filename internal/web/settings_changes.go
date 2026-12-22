@@ -1,12 +1,17 @@
 package web
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -54,6 +59,137 @@ func groupAccess(detail map[string]any, old, now auth.Group, collections map[int
 	if old.AllCollections != now.AllCollections {
 		detail["all_collections"] = now.AllCollections
 	}
+}
+
+// logRule is a rule of one collection, worded as it was, kept with the
+// collection it files into so that only those who see that one read it.
+type logRule struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Rule string `json:"rule"`
+}
+
+// quoted puts a rule's words in quotes, cut to a length a log line can hold.
+func quoted(text string) string {
+	if r := []rune(text); len(r) > 80 {
+		text = string(r[:80]) + "…"
+	}
+	return "“" + text + "”"
+}
+
+// querier is the database or a transaction on it.
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// column reads the single text column a query gives.
+func column(ctx context.Context, q querier, query string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// filingChanges adds to a log entry how the filing rules differ from the stored
+// ones once builtin and own are saved. It runs before they are replaced.
+func filingChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, builtin []api.BuiltinToggle, own []string) error {
+	old, err := column(ctx, tx, `SELECT text FROM classification_rules ORDER BY position, id`)
+	if err != nil {
+		return err
+	}
+	off, err := column(ctx, tx, `SELECT id FROM builtin_rules WHERE enabled = 0`)
+	if err != nil {
+		return err
+	}
+	words := func(texts []string) []string {
+		out := []string{}
+		for _, t := range texts {
+			out = append(out, quoted(t))
+		}
+		return out
+	}
+	titles := map[string]string{}
+	for _, b := range classify.Builtins() {
+		titles[b.ID] = b.Title
+	}
+	var on, switchedOff []string
+	for _, t := range builtin {
+		switch {
+		case t.Enabled && slices.Contains(off, t.ID):
+			on = append(on, titles[t.ID])
+		case !t.Enabled && !slices.Contains(off, t.ID):
+			switchedOff = append(switchedOff, titles[t.ID])
+		}
+	}
+	detail["filing_added"], detail["filing_removed"] = words(without(own, old)), words(without(old, own))
+	detail["switched_on"], detail["switched_off"] = words(on), words(switchedOff)
+	return nil
+}
+
+// collectionRuleChanges adds to a log entry which collection rules next adds to
+// the stored ones and which it takes away. It runs before they are replaced.
+func collectionRuleChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, next []ruleRow) error {
+	rows, err := tx.QueryContext(ctx, `SELECT kind, value, collection_id FROM collection_rules ORDER BY position, id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var old []ruleRow
+	for rows.Next() {
+		var r ruleRow
+		if err := rows.Scan(&r.kind, &r.value, &r.collection); err != nil {
+			return err
+		}
+		old = append(old, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	worded := func(list []ruleRow) ([]logRule, error) {
+		out := []logRule{}
+		for _, r := range list {
+			l := logRule{ID: r.collection}
+			if err := tx.QueryRowContext(ctx, `SELECT name FROM collections WHERE id = ?`, r.collection).Scan(&l.Name); err != nil {
+				return nil, err
+			}
+			switch r.kind {
+			case collections.ReceivedAt:
+				l.Rule = "received at " + r.value
+			case collections.Sender:
+				l.Rule = "from " + r.value
+			case collections.BroughtBy:
+				var name string
+				if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT name FROM users WHERE CAST(id AS TEXT) = ?), 'a removed person')`, r.value).Scan(&name); err != nil {
+					return nil, err
+				}
+				l.Rule = "added by " + name
+			default:
+				l.Rule = quoted(r.value)
+			}
+			out = append(out, l)
+		}
+		return out, nil
+	}
+	added, err := worded(without(next, old))
+	if err != nil {
+		return err
+	}
+	removed, err := worded(without(old, next))
+	if err != nil {
+		return err
+	}
+	detail["rules_added"], detail["rules_removed"] = added, removed
+	return nil
 }
 
 // logList reads a list from a stored entry's detail.
@@ -121,6 +257,25 @@ func logChanges(e seclog.Entry, p authz.Principal) string {
 		}
 	}
 	say("renamed", renamed)
+	rules := func(verb, key string) {
+		hidden := false
+		for _, x := range logList[logRule](e, key) {
+			if seen(logCollection{ID: x.ID}) {
+				parts = append(parts, verb+" rule "+x.Rule+" → "+x.Name)
+			} else {
+				hidden = true
+			}
+		}
+		if hidden {
+			parts = append(parts, verb+" a rule for another collection")
+		}
+	}
+	rules("added", "rules_added")
+	rules("removed", "rules_removed")
+	say("added rule", logList[string](e, "filing_added"))
+	say("removed rule", logList[string](e, "filing_removed"))
+	say("switched on", logList[string](e, "switched_on"))
+	say("switched off", logList[string](e, "switched_off"))
 	say("default is now", names("default_collection"))
 	say("added", logList[string](e, "addresses_added"))
 	say("removed", logList[string](e, "addresses_removed"))

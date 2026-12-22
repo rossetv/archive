@@ -266,8 +266,7 @@ test('a filed document is announced by its title, asking only while the page is 
   expect(asked).toBe(0);
   await hidden(false);
   await expect.poll(() => asked).toBe(1);
-  await page.clock.runFor(16_000);
-  await expect(message(page)).toHaveText('Filed: Water bill');
+  await comesTo(page, 'Filed: Water bill');
   await expect(page.getByRole('button', { name: 'Open' })).toBeVisible();
 });
 

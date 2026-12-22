@@ -78,7 +78,7 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 		return p.needsLook(ctx, d.id, "No text to classify", fixRetry)
 	}
 	var res classify.Result
-	err = p.withLimit(ctx, cfg, cfg.Classify.Provider, c, func() (err error) {
+	err = p.withLimit(ctx, d.id, cfg, cfg.Classify.Provider, c, func() (err error) {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
 		return err
 	})
@@ -139,9 +139,23 @@ func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.I
 		return in, set, err
 	}
 	if d.bits&classify.FieldCollection == 0 {
-		in.Candidates = set.Candidates(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner})
+		doc, err := p.ruleDoc(ctx, d)
+		if err != nil {
+			return in, set, err
+		}
+		in.Candidates = set.Candidates(doc)
 	}
 	return in, set, nil
+}
+
+// ruleDoc is what the fixed collection rules see of d.
+func (p *Pipeline) ruleDoc(ctx context.Context, d document) (collections.Doc, error) {
+	doc := collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}
+	err := p.DB.R.QueryRowContext(ctx, `SELECT verified_from FROM documents WHERE id = ?`, d.id).Scan(&doc.From)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return doc, err
 }
 
 // ownerPrincipal is who the name hints are scoped to: what the document's
@@ -176,7 +190,11 @@ func (p *Pipeline) names(ctx context.Context, q string, args []any) ([]classify.
 // person-set mask there, so a field a person set while the model worked is
 // kept.
 func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result, gaveUp bool) error {
-	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
+	doc, err := p.ruleDoc(ctx, d)
+	if err != nil {
+		return err
+	}
+	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
 		var cur struct {
 			title, note              string
 			date                     sql.NullString
@@ -269,7 +287,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		if classify.Field(cur.bits)&classify.FieldCollection == 0 {
-			target := set.Resolve(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}, res.MatchedRules)
+			target := set.Resolve(doc, res.MatchedRules)
 			if target == 0 && cur.awaiting {
 				target = cur.col.Int64
 			}

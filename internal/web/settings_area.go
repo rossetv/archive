@@ -27,6 +27,7 @@ import (
 // MailAdmin is the part of the mail service the mail settings routes use.
 type MailAdmin interface {
 	Test(ctx context.Context) error
+	TestConfig(ctx context.Context, cfg settings.Mail, password *string) (note string, err error)
 	Status(ctx context.Context) (mail.Status, error)
 	Trigger()
 }
@@ -39,8 +40,8 @@ type ClaudeClients interface {
 	RevokeAll(ctx context.Context) error
 }
 
-// SettingsDeps is what the settings routes need. Log, Health, NewAI, Restart
-// and Reindex are optional.
+// SettingsDeps is what the settings routes need. Log, Health, Verifier, NewAI,
+// Restart and Reindex are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
@@ -57,8 +58,8 @@ type SettingsDeps struct {
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
-	// Restart starts the documents the AI stopped again.
-	Restart func(ctx context.Context)
+	// Restart starts again the documents that stopped for a provider's key or account.
+	Restart func(ctx context.Context, p ai.Provider)
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time
@@ -96,11 +97,13 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("GET", "/api/settings/ai", ms, s.getAI)
 		r.Handle("PUT", "/api/settings/ai", ms, s.putAI)
 		r.Handle("POST", "/api/settings/ai/test", ms, s.testAI)
+		r.Handle("POST", "/api/settings/ai/try", ms, s.tryAI)
 		r.Handle("GET", "/api/ai/models", ms, s.models)
 
 		r.Handle("GET", "/api/rules", ms, s.getRules)
 		r.Handle("PUT", "/api/rules", ms, s.putRules)
-		r.Handle("GET", "/api/collections", authz.View, s.getCollections)
+		// Its handler asks for View or manage_settings: a settings manager need not see documents.
+		r.Handle("GET", "/api/collections", 0, s.getCollections)
 		r.Handle("PUT", "/api/collections", ms, s.putCollections)
 		r.Handle("GET", "/api/collection-rules", ms, s.getCollectionRules)
 		r.Handle("PUT", "/api/collection-rules", ms, s.putCollectionRules)
@@ -146,6 +149,8 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
 	switch {
+	case errors.Is(err, errStale):
+		JSON(w, errStale.status, map[string]any{"error": errStale.msg, "stale": true})
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):

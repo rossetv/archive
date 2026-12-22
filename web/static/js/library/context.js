@@ -6,7 +6,7 @@
 //   gives the next ones; total counts every match. Whoever fetches more calls setList again with all ids.
 // getList(): the same object, or null when there is none for whoever is signed in.
 // clearList(): forgets it.
-import { session, ENTRY } from '../api.js';
+import { session, PERSON } from '../api.js';
 import { me } from '../shell.js';
 
 const LIST = 'archive-list';
@@ -33,9 +33,19 @@ export const clearList = () => session.drop(LIST);
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 
-// Signing out and a session that has ended both end up on an entry page.
-addEventListener('hashchange', () => {
-  if (!ENTRY.test(location.hash)) return;
+export function forget() {
   clearList();
   session.drop(PLACE);
-});
+  session.drop(PERSON);
+}
+
+// Notes whose this tab is now, and says whether it was someone else's, whose search is then forgotten.
+export function nowFor(person) {
+  const before = session.get(PERSON);
+  const other = before !== '' && Number(before) !== person;
+  if (other) forget();
+  session.set(PERSON, String(person));
+  return other;
+}
+
+addEventListener('archive:signout', forget);

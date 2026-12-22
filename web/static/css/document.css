@@ -14,14 +14,20 @@
 .page-wait, .page-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-20); text-align: center; }
 .page-wait { pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
 .paper .page-wait .spinner { border-color: var(--colour-ink-line); border-top-color: var(--colour-ink-secondary); }
-.paper .page-fail .btn { color: var(--colour-ink); box-shadow: inset 0 0 0 1px var(--colour-ink-line); }
+.paper .page-fail .btn, .paper .text-body .btn { color: var(--colour-ink); box-shadow: inset 0 0 0 1px var(--colour-ink-line); }
 .photo-stage .page-wait, .photo-stage .page-fail { color: var(--colour-paper); }
+/* A sheet can be taller than the screen: what it is doing is said near its top. */
+.paper.scan .page-wait, .paper.scan .page-fail { justify-content: flex-start; padding-top: var(--space-56); }
+.paper.waiting { place-items: start center; }
+/* A page's shape comes with its picture, so the strip below waits for the first one. */
+.reader:has(> .paper.scan[aria-busy]:not(.ready)) > .pager-strip { visibility: hidden; }
 .reader, .text-page, .paper.text-mode mark { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
 .text-page + .text-page { margin-top: var(--space-4); }
 .text-page.loading { aspect-ratio: 1 / var(--paper-ratio); }
 .walk { display: contents; }
 .docs, .pages { gap: var(--space-2); flex-wrap: nowrap; }
 .docs .count { flex-wrap: nowrap; gap: var(--space-6); }
+.docs .tool[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; background: none; }
 .bar.tight .count { padding: 0 var(--space-4); }
 .bar.tight .docs .count .i { display: none; }
 /* The full-screen viewer is a sheet that takes the whole window. */
@@ -34,6 +40,9 @@
 .viewer-stage.dragging { cursor: grabbing; }
 .viewer-page { flex: none; margin: auto; }
 .viewer-page img { display: block; max-width: none; height: auto; }
+/* White paper needs the ground and shadow it has elsewhere, or its edge is lost. */
+:root[data-theme='light'] .viewer-stage { background: var(--colour-bg); }
+:root[data-theme='light'] .viewer-page img { box-shadow: var(--elevation-page); }
 .viewer-page .page-fail { pointer-events: auto; }
 .viewer-bar { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-8) calc(var(--safe-bottom) + var(--space-8)); border-radius: 0; }
 .viewer-bar .count { padding: 0 var(--space-8); font-variant-numeric: tabular-nums; white-space: nowrap; }

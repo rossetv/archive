@@ -83,3 +83,23 @@ test('a document that has gone is passed over', async ({ page, expectError }) =>
   await bar(page).getByRole('button', { name: 'Previous document' }).click();
   await onDocument(page, a);
 });
+
+test('focus stays on the step button, also at the end of the list', async ({ page }) => {
+  const [a, b, c] = await seeded(page);
+  await walkList(page, { ids: [a, b, c], query: '', cursor: '', total: 3 });
+  await next(page).click();
+  await onDocument(page, b);
+  await expect(next(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await onDocument(page, c);
+  await expect(next(page)).toBeFocused();
+  await expect(next(page)).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(next(page)).toBeFocused();
+  await onDocument(page, c);
+  await page.keyboard.press('Shift+Tab');
+  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await onDocument(page, b);
+  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+});

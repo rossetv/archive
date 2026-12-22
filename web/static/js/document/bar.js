@@ -8,6 +8,9 @@ import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
+// The step button last pressed, for the next document's bar to give the focus back to.
+let pressed = null;
+
 // The most matches the server names at once.
 const WHOLE = 500;
 
@@ -55,7 +58,7 @@ async function gone(api, id) {
   }
 }
 
-async function walk(by) {
+async function walk(by, button) {
   const mine = st;
   const here = place();
   if (!here || mine.walking) return;
@@ -72,7 +75,7 @@ async function walk(by) {
         if (id === undefined) return drawBar();
         const passed = await gone(api, id);
         if (st !== mine) return;
-        if (!passed) return await stepTo(id);
+        if (!passed) return await stepTo(id, button);
         list = { ...list, ids: list.ids.filter((other) => other !== id), total: list.total - 1 };
         if (by < 0) to--;
       }
@@ -87,12 +90,13 @@ async function walk(by) {
 }
 
 // Puts another document in this one's place in history, so that Back returns to the list.
-async function stepTo(id) {
+async function stepTo(id, button) {
   const mine = st;
   if (!await canLeave() || st !== mine) return;
   // Asked already: the router is not to ask again.
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
+  pressed = { id, button };
   replace(hash);
   mine.ctx.navigate(hash);
 }
@@ -101,9 +105,14 @@ function documents({ list, at }) {
   // A list fetched to its end is as long as it is; before that, the count the server gave.
   const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
   return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
-    h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous document', disabled: at <= 0, onclick: () => walk(-1) }, icon('chevron-left', 's')),
+    step('Previous document', 'chevron-left', -1, at <= 0),
     h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
-    h('button', { type: 'button', class: 'tool', 'aria-label': 'Next document', disabled: at >= list.ids.length - 1 && !list.cursor, onclick: () => walk(1) }, icon('chevron-right', 's')));
+    step('Next document', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
+}
+
+// Not `disabled` at an end of the list: that would take the focus from the button just pressed.
+function step(label, glyph, by, end) {
+  return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
 }
 
 export function drawBar() {
@@ -130,6 +139,17 @@ export function drawBar() {
   if (bar) update(bar, next);
   else ctx.barHost.replaceChildren(next);
   placeBar();
+  giveBack();
+}
+
+// Another document is another screen, which starts with the focus on its page.
+function giveBack() {
+  if (!pressed) return;
+  const { id, button } = pressed;
+  pressed = null;
+  if (id === Number(st.id) && [document.body, document.getElementById('page')].includes(document.activeElement)) {
+    st.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 const alike = (a, b) => a.nodeName === b.nodeName && a.className === b.className && a.ariaLabel === b.ariaLabel;
@@ -143,7 +163,7 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-pressed']) {
+      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }

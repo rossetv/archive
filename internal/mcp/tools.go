@@ -660,6 +660,11 @@ type documentOut struct {
 	Document api.DocumentResponse `json:"document"`
 }
 
+type undoneOut struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
 type undoIn struct {
 	Batch     string `json:"batch,omitempty" jsonschema:"the batch a bulk_edit returned"`
 	HistoryID int64  `json:"history_id,omitempty" jsonschema:"the id of one history entry of a document"`
@@ -673,6 +678,10 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 		d, err := t.Store.Undo(ctx, t.p, in.HistoryID)
 		if err != nil {
 			return nil, err
+		}
+		// The store answers with no document when the undo hid it from the caller.
+		if d.ID == 0 {
+			return undoneOut{true, "Undone. The document is no longer yours to see."}, nil
 		}
 		return t.document(ctx, d), nil
 	}

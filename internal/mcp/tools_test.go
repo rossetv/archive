@@ -482,3 +482,28 @@ func TestUndoingABatchNamesWhatItLeft(t *testing.T) {
 		t.Errorf("undo answered %+v", got)
 	}
 }
+
+func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
+	f := newFixture(t)
+	// Sam sees Alex's upload through its collection, until the rules are asked to file it again.
+	if _, err := f.DB.W.Exec(`UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, f.Alex.UserID, f.SamCol, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, field, old, new)
+		VALUES (?, 1, ?, 'collection', json_object('id', ?, 'name', 'Sam household', 'waiting', json('true')), json_object('id', ?, 'name', 'Sam household'))`,
+		f.SamDoc, f.Alex.UserID, f.SamCol, f.SamCol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := call(t, f.session(t, f.Sam), "undo", m{"history_id": hid})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "no longer yours to see") {
+		t.Fatalf("undo: %v %s", isErr, text)
+	}
+	if strings.Contains(text, `"document":`) || strings.Contains(text, "#/doc/") {
+		t.Errorf("answered with a document: %s", text)
+	}
+}

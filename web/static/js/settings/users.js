@@ -130,13 +130,16 @@ function inviteDialog(ctx, { groups, collections, draw }) {
 }
 
 // What goes with a person, said before the button that removes them.
-function goesWith(ctx, p, invites) {
+function goesWith(ctx, p, groups, invites) {
   // Only someone who may manage settings is told the addresses.
   const mail = !ctx.can('manage_settings') ? 'Any address allowed to email files in as them is taken off the list, and mail from it is then held.'
     : p.senders && `Mail from ${p.senders.join(', ')} is no longer filed as theirs: it is held.`;
   const sent = invites.filter((i) => i.by === p.id && !i.ended).map((i) => i.name || i.email);
   const links = sent.length && `${sent.length === 1 ? 'The invite' : 'The invites'} they sent to ${sent.join(', ')} ${sent.length === 1 ? 'stops' : 'stop'} working until renewed.`;
-  return [mail, links].filter(Boolean);
+  const own = groups.filter((g) => g.for_invite && g.members === 1 && p.groups.some((x) => x.id === g.id)
+    && !invites.some((i) => i.groups.some((x) => x.id === g.id)));
+  const made = own.length && `${own.map((g) => `“${g.name}”`).join(', ')}, made when they were invited, ${own.length === 1 ? 'is' : 'are'} deleted too.`;
+  return [mail, links, made].filter(Boolean);
 }
 
 function userDialog(ctx, p, { groups, collections, invites, draw }) {
@@ -175,7 +178,7 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
       confirmDialog(ctx, {
         title: linked ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
         desc: [linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
-          ...goesWith(ctx, p, invites)].join(' '),
+          ...goesWith(ctx, p, groups, invites)].join(' '),
         label: linked ? 'Cancel invite' : 'Remove access',
       }, async () => { sayEnded(ctx, await api.del('/api/users/' + p.id)); await draw(); });
     } }, linked ? 'Cancel invite' : 'Remove access');

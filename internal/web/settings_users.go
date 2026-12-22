@@ -530,7 +530,7 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 // apiGroup names the collections the caller may see, and says only that there are others.
 func (s *settingsAPI) apiGroup(r *http.Request, g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
 	p, _ := PrincipalFrom(r.Context())
-	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID]}
+	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID], ForInvite: g.ForInvite}
 	others := false
 	for _, c := range g.Collections {
 		if p.AllCollections || slices.Contains(p.Collections, c) {

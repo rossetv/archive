@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -183,7 +184,11 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
-		err := keepAccess(ctx, tx, func() error {
+		groups, err := loadGroupIDs(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		err = keepAccess(ctx, tx, func() error {
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
 			}
@@ -198,6 +203,10 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			return err
 		})
 		if err != nil {
+			return err
+		}
+		// The group made to invite them goes with them.
+		if err := s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: groups}}); err != nil {
 			return err
 		}
 		return s.endOutgrownInvites(ctx, tx)
@@ -228,6 +237,18 @@ func (s *Service) SetUserGroups(ctx context.Context, userID int64, groupIDs []in
 
 // changeGroups moves an existing user between groups.
 func (s *Service) changeGroups(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
+	had, err := loadGroupIDs(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	// A group somebody is put into by hand is more than its invite's.
+	for _, g := range groupIDs {
+		if !slices.Contains(had, g) {
+			if _, err := tx.ExecContext(ctx, `UPDATE groups SET for_invite = 0 WHERE id = ?`, g); err != nil {
+				return err
+			}
+		}
+	}
 	return s.changeAccess(ctx, tx, []int64{userID}, func() error { return setGroupsTx(ctx, tx, userID, groupIDs) })
 }
 

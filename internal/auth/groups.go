@@ -103,7 +103,8 @@ type Group struct {
 	Perms          authz.Perm
 	AllCollections bool
 	Collections    []int64
-	// ForInvite marks, at creation, a group that goes with its invite.
+	// ForInvite marks a group made for an invite, which goes with it until
+	// somebody gives the group another purpose.
 	ForInvite bool
 }
 
@@ -166,7 +167,7 @@ func (s *Service) UpdateGroup(ctx context.Context, g Group, guards ...Guard) err
 			return err
 		}
 		err = s.changeAccess(ctx, tx, members, func() error {
-			if _, err := tx.ExecContext(ctx, `UPDATE groups SET name = ?, perms = ?, all_collections = ? WHERE id = ?`, name, int64(g.Perms), g.AllCollections, g.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE groups SET name = ?, perms = ?, all_collections = ?, for_invite = 0 WHERE id = ?`, name, int64(g.Perms), g.AllCollections, g.ID); err != nil {
 				return err
 			}
 			return setGroupCollections(ctx, tx, g.ID, g.Collections)
@@ -210,7 +211,7 @@ func (s *Service) DeleteGroup(ctx context.Context, id int64, guards ...Guard) er
 func (s *Service) ListGroups(ctx context.Context) ([]Group, error) { return listGroups(ctx, s.DB.R) }
 
 func listGroups(ctx context.Context, q queryer) ([]Group, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, name, perms, all_collections FROM groups ORDER BY id`)
+	rows, err := q.QueryContext(ctx, `SELECT id, name, perms, all_collections, for_invite FROM groups ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +219,7 @@ func listGroups(ctx context.Context, q queryer) ([]Group, error) {
 	for rows.Next() {
 		var g Group
 		var perms int64
-		if err := rows.Scan(&g.ID, &g.Name, &perms, &g.AllCollections); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &perms, &g.AllCollections, &g.ForInvite); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}

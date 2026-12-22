@@ -36,6 +36,9 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// ForInvite marks a group made for an invite, which goes once nobody is
+	// invited to it or in it.
+	ForInvite bool `json:"for_invite,omitempty"`
 	// Version stands for the group as read; see GroupRequest.
 	Version string `json:"version"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.

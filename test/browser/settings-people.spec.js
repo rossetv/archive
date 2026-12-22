@@ -111,7 +111,16 @@ test('removing a person says first which mail addresses and invites go with them
   await page.route('**/api/users', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    body.users.find((u) => u.id === robin.id).senders = ['robin.work@example.com'];
+    const them = body.users.find((u) => u.id === robin.id);
+    them.senders = ['robin.work@example.com'];
+    them.groups.push({ id: 77, name: 'Shared with them' });
+    await route.fulfill({ response: res, json: body });
+  });
+  const made = { id: 77, name: 'Shared with them', perms: ['view'], all_collections: false, collections: [], members: 1, for_invite: true };
+  await page.route('**/api/groups', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.groups.push(made);
     await route.fulfill({ response: res, json: body });
   });
   const invite = { id: 99, name: 'Casey', email: 'casey@example.com', groups: [], by: robin.id, expires_at: '2027-01-01T00:00:00Z' };
@@ -122,6 +131,7 @@ test('removing a person says first which mail addresses and invites go with them
   const confirm = page.getByRole('dialog').last();
   await expect(confirm).toContainText('robin.work@example.com');
   await expect(confirm).toContainText('Casey');
+  await expect(confirm).toContainText('Shared with them');
 });
 
 test('a group change that ends invites says how many', async ({ page }) => {

@@ -207,3 +207,55 @@ func TestAPersonWithAnOddEmailCanStillBeEdited(t *testing.T) {
 	}
 	e.ok(t, 200, "PATCH", "/api/users/"+itoa(id), `{"name":"Robin Hale","email":"robin@mailserver","group_ids":[]}`)
 }
+
+func TestAGroupMadeForAnInviteGoesOnlyWhileItIsNothingElse(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	made := func(name string) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"`+name+`","perms":["view"],"collection_ids":[],"for_invite":true}`))
+	}
+	invite := func(who string, g int64) string {
+		return inviteToken(t, e, "/api/invites", `{"name":"`+who+`","email":"`+who+`@example.com","group_ids":[`+itoa(g)+`]}`)
+	}
+	person := func(who string, g int64) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/users", `{"name":"`+who+`","email":"`+who+`@example.com","group_ids":[`+itoa(g)+`]}`))
+	}
+	cancelAll := func() {
+		for _, in := range pendingInvites(t, e) {
+			e.ok(t, 204, "DELETE", "/api/invites/"+itoa(in.ID), "")
+		}
+	}
+	there := func(id int64) bool {
+		gs, err := e.f.Auth.ListGroups(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(gs, func(g auth.Group) bool { return g.ID == id })
+	}
+	edited, given, joined, again := made("Edited"), made("Given"), made("Joined"), made("Again")
+	invite("robin", edited)
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(edited), `{"version":"`+groupVersionNow(t, e, edited)+`","name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
+	invite("noor", given)
+	e.ok(t, 204, "DELETE", "/api/users/"+itoa(person("casey", given)), "")
+	invite("max", again)
+	invite("max", again)
+	tok := invite("jo", joined)
+	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(jo), `{"name":"Joanna","group_ids":[`+itoa(joined)+`]}`)
+	cancelAll()
+	for name, id := range map[string]int64{"edited by an admin": edited, "given to another person": given, "joined": joined} {
+		if !there(id) {
+			t.Errorf("the group %s is gone", name)
+		}
+	}
+	if there(again) {
+		t.Error("the group of a cancelled invite that was sent twice is still there")
+	}
+	e.do(e.f.Alex, "DELETE", "/api/users/"+itoa(jo), "")
+	if there(joined) {
+		t.Error("the group made for Jo's invite is still there after Jo was removed")
+	}
+}

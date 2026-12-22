@@ -97,11 +97,11 @@ func (s *Service) SetPassword(ctx context.Context, userID int64, password string
 	if err != nil {
 		return err
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return setHashTx(ctx, tx, userID, h) })
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return setHashTx(ctx, tx, userID, h, nil) })
 }
 
-func setHashTx(ctx context.Context, tx *sql.Tx, userID int64, hash string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, userID)
+func setHashTx(ctx context.Context, tx *sql.Tx, userID int64, hash string, o Origin) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, password_origin = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, o, userID)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,11 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password, code, ip,
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrInvalidCredentials
 		}
-		session, err = s.insertSession(ctx, tx, Session{UserID: id, Kind: KindNormal, IP: ip, UserAgent: ua}, ttl, true)
+		var pw, second Origin
+		if err := tx.QueryRowContext(ctx, `SELECT password_origin, code_origin FROM users WHERE id = ?`, id).Scan(&pw, &second); err != nil {
+			return err
+		}
+		session, err = s.insertSession(ctx, tx, Session{UserID: id, Kind: KindNormal, Origin: pw.with(second...), IP: ip, UserAgent: ua}, ttl, true)
 		return err
 	})
 	if err != nil {

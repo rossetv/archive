@@ -28,7 +28,7 @@ export async function users(c, ctx) {
   await draw();
 }
 
-const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Gateway', needs_setup: 'Password, code lost' };
+const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Gateway', needs_setup: 'Password, code lost', needs_link: 'Needs a new link' };
 
 const sees = (g) => (g.all_collections ? 'all collections' : g.collections.map((x) => x.name).join(', ') || 'no collections');
 
@@ -51,6 +51,18 @@ function sayEnded(ctx, answer) {
 // Behind a gateway the link alone does not let anybody in.
 const sendIt = (ctx) => (ctx.me().mode === 'sso' ? 'Send this link yourself. Your gateway must also let them in.' : 'Send this link yourself.');
 
+// Saves a change to what people hold. Where it ends a way to sign in, that is asked first; `saved` runs once it is made.
+async function saveAccess(ctx, path, body, close, saved) {
+  try {
+    await saved(await api.patch(path, body));
+  } catch (e) {
+    if (!e.newSignIn) throw e;
+    close();
+    confirmDialog(ctx, { title: 'Ask for a new way to sign in?', desc: e.message, label: 'Save and sign them out' },
+      async () => { await saved(await api.patch(path, { ...body, end_sign_in: true })); });
+  }
+}
+
 const badges = (list) => h('div', { class: 'row-flex' }, list.map((g) => h('span', { class: 'badge' }, g.name)));
 
 function peopleTable(ctx, all) {
@@ -64,7 +76,7 @@ function peopleTable(ctx, all) {
           h('div', { class: 'grow' }, h('div', null, p.name), h('div', { class: 'fn t3' }, p.email),
             // Phones hide the column that says so.
             p.invited && h('div', { class: 'phone-only' }, invited()),
-            p.signin === 'needs_setup' && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
+            ['needs_setup', 'needs_link'].includes(p.signin) && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
         h('td', null, badges(p.groups)),
         h('td', { class: 'hide-phone t2' }, p.invited ? invited() : SIGNIN_LABELS[p.signin] || p.signin),
         h('td', { class: 'hide-phone t2' }, p.last_seen_at ? when(p.last_seen_at) : '—'));
@@ -171,11 +183,13 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
     const name = h('input', { class: 'field', value: p.name, 'aria-label': 'Name' });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), p.groups.map((g) => g.id));
     const { note, btn } = submitter('Save', async () => {
-      sayEnded(ctx, await api.patch('/api/users/' + p.id, { name: name.value.trim(), email: p.email, group_ids: ticked(boxes), version: p.version }));
-      // Your own name and permissions show all over the app.
-      if (p.id === ctx.me().user.id) await ctx.refreshMe();
-      close();
-      await draw();
+      await saveAccess(ctx, '/api/users/' + p.id, { name: name.value.trim(), email: p.email, group_ids: ticked(boxes), version: p.version }, close, async (answer) => {
+        sayEnded(ctx, answer);
+        // Your own name and permissions show all over the app.
+        if (p.id === ctx.me().user.id) await ctx.refreshMe();
+        close();
+        await draw();
+      });
     }, { reload: () => { close(); draw(); } });
     const link = h('button', { type: 'button', class: 'btn small' }, 'Recovery link');
     link.addEventListener('click', () => busy(link, async () => {
@@ -198,7 +212,8 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
     return {
       body: [h('div', null, field('Name', name), h('p', { class: 'hint' }, 'The email address can’t be changed. A new one needs a new invite.')),
         boxList('Groups', boxes), link,
-        h('p', { class: 'hint' }, 'For a lost passkey or authenticator, or a forgotten password.'), note, remove],
+        h('p', { class: 'hint' }, p.signin === 'needs_link' ? 'Their way to sign in has ended. Make this link and send it to them, so that they can set up a new one.'
+          : 'For a lost passkey or authenticator, or a forgotten password.'), note, remove],
       // "Cancel" near "Cancel invite" would not say which of the two it does.
       foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, linked ? 'Close' : 'Cancel'), btn],
     };
@@ -243,9 +258,9 @@ function groupDialog(ctx, g, everything) {
         name: name.value.trim(), perms: allowed.filter((_, i) => perms[i].get()), all_collections: all,
         collection_ids: all ? [] : collections.filter((_, i) => picks[i].get()).map((x) => x.id),
       };
-      sayEnded(ctx, g ? await api.patch('/api/groups/' + g.id, { ...body, version: g.version }) : await api.post('/api/groups', body));
-      close();
-      await draw();
+      const saved = async (answer) => { sayEnded(ctx, answer); close(); await draw(); };
+      if (g) await saveAccess(ctx, '/api/groups/' + g.id, { ...body, version: g.version }, close, saved);
+      else await saved(await api.post('/api/groups', body));
     }, { reload: () => { close(); draw(); } });
     const del = g && h('button', { type: 'button', class: 'btn danger', onclick: () => { close(); deleteGroup(ctx, g, everything); } }, 'Delete');
     return {

@@ -75,11 +75,15 @@ type GroupRequest struct {
 	// Version is the one the group was read with: a PATCH naming another is
 	// refused. Without it a PATCH may not take a collection away.
 	Version string `json:"version,omitempty"`
+	// EndSignIn is as on UserRequest.
+	EndSignIn bool `json:"end_sign_in,omitempty"`
 }
 
 // ManagedUser is a person on the users page. Signin is "passkey",
 // "password", "needs_setup" (a password whose authenticator code can no longer
-// be read and must be set up again) or "none" (invited, or signed in by a gateway).
+// be read and must be set up again), "needs_link" (a change of access ended how
+// they signed in, so they wait for a new recovery link) or "none" (invited, or
+// signed in by a gateway).
 type ManagedUser struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
@@ -125,6 +129,10 @@ type UserRequest struct {
 	// Version is the one the person was read with: a PATCH naming another is
 	// refused. Without it a PATCH may not take a group away.
 	Version string `json:"version,omitempty"`
+	// EndSignIn allows a PATCH to end ways to sign in that have to be set up
+	// anew after it. Without it such a PATCH is refused with 409, "new_sign_in"
+	// true and an error that names the people.
+	EndSignIn bool `json:"end_sign_in,omitempty"`
 }
 
 // InviteRequest is the body of POST /api/invites.
@@ -254,7 +262,8 @@ type Collection struct {
 
 // CollectionsResponse answers GET /api/collections and PUT /api/collections.
 // The collection list is open to anyone who can view (names only for their
-// own); the rest of the detail needs manage_settings.
+// own, and DefaultID is 0 when the default is not one of them); the rest of the
+// detail needs manage_settings.
 type CollectionsResponse struct {
 	Collections []Collection `json:"collections"`
 	DefaultID   int64        `json:"default_id"`
@@ -271,7 +280,7 @@ type CollectionInput struct {
 }
 
 // CollectionsRequest is the body of PUT /api/collections. DefaultID must be
-// an existing collection.
+// an existing collection, or 0 to leave a default the caller is not given.
 type CollectionsRequest struct {
 	Collections []CollectionInput `json:"collections"`
 	DefaultID   int64             `json:"default_id"`

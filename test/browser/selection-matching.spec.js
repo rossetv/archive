@@ -103,6 +103,113 @@ test('a document refiled since it was selected is hidden after a reload, not act
   expect(await reached(page)).not.toContain(gone);
 });
 
+// The list reloads on its own, as when a document arrives.
+const reload = (page) => page.evaluate(() => { window.appModule('./library/data.js').then((m) => m.load()); });
+
+// Keeps each request for the matching ids until the test lets it go.
+async function holdIds(page) {
+  const held = [];
+  await page.route('**/api/documents/ids?*', (route) => { held.push(route); });
+  return held;
+}
+
+const toolButtons = async (page, disabled) => {
+  for (const name of ['Tag', 'Set', 'Re-run', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', disabled);
+};
+
+const newTag = async (page, name) => {
+  await bar(page).getByRole('button', { name: 'Tag' }).click();
+  await page.getByRole('menuitem', { name: 'New tag…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill(name);
+  await page.getByRole('dialog').getByRole('button', { name: 'Add' }).click();
+};
+
+test('a reload while the selection menu is open leaves "all matching" whole', async ({ page, standin }) => {
+  const { ids } = await openTagged(page, standin);
+  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await bar(page).locator('button', { hasText: 'documents' }).click();
+  const all = page.getByRole('menuitem', { name: `Select all ${ids.length} matching` });
+  await expect(all).toBeVisible();
+  const loaded = page.waitForResponse((r) => r.url().includes('/api/facets'));
+  await reload(page);
+  await loaded;
+  await all.click();
+  await expect(bar(page)).toContainText(`${ids.length} selected`);
+  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
+  expect(await reached(page)).toHaveLength(ids.length);
+});
+
+test('nothing can be acted on until the ids after an Undo have arrived', async ({ page, standin }) => {
+  const { ids } = await openTagged(page, standin);
+  await selectAllMatching(page, ids.length);
+  await newTag(page, 'Extra');
+  await toolButtons(page, 'false');
+  const held = await holdIds(page);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await toolButtons(page, 'true');
+  await held[0].continue();
+  await toolButtons(page, 'false');
+});
+
+test('a reload that overtakes an action keeps the buttons waiting for its ids', async ({ page, standin }) => {
+  const { ids } = await openTagged(page, standin);
+  await selectAllMatching(page, ids.length);
+  const held = await holdIds(page);
+  await newTag(page, 'Extra');
+  await expect.poll(() => held.length).toBe(1);
+  await reload(page);
+  await expect.poll(() => held.length).toBe(2);
+  await held[0].continue();
+  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-busy', 'false');
+  await toolButtons(page, 'true');
+  await held[1].continue();
+  await toolButtons(page, 'false');
+  expect(await reached(page)).toHaveLength(ids.length);
+});
+
+test('a tick pushed past the most ids given by an arrival still counts', async ({ page, standin }) => {
+  const { ids } = await openTagged(page, standin);
+  // At most 65 ids, as the server gives at most 500; one newer document once it has arrived.
+  let arrived = false;
+  await page.route('**/api/documents/ids?*', async (route) => {
+    const json = await (await route.fetch()).json();
+    const newer = arrived && !route.request().url().includes('sort=oldest') ? [999999] : [];
+    await route.fulfill({ json: { ids: newer.concat(json.ids).slice(0, 65), total: json.total + newer.length } });
+  });
+  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await bar(page).locator('button', { hasText: 'documents' }).click();
+  await page.getByRole('menuitem', { name: `Select first 65 of ${ids.length} matching` }).click();
+  arrived = true;
+  const asked = page.waitForResponse((r) => r.url().includes('/api/documents/ids'));
+  await reload(page);
+  await asked;
+  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-disabled', 'false');
+  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
+  expect(await reached(page)).toHaveLength(65);
+});
+
+test('ticks on documents the arrivals card leaves out still count', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=200')).json();
+  await page.goto('/#/library');
+  await expect(page.locator('.more-row')).toBeVisible();
+  await selectAllMatching(page, documents.length);
+  // Only the ticks past the first page stay.
+  await rows(page).getByRole('checkbox').evaluateAll((boxes) => boxes.forEach((b) => b.click()));
+  const far = await reached(page);
+  expect(far.length).toBeGreaterThan(0);
+  // All of them need a look, behind the four the card has room for.
+  await page.route('**/api/arrivals', async (route) => {
+    const json = await (await route.fetch()).json();
+    const look = documents.filter((d) => !far.includes(d.id)).slice(0, 4).concat(documents.filter((d) => far.includes(d.id))).map((d) => ({ ...d, status: 'needs' }));
+    await route.fulfill({ json: { ...json, processing: [], processing_total: 0, needs_look: look, needs_look_total: look.length } });
+  });
+  await reload(page);
+  await expect(page.getByRole('region', { name: 'Arriving and needing a look' })).toContainText(`${far.length + 4} need a look`);
+  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
+  expect(await reached(page)).toHaveLength(far.length);
+});
+
 test('redrawing the list never drops the keyboard focus', async ({ page, standin }) => {
   await openTagged(page, standin);
   const press = async (control) => {

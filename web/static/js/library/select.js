@@ -25,6 +25,10 @@ const shownIds = () => [...new Set(rows().map((r) => Number(r.dataset.id)))];
 // The ids of every match of one query, fetched for "select all matching".
 const matched = () => (T.matched && T.matched.lib === T.lib && T.matched.query === String(filterParams()) ? T.matched : null);
 
+// The ids held answer another query, or are from before a change: nothing is acted on until load() asks again.
+export const awaitingIds = () => Boolean(T.matched && (T.matched.old || !matched()));
+const waiting = () => busy || awaitingIds();
+
 function sendable() {
   const here = new Set([...T.docs.map((d) => d.id), ...shownIds(), ...(matched()?.ids || [])]);
   return [...T.picked].filter((id) => here.has(id));
@@ -38,7 +42,7 @@ export function startSelecting() {
 
 function tool(cls, ic, label, fn) {
   const b = h('button', { type: 'button', class: ['tool', cls], 'aria-haspopup': ic === 'trash' ? null : 'menu',
-    onclick: (e) => { if (!busy && b.getAttribute('aria-disabled') !== 'true') fn(e); } }, icon(ic, 's'), h('span', { class: 'lbl' }, label));
+    onclick: (e) => { if (!waiting() && b.getAttribute('aria-disabled') !== 'true') fn(e); } }, icon(ic, 's'), h('span', { class: 'lbl' }, label));
   parts.tools.push(b);
   return b;
 }
@@ -72,7 +76,7 @@ export function selectionBar() {
   parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
   parts.show.hidden = !filtered;
   for (const b of parts.tools) {
-    b.setAttribute('aria-disabled', String(busy || !can));
+    b.setAttribute('aria-disabled', String(waiting() || !can));
     b.setAttribute('aria-busy', String(busy));
   }
   return el;
@@ -155,7 +159,13 @@ export async function matchTicked(docs) {
   // The order the ticks were made under, so that a new sort does not change which are the first ones.
   const sort = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
   try {
-    return await fetchMatched(sort);
+    const found = await fetchMatched(sort);
+    // Only the first ones are given: newer documents push ticks past them, and the other end still has those.
+    const other = { newest: 'oldest', oldest: 'newest' }[sort || (S.q ? '' : 'newest')];
+    if (other && found.total > found.ids.length && [...T.picked].some((id) => !here.has(id) && !found.ids.includes(id))) {
+      found.ids = found.ids.concat((await fetchMatched(other)).ids);
+    }
+    return found;
   } catch (e) {
     if (e.status === 404) noIds = true;
     else M.ctx.toast(e.message, { kind: 'bad' });
@@ -163,12 +173,17 @@ export async function matchTicked(docs) {
   }
 }
 
-// After a change the ids fetched before may name documents that have left: none count until asked again.
-const forgetMatched = () => { if (T.matched) T.matched.ids = []; };
+// After a change the ids fetched before may name documents that have left.
+function forgetMatched() {
+  if (!T.matched) return;
+  T.matched.old = true;
+  drawBar();
+}
 
 async function selectMenu(e) {
   const at = e.currentTarget;
   let all = null;
+  const listed = T.docs;
   if (T.next && !noIds) {
     try { all = T.matched = await fetchMatched(S.sort); } catch (err) {
       if (err.status === 404) noIds = true;
@@ -180,7 +195,13 @@ async function selectMenu(e) {
   M.ctx.menu(at, [
     { label: `Select all ${fmtN(n)} shown`, icon: 'check', fn: () => { add(shownIds()); redraw(); } },
     all && { label: all.total > all.ids.length ? `Select first ${fmtN(all.ids.length)} of ${fmtN(all.total)} matching` : `Select all ${fmtN(all.total)} matching`,
-      icon: 'check', fn: () => { T.picked = new Set(all.ids.slice(0, BULK_CAP)); redraw(); } },
+      icon: 'check', fn: () => {
+        T.picked = new Set(all.ids.slice(0, BULK_CAP));
+        T.matched = all;
+        // The list was loaded again under the menu, so the ids are asked again too.
+        if (T.docs !== listed) { forgetMatched(); load(); }
+        redraw();
+      } },
     { label: 'Clear selection', icon: 'close', fn: endSelecting },
   ].filter(Boolean));
 }
@@ -188,7 +209,7 @@ async function selectMenu(e) {
 // undo: whether the toast offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
 async function bulk(body, message, undo = true) {
   const ids = sendable();
-  if (busy || !ids.length) return;
+  if (waiting() || !ids.length) return;
   const lib = T.lib;
   busy = true;
   drawBar();

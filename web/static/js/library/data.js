@@ -7,7 +7,7 @@ import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
 import { setList, getPlace, setPlace } from './context.js';
-import { matchTicked } from './select.js';
+import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
@@ -113,6 +113,11 @@ function setStale(on) {
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, quiet = false } = {}) {
   if (!T.lib) return false;
+  // "Show more" asks for no ids, so while they are awaited it brings the whole list.
+  if (more && awaitingIds()) {
+    more = false;
+    count = T.docs.length + PAGE;
+  }
   const mine = ++M.seq;
   clearTimeout(M.timers.poll);
   writeAddress();
@@ -143,7 +148,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
         !isPlain && T.base == null ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
-      const matched = await matchTicked(ar ? dr.documents.concat(ar.processing, ar.needs_look) : dr.documents);
+      const matched = await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;
       T.docs = dr.documents;
@@ -167,6 +172,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       schedule();
       return false;
     }
+    if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
     T.error = T.noAccess ? NO_ACCESS : e.message;
     if (T.noAccess) T.docs = [];

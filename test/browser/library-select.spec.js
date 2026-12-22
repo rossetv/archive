@@ -26,14 +26,17 @@ const rerun = async (page) => {
   await page.getByRole('menuitem', { name: 'Classify again' }).click();
 };
 
-// Makes the list say there is more than it holds: a full first load, and a cursor to go on from.
-const moreToLoad = (page, total) => page.route(/\/api\/documents\?/, async (route) => {
-  const url = new URL(route.request().url());
-  url.searchParams.delete('cursor');
-  const json = await (await route.fetch({ url: url.href })).json();
-  if (route.request().url().includes('cursor=')) json.documents = Array(60).fill(json.documents[0]);
-  await route.fulfill({ json: { ...json, total, next_cursor: 'more' } });
-});
+// A page of three rows, so that there is more to load than the list holds, and a total of the test's choosing.
+const moreToLoad = async (page, total) => {
+  await page.route('**/library/state.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+  });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, total } });
+  });
+};
 
 // A touch screen shows the tick boxes only once selecting.
 const selectFirst = async (page, hasTouch) => {

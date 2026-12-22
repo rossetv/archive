@@ -784,6 +784,26 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	collections := plural(s.count(ctx, `SELECT count(*) FROM collections`), "collection", "collections")
+	if n := s.count(ctx, `SELECT count(*) FROM collection_rules`); n > 0 {
+		collections += ", " + plural(n, "rule", "rules")
+	}
+	rules := strconv.Itoa(len(classify.Builtins())) + " built-in"
+	if n := s.count(ctx, `SELECT count(*) FROM classification_rules`); n > 0 {
+		rules += ", " + strconv.Itoa(n) + " of your own"
+	}
+	var lists []string
+	if n := s.count(ctx, `SELECT count(*) FROM senders`); n > 0 {
+		lists = append(lists, plural(n, "sender", "senders"))
+	}
+	if n := s.count(ctx, `SELECT count(*) FROM tags`); n > 0 {
+		lists = append(lists, plural(n, "tag", "tags"))
+	}
+	taxonomy := "No senders or tags yet"
+	if len(lists) > 0 {
+		taxonomy = strings.Join(lists, " · ")
+	}
+
 	logSummary, logAt := "Nothing yet", ""
 	if s.Log != nil {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
@@ -798,10 +818,10 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
-		card("collections", "Collections", "info", plural(s.count(ctx, `SELECT count(*) FROM collections`), "collection", "collections")+", "+plural(s.count(ctx, `SELECT count(*) FROM collection_rules`), "rule", "rules")),
+		card("collections", "Collections", "info", collections),
 		card("signin", "Sign-in", "info", signinSummary),
-		card("rules", "Classification rules", "info", strconv.Itoa(len(classify.Builtins()))+" built-in, "+strconv.Itoa(s.count(ctx, `SELECT count(*) FROM classification_rules`))+" of your own"),
-		card("taxonomy", "Tags, types and senders", "info", plural(s.count(ctx, `SELECT count(*) FROM senders`), "sender", "senders")+" · "+plural(s.count(ctx, `SELECT count(*) FROM tags`), "tag", "tags")),
+		card("rules", "Classification rules", "info", rules),
+		card("taxonomy", "Tags, types and senders", "info", taxonomy),
 		logCard,
 	}, Todo: todo})
 }

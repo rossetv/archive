@@ -70,3 +70,19 @@ test('the security log on a phone still says what changed, who did it and from w
   await expect(cell.getByText('alexandra.verylongname@example.com · 192.0.2.7')).toBeVisible();
   await noSidewaysScroll(page);
 });
+
+test.describe('somewhere east of Greenwich', () => {
+  test.use({ timezoneId: 'Asia/Karachi' });
+
+  test('the last thing in the security log is timed by the reader’s clock', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-22T12:00:00Z'));
+    let at;
+    await page.route('**/api/health', (route) => route.fulfill({ json: { parts: [{ key: 'log', title: 'Security log', state: 'info', summary: 'Last: Signed in by Alex', link: '#/settings/log', at }] } }));
+    at = '2026-12-13T13:20:00Z';
+    await page.goto('/#/settings/overview');
+    await expect(page.getByText('Last: Signed in by Alex, 13 Dec, 18:20')).toBeVisible();
+    at = '2026-12-22T04:12:00Z';
+    await page.reload();
+    await expect(page.getByText('Last: Signed in by Alex, today 09:12')).toBeVisible();
+  });
+});

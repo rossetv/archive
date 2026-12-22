@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -209,4 +210,18 @@ func (e *settingsEnv) mailCard(t *testing.T) api.HealthPart {
 	}
 	t.Fatal("no email card")
 	return api.HealthPart{}
+}
+
+func TestOverviewSaysNoZeros(t *testing.T) {
+	e := newSettingsEnv(t)
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+		t.Fatal(err)
+	}
+	zero := regexp.MustCompile(`\b0 `)
+	for _, p := range h.Parts {
+		if p.Key != "users" && zero.MatchString(p.Summary) {
+			t.Errorf("%s card says %q", p.Key, p.Summary)
+		}
+	}
 }

@@ -14,13 +14,14 @@ function parse(iso) {
   return d && !Number.isNaN(d.getTime()) ? d : null;
 }
 export const date = (iso) => { const d = parse(iso); return d ? DAY_YEAR.format(d) : ''; };
-export const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)} ${CLOCK.format(d)}` : ''; };
+export const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)}, ${CLOCK.format(d)}` : ''; };
 export function when(iso) {
   const d = parse(iso);
   if (!d) return '';
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return `${CLOCK.format(d)} today`;
-  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)} ${CLOCK.format(d)}`;
+  // Lower case: it mostly ends up in the middle of a sentence.
+  if (d.toDateString() === now.toDateString()) return `today ${CLOCK.format(d)}`;
+  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)}, ${CLOCK.format(d)}`;
 }
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 

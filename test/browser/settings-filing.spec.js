@@ -109,7 +109,14 @@ test('delete and merge wait until what they will do is shown, and merge picks no
   await dialog.getByRole('searchbox').fill(last);
   await expect(choices.filter({ visible: true })).toHaveCount(1);
   await choices.filter({ visible: true }).check();
-  await expect(merge).toBeEnabled();
+  const named = dialog.getByRole('button', { name: `Merge into “${last}”`, exact: true });
+  await expect(named).toBeEnabled();
+
+  // A choice the search hides is no longer chosen.
+  await dialog.getByRole('searchbox').fill('no such name');
+  await expect(merge).toBeDisabled();
+  await dialog.getByRole('searchbox').fill('');
+  await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
 });
 
 test('a tab that fails to load says so and can be tried again', async ({ page, expectError }) => {

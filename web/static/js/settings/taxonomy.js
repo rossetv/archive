@@ -83,25 +83,32 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     });
   } else if (op === 'merge') {
     dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {
-      let into = 0;
+      let into = null;
       let seen = false;
       const { note, btn } = submitter('Merge', async () => {
-        await api.post(base + '/merge', { into_id: into });
+        await api.post(base + '/merge', { into_id: into.id });
         await done(close, 'Merged');
       });
-      const ready = () => { btn.disabled = !(seen && into); };
+      const ready = () => {
+        btn.disabled = !(seen && into);
+        btn.textContent = into ? `Merge into “${into.name}”` : 'Merge';
+      };
       ready();
       showImpact((i) => `${docs(i.documents)} will move.`, () => { seen = true; ready(); });
       const others = values.filter((x) => x.id !== v.id);
       const choices = others.map((x) => h('label', { class: 'pick' },
-        h('input', { type: 'radio', name: 'into', onchange: () => { into = x.id; ready(); } }),
+        h('input', { type: 'radio', name: 'into', onchange: () => { into = x; ready(); } }),
         h('span', null, x.name), h('span', { class: 't3' }, x.count.toLocaleString('en-GB'))));
       const none = h('p', { class: 't2 none', hidden: others.length > 0 }, others.length ? 'Nothing matches.' : 'There is nothing to merge into.');
       const search = h('input', {
         class: 'field', type: 'search', placeholder: 'Type to find the one to keep', 'aria-label': 'Find the one to keep',
         oninput: () => {
           const q = search.value.trim().toLowerCase();
-          others.forEach((x, i) => { choices[i].hidden = !x.name.toLowerCase().includes(q); });
+          others.forEach((x, i) => {
+            choices[i].hidden = !x.name.toLowerCase().includes(q);
+            // What cannot be seen is not chosen.
+            if (choices[i].hidden && into === x) { choices[i].querySelector('input').checked = false; into = null; ready(); }
+          });
           none.hidden = choices.some((el) => !el.hidden);
         },
       });

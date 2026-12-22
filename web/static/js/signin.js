@@ -31,6 +31,11 @@ export async function onward(ctx) {
   const me = ctx.me();
   // Signed in but with no way back in: finishing that comes before anywhere else.
   if (me?.needs_method && !me.recovery) return ctx.navigate('#/setup');
+  // A recovery session may only fix sign-in: going on to ?next= would come straight back here, over and over.
+  if (me?.recovery) {
+    session.drop('archive-next');
+    return ctx.navigate('#/settings/account');
+  }
   const wanted = session.get('archive-next');
   session.drop('archive-next');
   if (wanted) {

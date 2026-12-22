@@ -258,8 +258,8 @@ func TestTotalAndFacetsCoverEveryMatchWhateverTheRankingHookReturns(t *testing.T
 	ctx := context.Background()
 	s := newStore(t)
 	indexNote(t, s, 1, 2, 3)
-	s.Search = func(context.Context, authz.Principal, string, query.Filter) ([]Hit, error) {
-		return []Hit{{DocumentID: 3}}, nil
+	s.Search = func(context.Context, authz.Principal, string, query.Filter) ([]int64, error) {
+		return []int64{3}, nil
 	}
 	f := query.Filter{Q: "x"}
 	for _, sort := range []query.Sort{"", query.SortTitle, query.SortNewest} {

@@ -21,21 +21,24 @@ type Hit struct {
 	Ranges     [][2]int
 }
 
-// SearchFunc returns the best-ranked hits for q (the implementation caps how
-// many) with each document's matching line. It only orders and annotates: the
-// store counts and facets every match itself. It should apply f before
-// ranking. List still applies scope and filter itself, so a hit outside them
-// is dropped, never shown.
-type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]Hit, error)
+// SearchFunc returns every match for q, best first. It only orders: the store
+// counts and facets the matches itself. It should apply f before ranking. List
+// still applies scope and filter itself, so an id outside them is dropped,
+// never shown.
+type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]int64, error)
+
+// SnippetFunc returns the line to show for each of the documents that has one.
+// The store asks only about rows it has already read within scope.
+type SnippetFunc func(ctx context.Context, q string, ids []int64) ([]Hit, error)
 
 // Store reads (and, in other files, writes) documents. Reads use only the
 // reader pool.
 type Store struct {
 	db *db.DB
-	// Search orders best-match results and supplies the matching line; counts and
-	// facets come from the store's own match clause; without it results have no
-	// ranking and no matching line.
-	Search SearchFunc
+	// Search orders best-match results and Snippet supplies their matching line;
+	// counts and facets come from the store's own match clause.
+	Search  SearchFunc
+	Snippet SnippetFunc
 	// Now is the clock; it defaults to time.Now.
 	Now func() time.Time
 }

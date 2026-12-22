@@ -17,6 +17,8 @@ const (
 	// Private-use runes mark highlights in a snippet; they cannot occur in real text.
 	hlOpen, hlClose = '\uE000', '\uE001'
 	snippetTokens   = 24
+	// score ranks an index row; the columns are title, sender, tags, notes, text.
+	score = "bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0)"
 )
 
 // Hit is the best match of one document. Page 0 means the title, sender, tags
@@ -28,10 +30,10 @@ type Hit struct {
 	Ranges [][2]int
 }
 
-// MatchExpr turns what a person typed into a safe FTS5 expression: every word
-// quoted, the last one a prefix so results follow the typing. It returns ""
-// when there is nothing to search for.
-func MatchExpr(q string) string {
+// terms turns what a person typed into safe FTS5 terms: every word quoted, the
+// last one a prefix so results follow the typing. It is empty when there is
+// nothing to search for.
+func terms(q string) []string {
 	words := strings.FieldsFunc(q, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	})
@@ -41,94 +43,151 @@ func MatchExpr(q string) string {
 	for i, w := range words {
 		words[i] = `"` + w + `"`
 	}
-	if len(words) == 0 {
-		return ""
+	if len(words) > 0 {
+		words[len(words)-1] += "*"
 	}
-	words[len(words)-1] += "*"
-	return strings.Join(words, " ")
+	return words
+}
+
+// anyTerm matches the index rows (a page, or the details) that hold any word of
+// q; which documents hold every word is MatchClause's to say.
+func anyTerm(q string) string {
+	return strings.Join(terms(q), " OR ")
 }
 
 // MatchClause is the filter clause "the document matches q", for the library
-// list and facet counts to share with search. ok is false when q has no words.
+// list and facet counts to share with search. Each word may be on any page or
+// in the details. ok is false when q has no words.
 func MatchClause(q string) (c query.Clause, ok bool) {
-	expr := MatchExpr(q)
-	if expr == "" {
-		return query.Clause{}, false
+	var all []string
+	for _, t := range terms(q) {
+		all = append(all, fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride))
+		c.Args = append(c.Args, t)
 	}
-	return query.Clause{
-		SQL:  fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride),
-		Args: []any{expr},
-	}, true
+	c.SQL = strings.Join(all, " AND ")
+	return c, len(all) > 0
 }
 
-// Search ranks the documents p may see that match f (including f.Q) by
-// relevance, best first, one hit per document. The title weighs most.
-func Search(ctx context.Context, r DBTX, p authz.Principal, f query.Filter, limit, offset int) ([]Hit, error) {
-	expr := MatchExpr(f.Q)
-	if expr == "" {
+// Rank orders every document p may see that matches f (including f.Q) by
+// relevance, best first. The title weighs most.
+func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
+	c, ok := MatchClause(f.Q)
+	if !ok {
 		return nil, nil
 	}
-	where, args := query.Where(p, f, "d", query.FacetNone)
-	args = append([]any{expr}, args...)
-	args = append(args, limit, offset)
+	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (
-			SELECT rowid AS rid, rowid / %d AS did, bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0) AS score FROM fts WHERE fts MATCH ?),
-		g AS MATERIALIZED (SELECT did, rid, MIN(score) AS score FROM m GROUP BY did)
-		SELECT d.id, g.rid, g.score
+			SELECT rowid / %d AS did, %s AS score FROM fts WHERE fts MATCH ?),
+		g AS MATERIALIZED (SELECT did, MIN(score) AS score FROM m GROUP BY did)
+		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY g.score, d.id
-		LIMIT ? OFFSET ?`, pageStride, where), args...)
+		ORDER BY g.score, d.id`, pageStride, score, where), append([]any{anyTerm(f.Q)}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}
-	var hits []Hit
-	var rids []int64
+	defer func() { _ = rows.Close() }()
+	var ids []int64
 	for rows.Next() {
-		var id, rid int64
-		var score float64
-		if err := rows.Scan(&id, &rid, &score); err != nil {
-			_ = rows.Close()
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, fmt.Errorf("search: rank: %w", err)
 		}
-		hits = append(hits, Hit{DocID: id, Page: int(rid % pageStride)})
-		rids = append(rids, rid)
+		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}
-	_ = rows.Close()
-	if len(hits) == 0 {
+	return ids, nil
+}
+
+// Snippets gives, for each of ids that holds a word of q, its best matching
+// line: from a page if any page matches, else from the details. It does not
+// check scope: the ids must come from a scoped read.
+func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit, error) {
+	expr := anyTerm(q)
+	if expr == "" || len(ids) == 0 {
+		return nil, nil
+	}
+	args := []any{expr}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rowid, %s FROM fts WHERE fts MATCH ? AND rowid / %d IN (%s)`,
+		score, pageStride, marks(len(ids))), args...)
+	if err != nil {
+		return nil, fmt.Errorf("search: best row: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	type row struct {
+		rid   int64
+		score float64
+	}
+	best := make(map[int64]row, len(ids))
+	for rows.Next() {
+		var n row
+		if err := rows.Scan(&n.rid, &n.score); err != nil {
+			return nil, fmt.Errorf("search: best row: %w", err)
+		}
+		o, seen := best[n.rid/pageStride]
+		onPage, wasOnPage := n.rid%pageStride > 0, o.rid%pageStride > 0
+		if !seen || (onPage && !wasOnPage) || (onPage == wasOnPage && n.score < o.score) {
+			best[n.rid/pageStride] = n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("search: best row: %w", err)
+	}
+	if len(best) == 0 {
 		return nil, nil
 	}
 	// One pass over the matches for every snippet: a rowid test next to MATCH is not an index lookup.
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(rids)), ",")
 	sargs := []any{string(hlOpen), string(hlClose), snippetTokens, expr}
-	for _, rid := range rids {
-		sargs = append(sargs, rid)
+	for _, b := range best {
+		sargs = append(sargs, b.rid)
 	}
-	srows, err := r.QueryContext(ctx, `SELECT rowid, snippet(fts, -1, ?, ?, '…', ?) FROM fts WHERE fts MATCH ? AND rowid IN (`+marks+`)`, sargs...)
+	srows, err := r.QueryContext(ctx, `SELECT rowid, snippet(fts, -1, ?, ?, '…', ?) FROM fts WHERE fts MATCH ? AND rowid IN (`+marks(len(best))+`)`, sargs...)
 	if err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
 	}
 	defer func() { _ = srows.Close() }()
-	byRid := make(map[int64]int, len(rids))
-	for i, rid := range rids {
-		byRid[rid] = i
-	}
+	hits := make(map[int64]Hit, len(best))
 	for srows.Next() {
 		var rid int64
 		var s string
 		if err := srows.Scan(&rid, &s); err != nil {
 			return nil, fmt.Errorf("search: snippet: %w", err)
 		}
-		i := byRid[rid]
-		hits[i].Text, hits[i].Ranges = splitMarks(s)
+		h := Hit{DocID: rid / pageStride, Page: int(rid % pageStride)}
+		h.Text, h.Ranges = splitMarks(s)
+		hits[h.DocID] = h
 	}
 	if err := srows.Err(); err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
+	}
+	return hits, nil
+}
+
+func marks(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// Search is Rank and Snippets together: one page of hits, best first.
+func Search(ctx context.Context, r DBTX, p authz.Principal, f query.Filter, limit, offset int) ([]Hit, error) {
+	ids, err := Rank(ctx, r, p, f)
+	if err != nil {
+		return nil, err
+	}
+	ids = ids[min(offset, len(ids)):]
+	ids = ids[:min(limit, len(ids))]
+	found, err := Snippets(ctx, r, f.Q, ids)
+	if err != nil {
+		return nil, err
+	}
+	var hits []Hit
+	for _, id := range ids {
+		hits = append(hits, found[id])
 	}
 	return hits, nil
 }
@@ -151,7 +210,7 @@ func Count(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) (int,
 // It does not check scope: the caller must already have loaded the document
 // through a scoped read.
 func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (string, [][2]int, error) {
-	expr := MatchExpr(q)
+	expr := anyTerm(q)
 	if expr == "" {
 		return "", nil, nil
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -69,4 +70,44 @@ func TestSessionCookieFollowsTheSessionDaysSetting(t *testing.T) {
 	if c == nil || c.MaxAge != int((7*24*time.Hour)/time.Second) {
 		t.Fatalf("cookie = %+v", c)
 	}
+}
+
+func TestMeSaysWhenYouCouldNotSignInAgain(t *testing.T) {
+	e := newAuthEnv(t)
+	ctx := context.Background()
+	uid, err := e.auth.CreateUser(ctx, "robin@example.com", "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.auth.CreateSession(ctx, uid, auth.KindNormal, "192.0.2.9", "test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &http.Cookie{Name: SessionCookie, Value: tok}
+	want := func(state string, needs bool) {
+		t.Helper()
+		rec := e.do("GET", "/api/me", "", c)
+		authWantStatus(t, rec, 200)
+		if got := strings.Contains(rec.Body.String(), `"needs_method":true`); got != needs {
+			t.Fatalf("%s: needs_method = %v, want %v", state, got, needs)
+		}
+	}
+	want("no way to sign in", true)
+	if err := e.auth.SetPassword(ctx, uid, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	want("a password without a code", true)
+	secret, _, err := e.auth.BeginTOTP(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+		t.Fatal(err)
+	}
+	want("a password with a code", false)
+	if _, err := e.db.W.ExecContext(ctx, `UPDATE users SET password_hash = NULL, totp_secret_enc = NULL;
+		INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, x'01', x'02', 0)`, uid); err != nil {
+		t.Fatal(err)
+	}
+	want("a passkey", false)
 }

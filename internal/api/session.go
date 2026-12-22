@@ -33,7 +33,8 @@ type User struct {
 // state, shown only to people who can manage settings; ActivityCount is
 // the number of documents processing or needing a look, plus held mail for
 // those who see it. Recovery is true in a recovery session, which may fix
-// sign-in and nothing else.
+// sign-in and nothing else. NeedsMethod is true in own mode when the caller
+// has no way to sign in again.
 type MeResponse struct {
 	User           User         `json:"user"`
 	Perms          []string     `json:"perms"`
@@ -45,6 +46,7 @@ type MeResponse struct {
 	Recovery       bool         `json:"recovery,omitempty"`
 	// LinkSession is true when an admin's passkey link started the session.
 	LinkSession bool `json:"link_session,omitempty"`
+	NeedsMethod bool `json:"needs_method,omitempty"`
 }
 
 // SessionInfo is one sign-in of the caller.

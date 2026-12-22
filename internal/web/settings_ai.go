@@ -231,37 +231,56 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if !settingsDecode(w, r, &req) {
 		return
 	}
-	c, p, err := s.client(r.Context(), req.Provider)
+	ctx, cancel := context.WithTimeout(r.Context(), tryTimeout)
+	defer cancel()
+	c, p, err := s.client(ctx, req.Provider)
 	if err == nil {
-		err = c.CheckKey(r.Context())
+		err = c.CheckKey(ctx)
+	}
+	// Listing models costs nothing, so it cannot show that an empty account has credit again.
+	if err == nil && s.outOfCredit(ctx, p) {
+		err = s.tryConfigured(ctx, c, p)
 	}
 	var ae *apiErr
 	if errors.As(err, &ae) {
 		settingsFail(w, err)
 		return
 	}
+	s.heard(p.part, err)
 	res := api.TestResult{OK: err == nil, Message: "The key works."}
 	if err != nil {
 		res.Message = aiMessage(err)
-	}
-	// Listing models costs nothing, so it cannot show that an empty account has credit again.
-	broke := s.outOfCredit(p.part)
-	switch {
-	case broke && res.OK:
-		res.Message = "The key works, but the account was out of credit at the last request. Add credit, then press Try it on a step."
-	case broke && ai.KindOf(err) != ai.Auth:
-	default:
-		s.heard(p.part, err)
-	}
-	// So that topping up an account needs no change to save.
-	if res.OK && s.Restart != nil {
-		_, restarted := s.restarting(r.Context(), func() { s.Restart(r.Context()) })
-		// Out of credit, what was started again stops again.
-		if !broke {
-			res.Restarted = restarted
-		}
+	} else {
+		res.Restarted = s.restartStopped(r.Context(), p)
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+// tryConfigured makes a real call with the first step set to use p, if any is.
+func (s *settingsAPI) tryConfigured(ctx context.Context, c *ai.Client, p provider) error {
+	cfg, err := s.Store.AI(ctx)
+	if err != nil {
+		return err
+	}
+	for _, st := range []struct {
+		step string
+		settings.AIChoice
+	}{{"classify", cfg.Classify}, {"read", cfg.OCR}, {"embed", cfg.Embed}} {
+		if st.Provider == string(p.id) && st.Model != "" {
+			return c.Try(ctx, st.step, st.Model)
+		}
+	}
+	return nil
+}
+
+// restartStopped starts again what stopped for p, so that putting a key or an
+// account right needs no change to save.
+func (s *settingsAPI) restartStopped(ctx context.Context, p provider) *api.Restarted {
+	if s.Restart == nil {
+		return nil
+	}
+	_, restarted := s.restarting(ctx, func() { s.Restart(ctx, p.id) })
+	return restarted
 }
 
 // restarting runs apply and says how many documents the AI had stopped it
@@ -293,13 +312,18 @@ func (s *settingsAPI) restarting(ctx context.Context, apply func()) (n int, out 
 	return n, out
 }
 
-func (s *settingsAPI) outOfCredit(part string) bool {
-	if s.Health == nil {
-		return false
+// outOfCredit reports whether the last heard of p, or a document waiting since
+// before a restart, is that its account has no credit.
+func (s *settingsAPI) outOfCredit(ctx context.Context, p provider) bool {
+	if s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
+		return st.Part == p.part && st.Fault == health.FaultBilling
+	}) {
+		return true
 	}
-	return slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
-		return st.Part == part && st.Fault == health.FaultBilling
-	})
+	var waiting bool
+	err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE ai_blocked <> 0 AND trashed_at IS NULL
+		AND reason LIKE ? || ' is out of credit%')`, p.id.Name()).Scan(&waiting)
+	return err == nil && waiting
 }
 
 // heard records what the last call to a provider said of it.
@@ -357,7 +381,7 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.heard(p.part, nil)
-	JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "It works."})
+	JSON(w, http.StatusOK, api.TestResult{OK: true, Message: "It works.", Restarted: s.restartStopped(r.Context(), p)})
 }
 
 func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {

@@ -4,7 +4,10 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
 )
 
 // refuseEveryPage is a reading model that does not exist; it counts the calls.
@@ -35,7 +38,7 @@ func TestAWrongReadingModelStopsAScanAfterItsFirstPages(t *testing.T) {
 	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 12)...))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if got := e.stoppedAs(t, id); got != "1|OpenAI rejected the request (HTTP 404)" {
+	if got := e.stoppedAs(t, id); !strings.HasPrefix(got, "1|OpenAI refused the request for this model") {
 		t.Errorf("document %q, want it stopped by the AI with the provider's refusal", got)
 	}
 	if n := e.counted(calls); n != 1 {
@@ -133,7 +136,7 @@ func TestRestartsThatReadNothingSpendNothingBeyondTheReading(t *testing.T) {
 		e.fake.mu.Lock()
 		status = answer
 		e.fake.mu.Unlock()
-		e.p.RestartStopped(context.Background())
+		e.p.RestartStopped(context.Background(), ai.OpenAI)
 		e.jobsIdle(t)
 		if got := e.str(t, `SELECT status || '|' || step || '|' || reason FROM documents WHERE id = ?`, id); got != "needs_look|retry|Page 2 could not be read" {
 			t.Fatalf("document %q after a restart that read nothing", got)

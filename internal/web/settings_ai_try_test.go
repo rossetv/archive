@@ -117,25 +117,31 @@ func TestARefusedTryShowsTheReasonAndOnlyAKeyProblemMarksTheProvider(t *testing.
 	}
 }
 
-func TestOnlyARealCallClearsOutOfCredit(t *testing.T) {
+func TestTestAndTryStartTheStoppedDocumentsOnlyOnceTheProviderTakesARequest(t *testing.T) {
 	e := newTryEnv(t)
-	const body = `{"step":"classify","provider":"anthropic","model":"m"}`
-	billing := func(when string, want bool) {
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"anthropic","model":"m"},"classify":{"provider":"anthropic","model":"m"}}`)
+	const try, test = `{"step":"classify","provider":"anthropic","model":"m"}`, `{"provider":"anthropic"}`
+	billing := func(when string, want bool, restarts int) {
 		t.Helper()
-		if st, _ := e.fault(health.AIAnthropic); (st.Fault == health.FaultBilling) != want {
-			t.Errorf("%s: health %+v", when, st)
+		if st, _ := e.fault(health.AIAnthropic); (st.Fault == health.FaultBilling) != want || e.restarts != restarts {
+			t.Errorf("%s: health %+v, %d restarts", when, st, e.restarts)
 		}
 	}
+	e.restarts = 0
 	e.refuse, e.why = http.StatusBadRequest, "Your credit balance is too low"
-	e.post(t, "/api/settings/ai/try", body)
-	billing("after a call refused for credit", true)
-	if res := e.post(t, "/api/settings/ai/test", `{"provider":"anthropic"}`); !res.OK || !strings.Contains(res.Message, "credit") {
+	e.post(t, "/api/settings/ai/try", try)
+	billing("after a call refused for credit", true, 0)
+	if res := e.post(t, "/api/settings/ai/test", test); res.OK || !strings.Contains(res.Message, "out of credit") {
 		t.Errorf("key test while out of credit: %+v", res)
 	}
-	billing("after a key test", true)
+	billing("after a key test with no credit", true, 0)
 	e.refuse = 0
-	e.post(t, "/api/settings/ai/try", body)
-	billing("after a call that worked", false)
+	if res := e.post(t, "/api/settings/ai/test", test); !res.OK {
+		t.Errorf("key test once topped up: %+v", res)
+	}
+	billing("after a key test with credit", false, 1)
+	e.post(t, "/api/settings/ai/try", try)
+	billing("after a try that worked", false, 2)
 }
 
 func TestANewKeyForgetsTheOldKeysFailure(t *testing.T) {

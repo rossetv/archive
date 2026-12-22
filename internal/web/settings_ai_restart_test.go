@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/health"
 )
 
-func TestAKeyThatTestsGoodRestartsStoppedDocumentsButNotTheCreditWarning(t *testing.T) {
+func TestAKeyThatTestsGoodRestartsStoppedDocuments(t *testing.T) {
 	e := newSettingsEnv(t)
 	// A key that stopped working since it was saved.
 	if err := e.deps.Secrets.Set(t.Context(), providers["openai"].secret, providers["openai"].host, badKey); err != nil {
@@ -24,13 +24,9 @@ func TestAKeyThatTestsGoodRestartsStoppedDocumentsButNotTheCreditWarning(t *test
 
 	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
 	e.restarts = 0
-	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, "OpenAI is out of credit", "")
 	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
 	if e.restarts != 1 {
 		t.Errorf("a good test restarted %d times, want once", e.restarts)
-	}
-	if w := e.health.Warnings(); len(w) != 1 || w[0].Fault != health.FaultBilling {
-		t.Errorf("warnings %+v: listing models proves nothing about credit", w)
 	}
 }
 
@@ -49,7 +45,7 @@ func TestAGoodKeySaysHowManyStoppedDocumentsWereStartedAgain(t *testing.T) {
 			exec(`UPDATE documents SET ai_blocked = 1, status = 'needs_look' WHERE id = ?`, id)
 		}
 	}
-	restart := func(context.Context) {
+	restart := func(context.Context, ai.Provider) {
 		exec(`UPDATE documents SET ai_blocked = 0, status = 'processing' WHERE ai_blocked <> 0`)
 	}
 	e.deps.Restart = restart
@@ -99,12 +95,9 @@ func TestAGoodKeySaysHowManyStoppedDocumentsWereStartedAgain(t *testing.T) {
 	exec(`UPDATE documents SET trashed_at = NULL`)
 
 	// The save of a changed key starts them by itself.
-	e.f.Settings.OnChange = func(ctx context.Context, _ string) { restart(ctx) }
+	e.f.Settings.OnChange = func(ctx context.Context, _ string) { restart(ctx, ai.OpenAI) }
 	stop(e.f.AlexDoc, e.f.SamDoc)
 	check("a changed key", said("PUT", "/api/settings/ai", `{"openai_key":"sk-newer"}`), "2")
 	e.f.Settings.OnChange = nil
 
-	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, "OpenAI is out of credit", "")
-	stop(e.f.AlexDoc)
-	check("while the account is out of credit", test(), "none")
 }

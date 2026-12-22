@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +55,8 @@ const (
 // reasonProviderDown is shown on a document whose AI call failed for a
 // reason that may pass; the retry that follows takes it back to processing.
 const reasonProviderDown = store.ReasonProviderDown
+
+const reasonNoKey = "Set a model and its key in Settings"
 
 // fileAttempts is how many tries a file that cannot be read gets: waiting does
 // not change it, unlike a provider outage.
@@ -272,7 +275,7 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 	}
 	switch {
 	case errors.Is(err, ErrNoKey):
-		return p.blocked(ctx, id, "Set a model and its key in Settings")
+		return p.blocked(ctx, id, reasonNoKey)
 	case errors.As(err, &e) && e.Kind != ai.Temporary:
 		return p.blocked(ctx, id, e.Message)
 	}
@@ -406,28 +409,29 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 	changed, err := p.changes(ctx)
 	if err == nil {
 		// Restarting comes first: Resume leaves alone a document that is processing.
-		err = errors.Join(p.restartBlocked(ctx, &changed), p.Resume(ctx))
+		err = errors.Join(p.restartBlocked(ctx, &changed, ""), p.Resume(ctx))
 	}
 	if err != nil {
 		slog.Error("could not apply the AI settings", "err", err)
 	}
 }
 
-// RestartStopped starts every document the AI stopped again, changed or not: an
-// account topped up at the provider changes nothing here.
-func (p *Pipeline) RestartStopped(ctx context.Context) {
+// RestartStopped starts again the documents that stopped for a provider's key,
+// account or connection, changed or not: an account topped up at the provider
+// changes nothing here.
+func (p *Pipeline) RestartStopped(ctx context.Context, provider ai.Provider) {
 	ctx = context.WithoutCancel(ctx)
-	if err := errors.Join(p.restartBlocked(ctx, nil), p.Resume(ctx)); err != nil {
+	if err := errors.Join(p.restartBlocked(ctx, nil, provider), p.Resume(ctx)); err != nil {
 		slog.Error("could not restart the documents the AI stopped", "err", err)
 	}
 }
 
 // restartBlocked queues the documents the AI stopped from the step that failed,
-// all of them when changed is nil, those in the Trash too, whose jobs wait until
-// they are taken out.
+// those in the Trash too, whose jobs wait until they are taken out. With changed
+// nil they are the ones stoppedFor provider.
 // One a person has accepted with no text is read as well. It is the archive
 // acting, not a person, so no one's scope applies.
-func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
+func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider ai.Provider) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready', d.ai_blocked, d.step, d.reason,
 			`+withText+`, `+filedByAI+` FROM documents d WHERE d.ai_blocked <> 0
@@ -460,6 +464,10 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 			kind, step, _, payload, err := p.rerunPlan(ctx, tx, d.id, "retry")
 			if err != nil {
 				return err
+			}
+			// What failed for the document itself would be paid for again to fail again.
+			if changed == nil && !d.accepted && d.blocked != pagesLeftByAI && !stoppedFor(d.was.Reason, provider) {
+				continue
 			}
 			if !changed.restarts(kind, d.blocked == pagesLeftByAI || d.accepted, d.hasText, d.classified) {
 				continue
@@ -497,6 +505,12 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// stoppedFor reports whether reason is one that a working key and account of
+// provider put right: every such refusal begins with the provider's name.
+func stoppedFor(reason string, provider ai.Provider) bool {
+	return reason == reasonProviderDown || reason == reasonNoKey || strings.HasPrefix(reason, provider.Name()+" ")
 }
 
 // requeue replaces the document's queued jobs with a new chain starting at kind.

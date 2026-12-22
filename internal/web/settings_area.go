@@ -58,8 +58,8 @@ type SettingsDeps struct {
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
-	// Restart starts the documents the AI stopped again.
-	Restart func(ctx context.Context)
+	// Restart starts again the documents that stopped for a provider's key or account.
+	Restart func(ctx context.Context, p ai.Provider)
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time

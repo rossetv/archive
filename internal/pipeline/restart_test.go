@@ -62,7 +62,7 @@ func refusingEnv(t *testing.T) (*env, *refusingAI) {
 // tested is what a successful Test of a key does.
 func (e *env) tested(t *testing.T) {
 	t.Helper()
-	e.p.RestartStopped(context.Background())
+	e.p.RestartStopped(context.Background(), ai.OpenAI)
 }
 
 func TestSavingAWorkingKeyRestartsOnlyTheDocumentsTheAIStopped(t *testing.T) {
@@ -302,7 +302,7 @@ func TestARestartDoesNotPayForBlankPagesAgain(t *testing.T) {
 	}
 	before := len(calls())
 
-	e.p.RestartStopped(context.Background())
+	e.p.RestartStopped(context.Background(), ai.OpenAI)
 	e.jobsIdle(t)
 	if got := calls()[before:]; !slices.Equal(got, []int{1}) {
 		t.Fatalf("images per call on the restart %v, want only the refused page", got)
@@ -329,7 +329,7 @@ func TestAnAcceptedScanStaysToBeReadAfterARefusedReadOfItsBlankPages(t *testing.
 	if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
 		t.Fatal(err)
 	}
-	e.p.RestartStopped(context.Background())
+	e.p.RestartStopped(context.Background(), ai.OpenAI)
 	e.jobsIdle(t)
 	if got := e.str(t, `SELECT status || '|' || ai_blocked FROM documents WHERE id = ?`, id); got != "ready|1" {
 		t.Errorf("document %q, want it accepted and still to be read", got)
@@ -348,4 +348,23 @@ func TestAModelTheProviderRefusesIsSaidInHealthAsOnTheDocument(t *testing.T) {
 	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); !strings.HasPrefix(got, w[0].Message) {
 		t.Errorf("reason %q, banner %q", got, w[0].Message)
 	}
+}
+
+func TestAWorkingKeyRestartsOnlyWhatItsProviderStopped(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	r.set(0, "", "")
+
+	e.p.RestartStopped(context.Background(), ai.Anthropic)
+	e.status(t, id, "needs_look")
+
+	// An answer that could not be used has been paid for.
+	if _, err := e.db.W.Exec(`UPDATE documents SET reason = 'the model''s answer was not in the expected format' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.tested(t)
+	e.status(t, id, "needs_look")
 }

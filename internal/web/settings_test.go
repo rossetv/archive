@@ -92,7 +92,7 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB},
 		Mail: e.mail, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
 		NewAI:   func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
-		Restart: func(context.Context) { e.restarts++ },
+		Restart: func(context.Context, ai.Provider) { e.restarts++ },
 	}
 	e.h = newSweepServer(f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	return e

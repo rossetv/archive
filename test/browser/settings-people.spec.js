@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { quiet } = require('./support/session');
 const { noSidewaysScroll } = require('./support/helpers');
 
 // These tests change people and groups, so this file gets a stand-in nothing else uses.
@@ -247,3 +248,53 @@ test('a refused invite on a phone brings its reason into view', async ({ page, e
     return said.y >= 0 && said.y + said.height <= (await dialog.locator('.panel-foot').boundingBox()).y;
   }).toBe(true);
 });
+
+test('the pressed tab is marked at once, and an earlier answer that comes late changes nothing', async ({ page }) => {
+  await page.goto('/#/settings/users');
+  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
+  let release;
+  const open = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/users', async (route) => {
+    await open;
+    const { users } = await (await route.fetch()).json();
+    await route.fulfill({ json: { users: users.map((u) => ({ ...u, name: 'Stale Name' })) } });
+  }, { times: 1 });
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  await expect(page.getByRole('tab', { name: 'Groups' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'People' })).toHaveAttribute('aria-selected', 'false');
+  await page.getByRole('tab', { name: 'People' }).click();
+  await expect(page.locator('.people-tbl')).toBeVisible();
+  const late = page.waitForResponse('**/api/users');
+  release();
+  await (await late).finished();
+  await quiet(page);
+  await expect(page.locator('.people-tbl')).not.toContainText('Stale Name');
+});
+
+for (const { name, path, press } of [
+  { name: 'a renewed invite', path: '**/api/invites/*/renew', press: async (page) => page.getByRole('button', { name: /^Renew the invite/ }).first() },
+  {
+    name: 'a recovery link', path: '**/api/users/*/passkey-link', press: async (page) => {
+      await page.locator('.people-tbl tbody tr', { hasText: 'sam' }).click();
+      return page.getByRole('dialog').getByRole('button', { name: 'Recovery link' });
+    },
+  },
+]) {
+  test(`${name} opens no link after the page is left`, async ({ page }) => {
+    let release;
+    const open = new Promise((resolve) => { release = resolve; });
+    await page.route(path, async (route) => { await open; await route.fulfill({ json: { url: 'https://archive.example.com/#/x' } }); });
+    await page.goto('/#/settings/users');
+    const button = await press(page);
+    const asked = page.waitForRequest(path);
+    await button.click();
+    await asked;
+    await page.evaluate(() => { location.hash = '#/settings/claude'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Claude connector' })).toBeVisible();
+    const answered = page.waitForResponse(path);
+    release();
+    await (await answered).finished();
+    await quiet(page);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+}

@@ -15,7 +15,9 @@ export async function taxonomy(c, ctx) {
   const counts = ctx.can('view');
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
   const full = counts && ctx.me().all_collections;
+  let drawn = 0;
   const draw = async () => {
+    const mine = ++drawn;
     const kind = taxKind;
     let values;
     let error;
@@ -24,7 +26,7 @@ export async function taxonomy(c, ctx) {
     } catch (e) {
       error = e;
     }
-    if (kind !== taxKind) return;
+    if (mine !== drawn) return;
     const table = h('div', { class: 'card tax' });
     const paint = () => {
       if (error) {
@@ -57,7 +59,13 @@ export async function taxonomy(c, ctx) {
       : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.';
     c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : limits),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
-        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; holdHere(); draw(); },
+        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: (e) => {
+          taxKind = k;
+          find = '';
+          for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
+          holdHere();
+          draw();
+        },
       }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),
       h('div', { class: 'row-flex toolbar' }, search), table);
     paint();

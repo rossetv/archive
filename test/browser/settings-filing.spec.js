@@ -412,3 +412,14 @@ test('rules refused after the page was left say that the collections were saved'
   release();
   await expect(page.locator('.toasts .msg')).toHaveText('Partly saved: Collections. The collections were saved, the rules were not: No room left');
 });
+
+test('the pressed tab is marked before its names arrive', async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/taxonomy/tag', async (route) => { await gate; await route.continue(); });
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('tab', { name: 'Tags' }).click();
+  await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Senders/ })).toHaveAttribute('aria-selected', 'false');
+  release();
+});

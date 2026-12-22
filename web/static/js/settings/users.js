@@ -7,17 +7,26 @@ let usersTab = 'people';
 
 export async function users(c, ctx) {
   const tabs = () => h('div', { class: 'tabs', role: 'tablist' }, [['people', 'People'], ['groups', 'Groups']].map(([k, l]) => h('button', {
-    type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: () => { usersTab = k; holdHere(); draw(); },
+    type: 'button', role: 'tab', 'aria-selected': String(usersTab === k), onclick: (e) => {
+      usersTab = k;
+      for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
+      holdHere();
+      draw();
+    },
   }, l)));
   const top = (action) => head('Users and groups', 'A person sees only the collections their groups see, and can do only what their groups allow.', action);
+  let drawn = 0;
   const draw = async () => {
+    const mine = ++drawn;
     let data;
     try {
       data = await Promise.all([api.get('/api/users'), api.get('/api/groups'), api.get('/api/invites')]);
     } catch (e) {
+      if (mine !== drawn) return;
       c.replaceChildren(top(), tabs(), failed(e, draw));
       return;
     }
+    if (mine !== drawn) return;
     const [{ users: people }, { groups, collections = [] }, { invites }] = data;
     const all = { people, groups, collections, invites, draw };
     const action = usersTab === 'people'
@@ -53,10 +62,11 @@ const sendIt = (ctx) => (ctx.me().mode === 'sso' ? 'Send this link yourself. You
 
 // Saves a change to what people hold. Where it ends a way to sign in, that is asked first; `saved` runs once it is made.
 async function saveAccess(ctx, path, body, close, saved) {
+  const page = document.querySelector('.spage');
   try {
     await saved(await api.patch(path, body));
   } catch (e) {
-    if (!e.newSignIn) throw e;
+    if (!e.newSignIn || !page.isConnected) throw e;
     close();
     confirmDialog(ctx, { title: 'Ask for a new way to sign in?', desc: e.message, label: 'Save and sign them out' },
       async () => { await saved(await api.patch(path, { ...body, end_sign_in: true })); });
@@ -90,8 +100,10 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
     const locked = i.groups.some((x) => groups.some((g) => g.id === x.id && beyond(ctx, g, collections)));
     const renew = h('button', { type: 'button', class: 'btn small', 'aria-label': `Renew the invite for ${who}` }, 'Renew link');
     renew.addEventListener('click', () => busy(renew, async () => {
+      const page = renew.closest('.spage');
       try {
         const link = await api.post(`/api/invites/${i.id}/renew`);
+        if (!page.isConnected) return;
         showLink(ctx, `New invite link for ${who}`, `${sendIt(ctx)} The old one no longer works.`, link);
         await draw();
       } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
@@ -128,6 +140,7 @@ function inviteDialog(ctx, { groups, collections, draw }) {
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), []);
     const picks = ctx.can('view') ? collections.map((x) => ({ id: x.id, ...checkbox(x.name, '', false) })) : [];
     const { note, btn } = submitter('Create invite link', async () => {
+      const page = document.querySelector('.spage');
       const who = name.value.trim() || email.value.trim();
       const only = ticked(picks);
       const own = only.length ? await api.post('/api/groups', { name: ownGroupName(groups, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true }) : null;
@@ -139,7 +152,7 @@ function inviteDialog(ctx, { groups, collections, draw }) {
         throw e;
       }
       close();
-      showLink(ctx, 'Invite link', sendIt(ctx), link);
+      if (page.isConnected) showLink(ctx, 'Invite link', sendIt(ctx), link);
       await draw();
     });
     return {
@@ -192,6 +205,8 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
     link.addEventListener('click', () => busy(link, async () => {
       try {
         const l = await api.post(`/api/users/${p.id}/passkey-link`);
+        // Dismissed, or its page left: nothing more is opened.
+        if (!link.isConnected || link.closest('.leaving')) return;
         close();
         showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. For a lost passkey or authenticator, or a forgotten password: it lets them add a passkey, set up a new authenticator and set a new password.', l);
       } catch (e) {

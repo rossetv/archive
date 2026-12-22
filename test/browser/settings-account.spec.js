@@ -134,9 +134,13 @@ test.describe('after a recovery link', () => {
     expectError(401, '/api/me');
     expectError(401, '/api/me');
     await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
-    await expect(page).toHaveURL(/#\/settings\/signin$/);
+    await expect(page).toHaveURL(/#\/settings\/account$/);
+    // An admin who came to put the sign-in settings right is one choice from them.
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign-in' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
     await page.goto('/#/settings/account');
-    const notice = page.locator('.recovering');
+    const notice = page.locator('.recovering', { hasText: 'This link' });
     await expect(notice).toContainText('only opens your own settings');
     await notice.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -146,7 +150,7 @@ test.describe('after a recovery link', () => {
     expectError(401, '/api/me');
     expectError(409, '/api/passkeys/begin');
     await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
-    await expect(page).toHaveURL(/#\/settings\/signin$/);
+    await expect(page).toHaveURL(/#\/settings\/account$/);
     // The saved address is now another one than the page's.
     const saved = await (await page.request.get('/api/settings/signin')).json();
     const moved = await page.request.put('/api/settings/signin', { data: { ...saved, public_url: 'https://old.example.com' }, headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin } });

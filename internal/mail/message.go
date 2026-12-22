@@ -35,8 +35,8 @@ var addressParser = netmail.AddressParser{WordDecoder: &mime.WordDecoder{Charset
 var (
 	angled = regexp.MustCompile(`<([^<>]*@[^<>]*)>`)
 	// oneAngled is a header that can only mean one mailbox: a name holding no
-	// other address, quote or comment, then the address.
-	oneAngled = regexp.MustCompile(`^[^<>@"(]*<([^<>]*)>\s*$`)
+	// other address or quote, then the address.
+	oneAngled = regexp.MustCompile(`^(?:[^<>@"()]|\([^<>@"()\\]*\))*<([^<>]*)>\s*$`)
 )
 
 // addresses returns the lower-cased addresses in the named header fields. A
@@ -82,7 +82,8 @@ func fromAddress(h message.Header) string {
 	if h.FieldsByKey("From").Len() > 1 {
 		return ""
 	}
-	v := h.Get("From")
+	// Names arrive in any bytes; the replacement is not one an address would hold.
+	v := strings.ToValidUTF8(h.Get("From"), "\uFFFD")
 	if list, err := addressParser.ParseList(v); err == nil {
 		if len(list) != 1 { // an empty group parses, to nobody
 			return ""

@@ -4,6 +4,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/emersion/go-message"
 )
 
 func walkRaw(t *testing.T, raw string) ([]string, walked) {
@@ -45,5 +47,19 @@ func TestASmallImageWithNoClearDispositionIsKept(t *testing.T) {
 				t.Fatalf("files = %q, want %d", got, tc.files)
 			}
 		})
+	}
+}
+
+func TestASenderNameThatIsNotCleanStillNamesTheSender(t *testing.T) {
+	for _, from := range []string{
+		"\"Jos\xe9\" <alex@example.org>",
+		"Jos\xe9 <alex@example.org>",
+		"Smith-style, Alex (Home) <alex@example.org>",
+	} {
+		var h message.Header
+		h.Set("From", from)
+		if got := fromAddress(h); got != "alex@example.org" {
+			t.Errorf("%q read as %q", from, got)
+		}
 	}
 }

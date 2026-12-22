@@ -219,3 +219,15 @@ test.describe('your own name', () => {
     await expect(page.getByText('Alex Rivera', { exact: true }).first()).toBeVisible();
   });
 });
+
+test('a renewed link gives the keyboard back to its button', async ({ page }) => {
+  await page.goto('/#/settings/users');
+  const made = await page.request.post('/api/invites', { headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin }, data: { name: 'Jo Example', email: 'jo@example.com', group_ids: [] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.reload();
+  const renew = page.getByRole('button', { name: 'Renew the invite for Jo Example' });
+  await renew.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+  await expect(renew).toBeFocused();
+});

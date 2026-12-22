@@ -32,6 +32,19 @@ test('a proxy is filled in from the request and saved', async ({ page, context }
   await noSidewaysScroll(page);
 });
 
+test('where two proxies named the visitor the nearer one is filled in, written as people write it', async ({ page, context }) => {
+  await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '203.0.113.9', 'X-Real-IP': '203.0.113.9' });
+  await page.route('**/api/settings/proxies', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), header: 'X-Real-Ip' } });
+  });
+  await page.goto('/#/settings/signin');
+  await expect(page.getByLabel('Address header')).toHaveValue('X-Real-IP');
+  await page.getByLabel('Address header').fill('');
+  await page.getByRole('button', { name: 'Fill in from this request' }).click();
+  await expect(page.getByLabel('Address header')).toHaveValue('X-Real-IP');
+});
+
 test('saying no to a change of mode reports no error and keeps the change', async ({ page }) => {
   // The server's answer for someone who is behind the gateway; this stand-in has none in front.
   await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));

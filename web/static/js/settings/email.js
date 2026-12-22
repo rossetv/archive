@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { date, midSentence, when, plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+import { date, midSentence, when, plural, say, holdHere, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const PORTS = { tls: 993, starttls: 143, none: 143 };
 
@@ -80,7 +80,7 @@ export async function email(c, ctx) {
         m.password.set && secret !== null && h('button', { type: 'button', class: 'btn ghost small', onclick: () => { secret = null; bar.mark(); drawPassword(); } }, 'Remove')),
       h('p', { class: 'hint', role: moved ? 'alert' : null }, moved ? `New server: enter the password again. The saved one is only for ${m.server} and is removed when you save.`
         : m.password.needs_reentry ? 'It needs to be entered again.'
-          : 'Never shown again. iCloud, Gmail and most providers want an app password, created in your account’s security settings.'));
+          : 'Never shown again. iCloud, Gmail and most providers want an app password, made in your account’s security settings (Gmail: turn on 2-Step Verification first). Outlook.com and Microsoft 365 mailboxes don’t work: they need a sign-in Archive doesn’t support.'));
   };
   drawPassword();
   const serverRow = text('server', 'Server', 'Your provider’s incoming (IMAP) server: imap.mail.me.com for iCloud, imap.gmail.com for Gmail, imap.fastmail.com for Fastmail.', { placeholder: 'imap.example.com' });
@@ -93,7 +93,7 @@ export async function email(c, ctx) {
       h('tbody', null, senders.length ? senders.map((x, i) => h('tr', null,
         h('td', null, input({ class: 'field compact mono', value: x.address, 'aria-label': 'Sender address', oninput: (e) => { x.address = e.target.value; bar.mark(); } })),
         h('td', { class: 'as' }, people.length ? select(people.map((p) => [p.id, p.name]), x.user_id, { 'aria-label': 'Files as', onchange: (e) => { x.user_id = Number(e.target.value); bar.mark(); } }) : h('span', { class: 't2' }, x.name)),
-        h('td', { class: 'num' }, h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${x.address}`, onclick: () => { senders.splice(i, 1); bar.mark(); drawSenders(); } }, icon('close', 's'))))) :
+        h('td', { class: 'num' }, h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${x.address}`, onclick: () => { senders.splice(i, 1); bar.mark(); holdHere(); drawSenders(); say(`${x.address || 'Sender'} removed`); } }, icon('close', 's'))))) :
         h('tr', null, h('td', { class: 't2', colspan: '3' }, 'No one is allowed yet, so all mail is held.')))));
   };
   const wrap = h('div');
@@ -102,7 +102,7 @@ export async function email(c, ctx) {
 
   saved = JSON.stringify(values());
 
-  c.append(head('Email inbox', 'Archive reads attachments from this mailbox. Mail from senders not on the allow-list is held for you.'),
+  c.append(head('Email inbox', 'Archive reads attachments from this mailbox. Mail from anyone not listed under Who may send in is held for you.'),
     sgroup('Connection', '', [
       srow('Status', state, '', 'mail-status'),
       srow('', [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {

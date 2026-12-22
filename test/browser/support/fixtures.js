@@ -51,6 +51,8 @@ const test = base.test.extend({
     }
     await context.exposeBinding('reportViolation', (_, text) => problems.push({ text }));
     await context.addInitScript(() => {
+      // The app's scripts live under a hash of the release; any other address would load a second copy.
+      window.appModule = (name) => import(new URL(name, document.querySelector('script[type=module]').src).href);
       addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
     });
     context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));

@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
-const patch = (page, doc) => page.evaluate(async (d) => (await import('/js/library/list.js')).patchRow(d), doc);
+const patch = (page, doc) => page.evaluate(async (d) => (await window.appModule('library/list.js')).patchRow(d), doc);
 
 test('a changed document redraws its own row and leaves focus on it', async ({ page }) => {
   const [first, second] = docs;
@@ -94,7 +94,7 @@ test.describe('the preview', () => {
     await expect(img).toBeVisible();
     await img.evaluate((el) => { el.dataset.untouched = '1'; });
     await page.getByRole('button', { name: 'Grid' }).click();
-    await page.evaluate(async () => (await import('/js/library/preview.js')).drawPreview());
+    await page.evaluate(async () => (await window.appModule('library/preview.js')).drawPreview());
     await expect(img).toHaveAttribute('data-untouched', '1');
   });
 });

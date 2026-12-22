@@ -111,7 +111,7 @@ test('previous and next follow the list the document was opened from', async ({ 
   const row = page.locator('.entry[data-id]').nth(1);
   await expect(row).toBeVisible();
   const id = Number(await row.getAttribute('data-id'));
-  const ids = await page.evaluate(async () => (await import('/js/library/context.js')).getList().ids);
+  const ids = await page.evaluate(async () => (await window.appModule('library/context.js')).getList().ids);
   const at = ids.indexOf(id);
   await page.goto(`/#/doc/${id}`);
   await expect(bar(page)).toContainText(`${at + 1} of `);
@@ -128,7 +128,7 @@ test('next fetches more of the list at its end, and there are no arrows without 
   await page.goto(`/#/doc/${first.documents[1].id}`);
   await expect(bar(page)).toBeVisible();
   await expect(bar(page).getByRole('button', { name: 'Next document' })).toHaveCount(0);
-  await page.evaluate(async (list) => (await import('/js/library/context.js')).setList(list),
+  await page.evaluate(async (list) => (await window.appModule('library/context.js')).setList(list),
     { ids: first.documents.map((d) => d.id), query: 'limit=2', cursor: first.next_cursor, total: first.total });
   await page.reload();
   await bar(page).getByRole('button', { name: 'Next document' }).click();

@@ -27,10 +27,16 @@ export async function moveToTrash() {
     navigate('#/library');
   }
   refreshMe();
-  toast('Moved to Trash. Deleted for good in 30 days.', {
+  toast(`“${mine.doc.title || mine.doc.file}” moved to Trash`, {
     undo: allowed('restore')
-      ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`)
-        .then(() => { navigate('#/doc/' + id); toast('Restored', { kind: 'ok' }); refreshMe(); }).catch(problem)
+      ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`).then(() => {
+        toast('Restored', { kind: 'ok' });
+        refreshMe();
+        // Whatever is open now shows it again: a list, the Trash, or the document itself.
+        dispatchEvent(new CustomEvent('archive:uploaded'));
+        if (location.hash === '#/trash') navigate(location.hash);
+        else if (st?.id === id) return load();
+      }).catch(problem)
       : undefined,
   });
 }

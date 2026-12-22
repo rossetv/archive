@@ -404,14 +404,16 @@ export function savebar(ctx, onSave, onDiscard, state) {
           saved = true;
           const left = gone;
           remove();
+          // Answering the question clears it, so what was open is noted first.
+          const asked = Boolean(visit.leave);
           // A question still open is moot, and its answer draws the next page.
-          if (visit.leave) visit.leave();
+          if (asked) visit.leave();
           else if (!left) {
             reload(ctx);
             hold(back);
           }
           // Told on another page, or as this one is left, it has to say which page it is of.
-          ctx.toast(`Saved${left || visit.leave ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
+          ctx.toast(`Saved${left || asked ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
         } catch (e) {
           sending(false);
           tried = true;

@@ -159,7 +159,7 @@ function unavailable(problem, retry) {
 // The address that was opened, when setting up a way to sign in was put in its place.
 const OPENED = 'archive-opened';
 
-const allow = (next) => {
+const allow = (next, newlyOpened) => {
   // Setup ends at the library, finished or put off: go on to what was opened instead.
   if (next.hash === '#/library' && current()?.name === 'setup') {
     const opened = session.get(OPENED);
@@ -170,7 +170,7 @@ const allow = (next) => {
     }
   }
   if (shell.me() || ENTRY.test('#/' + next.name)) return true;
-  toSignIn();
+  toSignIn(undefined, newlyOpened);
   return false;
 };
 

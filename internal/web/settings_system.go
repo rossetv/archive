@@ -289,6 +289,7 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, out)
 		return
 	}
+	p, _ := PrincipalFrom(r.Context())
 	// The log has no kind filter, so read on until the page is full.
 	more := false
 	for range logPagesMax {
@@ -307,13 +308,8 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 				JSON(w, http.StatusOK, out)
 				return
 			}
-			subject := logSubject(e)
-			// A list value's name may come from documents the reader cannot see.
-			if p, _ := PrincipalFrom(r.Context()); e.Detail["setting"] == "taxonomy" && !p.AllCollections {
-				subject = ""
-			}
 			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-				Subject: subject, ByClaude: byClaude(e)})
+				Subject: logSubject(e, p.AllCollections), ByClaude: byClaude(e)})
 			cursor = e.ID
 		}
 		more = next != 0

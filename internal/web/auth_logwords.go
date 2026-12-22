@@ -72,9 +72,13 @@ func logWords(e seclog.Entry) (group, what string) {
 func byClaude(e seclog.Entry) bool { return e.Detail["actor"] == "Claude" }
 
 // logSubject says who or what an entry's action was done to, or "".
-func logSubject(e seclog.Entry) string {
+func logSubject(e seclog.Entry, allCollections bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
+	// Counts, ids and list value names may come from documents the reader cannot see.
+	if !allCollections && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Detail["setting"] == "taxonomy") {
+		return ""
+	}
 	switch e.Kind {
 	case seclog.SignInFailed: // the email tried is who, not what
 		return ""

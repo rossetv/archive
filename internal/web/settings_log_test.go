@@ -30,6 +30,7 @@ func (e *settingsEnv) latest(t *testing.T, n int) []logLine {
 
 func TestSecurityLogNamesWhoWasRefusedAndWhatWasChanged(t *testing.T) {
 	e := newSettingsEnv(t)
+	makeOwner(t, e)
 	log := seclog.New(e.f.DB)
 	write := func(kind string, user *int64, detail map[string]any) {
 		t.Helper()

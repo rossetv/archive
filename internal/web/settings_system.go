@@ -985,8 +985,11 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 			break
 		}
 	}
-	missing := tp.Header != "" && len(r.Header.Values(tp.Header)) == 0
-	same := out.ClientIP == out.Peer && (arrived != "" || tp.Header != "" && !missing)
+	trusted := trusts(tp.CIDRs)(out.Peer)
+	named := tp.Header != "" && len(r.Header.Values(tp.Header)) > 0
+	// Only the proxy has to bring the header: someone at home who reaches Archive past it does not.
+	missing := tp.Header != "" && trusted && !named
+	same := out.ClientIP == out.Peer && (arrived != "" || named)
 	var said []string
 	if missing {
 		s := "The header " + tp.Header + " did not arrive with this request."
@@ -996,9 +999,9 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 		said = append(said, s)
 	}
 	switch {
-	case same && !trusts(tp.CIDRs)(out.Peer):
+	case same && !trusted:
 		s := "A proxy seems to be in front, but Archive takes your address to be " + out.Peer + ", the proxy’s own, so everyone behind it looks the same. If that proxy is yours, put " + out.Peer + " under Proxy addresses"
-		if tp.Header == "" {
+		if !named {
 			s += " and " + arrived + " under Address header"
 		}
 		said = append(said, s+".")

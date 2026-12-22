@@ -70,3 +70,17 @@ func TestAProxySettingThatDoesNotWorkIsWarnedAboutWhileItDoesNot(t *testing.T) {
 	has("a header that never arrives", ask("GET", ""), "Cf-Connecting-Ip")
 	has("set up right", ask("PUT", `{"cidrs":["192.0.2.10"],"header":"X-Forwarded-For"}`, forwarded...))
 }
+
+// Somebody at home reaches Archive without the tunnel, and so without its header; that is no fault.
+func TestAWorkingProxySettingIsNotWarnedAboutOnAVisitFromElsewhere(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["192.0.2.10"],"header":"CF-Connecting-IP"}`)
+	r := e.f.as(e.f.Alex, "GET", "/api/settings/proxies", nil)
+	r.RemoteAddr = "192.168.1.20:4000"
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	var got api.ProxySettings
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Warning != "" {
+		t.Errorf("from the home network: %v %q", err, got.Warning)
+	}
+}

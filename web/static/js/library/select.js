@@ -112,7 +112,9 @@ function redraw() {
   placeBar();
 }
 
+// Nothing is ticked, and so nothing can be done to a document, until a kept list has been confirmed.
 function add(ids) {
+  if (T.unchecked) return;
   for (const id of ids) {
     if (T.picked.has(id)) continue;
     if (T.picked.size >= BULK_CAP) return M.ctx.toast(`Up to ${BULK_CAP} documents at a time`);
@@ -121,6 +123,7 @@ function add(ids) {
 }
 
 export function pick(id, range = shift) {
+  if (T.unchecked) return;
   const ids = shownIds();
   const from = ids.indexOf(anchor);
   const to = ids.indexOf(id);
@@ -206,6 +209,7 @@ function forgetMatched() {
 }
 
 async function selectMenu(e) {
+  if (T.unchecked) return;
   const at = e.currentTarget;
   let all = null;
   const listed = T.docs;
@@ -390,7 +394,7 @@ export function longPress(root) {
   let fired = false;
   listen(root, 'pointerdown', (e) => {
     const r = e.target.closest('.entry');
-    if (!r || e.pointerType !== 'touch' || !M.ctx.can('edit')) return;
+    if (!r || e.pointerType !== 'touch' || !M.ctx.can('edit') || T.unchecked) return;
     fired = false;
     timer = setTimeout(() => {
       fired = true;

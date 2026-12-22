@@ -94,10 +94,9 @@ function report(rows, user) {
   let retried = false;
   const content = document.createDocumentFragment();
   content.append(
-    h('div', { class: 'panel-head' }, h('h2', null, failed.length ? 'Some files weren’t added' : 'Upload results'),
+    h('div', { class: 'panel-head' }, h('h2', null, failed.length ? `${plural(failed.length, 'file wasn’t', 'files weren’t')} added` : 'Upload results'),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => box.close() }, icon('close'))),
     h('div', { class: 'panel-body' },
-      failed.length > 0 && h('p', { class: 'strong' }, `${failed.length} not added`),
       again.length > 0 && h('p', { class: 't2' }, 'Keep this page open to try again: leaving it lets these files go.'),
       h('ul', { class: 'upload-report' }, [...rows].sort((a, b) => Boolean(b.reason) - Boolean(a.reason)).map((r) => h('li', { class: r.reason ? 'bad' : 'ok' },
         icon(r.reason ? 'warning' : 'check', 's'),
@@ -170,7 +169,8 @@ async function watch(ids, user, said) {
     await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
     if (who() !== user) return;
   }
-  said?.close();
+  // A message still up changes where it is, so that two are never read through each other.
+  const say = (text, how) => (said?.shown() ? said.update({ kind: '', ...how, text }) : toast(text, how));
   const needs = done.filter((d) => d.status === 'needs');
   const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;
   if (waiting.size) {
@@ -178,19 +178,19 @@ async function watch(ids, user, said) {
     const left = [...waiting].every((id) => reading.has(id)) ? 'still being read' : 'not confirmed yet';
     const filed = done.length - needs.length;
     const parts = [filed && `${filed} filed`, looks, `${waiting.size} ${done.length ? '' : waiting.size === 1 ? 'document ' : ''}${left}`];
-    toast(parts.filter(Boolean).join(', '), { action: { label: 'Activity', fn: () => navigate('#/activity') } });
+    say(parts.filter(Boolean).join(', '), { action: { label: 'Activity', fn: () => navigate('#/activity') } });
     return;
   }
   if (done.length === 1) {
     const [d] = done;
     const title = d.title || d.file;
-    toast(needs.length ? `${title} needs a look` : `Filed: ${title}`, { kind: needs.length ? '' : 'ok', action: open(d.id) });
+    say(needs.length ? `${title} needs a look` : `Filed: ${title}`, { kind: needs.length ? '' : 'ok', action: open(d.id) });
     return;
   }
   const text = needs.length
     ? `${done.length - needs.length} filed, ${looks}`
     : `${done.length} documents filed`;
-  toast(text, {
+  say(text, {
     kind: needs.length ? '' : 'ok',
     action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: () => navigate('#/library') },
   });
@@ -226,7 +226,7 @@ async function send(rows, signal, message) {
       if (e.status === 413) row.reason = `Too large (${size(row.file)}). ${sentence(e.message)}`;
       else Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
       if (!gone && stopsAll(e)) {
-        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: `Not sent: ${sentence(e.message)}`, retry: true });
+        for (const rest of rows.slice(i + 1)) Object.assign(rest, { reason: 'Not sent yet', retry: true });
         return;
       }
     }
@@ -266,7 +266,7 @@ export async function uploadFiles(files, skipped = []) {
     dispatchEvent(new CustomEvent('archive:uploaded'));
     api.get('/api/me').then(setMe).catch(() => {});
   }
-  // A plain message, which the one saying what was filed then takes the place of.
+  // A plain message, which then changes to say what was filed.
   let said;
   const all = rows.concat(skipped);
   const unfinished = abort.signal.aborted ? sendable.filter((r) => !r.sent && !r.reason) : [];
@@ -338,13 +338,37 @@ export async function dropFiles(transfer) {
 
 const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
-// Takes files picked or dropped anywhere; the library handles its own drops.
-export function listenForUploads(routeName) {
+// The sign that a drop will be taken, up while files are held over the window.
+function dropSign() {
+  let depth = 0;
+  let veil = null;
+  const hide = () => { depth = 0; veil?.remove(); veil = null; };
+  addEventListener('dragenter', (e) => {
+    if (!can('upload') || !hasFiles(e)) return;
+    e.preventDefault();
+    // Entering a child is reported before leaving its parent, so only a count says when the window is left.
+    if (depth++ === 0) {
+      veil = h('div', { class: 'drop-veil' }, h('div', { class: 'card glass solid' }, icon('upload', 'xl'),
+        h('h2', { class: 'title-2' }, 'Drop to add to Archive'), h('p', { class: 't2' }, 'Each file is read and filed on its own.')));
+      document.body.appendChild(veil);
+    }
+  });
+  // Leaving for nowhere is leaving the window. An element redrawn under the pointer is entered and never left, so
+  // the count alone can stay above zero.
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && (--depth <= 0 || !e.relatedTarget)) hide(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  for (const type of ['drop', 'hashchange', 'archive:signout']) addEventListener(type, hide);
+}
+
+// Takes files picked or dropped anywhere in the app.
+export function listenForUploads() {
   addEventListener('archive:signout', forgetPerson);
   addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
-  addEventListener('dragover', (e) => { if (routeName() !== 'library' && hasFiles(e)) e.preventDefault(); });
+  dropSign();
+  // Taken even from someone who may not upload, or the browser would open the file in place of the app.
+  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener('drop', (e) => {
-    if (routeName() === 'library' || !hasFiles(e)) return;
+    if (!hasFiles(e)) return;
     e.preventDefault();
     dropFiles(e.dataTransfer);
   });

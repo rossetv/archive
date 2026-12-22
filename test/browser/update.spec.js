@@ -100,6 +100,7 @@ test.describe('signing in', () => {
     expect(await samePage(page)).toBe(true);
     send();
     await expect(account(page)).toBeVisible();
-    await expect.poll(() => samePage(page)).toBe(false);
+    // Asked from inside the page, which carries on over the reload this waits for.
+    await page.waitForFunction(() => !window.samePage);
   });
 });

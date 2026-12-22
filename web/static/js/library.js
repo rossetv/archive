@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { loadStyles } from './shell.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
-import { load, openView, goTo, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
+import { load, openView, goTo, writeAddress, keepPlace, keepAnswer, restore, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview, loadShot, markShown } from './library/preview.js';
@@ -38,7 +38,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null,
+    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false,
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -56,7 +56,7 @@ export async function render(root, params, c) {
   listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
-  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); });
+  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); });
   listen(window, 'scroll', markStuck, { passive: true });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
@@ -66,6 +66,12 @@ export async function render(root, params, c) {
   dropEvents();
   longPress(root);
   const lib = T.lib;
+  // Not waited for: the router would hold up its spinner over a list that is already there.
+  if (restore()) {
+    if (place) goTo(place);
+    load({ count: place?.count, marks: T.marks, quiet: true });
+    return;
+  }
   if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) goTo(place);
 }
 
@@ -94,6 +100,7 @@ export function showNeedsLook() {
 
 export function destroy() {
   keepPlace();
+  keepAnswer();
   M.seq++;
   Object.values(M.timers).forEach(clearTimeout);
   M.timers = {};
@@ -101,6 +108,7 @@ export function destroy() {
   M.stops = [];
   if (T.barHost) clear(T.barHost);
   document.getElementById('app').classList.remove('choosing');
+  document.documentElement.style.removeProperty('--bar-shift');
   T.lib = T.main = T.rail = T.preview = T.barHost = T.input = null;
   T.onFilters = null;
 }

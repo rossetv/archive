@@ -24,7 +24,7 @@ function actions() {
     if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
     if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
-    if (can('delete_forever')) items.push({ label: 'Delete forever…', icon: 'trash', danger: true, fn: deleteForever });
+    if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });
   }
   return items;
 }

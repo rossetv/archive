@@ -1,12 +1,14 @@
 // Fetching the documents, keeping them up to date, and the address and place that bring this view back.
 import { parse, replace } from '../router.js';
+import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
-import { setList, getPlace, setPlace } from './context.js';
+import { drawBarCount } from './search.js';
+import { setList, getPlace, setPlace, setAnswer, getAnswer } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -92,6 +94,39 @@ export function onPopstate() {
   } else if (T.unwritten) setTimeout(writeAddress);
 }
 
+/* ---------- the kept answer ---------- */
+
+const KEPT = ['docs', 'matches', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query'];
+
+function apiQuery() {
+  const params = filterParams();
+  if (S.sort) params.set('sort', S.sort);
+  params.set('limit', String(PAGE));
+  return params.toString();
+}
+
+export function keepAnswer() {
+  const whole = T.lib && T.loaded && !T.error;
+  setAnswer(T.query, whole && Object.fromEntries(KEPT.map((k) => [k, T[k]])));
+}
+
+// Draws what was kept for the list now asked for, and says whether there was any. It has still to be checked.
+export function restore() {
+  const kept = getAnswer(apiQuery());
+  if (!kept) return false;
+  Object.assign(T, kept, { loaded: true, unchecked: true });
+  drawAll();
+  return true;
+}
+
+// A kept list that could not be confirmed is not left up, nor kept for later.
+function dropKept() {
+  setAnswer('', null);
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null });
+  for (const el of [T.rail, T.main, T.preview]) clear(el);
+  drawBarCount();
+}
+
 /* ---------- fetching ---------- */
 
 // A page can start on a document the one before ended with, when the list changed between them.
@@ -102,12 +137,12 @@ function joined(have, more) {
 
 // marks: [rows before it, cursor] pairs kept from an earlier load of this list, which let its pages be asked for
 // side by side. The answer carries its own.
-async function fetchDocs(params, count, marks = []) {
+async function fetchDocs(get, params, count, marks = []) {
   const ask = (cursor, limit) => {
     const q = new URLSearchParams(params);
     q.set('limit', String(Math.min(limit, MOST)));
     if (cursor) q.set('cursor', cursor);
-    return M.ctx.api.get('/api/documents?' + q);
+    return get('/api/documents?' + q);
   };
   const starts = [[0, '']];
   for (let at = 0; count - at > MOST;) {
@@ -154,23 +189,22 @@ function setStale(on) {
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, marks, quiet = false } = {}) {
   if (!T.lib) return false;
-  // "Show more" asks for no ids, so while they are awaited it brings the whole list.
-  if (more && awaitingIds()) {
+  // "Show more" asks for no ids, and adds to what is there: while ids are awaited, or a kept list is unchecked,
+  // it brings the whole list.
+  if (more && (awaitingIds() || T.unchecked)) {
     more = false;
     count = T.docs.length + PAGE;
   }
   const mine = ++M.seq;
   clearTimeout(M.timers.poll);
   writeAddress();
-  const params = filterParams();
-  if (S.sort) params.set('sort', S.sort);
-  params.set('limit', String(PAGE));
-  const query = params.toString();
+  const query = apiQuery();
+  const params = new URLSearchParams(query);
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
   // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
-  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.matched, T.error]);
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error]);
   const was = quiet && answer();
   if (!quiet) T.seen = '';
   if (!quiet) dim(true);
@@ -184,14 +218,15 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       T.next = dr.next_cursor;
       if (T.next) T.marks.push([T.docs.length, T.next]);
     } else {
-      const get = (path) => M.ctx.api.get(path);
+      // While a kept list is up, a refusal has to take it away before anyone is asked to sign in.
+      const get = (path) => M.ctx.api.get(path, T.unchecked ? { ask: false } : undefined);
       const isPlain = plain();
       const [dr, fr, ar, base] = await Promise.all([
         // Rows that are ticked stay loaded.
-        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
+        fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
-        !isPlain && T.base == null ? get('/api/facets') : null,
+        !isPlain && (T.base == null || T.unchecked) ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
       const matched = await matchTicked(dr.documents);
@@ -213,29 +248,38 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       else if (base) T.base = base.total;
     }
     T.error = '';
+    T.unchecked = false;
     setStale(false);
     setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
-    if (quiet) {
+    if (T.unchecked) {
+      dropKept();
+      // Asked again, now over an empty list, the server's refusal brings the question of signing in.
+      if (e.status === 401) return load({ count, marks });
+      quiet = false;
+    }
+    if (quiet && e.status !== 403) {
+      // What is on screen is not to be kept by someone signed out.
+      if (e.status === 401) T.loaded = false;
       schedule();
       return false;
     }
     if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
     T.error = T.noAccess ? NO_ACCESS : e.message;
-    if (T.noAccess) T.docs = [];
+    if (T.noAccess) Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
   }
   dim(false);
+  T.loaded = true;
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
     schedule();
     return true;
   }
-  T.loaded = true;
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
   return !T.error;
@@ -265,14 +309,20 @@ function outdated(a) {
 
 async function refresh() {
   if (T.busy) return;
+  // The arrivals alone cannot confirm a kept list.
+  if (T.unchecked) return load({ quiet: true });
   const mine = M.seq;
   let a;
   try {
     a = await M.ctx.api.get('/api/arrivals');
-  } catch {
+  } catch (e) {
+    // The list's own request says what is refused, and takes it off the screen.
+    if (e.status === 403) return load({ quiet: true });
+    if (e.status === 401) T.loaded = false;
     return schedule();
   }
   if (mine !== M.seq || !T.lib) return;
+  T.loaded = true;
   if (outdated(a)) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));

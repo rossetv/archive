@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
+const { account } = require('./support/session');
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -37,4 +38,57 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
   const second = await upload(page, file);
   await expect(message(page)).toContainText(`${file.name} is already in the archive`);
   expect(second.document_id).toBe(first.document_id);
+});
+
+// A file held over the window, as the browser reports it.
+const drag = (page, type) => page.evaluate((kind) => {
+  const data = new DataTransfer();
+  data.items.add(new File(['%PDF dragged'], 'dragged.pdf', { type: 'application/pdf' }));
+  document.body.dispatchEvent(new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }));
+}, type);
+const veil = (page) => page.getByRole('heading', { name: 'Drop to add to Archive' });
+
+test('the drop sign shows on every page and goes with the drag', async ({ page }) => {
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ name: 'dragged.pdf', error: 'refused' }] } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  for (const where of ['library', 'activity', 'trash']) {
+    await page.goto(`/#/${where}`);
+    await drag(page, 'dragenter');
+    await expect(veil(page)).toHaveCount(1);
+    await drag(page, 'dragleave');
+    await expect(veil(page)).toHaveCount(0);
+  }
+  await drag(page, 'dragenter');
+  await page.keyboard.press('Escape');
+  await expect(veil(page)).toHaveCount(0);
+  await drag(page, 'dragenter');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(veil(page)).toHaveCount(0);
+  await drag(page, 'dragenter');
+  await drag(page, 'drop');
+  await expect(veil(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
+});
+
+test('the drop sign goes when a drag leaves for nowhere, however many it was told it entered', async ({ page }) => {
+  await page.goto('/#/activity');
+  await expect(account(page)).toBeVisible();
+  // A row redrawn under the pointer is entered and never left.
+  await drag(page, 'dragenter');
+  await drag(page, 'dragenter');
+  await drag(page, 'dragleave');
+  await expect(veil(page)).toHaveCount(0);
+});
+
+test.describe('someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('is shown no drop sign', async ({ page }) => {
+    await page.goto('/#/activity');
+    await expect(account(page)).toBeVisible();
+    await drag(page, 'dragenter');
+    await expect(veil(page)).toHaveCount(0);
+  });
 });

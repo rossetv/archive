@@ -1,17 +1,22 @@
 // The menu that drops from a button; a bottom sheet on phones.
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { leave, focusBack, draggable, opened, closed } from './sheet.js';
 
 let menu = null;
+
+export const menuOpen = () => menu !== null;
 
 // Says whether there was a menu to close.
 export function closeMenu() {
   if (!menu) return false;
-  menu.layer.remove();
-  menu.el.remove();
-  menu.anchor.setAttribute('aria-expanded', 'false');
-  menu.anchor.focus();
+  const { layer, el, anchor } = menu;
   menu = null;
+  leave(el, 'menu');
+  leave(layer);
+  anchor.setAttribute('aria-expanded', 'false');
+  focusBack(anchor);
+  closed();
   return true;
 }
 
@@ -36,7 +41,8 @@ export function openMenu(anchor, items, head) {
     h('span', null, it.label),
     it.count != null && h('span', { class: 'c' }, it.count));
   });
-  const el = h('div', { class: 'menu glass solid sheetable pop-in', role: 'menu' }, head, entries);
+  // `drop` carries the look, so that it stays while a closed menu fades; `menu` says one is open.
+  const el = h('div', { class: 'menu drop glass solid sheetable pop-in', role: 'menu' }, h('div', { class: 'grabber' }), head, entries);
   el.addEventListener('keydown', (e) => {
     const bs = [...el.querySelectorAll('.m-item')];
     const i = bs.indexOf(document.activeElement);
@@ -44,8 +50,10 @@ export function openMenu(anchor, items, head) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
     else if (e.key === 'Tab') closeMenu();
   });
+  draggable(el, '.grabber,.m-head,.m-title', closeMenu);
   document.body.append(layer, el);
   menu = { layer, el, anchor };
+  opened();
   const r = anchor.getBoundingClientRect();
   const left = Math.min(Math.max(12, r.right - el.offsetWidth), innerWidth - el.offsetWidth - 12);
   let top = r.bottom + 8;

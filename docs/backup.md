@@ -19,11 +19,12 @@ Try this once before you rely on it. Put the snapshot's date in place of `YYYYMM
 ```sh
 docker stop archive
 docker run --rm -v archive-data:/data alpine sh -c \
-  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
 docker start archive
 ```
 
-The `-wal` and `-shm` files belong to the database you replaced. Left in place, SQLite could apply them to the restored copy, so delete them.
+The `-wal` and `-shm` files belong to the database you replaced. Left in place, SQLite could apply them to the restored copy, so delete them. The `chown` matters when `archive.db` was missing: the copy would belong to root, and Archive runs as user 65532.
 
 Documents added after the snapshot are missing from the database. Their files are now unreferenced, and the nightly clean-up moves unreferenced files to `orphans/<ab>/<sha>` in the data folder and deletes them after 30 days. The database no longer knows them, so moving a file back does not bring the document back: upload it again from `orphans/<ab>/<sha>` before then. The log lists each file moved, with its sha and new path.
 
@@ -46,7 +47,8 @@ On the old machine, stop Archive and pack the whole data volume. The file holds 
 
 ```sh
 docker stop archive
-docker run --rm -v archive-data:/data -v "$PWD":/out alpine tar czf /out/archive-data.tar.gz -C /data .
+docker run --rm -v archive-data:/data -v "$PWD":/out alpine sh -c \
+  'umask 077 && tar czf /out/archive-data.tar.gz -C /data . && chown "$0" /out/archive-data.tar.gz' "$(id -u):$(id -g)"
 ```
 
 Copy `archive-data.tar.gz` to the new machine (and the key file, if `ARCHIVE_KEY` keeps it outside the volume). In the folder that holds it, **before** the first start:

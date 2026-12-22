@@ -51,7 +51,8 @@ An upgrade can rebuild database tables, so going back means restoring a snapshot
 ```sh
 docker stop archive
 docker run --rm -v archive-data:/data alpine sh -c \
-  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
 docker rm archive
 ```
 

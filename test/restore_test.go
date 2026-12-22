@@ -76,7 +76,7 @@ func TestRestoringTheNightlySnapshotBringsBackItsStateAndKeepsLaterFilesAsOrphan
 	// The restore, exactly as docs/backup.md gives it.
 	guide, err := os.ReadFile("../docs/backup.md")
 	must(t, err)
-	for _, step := range []string{"cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm", "orphans/<ab>/<sha>", "upload it again"} {
+	for _, step := range []string{"cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&\n   chown 65532:65532 /data/archive.db", "orphans/<ab>/<sha>", "upload it again"} {
 		if !strings.Contains(string(guide), step) {
 			t.Fatalf("docs/backup.md no longer says %q; update the test with the guide", step)
 		}

@@ -37,8 +37,6 @@ docker run --rm -v archive-data:/data -v "$PWD":/out alpine cp /data/orphans/<ab
 
 The file has no extension: name the copy with the right one for the file type (`recovered.pdf`, `recovered.jpg`) so it opens and uploads cleanly. Replace `archive-data` with your volume's name (`docker volume ls`). The same two commands with `-v` pointing at a folder work for a bind mount.
 
-If you start Archive with no `archive.db` in a data folder that still holds document files or snapshots, it stops and says so, and makes no empty archive: rename the snapshot to `archive.db`. The nightly clean-up also leaves every file where it is, and reports an error, when it would take away more than half of them.
-
 ## If the key file is lost
 
 Archive starts with a new key, and what was encrypted with the old one cannot be read: enter the AI keys and the mailbox password again. Authenticator codes are lost too, and a password alone no longer signs anyone in: each person who used one asks an admin for a recovery link, then sets up a new code or a passkey. A key file that exists but has the wrong size is never overwritten: Archive stops and names the file so you can restore it from a backup.

@@ -105,10 +105,6 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return nil, err
 	}
-	// Before anything is made there.
-	if err := checkNothingLeftBehind(cfg.Data); err != nil {
-		return nil, err
-	}
 	keyFile := cfg.KeyFile
 	if keyFile == "" {
 		keyFile = filepath.Join(cfg.Data, "archive.key")

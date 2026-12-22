@@ -254,58 +254,6 @@ func (s *Service) purgeTrash(ctx context.Context) (string, error) {
 	return fmt.Sprintf("purged %d", total), nil
 }
 
-var blobRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-// checkMostAreKnown refuses a sweep that would take away most of the files
-// held: that is far likelier the wrong database than that many dead files.
-func (s *Service) checkMostAreKnown(ctx context.Context, referenced func(string) (bool, error), moveBefore time.Time) error {
-	all, take := 0, 0
-	count := func(dir string, takes func(name string, mod time.Time) (bool, error)) error {
-		return filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-			if cerr := ctx.Err(); cerr != nil {
-				return cerr
-			}
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err != nil || !d.Type().IsRegular() || !blobRe.MatchString(d.Name()) {
-				return err
-			}
-			info, err := d.Info()
-			if err != nil {
-				return nil //nolint:nilerr // vanished
-			}
-			yes, err := takes(d.Name(), info.ModTime())
-			all++
-			if yes {
-				take++
-			}
-			return err
-		})
-	}
-	err := count(filepath.Join(s.DataDir, "files", "files"), func(name string, mod time.Time) (bool, error) {
-		if mod.After(moveBefore) {
-			return false, nil
-		}
-		known, err := referenced(name)
-		return !known, err
-	})
-	if err != nil {
-		return err
-	}
-	deleteBefore := s.now().Add(-OrphanRetention)
-	err = count(filepath.Join(s.DataDir, orphansDir), func(_ string, mod time.Time) (bool, error) {
-		return !mod.After(deleteBefore), nil
-	})
-	if err != nil {
-		return err
-	}
-	if take*2 > all {
-		return fmt.Errorf("kept every file: the clean-up would have taken away %d of %d, which happens when archive.db is not the one these files belong to; check that before anything else", take, all)
-	}
-	return nil
-}
-
 // sweepOrphans moves stored originals no document or held message refers to
 // into <data>/orphans/<ab>/<sha>, the layout of the blob folder, and deletes
 // what has sat there for OrphanRetention. After a restore the files of newer
@@ -320,11 +268,7 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 		}
 		return err == nil, err
 	}
-	moveBefore := s.now().Add(-limits.OrphanMinAge)
-	if err := s.checkMostAreKnown(ctx, referenced, moveBefore); err != nil {
-		return "nothing moved or deleted", err
-	}
-	moved, qerr := s.Files.Quarantine(ctx, filepath.Join(s.DataDir, orphansDir), referenced, moveBefore)
+	moved, qerr := s.Files.Quarantine(ctx, filepath.Join(s.DataDir, orphansDir), referenced, s.now().Add(-limits.OrphanMinAge))
 	deleted, derr := s.expireOrphans(ctx)
 	// Derived files and stale temporary files can be rebuilt or are junk: they are deleted outright.
 	var lookupErr error

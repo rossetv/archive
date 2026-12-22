@@ -510,7 +510,10 @@ async function invite(root, token, ctx) {
   if (!info.valid) {
     if (me?.needs_method) return secureIt(root, ctx, { done: () => goOn(ctx) });
     // Signed in already, most often through this very invite.
-    if (me) return location.replace('#/library');
+    if (me) {
+      ctx.toast('That invite was already used or has expired.');
+      return location.replace('#/library');
+    }
     return notice(root, 'This invite has expired or was already used', 'Ask an admin to send you a new one, or sign in if you already have an account.');
   }
   if (me && me.user.email.toLowerCase() !== (info.email || '').toLowerCase()) {

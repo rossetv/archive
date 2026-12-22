@@ -227,6 +227,7 @@ seeded('a used invite opened by someone signed in goes to the library', async ({
   await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
   await page.goto(standin.info.links.invite_spent);
   await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.toasts').getByText('That invite was already used or has expired.')).toBeVisible();
 });
 
 test('sign-in leads someone with no way to sign in again back to the unfinished step', async ({ page, standin, expectError }) => {

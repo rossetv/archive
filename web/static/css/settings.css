@@ -1,6 +1,8 @@
 /* Settings only: what the shared settings styles in app.css do not cover. */
 .field.auto { width: auto; min-width: 0; max-width: 100%; }
 .field.mono { font-family: var(--font-mono); }
+/* Names people typed, which may have nowhere to break. */
+.panel-head h2, .wraps { min-width: 0; overflow-wrap: anywhere; }
 .srow .control > .field:not(.auto) { flex: 1; }
 .nowrap { white-space: nowrap; }
 .after { margin-top: var(--space-28); }

@@ -83,7 +83,7 @@ export async function collections(c, ctx) {
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th'))),
       h('tbody', null, rows.map((r) => h('tr', null,
         h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } })),
-        h('td', { class: 'hide-phone t2' }, r.seen_by.join(', ')),
+        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
         h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB')),
         h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
@@ -114,8 +114,8 @@ function readOnly(c, ctx, cols, rules) {
     sgroup('Collections', '', h('table', { class: 'tbl' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
       h('tbody', null, cols.collections.map((r) => h('tr', null,
-        h('td', null, r.name),
-        h('td', { class: 'hide-phone t2' }, r.seen_by.join(', ')),
+        h('td', { class: 'wraps' }, r.name),
+        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
         counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
     sgroup('Rules', 'Checked from the top; the first that matches decides.', [
       ...rules.map((r, i) => ruleRow(r, i, r.collection.name, r.user_removed && 'This person was removed.')),

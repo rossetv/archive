@@ -241,11 +241,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	}
 	switch {
 	case outOfCredit(code, body):
-		return said(Billing, health.FaultBilling, c.name()+" is out of credit; add credit at "+c.name()+", then press Test in the AI settings.")
+		return said(Billing, health.FaultBilling, c.name()+" is out of credit; add credit at "+c.name()+", then press Test in Settings, AI providers.")
 	case code == 401:
-		return said(Auth, health.FaultKey, c.name()+" refused the key; replace it in the AI settings.")
+		return said(Auth, health.FaultKey, c.name()+" refused the key; replace it in Settings, AI providers.")
 	case code == 403:
-		return said(Auth, health.FaultModel, c.name()+" refused this key access; allow it at "+c.name()+", or choose another model in the AI settings.")
+		return said(Auth, health.FaultModel, c.name()+" refused this key access; allow it at "+c.name()+", or choose another model in Settings, AI providers.")
 	case code == 429 || code == 529 || code >= 500:
 		e := busy(c.name() + " is having trouble")
 		if code == 429 {
@@ -270,11 +270,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		e.NoModel = true
 		return e
 	}
-	return said(Permanent, "", c.name()+" refused this document; open it to press Retry or fill in its details.")
+	return said(Permanent, "", c.name()+" refused this document.")
 }
 
 func (c *Client) modelRefused() string {
-	return c.name() + " refused the request for this model; choose another model in the AI settings."
+	return c.name() + " refused the request for this model; choose another model in Settings, AI providers."
 }
 
 // providerError is the error object both providers answer a refused request with.

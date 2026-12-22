@@ -251,10 +251,7 @@ function shown() {
 function update() {
   if (!st.ui) return;
   const { ui, rows, total, picked } = st;
-  if (ui.empty) {
-    ui.empty.disabled = busy.size > 0;
-    ui.emptyLabel.textContent = busy.size ? RESTORING : 'Empty Trash…';
-  }
+  if (ui.empty) ui.empty.disabled = busy.size > 0;
   const waiting = rows.filter((r) => r.days_left == null).length;
   ui.sub.textContent = trashSummary(rows.length, waiting) + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
   const visible = shown();
@@ -320,8 +317,7 @@ function draw() {
     label,
   };
   if (ctx.can('empty_trash')) {
-    ui.emptyLabel = h('span');
-    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), ui.emptyLabel);
+    ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), h('span', null, 'Empty Trash…'));
   }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
   const filter = h('input', { class: 'field compact', type: 'search', value: st.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
@@ -331,7 +327,7 @@ function draw() {
       h('div', null, head, ui.sub),
       ui.empty),
     h('div', { class: 'callout neutral trash-note' }, icon('info'), h('div', null,
-      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash. Emptying asks for your passkey.')),
+      'What a person moves here is deleted for good 30 days later. What Claude moves here stays until a person empties the Trash.', ctx.can('empty_trash') && ' Emptying asks for your passkey.')),
     filter,
     h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));
@@ -347,7 +343,7 @@ function row(r) {
   return h('div', { class: 'li col' },
     h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
     h('a', { class: 'open', href: `#/doc/${r.id}` }, thumb({ photo: r.photo, type: r.type }),
-      h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, who))),
+      h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
       st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete forever…')));

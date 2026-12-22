@@ -2,10 +2,11 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, plain, effectiveSort, selectionOn } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
 import { clearFacet, clearAll, changed } from './filters.js';
-import { entry, groups, tilePictures } from './list.js';
+import { entry, groups, tilePictures, markStuck } from './list.js';
+import { markShown } from './preview.js';
 import { list, chipFor, activeChips } from './rail.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
@@ -14,15 +15,22 @@ import { placeBar } from './bar.js';
 export function emptyArchive() {
   const input = h('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
     onchange: () => { const files = [...input.files]; input.value = ''; if (files.length) uploadFiles(files); } });
+  const upload = M.ctx.can('upload');
+  // A phone cannot be dropped on.
+  const touch = matchMedia('(pointer: coarse)').matches;
   return h('div', { class: 'column wide' },
     h('div', { class: 'empty', style: 'max-width:560px' }, icon('library', 'xl'), h('h2', null, 'Your archive is empty'),
-      h('p', null, 'Add your first documents. Archive reads each one, gives it a title, date, sender, type and tags, and files it. Nobody has to sort anything by hand.')),
-    M.ctx.can('upload') && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
+      h('p', null, upload ? 'Add your first documents. Archive reads each one, gives it a title, date, sender, type and tags, and files it. Nobody has to sort anything by hand.'
+        : 'Nothing has been filed yet.')),
+    upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
-    icon('upload', 'l'), h('strong', { class: 'dz-title' }, 'Drop PDFs or photos here'), h('span', { class: 'fn' }, 'or choose files'), input),
+    icon('upload', 'l'), h('strong', { class: 'dz-title' }, touch ? 'Add your first document' : 'Drop PDFs or photos here'),
+    h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files'), input),
     h('div', { class: 'welcome' },
-      h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
-      h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), h('p', { class: 'cl t2' }, 'Send attachments to the inbox address from a sender on the allow-list.')),
+      upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
+      h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), M.ctx.can('manage_settings')
+        ? h('p', { class: 'cl t2' }, h('a', { href: '#/settings/email' }, 'Set up the email inbox'), ', then send attachments to it from an address listed under Who may send in.')
+        : h('p', { class: 'cl t2' }, 'Ask an admin which address to send attachments to.')),
       h('div', { class: 'card pad' }, icon('plug'), h('strong', null, 'Ask Claude'), h('p', { class: 'cl t2' }, 'Connect Claude and it can find, read and file documents for you.'),
         h('a', { href: '#/settings/claude', class: 'cl' }, 'Connector address'))));
 }
@@ -34,7 +42,7 @@ function noMatch() {
     h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : 'Check the spelling, or try a sender’s name or a single word from the document.'),
     h('div', { class: 'actions' },
       filtered && h('button', { type: 'button', class: 'btn', onclick: clearAll }, 'Clear filters'),
-      S.q && h('button', { type: 'button', class: 'btn ghost', onclick: clearSearch }, 'Clear search')));
+      S.q && h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search')));
 }
 
 export function drawMain() {
@@ -45,6 +53,7 @@ export function drawMain() {
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
   drawTheEnd(main);
+  markStuck();
   if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
   refocus();
 }
@@ -90,42 +99,91 @@ function paint(main) {
   const arrivals = plain() ? arrivalsCard() : null;
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
   const types = list('type');
-  const kinds = h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+  const nothing = foundNothing();
+  // With a type chosen the row stays: it is where the choice is taken off.
+  const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
     h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
-  const scope = M.ctx.me().all_collections === false ? ` · ${M.ctx.me().collections.map((c) => c.name).join(', ')} only` : '';
+  const scope = M.ctx.me().all_collections === false && T.base != null && `${M.ctx.me().collections.map((c) => c.name).join(', ')} only`;
   const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
-  const sub = T.base == null ? '' : (S.q || filterCount()) ? `${fmtN(T.matches)} of ${all}` : all;
+  // A phone leaves the noun off "84 of 192", so that it stays on one line.
+  const of = Boolean(S.q || filterCount());
+  const count = T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(T.matches)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all);
   const failed = T.error ? failure() : null;
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
     : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
-    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
-    h('div', { class: 'lib-tools' },
+    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
+    !nothing && h('div', { class: 'lib-tools' },
       sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
   put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  // Before anything is measured: a mark put on a row that has been styled would fade in.
+  markShown();
   tilePictures(main);
   placeBar();
   drawBarCount();
+  announce(all);
+}
+
+// Says what a search or filter came to, once, when it has changed.
+function announce(all) {
+  if (T.stale || T.error || T.base == null) return;
+  const narrowed = S.q || filterCount();
+  const text = narrowed ? (T.matches ? `${fmtN(T.matches)} of ${all}` : 'Nothing matches') : T.told && all;
+  // Compared with what was last told of the list, so that a redraw does not talk over a tick's count.
+  if (T.told !== text) T.said.textContent = T.told = text;
 }
 
 // The same button through every redraw: an open menu gives the focus back to it.
 function sortButton(sort) {
-  T.sortButton ||= h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu });
-  return put(T.sortButton, icon('sort', 's'), SORT_LABEL[sort]);
+  T.sortButton ||= h('button', { type: 'button', class: 'btn ghost small sort', 'aria-haspopup': 'menu', onclick: sortMenu });
+  T.sortButton.setAttribute('aria-label', `Sort: ${SORT_LABEL[sort]}`);
+  return put(T.sortButton, icon('sort', 's'), h('span', { class: 'lbl' }, SORT_LABEL[sort]));
 }
 
 function setView(view) {
+  const from = view !== S.view && !matchMedia('(prefers-reduced-motion: reduce)').matches && picturesInSight();
   S.view = view;
   drawMain();
   writeAddress();
+  if (from) glide(from);
+}
+
+// Where each page picture on screen is. The rows go down the page, so those below the window are not asked.
+function picturesInSight() {
+  const at = new Map();
+  for (const row of T.main.querySelectorAll('.entry')) {
+    const thumb = row.querySelector('.thumb');
+    const box = thumb.getBoundingClientRect();
+    if (box.top >= innerHeight) break;
+    if (box.bottom > 0) at.set(row.dataset.id, { row, thumb, box });
+  }
+  return at;
+}
+
+// Each picture seen before and after moves from its old place to its new one, and the words fade in.
+function glide(from) {
+  const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const move = { duration: parseFloat(token('--duration-sheet')), easing: token('--easing-spring') };
+  const fade = { duration: parseFloat(token('--duration-standard')), easing: token('--easing-out') };
+  for (const [id, { row, thumb, box }] of picturesInSight()) {
+    const old = from.get(id);
+    if (!old) continue;
+    // A row clips what reaches past its box.
+    row.style.contentVisibility = 'visible';
+    const flight = thumb.animate([{
+      transformOrigin: '0 0', transform: `translate(${old.box.left - box.left}px, ${old.box.top - box.top}px) scale(${old.box.width / box.width}, ${old.box.height / box.height})`,
+    }, { transformOrigin: '0 0', transform: 'none' }], move);
+    flight.finished.then(() => row.style.removeProperty('content-visibility'), () => {});
+    for (const words of row.querySelectorAll(':scope > .text, :scope > .side')) words.animate([{ opacity: 0 }, { opacity: 1 }], fade);
+  }
 }
 
 function failure() {

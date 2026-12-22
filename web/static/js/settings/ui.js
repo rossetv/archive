@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { busy, CHANGED } from '../api.js';
 import { leave as animateOut } from '../sheet.js';
+import { toast } from '../toast.js';
 
 /* ---------- small helpers ---------- */
 
@@ -26,6 +27,12 @@ export function when(iso) {
 export const midSentence = (iso) => when(iso).replace('Today', 'today');
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// Says a change that only shows. The region is put in place as a page is headed, before there is anything
+// to say, or a screen reader may miss the first words; not on import, which has to work without a page.
+let spoken;
+const region = () => (spoken ||= document.body.appendChild(h('div', { class: 'vh', role: 'status' })));
+export const say = (text) => region().replaceChildren(h('span', null, text));
+
 export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
   h('div', { class: 'head' }, h('span', null, label)),
   h('div', { class: 'control' }, control),
@@ -35,7 +42,10 @@ export const sgroup = (title, sub, inner, extra) => h('section', { class: 'sgrou
   h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, title), sub && h('div', { class: 'subt' }, sub)), extra),
   h('div', { class: 'card' }, inner));
 
-export const head = (title, sub, action) => h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+export const head = (title, sub, action) => {
+  region();
+  return h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+};
 
 export const status = (kind, text) => h('span', { class: ['status', kind === 'bad' && 'err'] }, h('span', { class: ['dot', kind] }), h('span', null, text));
 
@@ -78,24 +88,38 @@ export function checkbox(label, sub, on, onchange) {
   return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
 }
 
-export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
+// A server's reason starts in lower case.
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, sentence(text));
 
 export function failed(e, retry) {
   return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'),
-    retry && h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'));
+    retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { holdHere(); retry(); } }, 'Try again')));
 }
 
-async function copy(ctx, text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    ctx.toast('Copied');
-  } catch {
-    ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
-  }
+export function copyline(ctx, text, what) {
+  const said = h('span', { class: 'vh', role: 'status' });
+  const btn = h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}` });
+  const show = (done) => {
+    btn.classList.toggle('copied', done);
+    btn.replaceChildren(icon(done ? 'check' : 'copy', 's'), done ? 'Copied' : 'Copy');
+    said.textContent = done ? 'Copied' : '';
+  };
+  let back;
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
+      return;
+    }
+    clearTimeout(back);
+    show(true);
+    back = setTimeout(show, 1800, false);
+  });
+  show(false);
+  return h('div', { class: 'copyline' }, h('code', null, text), btn, said);
 }
-
-export const copyline = (ctx, text, what) => h('div', { class: 'copyline' }, h('code', null, text),
-  h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}`, onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
 
 /* ---------- the keyboard's place ---------- */
 
@@ -149,13 +173,20 @@ function hold(place) {
   put();
 }
 
+// Call before redrawing what holds the focused control.
+export const holdHere = () => hold(placeOf(document.activeElement));
+
 /* ---------- dialogs ---------- */
 
 // build(close) returns {body, foot}; the dialog is a sheet over the page.
 export function dialog(ctx, { title, desc, wide, onClose }, build) {
   let handle;
   const place = placeOf(document.activeElement);
-  const close = () => handle.close();
+  // A button that dismisses passes its click; code that closes on an answer passes nothing.
+  const close = (click) => {
+    if (!click && !handle.panel.closest('.leaving')) handle.panel.dataset.answered = '';
+    handle.close();
+  };
   const { body, foot } = build(close);
   const content = document.createDocumentFragment();
   content.append(
@@ -167,19 +198,27 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
-// A save button that runs fn, shows its error in the dialog and closes on success.
+// A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
+// has said so itself.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
-    try { await fn(); } catch (e) {
-      note.append(notice(e.stale ? CHANGED : e.message));
-      if (e.stale) {
-        note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
-        // Centred, so that buttons pinned to the foot of a sheet do not cover it.
-        note.scrollIntoView({ block: 'center' });
-      }
+    const panel = btn.closest('.panel');
+    // Dismissed while the request was on its way: how it ended is still to be told.
+    const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
+    const tell = (kind, lead, why) => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why ? sentence(why) : ''}`.trim(), { kind, ...(why && { sticky: true, dismiss: () => {} }) });
+    try {
+      const said = await fn();
+      if (!said && dismissed()) tell('ok', 'Done');
+    } catch (e) {
+      const why = e.stale ? CHANGED : e.message;
+      if (dismissed()) { tell('bad', 'Not done', why); return; }
+      note.append(notice(why));
+      if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
+      // Centred, so that buttons pinned to the foot of a sheet do not cover it.
+      note.scrollIntoView({ block: 'center' });
     }
   }));
   return { note, btn };
@@ -187,7 +226,7 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
 
 export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel' }, fn) {
   dialog(ctx, { title, desc }, (close) => {
-    const { note, btn } = submitter(label, async () => { await fn(btn); close(); }, { danger });
+    const { note, btn } = submitter(label, async () => { const said = await fn(btn); close(); return said; }, { danger });
     return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, keep), btn] };
   });
 }
@@ -200,6 +239,8 @@ export function showLink(ctx, title, desc, link) {
 }
 
 /* ---------- unsaved changes ---------- */
+
+const REFUSED = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
 
 let cleanup = [];
 
@@ -247,12 +288,14 @@ export function canLeave() {
 export function savebar(ctx, onSave, onDiscard, state) {
   let bar = null;
   let gone = false;
-  // The message that a save was refused as out of date, which stays until that is dealt with.
-  let refusal = null;
   const now = () => JSON.stringify(state());
   const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
   let changed = null;
+  // A save that failed may have stored part of what was changed, so putting it back is then a change too.
+  let tried = false;
+  // Takes back what the bar says of a save that failed.
+  let unsay = () => {};
   const visit = { ctx, dirty: () => now() !== before, sending: false, question: null, leave: null };
   // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
   const uncover = () => {
@@ -268,7 +311,6 @@ export function savebar(ctx, onSave, onDiscard, state) {
   };
   const remove = () => {
     if (!bar) return;
-    refusal?.close();
     animateOut(bar);
     bar = null;
     unsaved = null;
@@ -279,10 +321,37 @@ export function savebar(ctx, onSave, onDiscard, state) {
   return {
     mark() {
       changed = placeOf(document.activeElement) || changed;
-      if (bar) return;
+      if (bar) {
+        if (!tried && !visit.dirty()) remove();
+        else unsay();
+        return;
+      }
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
       const discard = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard');
       const said = h('span', { class: 'vh', role: 'status' });
+      const msg = h('span', { class: 'msg' }, 'Unsaved changes');
+      const theirs = h('button', { type: 'button', class: 'btn danger small', hidden: true }, 'Reload');
+      const later = h('button', { type: 'button', class: 'btn ghost small', hidden: true }, 'Not yet');
+      const tell = (text) => {
+        msg.textContent = text || 'Unsaved changes';
+        bar.classList.toggle('told', Boolean(text));
+        if (text) say(text);
+        uncover();
+      };
+      // A save refused as out of date is told of in the bar, until the person chooses what to do.
+      const refused = (on) => {
+        theirs.hidden = later.hidden = !on;
+        save.hidden = discard.hidden = on;
+        tell(on && REFUSED);
+      };
+      unsay = () => { if (theirs.hidden) tell(); };
+      theirs.addEventListener('click', (e) => {
+        const back = e.detail === 0 && changed && placeOf(changed.el);
+        remove();
+        onDiscard();
+        hold(back);
+      });
+      later.addEventListener('click', () => { refused(false); save.focus(); });
       save.addEventListener('click', (e) => busy(save, async () => {
         // Only a press by key: focusing a field after a tap would raise a phone's keyboard.
         const back = e.detail === 0 && changed && (changed.el.isConnected ? placeOf(changed.el) : changed);
@@ -307,7 +376,9 @@ export function savebar(ctx, onSave, onDiscard, state) {
           try { return await question(); } finally { sending(true); }
         };
         let saved = false;
-        refusal?.close();
+        let stale = false;
+        let problem;
+        unsay();
         sending(true);
         try {
           if (await onSave(asking) === false) return;
@@ -324,22 +395,37 @@ export function savebar(ctx, onSave, onDiscard, state) {
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
           sending(false);
+          tried = true;
           // An open question stays in front: the refusal is told once it is answered.
           const leaving = await visit.question;
-          if (!e.stale) ctx.toast(e.message, { kind: 'bad' });
-          // Nothing to say on a page that has since been left.
-          else if (!gone && !leaving) refusal = ctx.toast(CHANGED, { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Reload', fn: () => { remove(); onDiscard(); } } });
+          // A refusal as out of date is nothing to say on a page that has since been left.
+          if (gone || leaving) {
+            if (!e.stale) ctx.toast(sentence(e.message), { kind: 'bad' });
+          } else if (e.stale) {
+            stale = true;
+            refused(true);
+          } else {
+            problem = e;
+            tell(sentence(e.message));
+          }
         } finally {
           sending(false);
           page.inert = discard.disabled = false;
           // The page was out of reach while it ran, which took the keyboard's place with it.
-          if (!saved && !gone && back) find(back)?.focus();
+          // The field to put right: the one the refusal names, else the one last typed in.
+          const field = problem && (problem.field || (changed?.el.isConnected && changed.el.matches('input, textarea') && changed.el));
+          if (field) field.focus();
+          else if (!saved && !gone && back) find(back)?.focus();
+          // The button pressed by key has gone.
+          else if (stale && e.detail === 0) later.focus();
         }
       }));
       bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
-        h('span', { class: 'msg' }, 'Unsaved changes'),
+        msg,
         discard,
         save,
+        later,
+        theirs,
         said);
       ctx.barHost.append(bar);
       unsaved = visit;
@@ -356,3 +442,12 @@ export const PERM_LABELS = {
   view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
   restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
 };
+
+// Only what may be done is shown.
+export function permBadges(perms) {
+  const mine = Object.keys(PERM_LABELS).filter((p) => perms.includes(p));
+  let labels = mine.map((p) => PERM_LABELS[p]);
+  if (!labels.length) labels = ['Nothing'];
+  else if (mine.length === Object.keys(PERM_LABELS).length) labels = ['Everything'];
+  return labels.map((t) => h('span', { class: 'badge' }, t));
+}

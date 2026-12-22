@@ -363,7 +363,7 @@ func (p *Pipeline) withLimit(ctx context.Context, document int64, cfg settings.A
 	case errors.As(err, &e) && (e.Kind != ai.Permanent || e.NoModel):
 		p.Health.SetFailed(part, e.Fault, e.Summary, e.Message)
 	case refusedInARow >= 3:
-		p.Health.SetFailed(part, health.FaultModel, ai.Provider(provider).Name()+" has refused several documents in a row; the model may be the cause, so choose another in the AI settings.", e.Message)
+		p.Health.SetFailed(part, health.FaultModel, ai.Provider(provider).Name()+" has refused several documents in a row; the model may be the cause, so choose another under Settings, AI providers.", e.Message)
 	}
 	return err
 }

@@ -174,7 +174,7 @@ test('leaving while a re-read is on its way leaves the next screen alone', async
   const { id } = await open(page, standin);
   const release = await hold(page, 'POST', `**/api/documents/${id}/rerun`);
   await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Re-read text' }).click();
+  await page.getByRole('menuitem', { name: 'Read the text again' }).click();
   await page.locator('.bar.doc a[href="#/library"]').click();
   await expect(page.getByRole('searchbox').first()).toBeVisible();
   const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
@@ -404,7 +404,7 @@ test('a long sender with nowhere to break stays inside the panel', async ({ page
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
   await noSidewaysScroll(page);
-  const over = await page.locator('.byline > span').first().evaluate((el) => el.getBoundingClientRect().right - el.closest('.doc-side').getBoundingClientRect().right);
+  const over = await page.locator('.drow[data-key="sender"] .v').evaluate((el) => el.getBoundingClientRect().right - el.closest('.doc-side').getBoundingClientRect().right);
   expect(over).toBeLessThanOrEqual(0);
   // Beside the page the panel scrolls by itself, and must not do so sideways.
   if (page.viewportSize().width >= 1100) expect(await page.locator('.doc-side').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -671,4 +671,15 @@ test('a year half typed is said and kept, never finished for the person', async 
     await discard.click();
   }
   expect(sent).toEqual([]);
+});
+
+test('opening the sender selects the old name, so that typing replaces it', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  const sender = page.getByRole('combobox', { name: 'Sender' });
+  for (const name of ['First Water', 'Acme']) {
+    await page.locator('.drow[data-key="sender"] .edit').click();
+    await sender.pressSequentially(name);
+    await sender.press('Enter');
+    await expect.poll(async () => (await saved(page, id)).sender?.name).toBe(name);
+  }
 });

@@ -35,10 +35,11 @@ test('the next page replaces the one shown only once it has arrived, and starts 
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${id}/pages/2?*`, async (route) => { await held; await route.continue(); });
-  await page.goto(`/#/doc/${id}`);
+  // Not `load`, which a held picture can keep from coming.
+  await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   await expect(pageImage(page, 1)).toBeVisible();
   await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
-  await bar(page).getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('group', { name: 'Pages' }).getByRole('button', { name: 'Page 2' }).click();
   await expect(page.getByRole('article', { name: 'Page 2 of 12' })).toHaveAttribute('aria-busy', 'true');
   await expect(pageImage(page, 1)).toBeVisible();
   release();
@@ -75,7 +76,8 @@ test('a swipe turns the page', async ({ page }) => {
   await expect(pageImage(page, 2)).toBeVisible();
 });
 
-test('the bar stays in place as pages turn, with every control named and on screen', async ({ page }) => {
+test('the bar stays in place as pages turn, with every control named and on screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar holds neither page arrows nor Download');
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
   await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
@@ -103,7 +105,7 @@ test('a document trashed while still being read shows its pages', async ({ page 
   });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeVisible();
+  await expect(bar(page).getByRole('status')).toHaveText('p. 1 of 12');
 });
 
 test('previous and next follow the list the document was opened from', async ({ page }) => {
@@ -240,12 +242,13 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   expect(asked).toBe(1);
 });
 
-// The widths of the page pictures asked for, by page.
-function widthsAsked(page) {
+// The widths of the page pictures asked for, by page. 480 wide is what the strip asks for too, so it is
+// counted only where the page itself wants it, and then only for the first page.
+function widthsAsked(page, own = (n, w) => w !== '480') {
   const asked = [];
   page.on('request', (r) => {
     const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
-    if (at) asked.push(`${at[1]}:${at[2]}`);
+    if (at && own(at[1], at[2])) asked.push(`${at[1]}:${at[2]}`);
   });
   return asked;
 }
@@ -280,7 +283,7 @@ for (const [name, viewport, deviceScaleFactor, width] of [
 test('a window made larger gets a sharper picture of the page shown, and a smaller one nothing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await longDocument(page);
-  const asked = widthsAsked(page);
+  const asked = widthsAsked(page, (n) => n === '1');
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);

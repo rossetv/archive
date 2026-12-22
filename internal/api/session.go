@@ -31,8 +31,8 @@ type User struct {
 // empty_trash, manage_settings, manage_users. Collections are the ones the
 // person can see. Mode is "own" or "sso". Warnings are the parts in a bad
 // state, shown only to people who can manage settings; ActivityCount is
-// the number of documents processing or needing a look, plus held mail for
-// those who see it. Recovery is true in a recovery session, which may fix
+// the number of documents needing a look, for those who may edit, plus held
+// mail for those who see it. Recovery is true in a recovery session, which may fix
 // sign-in and nothing else. NeedsMethod is true in own mode when the caller
 // has no way to sign in again and this session may still add one.
 type MeResponse struct {

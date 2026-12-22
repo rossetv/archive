@@ -15,6 +15,7 @@ test.describe('a limited person', () => {
   test('is shown every step for connecting Claude, the one uploads need included', async ({ page }) => {
     await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [] } }));
     await open(page);
+    await page.getByText('How to connect Claude').click();
     await expect(page.getByText('Allow network egress')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy upload domain' })).toBeVisible();
     await noSidewaysScroll(page);
@@ -47,6 +48,36 @@ test('signing out everywhere else asks first, says what stays, and leaves this b
   expect(sent).toBe(1);
 });
 
+test('signing another browser out says so and moves to the next one, then to the heading', async ({ page }) => {
+  let others = [9001, 9002];
+  await page.route('**/api/sessions', async (route) => {
+    const { sessions } = await (await route.fetch()).json();
+    const mine = sessions.find((s) => s.current);
+    await route.fulfill({ json: { sessions: [mine, ...others.map((id) => ({ ...mine, id, current: false }))] } });
+  });
+  await page.route('**/api/sessions/9*', (route) => {
+    others = others.filter((id) => !route.request().url().endsWith(`/${id}`));
+    return route.fulfill({ status: 204 });
+  });
+  await open(page);
+  const out = page.getByRole('button', { name: /^Sign out .*signed in / });
+  await out.first().press('Enter');
+  await expect(toast(page, 'Signed out')).toBeVisible();
+  await expect(out).toHaveCount(1);
+  await expect(out).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Where you’re signed in')).toBeFocused();
+});
+
+test('an authenticator code that needs a fresh sign-in offers to sign out', async ({ page, expectError }) => {
+  expectError(403, '/api/totp/begin');
+  await page.route('**/api/totp/begin', (route) => route.fulfill({ status: 403, json: { error: 'recent' } }));
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], has_code: true } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign in again' }).getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
 test('a person sees their Claude connection and ends it only after being asked', async ({ page }) => {
   let sent = [];
   await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [{ id: 7, user: { id: 1, name: 'Alex' }, since: '2026-01-05T12:00:00Z' }] } }));
@@ -58,6 +89,7 @@ test('a person sees their Claude connection and ends it only after being asked',
   expect(sent).toEqual([]);
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('Connected since')).toHaveCount(0);
+  await page.getByText('How to connect Claude').click();
   await expect(page.getByText('Allow network egress')).toBeVisible();
   expect(sent).toEqual(['DELETE 7']);
   await noSidewaysScroll(page);
@@ -79,6 +111,8 @@ test('the theme control shows a choice made in the account menu', async ({ page 
   await account(page).click();
   await page.getByRole('menuitemradio', { name: 'System' }).or(page.getByRole('menuitem', { name: 'System' })).click();
   await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+  // The menu stays open on a choice, over the page's own control.
+  await page.keyboard.press('Escape');
   await themes.getByRole('button', { name: 'Light' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
@@ -86,7 +120,7 @@ test('the theme control shows a choice made in the account menu', async ({ page 
 test('a sign-in code pasted with a space keeps all six digits', async ({ page }) => {
   await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
   await open(page);
-  await page.getByRole('button', { name: 'Set up' }).click();
+  await page.getByRole('button', { name: 'Replace' }).click();
   const code = page.getByRole('dialog').getByLabel('Code', { exact: true });
   await code.pressSequentially('123 456');
   await expect(code).toHaveValue('123456');
@@ -121,7 +155,7 @@ test('behind a gateway someone who can delete for ever adds a passkey, and addin
     // Not a manager: only the right to delete for ever.
     await page.route('**/api/me', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), perms: ['view', 'empty_trash'] } }));
     await page.goto('/#/settings/account');
-    await expect(page.getByText('before documents are deleted for ever')).toBeVisible();
+    await expect(page.getByText('before documents are deleted for good')).toBeVisible();
     await page.getByRole('button', { name: 'Add a passkey' }).click();
     await expect(toast(page, 'Passkey added')).toBeVisible();
     await page.getByRole('button', { name: 'Add a passkey' }).click();
@@ -157,6 +191,57 @@ test.describe('after a recovery link', () => {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
+  const recovered = async (page, standin) => {
+    await page.route('**/api/passkeys/1', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old laptop', added_at: '2026-01-05T12:00:00Z' }], has_password: true, has_code: true } }));
+    await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
+    await expect(page).toHaveURL(/#\/settings\/account$/);
+    const notice = page.locator('.recovering', { hasText: 'see your documents' });
+    await expect(notice).toContainText('Once you have added a way to sign in');
+    return notice;
+  };
+
+  test('the sign-in sections come first, and half a way in does not say the person is set', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await page.route('**/api/password', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+    await page.route('**/api/totp/confirm', (route) => route.fulfill({ status: 204 }));
+    const notice = await recovered(page, standin);
+    const top = async (name) => (await page.locator('.sgroup-h .ttl', { hasText: name }).boundingBox()).y;
+    expect(await top('Passkeys')).toBeLessThan(await top('Profile'));
+    expect(await top('Authenticator code')).toBeLessThan(await top('Profile'));
+
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await dialog.getByLabel('New password').fill('a made up passphrase');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.toasts').getByText('Password saved')).toBeVisible();
+    await expect(notice).toContainText('Once you have added a way to sign in');
+
+    // The button says Replace where there is a code already.
+    await page.getByRole('button', { name: /^(Set up|Replace)$/ }).click();
+    await dialog.getByLabel('Code', { exact: true }).fill('123456');
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await expect(notice).toContainText('You’re set. Sign out, then sign in to see your documents.');
+  });
+
+  test('a passkey added after a recovery link says the person is set', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await page.addInitScript(() => {
+      const bytes = new Uint8Array(4).buffer;
+      const create = async () => ({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, attestationObject: bytes } });
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } });
+    });
+    await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: { name: 'Archive' }, challenge: 'AAAA', user: { id: 'AAAA' } } } } }));
+    await page.route('**/api/passkeys/finish', (route) => route.fulfill({ status: 204 }));
+    const notice = await recovered(page, standin);
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(notice).toContainText('You’re set.');
+  });
+
   test('adding a passkey after Archive moved says where the address is changed', async ({ page, standin, expectError }) => {
     expectError(401, '/api/me');
     expectError(409, '/api/passkeys/begin');
@@ -176,7 +261,8 @@ test.describe('after a recovery link', () => {
 test('someone who cannot sign in again is told, and offered nothing that would fail', async ({ page }) => {
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], no_way_in: true } }));
   await open(page);
-  await expect(page.getByText('once you sign out you can’t get back in')).toContainText(`archive recover --base ${new URL(page.url()).origin}`);
+  await expect(page.getByText('once you sign out you can’t get back in')).toContainText(`docker exec archive /archive recover --base ${new URL(page.url()).origin}`);
+  await expect(page.getByRole('button', { name: 'Copy recovery command' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeHidden();
-  await expect(page.getByRole('button', { name: /password|^Set up$/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /password|^(Set up|Replace)$/i })).toHaveCount(0);
 });

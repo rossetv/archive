@@ -8,13 +8,13 @@ const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 
 test('gateway values that would lock the saver out are refused and kept on screen', async ({ page }) => {
   await page.goto('/#/settings/signin');
-  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByRole('radio', { name: /gateway in front/ }).click();
   await page.getByLabel('Team domain').fill('yourteam');
   await page.getByLabel('Web app AUD tag').fill('web-tag');
   await page.getByRole('button', { name: 'Check the gateway' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'did not come through the gateway' })).toBeVisible();
   await bar(page).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('did not come through the gateway')).toHaveCount(2);
+  await expect(bar(page)).toContainText('did not come through the gateway');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
   expect((await (await page.request.get('/api/settings/signin')).json()).mode).toBe('own');
@@ -32,11 +32,24 @@ test('a proxy is filled in from the request and saved', async ({ page, context }
   await noSidewaysScroll(page);
 });
 
+test('where two proxies named the visitor the nearer one is filled in, written as people write it', async ({ page, context }) => {
+  await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '203.0.113.9', 'X-Real-IP': '203.0.113.9' });
+  await page.route('**/api/settings/proxies', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), header: 'X-Real-Ip' } });
+  });
+  await page.goto('/#/settings/signin');
+  await expect(page.getByLabel('Address header')).toHaveValue('X-Real-IP');
+  await page.getByLabel('Address header').fill('');
+  await page.getByRole('button', { name: 'Fill in from this request' }).click();
+  await expect(page.getByLabel('Address header')).toHaveValue('X-Real-IP');
+});
+
 test('saying no to a change of mode reports no error and keeps the change', async ({ page }) => {
   // The server's answer for someone who is behind the gateway; this stand-in has none in front.
   await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
   await page.goto('/#/settings/signin');
-  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByRole('radio', { name: /gateway in front/ }).click();
   await page.getByLabel('Team domain').fill('yourteam');
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -51,7 +64,7 @@ test('a sign-in change that is refused or cancelled leaves the proxies unsaved',
   await page.goto('/#/settings/signin');
   await page.getByLabel('Proxy addresses').fill('192.0.2.7');
   await page.getByLabel('Address header').fill('X-Real-IP');
-  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByRole('radio', { name: /gateway in front/ }).click();
   await page.getByLabel('Team domain').fill('yourteam');
   await page.getByLabel('Web app AUD tag').fill('web-tag');
   await bar(page).getByRole('button', { name: 'Save' }).click();
@@ -119,7 +132,7 @@ test('a passkey check that fails behind a gateway offers its sign-out', async ({
 test('while the change of mode is still a question, leaving still asks and closing still warns', async ({ page }) => {
   await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: 'Fine.' } }));
   await page.goto('/#/settings/signin');
-  await page.getByRole('radio', { name: /Single sign-on/ }).click();
+  await page.getByRole('radio', { name: /gateway in front/ }).click();
   await page.getByLabel('Team domain').fill('yourteam');
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog', { name: 'Change the sign-in mode?' })).toBeVisible();
@@ -192,7 +205,7 @@ test.describe('a change someone else made since the page was opened', () => {
       expect((await page.request.put(path, { headers, data: theirs(saved) })).status()).toBe(200);
       expectError(409, path);
       await bar(page).getByRole('button', { name: 'Save' }).click();
-      await expect(page.getByText('this changed since you opened it').first()).toBeVisible();
+      await expect(bar(page)).toContainText('Someone else changed this');
       await kept(page);
     });
   }

@@ -11,6 +11,20 @@ const typing = (el) => el.contains(document.activeElement) && document.activeEle
 // In use: the person is on it, or has typed something that has not been sent.
 const inUse = (el) => el.contains(document.activeElement) || [...el.querySelectorAll('input')].some((i) => i.value !== i.defaultValue);
 
+const REACHABLE = 'a[href], button:not(:disabled)';
+
+// Gives the keyboard to what now stands where the thing it was on stood, or failing that before it.
+export function focusNear(shown, at) {
+  const all = [...shown.children];
+  let to = [...all.slice(at), ...all.slice(0, at).reverse()]
+    .map((el) => (el.matches(REACHABLE) ? el : el.querySelector(REACHABLE))).find(Boolean);
+  if (!to) {
+    to = shown.closest('.column')?.querySelector('h1');
+    if (to) to.tabIndex = -1;
+  }
+  to?.focus({ preventScroll: true });
+}
+
 // Brings what is shown up to date in place: an unchanged element stays, and so does one in use, though it
 // goes once the server no longer has it and nothing is being typed in it.
 export function patch(shown, fresh) {
@@ -34,13 +48,19 @@ export function patch(shown, fresh) {
     return old.isEqualNode(el) || inUse(old) ? old : el;
   });
   const kept = new Set(next);
-  for (const el of [...shown.children]) if (!kept.has(el) && !typing(el)) el.remove();
+  let lost = -1;
+  [...shown.children].forEach((el, i) => {
+    if (kept.has(el) || typing(el)) return;
+    if (el.contains(document.activeElement)) lost = i;
+    el.remove();
+  });
   next.forEach((el, i) => {
     // Moving an element drops its focus, so the ones before it move past it instead.
     while (shown.children[i] !== el && el.parentNode === shown && el.contains(document.activeElement)) shown.insertBefore(shown.children[i], el.nextSibling);
     if (shown.children[i] !== el) shown.insertBefore(el, shown.children[i] || null);
   });
   if (refocus) refocus[0].querySelector(`[data-act="${refocus[1]}"]`)?.focus({ preventScroll: true });
+  if (lost >= 0 && !shown.contains(document.activeElement)) focusNear(shown, lost);
 }
 
 // Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring

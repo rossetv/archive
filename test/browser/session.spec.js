@@ -60,6 +60,15 @@ test('the sign-in question over an unsaved document says what leaving would lose
   await expect(reauth(page)).toContainText('what you have not saved is lost');
 });
 
+test('with passkeys off, the sign-in question starts on the password, the email being filled in', async ({ page, expectError }) => {
+  await halfTyped(page);
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'own', passkeys: false, password_code: true } }));
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page).getByLabel('Password')).toBeFocused();
+});
+
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
   await halfTyped(page);
   await page.context().clearCookies();
@@ -226,8 +235,7 @@ test('a code set up from a link long after signing in is followed by the passwor
   await page.goto('about:blank');
   await page.goto(url);
   await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
-  await page.getByLabel('Code', { exact: true }).fill(totp(await page.locator('.setup-key').innerText()));
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByLabel('Code', { exact: true }).fill(totp(await page.locator('.setup-key code').textContent()));
   await expect(page.getByRole('heading', { name: 'Set up how you sign in' })).toBeVisible();
   await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);

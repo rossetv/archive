@@ -14,29 +14,29 @@ const keyRow = (page, name) => page.locator('.srow', { has: page.locator('.with-
 test('each step offers usable models and can try the chosen one', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
   const embed = page.getByRole('combobox', { name: 'Search by meaning: model' });
-  await expect(embed.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(embed.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await expect(embed.getByRole('option', { name: /ada-002/ })).toHaveCount(0);
 
-  for (const step of ['Reading scans', 'Classifying', 'Search by meaning']) {
-    await expect(row(page, step).getByText('sends one very small paid request to OpenAI')).toBeVisible();
+  for (const step of ['Read scans', 'File documents', 'Search by meaning']) {
     await page.getByRole('button', { name: `Try it: ${step}` }).click();
     await expect(row(page, step).getByRole('status')).toHaveText('It works.');
   }
+  await expect(page.getByText('Test and Try it each send one very small paid request.')).toBeVisible();
   await noSidewaysScroll(page);
 
   // An answer is about the model that was asked, and goes when another is chosen.
-  await page.getByRole('combobox', { name: 'Classifying: model' }).selectOption('gpt-4.1');
-  await expect(row(page, 'Classifying').getByRole('status')).toHaveText('');
+  await page.getByRole('combobox', { name: 'File documents: model' }).selectOption('gpt-4.1');
+  await expect(row(page, 'File documents').getByRole('status')).toHaveText('');
   await standin.control('/ai', { mode: 'error400' });
-  await page.getByRole('button', { name: 'Try it: Classifying' }).click();
-  await expect(row(page, 'Classifying').getByRole('status')).toContainText('this request is refused on purpose');
+  await page.getByRole('button', { name: 'Try it: File documents' }).click();
+  await expect(row(page, 'File documents').getByRole('status')).toContainText('this request is refused on purpose');
 });
 
 test('a key has one status line, and search off says what to do with the saved key', async ({ page, standin, expectError }) => {
   await page.goto('/#/settings/ai');
   const key = keyRow(page, 'OpenAI');
   // The model lists are in before the provider starts refusing.
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key.getByRole('button', { name: 'Test' }).click();
   await expect(key.getByRole('status')).toContainText('refused the key');
@@ -68,8 +68,8 @@ test('a model list that arrives after the provider changed again is dropped', as
     await route.fulfill({ response: res, json: { ...s, anthropic_key: { set: true }, openai_key: { set: true }, read: { provider: '', model: '' }, classify: { provider: '', model: '' }, embed: { provider: '', model: '' } } });
   });
   await page.goto('/#/settings/ai');
-  const provider = page.getByRole('combobox', { name: 'Classifying: provider' });
-  const model = page.getByRole('combobox', { name: 'Classifying: model' });
+  const provider = page.getByRole('combobox', { name: 'File documents: provider' });
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
   await provider.selectOption('anthropic');
   await provider.selectOption('openai');
   await expect.poll(() => Object.keys(held).sort().join()).toBe('anthropic,openai');
@@ -107,7 +107,7 @@ test('a key test says how many stopped documents were started again, counting th
 test('the warning at the top goes once a test shows the key works again', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
   const key = keyRow(page, 'OpenAI');
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key.getByRole('button', { name: 'Test' }).click();
   const banner = page.locator('.health');

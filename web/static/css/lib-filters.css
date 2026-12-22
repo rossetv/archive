@@ -2,22 +2,20 @@
 .range { display: grid; gap: var(--space-6); padding-top: var(--space-8); }
 .range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .range-f .field { width: 100%; min-width: 0; height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
-.facet .range, .facet .years, .facet .facet-chips { padding-inline: var(--space-12); }
+.facet .range, .facet .facet-chips { padding-inline: var(--space-12); }
 .facet .find { margin-inline: var(--space-12); }
 .facet .no-match { padding-inline: var(--space-12); }
 .facet-group .find { margin-bottom: var(--space-8); }
+.facet-group .more { align-self: center; min-height: var(--size-control); padding-inline: var(--space-4); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
+.rail[inert], .rail [inert] { opacity: 0.45; }
 .facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
 @media (pointer: coarse) { .facet-group .chip, .facet-chips .chip { min-height: var(--size-control); } }
 /* Only the choices scroll: the title and the buttons stay, so focusing a button cannot move the sheet. */
 .panel:has(> .filters) { overflow: hidden; }
 .filters { display: flex; flex-direction: column; min-height: 0; }
 .filters > .panel-body { min-height: 0; margin-inline: calc(var(--space-4) * -1); padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
-/* A shade at the foot while more follows: the panel's own colour, which scrolls with the choices, covers it at the end. */
-.filters > .panel-body {
-  background:
-    linear-gradient(var(--glass-tint-solid), var(--glass-tint-solid)) bottom / 100% var(--space-24) no-repeat local,
-    linear-gradient(transparent, color-mix(in srgb, var(--colour-text-primary) 16%, transparent)) bottom / 100% var(--space-24) no-repeat scroll;
-}
+/* The choices fade out at the foot while more follows. */
+.filters > .panel-body.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 .filters > .panel-foot { position: static; }
 .panel > .filters > .panel-body :is(*, .chip) { scroll-margin-bottom: 0; }
 .sheet-label { display: flex; justify-content: space-between; }

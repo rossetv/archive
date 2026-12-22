@@ -185,6 +185,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
+	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
 	verifier := cfaccess.NewVerifier()
@@ -492,13 +493,16 @@ func (a *App) meaning(clients func(context.Context, string) (*ai.Client, error))
 	}
 }
 
-// activityCount counts the documents the person should look at.
+// activityCount counts the documents waiting for the person to settle them.
 func (a *App) activityCount(ctx context.Context, p authz.Principal) (int, error) {
-	processing, needsLook, err := a.Store.ArrivalCounts(ctx, p)
+	if !p.Has(authz.Edit) {
+		return 0, nil
+	}
+	_, needsLook, err := a.Store.ArrivalCounts(ctx, p)
 	if errors.Is(err, store.ErrForbidden) {
 		return 0, nil
 	}
-	return processing + needsLook, err
+	return needsLook, err
 }
 
 // warnings lists the health warnings, for people who manage settings.

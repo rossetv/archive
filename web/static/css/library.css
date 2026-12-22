@@ -19,11 +19,24 @@
 .thumb.wide-page img { object-fit: contain; object-position: center; }
 :root[data-theme='dark'] .thumb img { filter: brightness(0.9); }
 @media (prefers-reduced-motion: no-preference) { .thumb img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
-/* Under a page, a few quiet lines, each cut to one; only the title may take two. */
+/* Under a page, the title and one quiet line. */
 .lib .cards .entry .text > .meta, .lib .cards .entry .text > .side { display: block; max-width: 100%; overflow: hidden; font-size: var(--font-size-footnote); text-overflow: ellipsis; white-space: nowrap; }
-.lib .cards .entry .side .date { font-size: inherit; }
-.lib .cards .entry .sep { margin-inline: var(--space-4); color: var(--colour-text-tertiary); }
+.lib .cards .entry .meta > .day { display: inline; }
+.lib .cards .entry .meta > .day + .sep { display: inline; margin-inline: var(--space-4); }
 .lib .cards .entry .check { top: -4px; left: -4px; }
+.lib .entry .match-page { font-size: var(--font-size-caption); color: var(--colour-text-tertiary); }
+
+/* The sort button stays beside the title, and on a phone is its icon. */
+.lib .page-head { flex-wrap: nowrap; }
+.lib .page-head > :first-child { min-width: 0; }
+.lib .lib-tools { flex: none; }
+.lib .page-head .n-of { white-space: nowrap; }
+@media (width < 700px) {
+  .lib .page-head .noun, .lib .page-head .mid { display: none; }
+  .lib .page-head .scope { display: block; }
+  .lib .lib-tools .sort { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
+  .lib .lib-tools .sort .lbl { display: none; }
+}
 
 /* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
 @media (hover: none) {
@@ -32,6 +45,10 @@
   .lib:not(.selecting) .entry:not(:focus-visible) .check:not([aria-checked='true'], :focus-visible) { pointer-events: none; }
 }
 .lib .entry:focus-visible .check, .lib .entry .check:focus-visible { opacity: 1; transform: none; }
+
+/* A tile has room for the words that a phone's row leaves to the triangle. */
+.lib .cards .entry .st-l { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+#barhost .bar input, #barhost .bar input::placeholder { text-overflow: ellipsis; }
 
 /* The bars float over pages and their captions, which must not read through them. */
 #barhost .bar.in-list { --glass-tint: var(--glass-tint-dense); }
@@ -44,7 +61,6 @@
 @media (width < 700px) {
   .lib .entry .ttl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .lib .entry .meta .coll { display: none; }
-  .lib .cards .entry .side .kind { display: inline; }
 }
 
 /* Old rows are no answer to the new search. Held back like the dimming, so a quick answer shows nothing. */

@@ -283,7 +283,7 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		}
 		return settingsBad(msg)
 	case saverOK:
-		return settingsBad("Give another owner a way to sign in first: nobody with every permission and every collection would be able to sign in")
+		return settingsBad("Give another admin a way to sign in first: nobody with every permission and every collection would be able to sign in")
 	case movedHost:
 		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
 			", and leave that method on. If Archive has already moved, run " + recoverAt(newPub) + " on the server and save the address from that link")
@@ -559,8 +559,8 @@ var logKinds = map[string][2]string{
 	seclog.UploadLinkIssued: {"upload_links", "Made an upload link"},
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
-	seclog.HeldDropped:      {"settings", "Dropped held mail"},
-	seclog.HeldRestored:     {"settings", "Brought back dropped mail"},
+	seclog.HeldDropped:      {"settings", "Discarded held mail"},
+	seclog.HeldRestored:     {"settings", "Brought back discarded mail"},
 	seclog.ClaudeConnected:  {"claude", "Connected Claude"},
 	seclog.RecoveryLink:     {"signin", "Made a recovery link"},
 	seclog.DeletedForever:   {"trash", "Deleted a document forever"},
@@ -885,7 +885,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if cfg, err := s.Store.SignIn(ctx); err == nil {
 		switch {
 		case cfg.Mode == settings.ModeCloudflare:
-			signinSummary = "Single sign-on through Cloudflare Access"
+			signinSummary = "A gateway in front of Archive (Cloudflare Access)"
 		case cfg.Passkeys && !cfg.PasswordCode:
 			signinSummary = "Archive's own: passkey"
 		case !cfg.Passkeys:

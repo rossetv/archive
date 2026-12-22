@@ -333,10 +333,14 @@ func TestTheAccountPageReadsOnlyWhatALinkSessionMayReach(t *testing.T) {
 	}
 	// read() degrades the page, so the guards themselves are what keep the sessions
 	// section and its fetch out of a link session.
-	for _, guard := range []string{"if (!me.link_session) c.append(sgroup('Where you’re signed in'", "!me.link_session && drawSessions()"} {
+	for _, guard := range []string{"const signedIn = sgroup('Where you’re signed in'", "if (!me.link_session) c.append(signedIn);", "!me.link_session && drawSessions()"} {
 		if !strings.Contains(body, guard) {
 			t.Errorf("the Account page lost its link-session guard %q", guard)
 		}
+	}
+	// Passed to anything but the guarded append, the group could reach the page.
+	if n := len(regexp.MustCompile(`\bsignedIn\b\s*[,)\]}]`).FindAllString(body, -1)); n != 1 {
+		t.Errorf("the Account page hands the sessions group on %d times, want only the guarded append", n)
 	}
 	// What only a full session reads is refused to a link session, which is why the lists differ.
 	for _, path := range full {
@@ -589,7 +593,7 @@ func TestSetupAtABareIPKeepsItsLinkWhenAPasskeyIsChosen(t *testing.T) {
 func TestTheRefusalAfterAMoveNamesTheCommandWithThisAddress(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	for origin, says := range map[string]string{
-		"https://new.example.com:8443": "archive recover --base https://new.example.com:8443”",
+		"https://new.example.com:8443": "docker exec archive /archive recover --base https://new.example.com:8443”",
 		// What could run as more than an address in a shell is not put on the command line.
 		"https://$(id).example.com": "archive recover --base https://YOUR-ADDRESS”",
 	} {

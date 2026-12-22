@@ -2,7 +2,6 @@
 .grow { min-width: 0; flex: 1; }
 .push { margin-right: auto; }
 .perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
-.badge.off { opacity: 0.55; text-decoration: line-through; }
 .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); column-gap: var(--space-12); }
 .perm-grid[hidden] { display: none; }
 .perm-grid .checkline { min-height: 36px; padding: var(--space-6) 0; }
@@ -12,11 +11,14 @@
 .people-tbl th:nth-child(3) { width: 20%; }
 .people-tbl .phone-only { display: none; }
 @media (width < 700px) { .people-tbl th:first-child { width: 62%; } .people-tbl th:nth-child(2) { width: 38%; } .people-tbl .phone-only { display: block; margin-top: var(--space-4); } }
-.people-tbl td { vertical-align: top; }
 .people-tbl .nowrap { white-space: normal; }
 .invite-row .row-flex { margin: var(--space-4) 0; }
 .people-tbl td:nth-child(-n+2), .people-dialog h2, .people-dialog .checkline span, .group-list .ttl, .group-list .subt, .invite-row { overflow-wrap: anywhere; }
-.people-tbl .badge, .invite-row .badge { height: auto; white-space: normal; }
+.people-tbl .badge, .invite-row .badge, .people-dialog .badge { height: auto; padding-block: var(--space-4); line-height: var(--line-height-snug); white-space: normal; border-radius: 14px; }
+.people-dialog label + .hint { margin-top: var(--space-6); }
+/* Set apart from what is changed and saved: it takes their access away. */
+.people-dialog .panel-body > .btn.danger { margin-block: var(--space-12) var(--space-8); }
+@media (width >= 700px) { .people-dialog .panel-body > .btn { align-self: flex-start; } }
 .people-dialog h2 { min-width: 0; }
 .group-locked { padding: 0 var(--space-16) var(--space-16); }
 .invite-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); padding: var(--space-12) var(--space-16); }

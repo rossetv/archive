@@ -25,7 +25,7 @@ test('an invite can name what its person sees, and can be renewed and cancelled'
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Nora');
   await dialog.getByRole('textbox', { name: 'Email' }).fill('nora@example.com');
   const collection = (await (await page.request.get('/api/groups')).json()).collections[0];
-  await dialog.locator('div', { has: page.getByText('Can see', { exact: true }) }).last()
+  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
     .getByRole('checkbox', { name: collection.name }).click();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await page.getByRole('dialog', { name: 'Invite link' }).getByRole('button', { name: 'Done' }).click();
@@ -51,7 +51,7 @@ test('a refused invite leaves no group behind', async ({ page, expectError }) =>
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Twin');
   await dialog.getByRole('textbox', { name: 'Email' }).fill('alex@example.com');
   const before = (await (await page.request.get('/api/groups')).json());
-  await dialog.locator('div', { has: page.getByText('Can see', { exact: true }) }).last()
+  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
     .getByRole('checkbox', { name: before.collections[0].name }).click();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
@@ -211,11 +211,39 @@ test.describe('your own name', () => {
     await page.getByRole('link', { name: 'Change it under Users and groups' }).click();
     await page.locator('tr', { hasText: 'alex@' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('textbox', { name: 'Email' })).not.toBeEditable();
+    await expect(dialog.getByRole('textbox', { name: 'Email' })).toHaveCount(0);
+    await expect(dialog).toContainText('The email address can’t be changed.');
     await dialog.getByRole('textbox', { name: 'Name' }).fill('Alex Rivera');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#/settings/account'; });
     await expect(page.getByText('Alex Rivera', { exact: true }).first()).toBeVisible();
   });
+});
+
+test('a renewed link gives the keyboard back to its button', async ({ page }) => {
+  await page.goto('/#/settings/users');
+  const made = await page.request.post('/api/invites', { headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin }, data: { name: 'Jo Example', email: 'jo@example.com', group_ids: [] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.reload();
+  const renew = page.getByRole('button', { name: 'Renew the invite for Jo Example' });
+  await renew.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+  await expect(renew).toBeFocused();
+});
+
+test('a refused invite on a phone brings its reason into view', async ({ page, expectError }) => {
+  expectError(400, '/api/invites');
+  await page.setViewportSize({ width: 390, height: 560 });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  const reason = dialog.getByRole('alert');
+  await expect(reason).toHaveText(/^[A-Z]/);
+  await expect.poll(async () => {
+    const said = await reason.boundingBox();
+    return said.y >= 0 && said.y + said.height <= (await dialog.locator('.panel-foot').boundingBox()).y;
+  }).toBe(true);
 });

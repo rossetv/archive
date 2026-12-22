@@ -91,6 +91,16 @@ async function fromActions(page, name, item) {
   await page.getByRole('menuitem', { name: item }).click();
 }
 
+test('renaming starts with the old name selected', async ({ page }) => {
+  await madeUpSenders(page);
+  await page.goto('/#/settings/taxonomy');
+  await fromActions(page, 'Boiler', 'Rename');
+  const name = page.getByRole('textbox', { name: 'New name' });
+  await expect(name).toBeFocused();
+  await page.keyboard.type('Heater');
+  await expect(name).toHaveValue('Heater');
+});
+
 test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
   await madeUpSenders(page);
   await page.goto('/#/settings/taxonomy');
@@ -101,6 +111,55 @@ test('after a dialog is saved the keyboard is back on that row, or the next wher
   await fromActions(page, 'Dentist', 'Delete');
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(actions(page, 'Water heater')).toBeFocused();
+});
+
+test('a tab, a moved rule and a removed one keep the keyboard, and the removal is said', async ({ page }) => {
+  await page.goto('/#/settings/users');
+  const tab = page.getByRole('tab', { name: 'Groups' });
+  await tab.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
+  await expect(tab).toBeFocused();
+
+  await page.route('**/api/rules', (route) => route.fulfill({ json: { builtin: [], own: ['First', 'Second', 'Third'], max: 10 } }));
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Move rule 3 up' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Move rule 2 up' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Third');
+  await page.getByRole('button', { name: 'Delete rule 1' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Delete rule 1' })).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Rule 1 deleted' })).toHaveCount(1);
+});
+
+test('closing a dialog whose request is on the way does not leave its outcome untold', async ({ page, expectError }) => {
+  expectError(500, '/api/taxonomy/sender/1');
+  await madeUpSenders(page);
+  let release;
+  await page.route('**/api/taxonomy/sender/*', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    const answer = await new Promise((resolve) => { release = resolve; });
+    return answer ? route.fulfill(answer) : route.fallback();
+  });
+  await page.goto('/#/settings/taxonomy');
+  const sendAndCancel = async (name) => {
+    release = null;
+    await fromActions(page, name, 'Delete');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  };
+  await sendAndCancel('Boiler');
+  release({ status: 500, json: { error: 'no room left' } });
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Not done: Delete “Boiler”. No room left' })).toBeVisible();
+  await sendAndCancel('Car');
+  release();
+  // Said once, by the page itself.
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Deleted' })).toBeVisible();
+  await expect(page.locator('.toasts .msg').filter({ hasText: /^Done:/ })).toHaveCount(0);
 });
 
 // The bar as it is in the same turn as the button that dismisses it was pressed.

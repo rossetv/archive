@@ -1,14 +1,18 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { plural, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
+import { plural, holdHere, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
+const HEADERS = ['CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP'];
+// The server answers with its own capitals: X-Real-Ip.
+const written = (name) => HEADERS.find((n) => n.toLowerCase() === name.toLowerCase()) || name;
 
 export async function signin(c, ctx) {
   const s = await api.get('/api/settings/signin');
   // A recovery session may fix sign-in and nothing else.
   const proxies = ctx.me().recovery ? null : await api.get('/api/settings/proxies');
+  if (proxies) proxies.header = written(proxies.header);
   const was = s.mode;
   // Passkeys are tied to the host name they were made at.
   const host = (address) => { try { return new URL(address.trim()).hostname; } catch { return ''; } };
@@ -61,10 +65,10 @@ export async function signin(c, ctx) {
 
   const gatewayGroup = () => {
     const result = h('span', { role: 'status' });
-    const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint, 'wide');
+    const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint);
     return sgroup('Gateway', 'Cloudflare Access. Archive also needs a Bypass application for /drop/*.', [
       srow('Team domain', text(s.gateway.team_name, 'Team domain', (v) => { s.gateway.team_name = v; mark(); }, { placeholder: 'yourteam.cloudflareaccess.com' }),
-        'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.', 'wide'),
+        'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.'),
       audience(0, 'Web app AUD tag', 'Zero Trust, under Access, Applications: open your application and copy its AUD tag.'),
       audience(1, 'Claude (/mcp) AUD tag (optional)', 'From the application for /mcp. It can’t be checked from your browser.'),
       srow('Check', [h('button', {
@@ -89,8 +93,9 @@ export async function signin(c, ctx) {
     const header = text(proxies.header, 'Address header', (v) => { proxies.header = v; dirty(); }, { placeholder: 'X-Forwarded-For' });
     const use = () => {
       proxies.cidrs = [proxies.peer];
-      // Cloudflare's header names one visitor; the others can name every hop.
-      proxies.header = ['CF-Connecting-IP', 'X-Forwarded-For', 'X-Real-IP'].find((n) => proxies.forwarded[n]);
+      // Cloudflare's header names one visitor, but other proxies pass it on untouched: theirs is X-Real-IP.
+      const { forwarded: sent } = proxies;
+      proxies.header = sent['CF-Connecting-IP'] && sent['X-Real-IP'] ? 'X-Real-IP' : HEADERS.find((n) => sent[n]);
       addresses.value = proxies.peer;
       header.value = proxies.header;
       dirty();
@@ -103,13 +108,13 @@ export async function signin(c, ctx) {
       forwarded.length > 0 && h('button', { type: 'button', class: 'btn small', onclick: use }, 'Fill in from this request')],
       forwarded.length > 0 ? 'A proxy seems to be in front. Fill in only if it is yours.' : 'No proxy header on this request.', 'wide'),
       srow('Proxy addresses', addresses, 'One per line: the single address the proxy connects from. A range trusts every machine in it to name any address.', 'wide'),
-      srow('Address header', header, 'The header the proxy puts the visitor’s address in. Cloudflare Tunnel uses CF-Connecting-IP.', 'wide'),
+      srow('Address header', header, 'The header the proxy puts the visitor’s address in. Cloudflare Tunnel uses CF-Connecting-IP.'),
     ]);
   };
 
   const draw = () => {
-    c.replaceChildren(head('Sign-in', 'How people prove who they are. Changing the mode signs everyone else out.'));
-    const pick = (mode) => { s.mode = mode; mark(); draw(); };
+    c.replaceChildren(head('Sign-in', 'How people prove who they are.'));
+    const pick = (mode) => { s.mode = mode; mark(); holdHere(); draw(); };
     const choice = (v, title, sub) => {
       const b = h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(s.mode === v) },
         h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, sub)));
@@ -118,10 +123,10 @@ export async function signin(c, ctx) {
     };
     const address = text(s.public_url, 'Public address', (v) => { s.public_url = v; mark(); }, { type: 'url', placeholder: 'https://archive.example.com' });
     c.append(sgroup('Public address', '', srow('Address', address,
-      'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.', 'wide')));
+      'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.')));
     c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
-      choice('sso', 'Single sign-on through a gateway', 'Your organisation’s gateway in front of Archive signs people in; Archive trusts it.'))));
+      choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'))));
     if (s.mode === 'sso') {
       c.append(gatewayGroup());
     } else {
@@ -133,8 +138,6 @@ export async function signin(c, ctx) {
         })),
       ]));
     }
-    c.append(sgroup('Claude connector', '', srow('Claude Code on this computer', toggle(Boolean(s.allow_loopback_redirects), 'Allow Claude clients on the same computer', (v) => { s.allow_loopback_redirects = v; mark(); }),
-      'Lets Claude Code, which listens on a local port, connect. Leave off unless you use it.', 'inline')));
     if (proxies) c.append(proxyGroup());
   };
   draw();

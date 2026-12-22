@@ -1,7 +1,9 @@
 /* The document's details column. */
 .doc-title.readonly { cursor: default; }
-.count-note { font-weight: var(--font-weight-regular); }
-.byline > span:first-child, .unsaved > span { min-width: 0; overflow-wrap: anywhere; }
+/* The save pill hangs at the title's foot, in the gap below, so that it takes no room and moves nothing. */
+.doc-head { position: relative; }
+#savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
+.unsaved > span { min-width: 0; overflow-wrap: anywhere; }
 /* The title's field reaches past the column on both sides, and the scrolling panel must hold it. */
 @media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
 .field.auto { width: auto; }
@@ -18,3 +20,20 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .history .ev > div { min-width: 0; }
 .callout .confirm .spinner { border-color: currentColor; border-top-color: transparent; }
 @media (pointer: coarse) { .callout .c-actions .btn { height: var(--size-touch); } }
+[data-key='note'] textarea.field { min-height: var(--size-touch); resize: none; overflow: hidden; }
+.drow .v.file { flex-direction: column; align-items: flex-end; }
+.file .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file small { font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); white-space: nowrap; }
+.callout .said { margin-top: var(--space-4); color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); overflow-wrap: anywhere; }
+.ev-fold { width: 100%; text-align: left; }
+.ev-fold .what, .ev-fold .who { display: block; }
+.ev-fold > .i { align-self: center; color: var(--colour-text-tertiary); transition: rotate var(--duration-standard) var(--easing-spring); }
+.ev-fold[aria-expanded='true'] > .i { rotate: 180deg; }
+.fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
+/* Wider than the rows, so that a focused Undo's ring is not cut off. */
+.fold > div { min-height: 0; overflow: hidden; margin-inline: calc(var(--space-4) * -1); padding-inline: var(--space-4); }
+.ev-fold[aria-expanded='true'] + .fold { grid-template-rows: 1fr; visibility: visible; }
+/* The line down the marks runs on past a group, unless the history ends there. */
+.fold .ev:last-child::before { display: block; }
+.ev-group:last-child .fold .ev:last-child::before, .ev-group:last-child > .ev-fold[aria-expanded='false']::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i { transition: none; } }

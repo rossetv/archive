@@ -6,6 +6,10 @@ import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar,
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
+// Under the name, for a screen too narrow for the column.
+const seenBy = (r) => r.seen_by.length > 0 && h('div', { class: 'fn t3 seen-by' }, `Seen by ${r.seen_by.join(', ')}`);
+const seenCell = (r) => h('td', { class: 'hide-phone t2 wraps' }, h('div', { class: 'two-lines' }, r.seen_by.join(', ')));
+
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
 const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
 
@@ -18,8 +22,8 @@ export async function collections(c, ctx) {
   // Mail arrives at these addresses only, so no other can match a rule.
   const accepted = (await api.get('/api/settings/mail')).accept_for.split(',').map((a) => a.trim()).filter(Boolean);
   const neverMatches = (r) => r.kind === 'recipient' && !accepted.includes(r.value.toLowerCase())
-    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Accept mail for”.`
-      : 'Never matches yet: list the address under Email inbox, “Accept mail for”.');
+    && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Addresses to accept”.`
+      : 'Never matches yet: list the address under Email inbox, “Addresses to accept”.');
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users;
   // What each save says it started from, so that it cannot undo what someone else made since.
@@ -34,7 +38,8 @@ export async function collections(c, ctx) {
   let rulesDirty = false;
   const bar = savebar(ctx, async () => {
     if (colsDirty) {
-      if (rows.some((r) => !r.name.trim())) throw new Error('Every collection needs a name.');
+      const blank = rows.findIndex((r) => !r.name.trim());
+      if (blank >= 0) throw Object.assign(new Error('Every collection needs a name.'), { field: nameFields()[blank] });
       const saved = await api.put('/api/collections', { version: read.collections, collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId });
       // The rules may follow this save only if they were read in the same state.
       if (read.rules === read.collections) read.rules = saved.version;
@@ -52,6 +57,7 @@ export async function collections(c, ctx) {
       })) });
     }
   }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
+  const nameFields = () => c.querySelectorAll('input[aria-label="Collection name"]');
   const touchCols = () => { colsDirty = true; bar.mark(); };
   const touchRules = () => { rulesDirty = true; bar.mark(); };
 
@@ -74,16 +80,30 @@ export async function collections(c, ctx) {
     }, remove);
   };
 
+  // The page was drawn anew under the button pressed: the same one on the rule, else its neighbour.
+  const focusRule = (i, ...names) => {
+    const acts = c.querySelectorAll('.rule .acts')[i];
+    const at = names.map((n) => acts?.querySelector(`[aria-label="${n}"]`)).find((b) => b && !b.disabled);
+    (at || [...c.querySelectorAll('button')].find((b) => b.textContent === 'Add rule'))?.focus();
+  };
+
   const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, accepted, onsave);
 
   const draw = () => {
     c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.',
-      h('button', { type: 'button', class: 'btn', onclick: () => { rows.push({ id: --tempId, name: '', seen_by: [], documents: 0 }); touchCols(); draw(); } }, icon('plus', 's'), 'New collection')));
-    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents.', h('table', { class: 'tbl' },
-      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th'))),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => {
+        rows.push({ id: --tempId, name: '', seen_by: [], documents: 0 });
+        touchCols();
+        draw();
+        const added = nameFields()[rows.length - 1];
+        added.focus();
+        added.scrollIntoView({ block: 'center' });
+      } }, icon('plus', 's'), 'New collection')));
+    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents.', h('table', { class: 'tbl coll' },
+      h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th', { class: 'end' }))),
       h('tbody', null, rows.map((r) => h('tr', null,
-        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } })),
-        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
+        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),
+        seenCell(r),
         h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB')),
         h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
@@ -91,16 +111,16 @@ export async function collections(c, ctx) {
     const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
       r.removed ? 'This person was removed. The rule is dropped the next time the rules are saved.' : neverMatches(r),
       h('div', { class: 'acts' },
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); } }, icon('chevron-up', 's')),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); } }, icon('chevron-down', 's')),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); focusRule(i - 1, 'Move up', 'Move down'); } }, icon('chevron-up', 's')),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); focusRule(i + 1, 'Move down', 'Move up'); } }, icon('chevron-down', 's')),
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; touchRules(); draw(); }) }, icon('edit', 's')),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); } }, icon('trash', 's')))));
-    const otherwise = h('div', { class: 'rule' }, h('span', { class: 'num' }, '—'),
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); focusRule(Math.min(i, rules.length - 1), 'Delete rule'); } }, icon('trash', 's')))));
+    const otherwise = h('div', { class: 'rule otherwise' }, h('span', { class: 'num' }, '—'),
       h('div', { class: 'body t2' }, 'Otherwise → ', select(rows.filter((r) => r.id > 0).map((r) => [r.id, r.name]), defaultId, { 'aria-label': 'Default collection', onchange: (e) => { defaultId = Number(e.target.value); touchCols(); } })));
     c.append(sgroup('Rules', 'Checked from the top; the first that matches decides.',
       [...ruleRows, otherwise],
       h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); touchRules(); draw(); }) }, icon('plus', 's'), 'Add rule')),
-      h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Re-run → Classify again.'));
+      h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();
 }
@@ -111,11 +131,11 @@ function readOnly(c, ctx, cols, rules) {
   const nameOf = (id) => cols.collections.find((x) => x.id === id)?.name || 'another collection';
   c.replaceChildren(head('Collections', 'Every document belongs to one collection. Collections decide who can see it.'),
     h('p', { class: 'hint' }, ctx.me().all_collections ? NO_VIEW : PARTIAL),
-    sgroup('Collections', '', h('table', { class: 'tbl' },
+    sgroup('Collections', '', h('table', { class: 'tbl coll' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), counts && h('th', { class: 'num' }, 'Documents'))),
       h('tbody', null, cols.collections.map((r) => h('tr', null,
-        h('td', { class: 'wraps' }, r.name),
-        h('td', { class: 'hide-phone t2 wraps' }, r.seen_by.join(', ')),
+        h('td', { class: 'wraps' }, r.name, seenBy(r)),
+        seenCell(r),
         counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
     sgroup('Rules', 'Checked from the top; the first that matches decides.', [
       ...rules.map((r, i) => ruleRow(r, i, r.collection.name, r.user_removed && 'This person was removed.')),
@@ -138,7 +158,7 @@ function describeRule(r) {
     const domain = /^\*?@(.*)$/.exec(r.value)?.[1];
     return [domain ? 'Email from anyone at ' : 'Email from ', h('span', { class: 'mono' }, domain || r.value)];
   }
-  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload or email'];
+  if (r.kind === 'uploader') return ['Added by ', h('strong', null, r.user?.name || 'a removed person'), ', by upload, email or Claude'];
   return `“${r.value}”`;
 }
 
@@ -152,10 +172,10 @@ function dialogFor(ctx, rule, targets, people, accepted, onsave) {
       ? select([['', 'Choose a person'], ...people.map((p) => [p.id, p.name])], named && !rule.removed ? rule.user.id : '', { class: 'field auto', 'aria-label': 'Person' })
       : h('input', { class: 'field', readonly: true, value: named ? rule.user.name || 'A removed person' : '', 'aria-label': 'Person' });
     const valueLabel = h('span', { class: 'label' });
-    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even with Re-run.');
+    const senderHint = h('span', { class: 'hint', id: 'sender-hint' }, 'An address, or *@example.com for everyone at a domain. It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even if filed again with AI.');
     const addressHint = h('span', { class: 'hint', id: 'address-hint' }, accepted.length
-      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Accept mail for”.`
-      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Accept mail for”.');
+      ? `One whole address that mail arrives at: ${accepted.join(', ')}. Add others under Email inbox, “Addresses to accept”.`
+      : 'One whole address. Nothing matches it until it is listed under Email inbox, “Addresses to accept”.');
     const valueRow = h('label', null, valueLabel, value, senderHint, addressHint,
       h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a }))));
     const whoRow = h('label', null, h('span', { class: 'label' }, 'Person'), who,
@@ -203,7 +223,7 @@ function dialogFor(ctx, rule, targets, people, accepted, onsave) {
     });
     return {
       body: [h('label', null, h('span', { class: 'label' }, 'When'), type), valueRow, whoRow, h('label', null, h('span', { class: 'label' }, 'Send it to'), target), note],
-      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
   });
 }

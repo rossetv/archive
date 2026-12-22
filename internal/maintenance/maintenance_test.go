@@ -40,6 +40,7 @@ func newEnv(t *testing.T) env {
 		Auth: &auth.Service{DB: d, Now: now},
 		Mail: &mail.Service{DB: d, Now: now},
 	}
+	s.Files.InUse = s.KeepsPictures
 	exec(t, d, `INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 0)`)
 	exec(t, d, `INSERT INTO collections (id, name) VALUES (1, 'Household')`)
 	return env{s, dir}
@@ -246,6 +247,27 @@ func TestQuarantinedFilesAreDeletedOnlyAfterThirtyDays(t *testing.T) {
 	}
 }
 
+func TestNightlyRunDropsPicturesLeftByDeletedDocuments(t *testing.T) {
+	e := newEnv(t)
+	addDoc(t, e, 1, sha('a'), nil, 0)
+	for _, s := range []string{sha('a'), sha('b')} {
+		// Written without the check a running server makes, as an earlier version left them.
+		old := files.New(filepath.Join(e.dir, "files"))
+		if err := old.CachePage(s, 1, "view", []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(e.dir, "files", "cache", sha('b'))) {
+		t.Error("pictures of a document long gone remain")
+	}
+	if !exists(filepath.Join(e.dir, "files", "cache", sha('a'), "1-view.jpg")) {
+		t.Error("a document's own picture went")
+	}
+}
+
 func TestMovedOrphanStartsItsThirtyDaysWhenMoved(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -422,5 +444,29 @@ func TestPruneDropsStagedPagesOfAbandonedRereadsOnly(t *testing.T) {
 	}
 	if n := count(t, e.DB, `SELECT count(*) FROM reread WHERE document_id > 1`) + count(t, e.DB, `SELECT count(*) FROM reread_pages WHERE document_id > 1`); n != 4 {
 		t.Fatalf("%d rows of the other re-reads left, want 4", n)
+	}
+}
+
+func TestPicturesStayWhileAFileNeverDeletedHereIsStillOnDisk(t *testing.T) {
+	e := newEnv(t)
+	// Neither is known, as beside the wrong database: one left in place, one set aside.
+	_, inPlace := putOld(t, e, "left in place", noon.Add(-48*time.Hour))
+	setAside(t, e, sha('a'))
+	// Deleted here, its file still waiting out its days set aside.
+	deleted(t, e, sha('b'))
+	setAside(t, e, sha('b'))
+	old := files.New(filepath.Join(e.dir, "files"))
+	for _, s := range []string{inPlace, sha('a'), sha('b')} {
+		if err := old.CachePage(s, 1, "view", []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Set aside long ago by the clock of the run, yet not due: the one deleted here must outlive it.
+	e.Now = func() time.Time { return noon.Add(-OrphanRetention) }
+	run(t, e)
+	for s, want := range map[string]bool{inPlace: true, sha('a'): true, sha('b'): false} {
+		if got := exists(filepath.Join(e.dir, "files", "cache", s, "1-view.jpg")); got != want {
+			t.Errorf("%s: pictures kept=%v, want %v", s[:8], got, want)
+		}
 	}
 }

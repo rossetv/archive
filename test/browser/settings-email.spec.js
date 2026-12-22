@@ -21,6 +21,14 @@ test('long addresses, names and subjects fit the window', async ({ page }) => {
   await noSidewaysScroll(page);
 });
 
+test('a button worked from the keyboard keeps the focus', async ({ page }) => {
+  await open(page);
+  const button = page.getByRole('button', { name: 'Test connection' });
+  await button.press('Enter');
+  await expect(page.locator('.mail-status [role="status"]')).toContainText('Connected to the mailbox.');
+  await expect(button).toBeFocused();
+});
+
 // Nothing here is saved, so the other tests' stand-in keeps its mailbox.
 test('Test connection tries what is on the page before it is saved', async ({ page }) => {
   await open(page);
@@ -28,7 +36,7 @@ test('Test connection tries what is on the page before it is saved', async ({ pa
   const result = page.locator('.mail-status [role="status"]');
   await button.click();
   await expect(result).toContainText('Connected to the mailbox.');
-  await page.getByRole('textbox', { name: 'Read folder' }).fill('Nowhere');
+  await page.getByRole('textbox', { name: 'Folder to read' }).fill('Nowhere');
   await button.click();
   await expect(result).toContainText('folder could not be opened');
 });
@@ -36,11 +44,12 @@ test('Test connection tries what is on the page before it is saved', async ({ pa
 test('a new server asks for the password again and the port follows the security', async ({ page }) => {
   await open(page);
   const port = page.getByRole('spinbutton', { name: 'Port' });
+  // The stand-in's mail server is on a port of its own, so the folded fields start open.
   await port.fill('993');
   await page.getByRole('combobox', { name: 'Security' }).selectOption('starttls');
   await expect(port).toHaveValue('143');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'Server' }).fill('imap.example.org');
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('imap.example.org');
   await expect(page.getByRole('alert')).toContainText('enter the password again');
 });
 
@@ -55,4 +64,24 @@ test('Check now says how the check ended', async ({ page, standin }) => {
   await expect(result).toContainText('Could not reach the mail server');
   await expect(page.locator('.mail-status').first()).not.toContainText('Connected');
   await standin.control('/mailserver', { mode: 'ok' });
+});
+
+test('rarely changed fields are folded away unless one of them is not the usual', async ({ page }) => {
+  let changed = {};
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), port: 143, security: 'none', read_folder: 'INBOX', trusted_authserv_id: '', recent_skipped: [], ...changed } });
+  });
+  await open(page);
+  const folder = page.getByRole('textbox', { name: 'Folder to read' });
+  await expect(folder).toBeHidden();
+  await expect(page.getByText('Recently skipped')).toHaveCount(0);
+  await page.getByText('Technical details').click();
+  await expect(folder).toBeVisible();
+
+  for (const odd of [{ port: 1143 }, { read_folder: 'Documents' }, { trusted_authserv_id: 'mx.example.com' }]) {
+    changed = odd;
+    await page.reload();
+    await expect(folder, JSON.stringify(odd)).toBeVisible();
+  }
 });

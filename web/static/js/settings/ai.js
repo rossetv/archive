@@ -4,9 +4,9 @@ import { date, plural, sgroup, head, status, select, dialog, submitter, confirmD
 
 const PROVIDERS = [['anthropic', 'Anthropic'], ['openai', 'OpenAI']];
 const STEPS = [
-  ['read', 'Reading scans', 'Turns photos and scanned PDFs into text.'],
-  ['classify', 'Classifying', 'Writes the title, date, sender, type, tags, person and collection.'],
-  ['embed', 'Search by meaning', 'Changing this rebuilds the search index in the background. Keyword search keeps working.'],
+  ['read', 'Read scans', 'Turns photos and scanned PDFs into text.'],
+  ['classify', 'File documents', 'Writes the title, date, sender, type, tags, person and collection.'],
+  ['embed', 'Search by meaning', 'Finds “car insurance” even when the page says “motor policy”. Changing it prepares every document again in the background; searching for words keeps working.'],
 ];
 
 // The save of a new key and the test after it can each start stopped documents again. No
@@ -37,7 +37,7 @@ export async function ai(c, ctx) {
   // The banner and the health pill say how the keys are doing, which most calls here change.
   const refresh = () => ctx.refreshMe().catch(() => {});
   const bar = savebar(ctx, async () => {
-    if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for reading and for classifying.');
+    if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for Read scans and for File documents.');
     if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
     s = await api.put('/api/settings/ai', { version, read: steps.read, classify: steps.classify, embed: steps.embed });
     await refresh();
@@ -50,7 +50,7 @@ export async function ai(c, ctx) {
 
   const keyRow = (provider, label) => {
     const k = () => s[provider + '_key'];
-    const row = h('div', { class: 'srow' });
+    const row = h('div', { class: 'srow key' });
     let result;
     // One line says how the key is doing: the newest test, or the last failure until there is one.
     const test = async (saved) => {
@@ -64,8 +64,7 @@ export async function ai(c, ctx) {
       const line = !st.set ? 'No key saved' : st.needs_reentry ? 'Saved, but it needs to be entered again' : `Saved ${date(st.set_at)}`;
       result = h('span', { role: 'status' }, st.last_status && status('bad', st.last_status));
       // A step's model is what there is to ask; with none, only the key is checked.
-      const cost = ['read', 'classify', 'embed'].some((step) => s[step].provider === provider)
-        ? `Test sends one very small paid request to ${label}.` : `No saved step uses ${label}, so Test only checks the key, at no cost.`;
+      const free = !['read', 'classify', 'embed'].some((step) => s[step].provider === provider);
       row.replaceChildren(
         h('div', { class: 'head' }, h('span', { class: 'with-mark' }, h('span', { class: 'avatar small' }, label[0]), label)),
         h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, line)),
@@ -74,7 +73,7 @@ export async function ai(c, ctx) {
           st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
             title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
           }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); await refresh(); }) }, 'Remove')),
-        h('p', { class: 'hint' }, st.set && h('span', { class: 'key-cost' }, cost), result));
+        h('p', { class: 'hint' }, st.set && free && h('span', { class: 'key-cost' }, `No saved step uses ${label}, so Test only checks the key, at no cost.`), result));
     };
     draw();
     keyRows[provider] = { draw, test };
@@ -100,7 +99,7 @@ export async function ai(c, ctx) {
       drawSteps();
       await keyRows[provider].test(restarted);
     });
-    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
   });
 
   const stepRow = ([k, label, hint]) => {
@@ -109,13 +108,11 @@ export async function ai(c, ctx) {
     const providerSel = select(choices, steps[k].provider, { 'aria-label': `${label}: provider` });
     const modelSel = h('select', { class: 'field compact auto', 'aria-label': `${label}: model` });
     const tried = h('span', { role: 'status' });
-    const cost = h('span');
     const tryBtn = h('button', { type: 'button', class: 'btn small', 'aria-label': `Try it: ${label}` }, 'Try it');
     // Offered only for a model that can be asked; an old answer is not about a new choice.
     const offer = () => {
       const p = steps[k].provider;
-      tryBtn.hidden = cost.hidden = !(usable(p) && steps[k].model);
-      cost.textContent = `Try it sends one very small paid request to ${Object.fromEntries(PROVIDERS)[p]}.`;
+      tryBtn.hidden = !(usable(p) && steps[k].model);
       tried.replaceChildren();
     };
     tryBtn.addEventListener('click', () => busy(tryBtn, async () => {
@@ -138,10 +135,15 @@ export async function ai(c, ctx) {
       // Another provider may have been chosen while this list was on its way.
       if (p !== steps[k].provider) return;
       if (!steps[k].model && list[0]) steps[k].model = list[0].id;
-      const options = list.map((m) => [m.id, m.recommended ? `${m.name} (recommended)` : m.name]);
+      const options = list.map((m) => [m.id, m.name, m.recommended]);
       if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);
       if (!options.length) options.push(['', p ? (failedLists.has(p) ? 'Couldn’t list models: check the key' : 'Add a key to choose a model') : optional ? 'No model needed' : 'Choose a provider first']);
-      modelSel.replaceChildren(...options.map(([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name)));
+      const option = ([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name);
+      const best = options.filter(([, , recommended]) => recommended);
+      const rest = options.filter(([, , recommended]) => !recommended);
+      modelSel.replaceChildren(...(best.length
+        ? [h('optgroup', { label: 'Recommended' }, best.map(option)), rest.length ? h('optgroup', { label: 'Others' }, rest.map(option)) : '']
+        : rest.map(option)));
       modelSel.value = steps[k].model;
       modelSel.disabled = !usable(p);
       offer();
@@ -156,8 +158,8 @@ export async function ai(c, ctx) {
     modelSel.addEventListener('change', () => { steps[k].model = modelSel.value; offer(); bar.mark(); });
     offer();
     fill();
-    return h('div', { class: 'srow' }, h('div', { class: 'head' }, h('span', null, label)), h('div', { class: 'control' }, providerSel, modelSel, tryBtn),
-      h('div', { class: 'hint step-notes' }, h('span', null, hint), cost, tried));
+    return h('div', { class: 'srow step' }, h('div', { class: 'head' }, h('span', null, label)), h('div', { class: 'control' }, providerSel, modelSel, tryBtn),
+      h('div', { class: 'hint step-notes' }, h('span', null, hint), tried));
   };
 
   const stepsBox = h('div');
@@ -171,7 +173,8 @@ export async function ai(c, ctx) {
 
   c.append(head('AI providers', 'Keys are stored encrypted and never shown again. You can replace or remove them.'),
     sgroup('Keys', '', PROVIDERS.map(([p, l]) => keyRow(p, l))),
-    sgroup('Which model does each step', '', [stepsBox, keyword]));
+    sgroup('What it does', '', [stepsBox, keyword]),
+    h('p', { class: 'hint cost-note' }, 'Test and Try it each send one very small paid request.'));
   const progress = h('div', { class: 'reindex', role: 'status' });
   c.append(progress);
   const paint = () => {

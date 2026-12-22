@@ -1,9 +1,11 @@
 // The filters: the rail on wide screens, a sheet on phones.
 import { h, clear } from '../dom.js';
+import { ENTRY } from '../api.js';
 import { icon } from '../icons.js';
 import { thisCentury } from '../common.js';
-import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
+import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
+import { markMore } from './select.js';
 import { BACKWARDS } from './data.js';
 
 function facetItem(k, v, dot) {
@@ -18,8 +20,8 @@ export function list(k) {
 }
 
 // Ready is every other document, so only the two states that ask for attention are offered; needs a look first.
-function pendingStatus() {
-  return list('status').filter((v) => v.value !== 'ready' && (v.count || S.f.status.has(v.value)))
+function pendingStatus(all) {
+  return all.filter((v) => v.value !== 'ready' && (v.count || v.held || S.f.status.has(v.value)))
     .sort((a, b) => (a.value === 'needs' ? -1 : 0) - (b.value === 'needs' ? -1 : 0));
 }
 
@@ -34,6 +36,10 @@ function keepFocus(root, draw) {
     || root.querySelector('[data-key="show"], [data-group]:not([hidden]) button');
   if (next) next.focus({ preventScroll: true });
 }
+
+let pressing = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { pressing = false; }, true);
 
 // The inputs live as long as the filters do: taking one out of the page would drop what is being typed.
 function dateRange() {
@@ -86,9 +92,36 @@ function dateRange() {
     };
     return { sync, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input, note) };
   });
+  const range = h('div', { class: 'range' }, inputs.map((i) => i.el));
+  let opened = false;
+  let had = false;
+  // Two boxes few need stay shut behind a button until asked for, or while one says something.
+  const show = () => {
+    const has = Boolean(S.from || S.to) || Boolean(range.querySelector('[role="alert"]:not([hidden])'));
+    if (had && !has && !range.contains(document.activeElement)) opened = false;
+    had = has;
+    range.hidden = !(opened || has);
+    between.hidden = opened || has;
+  };
+  const between = h('button', {
+    type: 'button', class: 'more', 'data-key': 'dates',
+    onclick: () => { opened = true; show(); range.querySelector('input').focus(); },
+  }, 'Between dates…');
+  // Opened and left empty, they close. A press that took the focus away is let finish first: closing moves what is below.
+  const shut = () => {
+    if (range.contains(document.activeElement) || [...range.querySelectorAll('input')].some((i) => i.value || i.validity.badInput)) return;
+    opened = false;
+    show();
+  };
+  range.addEventListener('focusout', (e) => {
+    if (range.contains(e.relatedTarget)) return;
+    if (pressing) addEventListener('pointerup', () => setTimeout(shut), { once: true });
+    else setTimeout(shut);
+  });
   return {
-    el: h('div', { class: 'range' }, inputs.map((i) => i.el)),
-    sync: () => inputs.forEach((i) => i.sync()),
+    el: h('div', null, between, range),
+    range,
+    sync: () => { inputs.forEach((i) => i.sync()); show(); },
   };
 }
 
@@ -96,6 +129,9 @@ const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ
 
 // The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
 function facetGroups(root, inSheet) {
+  // What the counts are drawn from.
+  let facets;
+  const values = (k) => facets?.[k] || [];
   const group = (label, k, bodyClass, before, after) => {
     const head = h('div');
     const body = h('div', { class: inSheet ? 'row-flex' : bodyClass });
@@ -116,7 +152,7 @@ function facetGroups(root, inSheet) {
   const dates = dateRange();
   // In the sheet the foot is below its buttons, far from the two boxes at fault.
   const backwards = inSheet && h('p', { class: 'hint', role: 'alert', hidden: true }, BACKWARDS);
-  if (backwards) dates.el.append(backwards);
+  if (backwards) dates.range.append(backwards);
   const find = h('input', {
     class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
     oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
@@ -133,7 +169,7 @@ function facetGroups(root, inSheet) {
   put(root, [added, status, year, type, person, collection, sender, tag].map((g) => g.el));
 
   function drawSenders() {
-    const all = list('sender');
+    const all = values('sender');
     const wanted = fold(S.senderFind);
     const found = wanted ? all.filter((v) => fold(v.name).includes(wanted)) : all;
     const cap = inSheet ? 16 : 7;
@@ -145,19 +181,20 @@ function facetGroups(root, inSheet) {
     ].filter(Boolean), all.length > 0);
   }
 
-  return function draw() {
-    const week = T.facets?.added_week;
+  return function draw(from = facets) {
+    facets = from;
+    const week = facets?.added_week;
     const on = S.f.added.has('7d');
-    added.fill(week != null && (week > 0 || on) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
-    status.fill(pendingStatus().map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
+    added.fill(week != null && (week > 0 || on || facets.held_week) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
+    status.fill(pendingStatus(values('status')).map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
 
-    const noDate = T.facets?.no_date || 0;
-    const years = list('year').map((y) => {
+    const noDate = facets?.no_date || 0;
+    const years = values('year').map((y) => {
       if (inSheet) return chipFor('year', y);
       const picked = S.f.year.has(y.value);
       return h('button', { type: 'button', class: picked && 'on', 'aria-pressed': String(picked), 'data-key': 'year:' + y.value, title: pageOf(y.count, 'document', 'documents'), onclick: () => toggle('year', y.value) }, y.name);
     });
-    if (noDate > 0 || S.noDate) {
+    if (noDate > 0 || S.noDate || facets?.held_no_date) {
       years.push(h('button', {
         type: 'button', class: [inSheet && 'chip small', S.noDate && 'on'], 'aria-pressed': String(S.noDate), 'data-key': 'date:none', title: pageOf(noDate, 'document', 'documents'),
         onclick: () => { S.noDate = !S.noDate; changed(); },
@@ -171,13 +208,13 @@ function facetGroups(root, inSheet) {
       if (was && !backwards.hidden) requestAnimationFrame(() => backwards.scrollIntoView({ block: 'nearest' }));
     }
 
-    type.fill(list('type').map((v) => item('type', v)));
-    person.fill(list('person').map((v) => item('person', v)));
-    const collections = list('collection');
+    type.fill(values('type').map((v) => item('type', v)));
+    person.fill(values('person').map((v) => item('person', v)));
+    const collections = values('collection');
     collection.fill(collections.length > 1 ? collections.map((v) => item('collection', v)) : []);
     drawSenders();
 
-    const tags = list('tag');
+    const tags = values('tag');
     const cap = inSheet ? 24 : 12;
     tag.fill([
       ...(S.moreTags ? tags : tags.slice(0, cap)).map((v) => chipFor('tag', v)),
@@ -186,7 +223,25 @@ function facetGroups(root, inSheet) {
   };
 }
 
-let drawnRail = null; // {root, draw}
+// The same choices with nothing behind any of them; the rows that had something stay.
+const zeroed = (f) => ({
+  ...f, no_date: 0, held_no_date: f.no_date > 0, added_week: 0, held_week: f.added_week > 0,
+  ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0, held: v.count > 0 }))])),
+});
+
+// Whether the answer holds a choice that would widen or move the list: a ready status is offered nowhere.
+const offers = (f) => FACETS.some((k) => f[k]?.some((v) => v.count && v.value !== 'ready' && !S.f[k].has(v.value)));
+
+// Over the choices of an earlier list, only what takes a filter off answers a press.
+function idle(rail, nothing) {
+  const filtered = filterCount() > 0;
+  rail.inert = nothing && !filtered;
+  for (const el of rail.querySelectorAll('button, input')) {
+    el.inert = nothing && filtered && !el.matches('.on, [data-key$=":clear"]') && !(el.type === 'date' && (S.from || S.to));
+  }
+}
+
+let drawnRail = null; // {root, draw, kept}
 
 export function drawRail() {
   const rail = T.rail;
@@ -196,7 +251,14 @@ export function drawRail() {
   }
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
-    drawnRail.draw();
+    // What offers no choice of its own shows the last list's, dimmed.
+    const last = drawnRail.kept || T.all;
+    const nothing = Boolean(foundNothing() && last && !offers(T.facets));
+    if (T.matches) drawnRail.kept = T.facets;
+    const focused = rail.contains(document.activeElement);
+    drawnRail.draw(nothing ? zeroed(last) : T.facets);
+    idle(rail, nothing);
+    if (focused && (rail.inert || document.activeElement.inert)) T.input?.focus({ preventScroll: true });
   });
 }
 
@@ -211,6 +273,7 @@ const VALUE_NAMES = { status: { processing: 'Processing', needs: 'Needs a look',
 
 // Names once seen: the counts of a search or filter leave out what has none.
 const names = new Map();
+addEventListener('hashchange', () => { if (ENTRY.test(location.hash)) names.clear(); });
 export function learnNames(facets) {
   for (const k of FACETS) for (const v of facets[k] || []) names.set(k + ':' + v.value, v.name);
 }
@@ -239,14 +302,52 @@ export function openFilters() {
   const foot = h('div', { class: 'panel-foot' });
   const content = h('div', { class: 'filters' }, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
   const draw = facetGroups(body, true);
-  const fill = () => keepFocus(content, () => {
-    draw();
+  // Fewer choices must not pull the list, or the sheet, from under the finger: empty room takes their place.
+  const room = h('div', { hidden: true });
+  // Or it is squeezed to what fits, which is what it is there to prevent.
+  room.style.flexShrink = '0';
+  body.append(room);
+  // The choice last pressed, by tap or key, stays where it is on screen although those above it may grow fewer.
+  let pressed = '';
+  body.addEventListener('click', (e) => { pressed = e.target.closest('[data-key]')?.dataset.key ?? ''; }, true);
+  // How far down the choices it stands, scrolled or not.
+  const stands = () => {
+    const el = pressed && body.querySelector(`[data-key="${CSS.escape(pressed)}"]`);
+    return el ? el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop : null;
+  };
+  let at = 0;
+  const redraw = () => keepFocus(content, () => {
+    at = body.scrollTop;
+    const seen = body.clientHeight;
+    const stood = stands();
+    draw(T.facets);
+    const now = stands();
+    // One out of sight is not followed: the sheet stays where it is.
+    if (stood !== null && now !== null && stood >= at && stood < at + seen) {
+      // With less above it than there is to scroll back over, it moves up: a blank at the top would be worse.
+      at = Math.max(0, at + now - stood);
+    }
+    // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
+    room.style.height = '0';
+    room.hidden = !at;
+    if (at) {
+      const end = room.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      room.style.height = `${Math.max(0, at + seen - end)}px`;
+      body.scrollTop = at;
+    }
     put(foot,
       // The page's own message is behind the sheet.
       T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
       h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+    // Once on the page, where it can be measured.
+    requestAnimationFrame(() => markMore(body));
   });
+  const fill = () => {
+    redraw();
+    // Giving a choice its focus back has the sheet bring it into sight, which is not to move the sheet.
+    body.scrollTop = at;
+  };
   // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
   fill();
   const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });

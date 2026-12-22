@@ -52,6 +52,7 @@ func (d *Docs) trashEmpty(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	d.dropPictures()
 	d.audit(r, seclog.TrashEmptied, map[string]any{"count": n})
 	JSON(w, http.StatusOK, api.EmptyTrashResponse{Count: n})
 }

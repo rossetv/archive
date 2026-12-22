@@ -123,17 +123,30 @@ function typing() {
   return el?.matches('.doc-side :is(input, textarea, select)') && !el.dataset.done ? el : null;
 }
 
+// What tells one control of the panel from another across two draws: its words, and the keys above it.
+function placeOf(el) {
+  const keys = [];
+  for (let n = el; n; n = n.parentElement) if (n.dataset.key !== undefined) keys.push(n.dataset.key);
+  return JSON.stringify([el.ariaLabel || el.textContent, ...keys]);
+}
+
 export function draw() {
   const { root, doc } = st;
   const y = scrollY;
   const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList());
   let frame = root.querySelector('.docframe');
   const field = typing();
+  const held = frame?.lastChild.contains(document.activeElement) ? document.activeElement : null;
+  const place = held && placeOf(held);
   let putBack;
   // A picker stays whole: its field fills the suggestions that sit beside it.
   if (frame) {
     putBack = holdPanel(frame.lastChild);
     sync(frame.lastChild, side, field?.closest('.picker') || field);
+    // A control that was drawn anew hands the keyboard to the one in its place.
+    if (held && !held.isConnected && document.activeElement === document.body) {
+      [...frame.lastChild.querySelectorAll(held.nodeName)].find((el) => placeOf(el) === place)?.focus({ preventScroll: true });
+    }
   } else {
     frame = h('div', { class: 'docframe' }, h('div', { class: 'reader' }), side);
     clear(root).append(frame);

@@ -7,7 +7,7 @@ test('a document moves to the Trash and is restored from it', async ({ page, sta
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
-  await expect(page.locator('.toast .msg')).toContainText('Moved to Trash');
+  await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
 
   await page.goto('/#/trash');
   const row = page.locator('.li', { hasText: title });
@@ -28,7 +28,7 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   await page.goto(`/#/doc/${id}`);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Moved to Trash' })).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'moved to Trash' })).toHaveCount(1);
   expectError(409, '/api/stepup/begin');
   // The server's half of making a passkey, and the device's, are made up: only the way back is on trial.
   await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: {}, user: { id: 'AAAA' }, challenge: 'AAAA' } } } }));

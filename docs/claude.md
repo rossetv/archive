@@ -8,8 +8,8 @@ Claude connects from Anthropic's cloud, so the address must be public HTTPS. A L
 
 In Claude, open Customize, then Connectors, choose **+ Add**, then **Add custom connector**, and give it the address above. Then choose **Connect** and sign in when asked. Settings, Claude connector in Archive lists every step.
 
-- Archive's own sign-in: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Sign-in › "Claude Code on this computer". Approve the consent screen.
-- Single sign-on through a gateway: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
+- Archive's own sign-in: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Claude connector › "Claude Code on this computer". Approve the consent screen.
+- A gateway in front of Archive: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
 
 ## Who is connected, and disconnecting
 

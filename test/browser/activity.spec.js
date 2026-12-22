@@ -7,7 +7,7 @@ test('a recently added document opens from Activity', async ({ page, standin }) 
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await noSidewaysScroll(page);
-  await page.getByRole('link', { name: title, exact: true }).click();
+  await page.getByRole('link', { name: title }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
@@ -36,7 +36,7 @@ test('a document the AI refused is in the pile, and Retry all files it, leaving 
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 
-  test('sees the pile and is offered nothing that changes it', async ({ page }) => {
+  test('sees the pile, is offered nothing that changes it and is not counted as owing it', async ({ page }) => {
     // The made-up document has no file to picture.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
     await page.route('**/api/activity', async (route) => {
@@ -47,5 +47,6 @@ test.describe('someone who may only view', () => {
     await page.goto('/#/activity');
     await expect(page.getByRole('button', { name: 'Show in the Library' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Review|Retry all/ })).toHaveCount(0);
+    await expect(page.getByRole('navigation').getByLabel(/waiting/)).toHaveCount(0);
   });
 });

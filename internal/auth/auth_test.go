@@ -116,8 +116,11 @@ func TestPasswordHashRoundTrip(t *testing.T) {
 	if !okRight || okWrong || okJunk {
 		t.Fatal("verify wrong")
 	}
-	if _, err := HashPassword(ctx, "short"); err == nil {
-		t.Fatal("short password accepted")
+	if _, err := HashPassword(ctx, "eleven-char"); err == nil {
+		t.Fatal("a password of 11 characters accepted")
+	}
+	if _, err := HashPassword(ctx, "twelve-chars"); err != nil {
+		t.Fatal("a password of 12 characters refused:", err)
 	}
 }
 

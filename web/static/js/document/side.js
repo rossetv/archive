@@ -9,20 +9,33 @@ import { undo } from './actions.js';
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
+// What was pressed may go with what it did, leaving the keyboard on nothing: next is what it is given then.
+export function keepPlace(act, next) {
+  const mine = st;
+  const from = document.activeElement;
+  return Promise.resolve(act()).then(() => {
+    if (st !== mine || from.isConnected || document.activeElement !== document.body) return;
+    (next() || document.getElementById('page')).focus({ preventScroll: true });
+  });
+}
+
 // Under what could not be saved, which is kept until it is retried or discarded.
 export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
     const { value: typed, send } = st.drafts[key];
-    save(key, typed, send);
+    const saved = save(key, typed, send);
     draw();
+    return saved;
   };
+  const box = () => st.root.querySelector(`.doc-side [data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
+    || (/^(un)?tag:/.test(key) ? addTagButton() : st.root.querySelector(`.doc-side [data-field="${key}"]`));
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, d.send ? what : `${what}: ${d.failed}`),
-    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
+    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
     // A click takes the focus first, and a box sends what it holds when it is left.
-    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => discard(key) }, 'Discard'));
+    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(() => discard(key), box) }, 'Discard'));
 }
 
 // Title and note: saved on leaving the field, put back by Escape.
@@ -44,29 +57,39 @@ function textField(key, el) {
     e.preventDefault();
     if (st.drafts[key]?.failed) delete st.drafts[key];
     el.value = value(key, saved());
-    el.blur();
     draw();
   });
   return el;
+}
+
+// A text box as high as what it holds.
+function grow(box) {
+  const fit = () => { box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px'; };
+  box.addEventListener('input', fit);
+  box.addEventListener('focus', fit);
+  queueMicrotask(fit);
+  requestAnimationFrame(fit);
+  return box;
 }
 
 export function head() {
   const d = st.doc;
   let title;
   if (canEdit()) {
-    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' }));
-    const fit = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
-    title.addEventListener('input', fit);
-    title.addEventListener('focus', fit);
+    title = grow(textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' })));
     title.addEventListener('blur', () => { title.scrollTop = 0; });
-    title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
-    queueMicrotask(fit);
-    requestAnimationFrame(fit);
+    // Saved without leaving the box, which would drop the keyboard onto nothing.
+    title.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      title.value = title.value.trim();
+      title.dispatchEvent(new Event('change'));
+    });
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
-  return h('div', { class: 'doc-head', 'data-key': 'head' }, title, unsaved('title'),
-    h('div', { class: 'byline' }, h('span', null, (d.sender && d.sender.name) || 'Sender not known yet'), h('span', { id: 'savepill' }, pill())));
+  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'),
+    h('span', { id: 'savepill', role: 'status' }, pill()));
 }
 
 const collections = () => (st.ctx.me() || {}).collections || [];
@@ -102,6 +125,8 @@ function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
   if (!el) return;
   el.focus();
+  // Typing replaces the old name; a caret left before it would run the two together.
+  el.select?.();
   // An open calendar takes the keys, so it opens by itself only where there is no keyboard to type with.
   if (el.showPicker && el.type === 'date' && matchMedia('(pointer: coarse)').matches) try { el.showPicker(); } catch { /* needs a gesture */ }
 }
@@ -208,7 +233,8 @@ function collectionEditor() {
     const moved = to.id !== d.collection?.id;
     sel.dataset.done = 'true';
     st.editing = null;
-    patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' }));
+    keepPlace(() => patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' })),
+      () => row('collection')?.querySelector('.edit'));
   });
   sel.addEventListener('blur', () => setTimeout(() => { if (st === mine) close('collection'); }, 200));
   sel.addEventListener('keydown', (e) => { if (e.key === 'Escape') backTo('collection'); });
@@ -279,9 +305,13 @@ export function details() {
     drow('date'), !asked && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
-    h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro' }, `${d.file} · ${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`)),
+    h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro file' },
+      h('span', { class: 'name', title: d.file }, d.file),
+      h('small', null, `${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`))),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
 }
+
+const addTagButton = () => st.root.querySelector('.tags-edit .chip.outline');
 
 function tagPicker() {
   const stop = () => {
@@ -293,10 +323,10 @@ function tagPicker() {
       const dup = st.doc.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === name.toLowerCase());
       if (!name || dup) { stop(); return; }
       st.addingTag = false;
-      patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name);
+      keepPlace(() => patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name), addTagButton);
     },
-    cancel: stop,
-    entered: () => draw(),
+    cancel: () => { stop(); addTagButton()?.focus(); },
+    entered: () => { draw(); addTagButton()?.focus(); },
   });
   return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }
@@ -304,8 +334,10 @@ function tagPicker() {
 export function tags() {
   const d = st.doc;
   const edit = canEdit();
-  const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name) }, icon('close', 's'))));
+  const remove = (t, i) => keepPlace(() => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name),
+    () => st.root.querySelectorAll('.tags-edit .x')[i] || addTagButton());
+  const chips = d.tags.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
   let add = null;
   if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
@@ -321,20 +353,61 @@ export function tags() {
 export function note() {
   const d = st.doc;
   if (!canEdit()) return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
-  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': 'Note' }));
+  const area = grow(textField('note', h('textarea', { class: 'field', rows: '1', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': 'Note' })));
   return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), area, unsaved('note'));
+}
+
+const byArchive = (e) => e.who === 'Archive' && !e.by_claude;
+
+// Archive files a document in several steps at once: what it did within a minute is read as one row.
+function together(history) {
+  const groups = [];
+  for (const e of history) {
+    const last = groups.at(-1);
+    if (last && byArchive(e) && byArchive(last[0]) && Date.parse(last[0].at) - Date.parse(e.at) <= 60_000) last.push(e);
+    else groups.push([e]);
+  }
+  return groups;
 }
 
 export function historyList() {
   const d = st.doc;
-  const rows = d.history.map((e) => h('div', { class: ['ev', e.undone && 'undone'], 'data-key': e.id },
+  if (!d.history.length) return null;
+  // The next Undo down, or the folded row that holds it, or where the list starts.
+  const undoAt = (i) => {
+    const button = st.root.querySelectorAll('.history .ev > button')[i];
+    const fold = button?.closest('.fold')?.previousElementSibling;
+    if (fold?.ariaExpanded === 'false') return fold;
+    return button || st.root.querySelector('.history-h');
+  };
+  const undoable = d.history.filter((e) => e.can_undo && !e.undone);
+  const row = (e) => h('div', { class: ['ev', e.undone && 'undone'], 'data-key': e.id },
     h('span', { class: ['mk', e.by_claude && 'claude'] }, icon(KIND_ICON[e.kind] || 'edit')),
     h('div', null, h('div', { class: 'what' }, e.what),
       h('div', { class: 'who' }, `${e.by_claude ? 'Claude for ' : ''}${e.who} · ${when(e.at)}`)),
     e.can_undo && !e.undone && can('edit')
-      ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => undo(e) }, icon('undo', 's'), 'Undo')
-      : h('span')));
+      ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(() => undo(e), () => undoAt(undoable.indexOf(e))) }, icon('undo', 's'), 'Undo')
+      : h('span'));
+  st.unfolded ??= new Set();
+  const group = (entries) => {
+    const oldest = entries.at(-1);
+    const open = st.unfolded.has(oldest.id);
+    // Changed in place, so that the row opens with its motion; a later draw reads it from st.
+    const toggle = (ev) => {
+      const was = ev.currentTarget.ariaExpanded === 'true';
+      if (was) st.unfolded.delete(oldest.id);
+      else st.unfolded.add(oldest.id);
+      ev.currentTarget.ariaExpanded = String(!was);
+    };
+    return h('div', { class: 'ev-group', 'data-key': 'g' + oldest.id },
+      h('button', { type: 'button', class: 'ev ev-fold', 'aria-expanded': String(open), onclick: toggle },
+        h('span', { class: 'mk' }, icon(KIND_ICON[oldest.kind] || 'edit')),
+        h('span', null, h('span', { class: 'what' }, 'Filed by Archive'),
+          h('span', { class: 'who' }, `${fmtDate(new Date(entries[0].at).toLocaleDateString('en-CA'))} · ${entries.length} details`)),
+        icon('chevron-down', 's')),
+      h('div', { class: 'fold' }, h('div', null, entries.map(row))));
+  };
   return h('section', { 'data-key': 'history' },
-    h('h2', { class: 'section-h' }, 'History ', h('span', { class: 'fn t3 count-note' }, `${d.history.length} ${d.history.length === 1 ? 'event' : 'events'}`)),
-    h('div', { class: 'history' }, rows));
+    h('h2', { class: 'section-h history-h', tabindex: '-1' }, 'History'),
+    h('div', { class: 'history' }, together(d.history).map((g) => (g.length > 1 ? group(g) : row(g[0])))));
 }

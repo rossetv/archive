@@ -61,6 +61,8 @@ test('after an update, what is typed and not saved stays until it is saved or gi
 test('a script an update took away is said to be one, and an upload under way is not cut off', async ({ page, expectError }) => {
   // The router logs the failed import, as it should.
   await page.addInitScript(() => { console.error = () => {}; });
+  // Or the code fetched ahead for the document page would bring the script in first, or ask for it a second time.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   await open(page, '/#/library');
   await page.route('**/js/trash.js', (route) => route.fulfill({ status: 404, body: 'gone' }));
   expectError(404, '/js/trash.js');
@@ -92,10 +94,15 @@ test.describe('signing in', () => {
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Continue' }).click();
     const { code } = await standin.control('/totp', { user: 'sam' });
+    // The sixth digit sends the form: held back, so that the page is looked at while signing in is under way.
+    let send;
+    await page.route('**/api/login/code', (route) => { send = () => route.continue(); });
     await page.getByLabel('Code', { exact: true }).fill(code);
+    await expect.poll(() => Boolean(send)).toBe(true);
     expect(await samePage(page)).toBe(true);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    send();
     await expect(account(page)).toBeVisible();
-    await expect.poll(() => samePage(page)).toBe(false);
+    // Asked from inside the page, which carries on over the reload this waits for.
+    await page.waitForFunction(() => !window.samePage);
   });
 });

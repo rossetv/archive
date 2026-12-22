@@ -2,7 +2,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
-import { plural, head, notice, failed, dialog, submitter } from './ui.js';
+import { plural, holdHere, head, notice, failed, dialog, submitter } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
@@ -35,7 +35,7 @@ export async function taxonomy(c, ctx) {
         return;
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
-      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'Nothing you can see here. What is used on files you cannot see is not listed.';
+      const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'No names you can change here. Names also used on files you can’t see are not listed.';
       const shown = values.filter((v) => fold(v.name).includes(fold(find)));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
@@ -60,7 +60,7 @@ export async function taxonomy(c, ctx) {
       : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.';
     c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : limits),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
-        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; draw(); },
+        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; holdHere(); draw(); },
       }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),
       h('div', { class: 'row-flex toolbar' }, search), table);
     paint();
@@ -73,7 +73,10 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
   // ready() runs once the person can see what the change will do.
   const showImpact = (text, ready) => api.get(base + '/impact').then((i) => {
-    impactBox.replaceChildren(h('p', null, text(i)), i.samples.length > 0 ? h('ul', { class: 'samples' }, i.samples.map((t) => h('li', null, t))) : '');
+    const shown = i.samples.slice(0, 3);
+    const more = i.documents + (i.in_trash || 0) - shown.length;
+    impactBox.replaceChildren(h('p', null, text(i)), shown.length > 0 ? h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))) : '',
+      shown.length > 0 && more > 0 ? h('p', { class: 'fn t3' }, `and ${more.toLocaleString('en-GB')} more`) : '');
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
@@ -82,18 +85,20 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     if (!i.in_trash) return docs(i.documents);
     return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
   };
-  const cancel = (close) => h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
-  const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); };
+  const cancel = (close, cls) => h('button', { type: 'button', class: ['btn', cls], onclick: close }, 'Cancel');
+  const done = async (close, text) => { close(); ctx.toast(text, { kind: 'ok' }); await draw(); return true; };
   if (op === 'rename') {
     dialog(ctx, { title: `Rename “${v.name}”` }, (close) => {
       const name = h('input', { class: 'field', value: v.name, 'aria-label': 'New name' });
+      // What is typed takes the old name's place.
+      name.addEventListener('focus', () => name.select(), { once: true });
       if (counts) showImpact((i) => `${affected(i)} will show the new name.`);
       const { note, btn } = submitter('Rename', async () => {
         if (!name.value.trim()) throw new Error('Enter a name.');
         await api.post(base + '/rename', { name: name.value.trim() });
-        await done(close, 'Renamed');
+        return done(close, 'Renamed');
       });
-      return { body: [name, counts && impactBox, note], foot: [cancel(close), btn] };
+      return { body: [name, counts && impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'merge') {
     dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {
@@ -101,7 +106,7 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
       let seen = false;
       const { note, btn } = submitter('Merge', async () => {
         await api.post(base + '/merge', { into_id: into.id });
-        await done(close, 'Merged');
+        return done(close, 'Merged');
       });
       // Its label holds a name of any length.
       btn.classList.add('merge-go');
@@ -143,11 +148,11 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
           if (others.length) none.textContent = choices.some((el) => !el.hidden) ? '' : 'Nothing matches.';
         },
       });
-      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close), btn] };
+      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else {
     dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {
-      const { note, btn } = submitter('Delete', async () => { await api.del(base); await done(close, 'Deleted'); }, { danger: true });
+      const { note, btn } = submitter('Delete', async () => { await api.del(base); return done(close, 'Deleted'); }, { danger: true });
       btn.disabled = true;
       showImpact((i) => `${affected(i)} will lose this ${kind}.`, () => { btn.disabled = false; });
       return { body: [impactBox, note], foot: [cancel(close), btn] };

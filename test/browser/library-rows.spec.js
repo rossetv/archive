@@ -36,8 +36,7 @@ test('a tile keeps the whole text of a line it cuts within reach', async ({ page
   const name = 'The Very Long Named Mutual Friendly Society of Homeowners and Tenants';
   await page.getByRole('button', { name: 'Grid' }).click();
   await patch(page, { ...first, status: 'ready', sender: { id: 1, name }, date: '2026-11-18', type: { id: 1, name: 'Statement' } });
-  await expect(row(page, first.id).getByTitle(name, { exact: true })).toBeVisible();
-  await expect(row(page, first.id).getByTitle('18 Nov 2026 · Statement', { exact: true })).toBeVisible();
+  await expect(row(page, first.id).getByTitle(`18 Nov 2026 · ${name}`, { exact: true })).toBeVisible();
 });
 
 test('a touch screen shows no tick box until selecting', async ({ page, hasTouch }) => {

@@ -3,14 +3,15 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { act, load } from '../activity.js';
-import { A, count } from './ui.js';
+import { A, count, focusNear } from './ui.js';
 
+// Why a message is held: in a few words for its row, and in full.
 const WHY = {
-  unknown: 'The sender is not on the allow-list.',
-  auth: 'It could not be checked that this sender really sent it, so it may be forged.',
-  no_upload: 'The person this sender’s mail is filed for may not upload documents.',
-  failed: 'Filing it failed.',
-  no_document: 'It has nothing Archive can file.',
+  unknown: ['Not an allowed sender', 'The sender is not listed under Who may send in.'],
+  auth: ['May be forged: the sender couldn’t be checked', 'It could not be checked that this sender really sent it, so it may be forged.'],
+  no_upload: ['Its person may not upload', 'The person this sender’s mail is filed for may not upload documents.'],
+  failed: ['Filing it failed', 'Filing it failed.'],
+  no_document: ['Nothing in it can be filed', 'It has nothing Archive can file.'],
 };
 
 // Messages with a request on its way, so a row drawn again meanwhile stays busy.
@@ -22,9 +23,10 @@ const mayAllow = (m) => m.can_allow !== false && m.reason !== 'auth' && !!m.from
 
 export function held() {
   const rows = A.st.data.held;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Held mail ', count(rows.length ? `${rows.length} waiting` : 'None')),
-    rows.length > 0 && h('div', { class: 'card list-card' }, rows.map(row)),
-    rows.length > 0 && h('p', { class: 'hint held-hint' }, 'Held mail is not read by the AI until you file it.'));
+  if (!rows.length) return null;
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Held mail ', count(`${rows.length} waiting`)),
+    h('div', { class: 'card list-card' }, rows.map(row)),
+    h('p', { class: 'hint held-hint' }, 'Held mail is not read by the AI until you file it.'));
 }
 
 function row(m) {
@@ -32,15 +34,16 @@ function row(m) {
   return h('div', { class: 'li col held-row', 'data-id': m.id },
     h('span', { class: 'avatar small' }, icon('mail', 's')),
     h('div', { class: 'grow' }, h('div', { class: 't' }, h('bdi', null, m.subject || '(no subject)')),
-      h('div', { class: 's' }, h('bdi', null, m.from || 'Unknown sender'), ` · ${attachments(m.files)} · ${when(m.received_at)}`),
-      WHY[m.reason] && h('div', { class: ['s held-why', m.reason] }, WHY[m.reason]),
+      h('div', { class: 's' }, h('bdi', null, m.from || 'Unknown sender'), ' · ', h('span', { class: 'nowrap' }, attachments(m.files)), ' · ', h('span', { class: 'nowrap' }, when(m.received_at))),
+      WHY[m.reason] && h('div', { class: ['s held-why', m.reason] },
+        h('span', { 'aria-hidden': 'true' }, WHY[m.reason][0]), h('span', { class: 'vh' }, WHY[m.reason][1])),
       m.filed > 0 && h('div', { class: 's held-why' }, `Partly filed: ${m.filed} ${m.filed === 1 ? 'document is' : 'documents are'} in the archive.`)),
     h('div', { class: 'acts' },
       // Only a server that can say whether a sender may be allowed also serves the attachments.
       typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
       mayAllow(m) && button('allow', 'Allow sender…', () => holdSheet(m, true)),
       button('file', 'File once', () => holdSheet(m, false)),
-      button('drop', 'Drop', () => drop(m), 'ghost')));
+      button('drop', 'Discard', () => drop(m), 'ghost')));
 }
 
 const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
@@ -52,6 +55,11 @@ async function run(m, send) {
   const focused = [...buttonsOf(m.id)].find((b) => b === document.activeElement);
   // The row may be built anew meanwhile, so the button is found again by what it does.
   const action = focused?.dataset.act;
+  // Where the row stood, in case it is gone afterwards and perhaps its whole section with it.
+  const line = focused?.closest('.held-row');
+  const section = line?.closest('.sect');
+  const column = section?.parentElement;
+  const places = line && [[line.parentElement, [...line.parentElement.children].indexOf(line)], [column, [...column.children].indexOf(section)]];
   focused?.blur();
   busy.add(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = true; });
@@ -64,7 +72,11 @@ async function run(m, send) {
   if (!ok) await load();
   busy.delete(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = false; });
-  if (action && document.activeElement === document.body) [...buttonsOf(m.id)].find((b) => b.dataset.act === action)?.focus();
+  if (!action || document.activeElement !== document.body) return;
+  const again = [...buttonsOf(m.id)];
+  if (again.length) return again.find((b) => b.dataset.act === action)?.focus();
+  const place = places.find(([el]) => el.isConnected);
+  if (place) focusNear(...place);
 }
 
 // The Undo message and the drops it speaks of: a later drop joins them while it is still shown.
@@ -76,7 +88,7 @@ function drop(m) {
   run(m, async () => {
     const r = await ctx.api.post(`/api/held/${m.id}/drop`);
     if (!r?.undo) {
-      ctx.toast('Message dropped', { kind: 'ok' });
+      ctx.toast('Message discarded', { kind: 'ok' });
       return;
     }
     if (!note?.shown()) dropped = new Set();
@@ -86,7 +98,7 @@ function drop(m) {
 }
 
 function offerUndo(ctx, ids) {
-  note = ctx.toast(ids.size === 1 ? 'Message dropped' : `${ids.size} messages dropped`, { kind: 'ok', undo: () => undrop(ctx, ids) });
+  note = ctx.toast(ids.size === 1 ? 'Message discarded' : `${ids.size} messages discarded`, { kind: 'ok', undo: () => undrop(ctx, ids) });
 }
 
 // One that cannot come back does not stop the rest.
@@ -110,7 +122,7 @@ async function undrop(ctx, ids) {
     ids.delete(id);
   }
   if (A.st) await load();
-  if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer dropped.` : 'There was nothing left to bring back.');
+  if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer discarded.` : 'There was nothing left to bring back.');
   if (problem) {
     offerUndo(ctx, ids);
     throw problem;
@@ -168,10 +180,11 @@ async function holdSheet(m, allow) {
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(heading, () => sheet.close()),
+    h('p', { class: 'strong held-text' }, h('bdi', null, m.subject || '(no subject)')),
+    ...(WHY[m.reason] ? [h('p', { class: 'desc held-text' }, WHY[m.reason][1])] : []),
     h('p', { class: 'desc held-text' }, allow
       ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
-      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to the allow-list.' : ''}`),
-    ...(m.reason === 'auth' ? [h('p', { class: 'desc held-text' }, WHY.auth)] : []),
+      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to Who may send in.' : ''}`),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });

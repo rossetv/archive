@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, busy, passkey, recoverCommand, session } from '../api.js';
 import { loadStyles, signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup } from './ui.js';
+import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS, addCleanup, copyline } from './ui.js';
 import { connectSteps } from './connect.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -233,7 +233,8 @@ export async function account(c, ctx) {
   // may be the half they lost.
   const made = new Set();
   const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
-    `You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “${recoverCommand()}” on the server.`));
+    'You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run this on the server:',
+    copyline(ctx, recoverCommand(), 'recovery command')));
   c.append(stranded);
   // What adds a way in, all of which the server would refuse someone stranded.
   const adding = [];

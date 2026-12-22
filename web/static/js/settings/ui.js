@@ -193,7 +193,7 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
     const panel = btn.closest('.panel');
     // Dismissed while the request was on its way: how it ended is still to be told.
     const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
-    const tell = (kind, lead, why = '') => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why}`.trim(), { kind, sticky: true, dismiss: () => {} });
+    const tell = (kind, lead, why = '') => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why}`.trim(), { kind, ...(why && { sticky: true, dismiss: () => {} }) });
     try {
       await fn();
       if (dismissed()) tell('ok', 'Done');

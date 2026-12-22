@@ -73,8 +73,21 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if later > 0 {
 		return 0, invalid("a later change replaced this one")
 	}
+	set, err := e.setBefore(doc, field, hid)
+	if err != nil {
+		return 0, err
+	}
 	if err := e.restore(d, field, oldV); err != nil {
 		return 0, err
+	}
+	if !set {
+		bit := specs[field].bit
+		if field == "tags" {
+			bit = classify.FieldTags
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(bit), doc); err != nil {
+			return 0, err
+		}
 	}
 	if err := e.reopen(doc, field, hid); err != nil {
 		return 0, err
@@ -83,6 +96,20 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	return doc, nil
+}
+
+// setBefore reports whether field was marked as set by a person before the
+// entry, so that undoing it can leave the mark as it was. The collection and
+// the Trash are reported as set: an upload can choose a collection without a
+// history entry, and the Trash has no mark.
+func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
+	if field == "collection" || field == fieldTrash {
+		return true, nil
+	}
+	var set bool
+	err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
+		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, doc, field, hid).Scan(&set)
+	return set, err
 }
 
 // reopen puts a document back to needs-a-look when undoing the very entry that

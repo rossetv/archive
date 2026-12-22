@@ -333,6 +333,12 @@ func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal
 		return authz.Principal{}, oauth.ErrInvalidToken
 	}
 	if err == nil {
+		// Connecting Claude is a visit too; at most hourly, so that its calls do not each write.
+		if now := v.a.now(); now.Sub(time.Unix(u.LastSeenAt, 0)) >= time.Hour {
+			if err := v.a.Auth.Seen(ctx, u.ID, now); err != nil {
+				slog.Error("app: note last seen", "err", err)
+			}
+		}
 		v.logConnected(ctx, claims.Email, u.ID)
 	}
 	return p, err

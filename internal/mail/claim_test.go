@@ -1,9 +1,6 @@
 package mail
 
-import (
-	"context"
-	"testing"
-)
+import "testing"
 
 // oldRecord writes a record of a filed message as a version that kept no
 // mailbox does.
@@ -26,11 +23,22 @@ func TestOldRecordsBesideClaimedOnesDoNotStopTheChecks(t *testing.T) {
 	e.poll()
 	e.oldRecord()
 	e.deliver(msg("alex@example.org", acceptAddr, "u2@example.org", goodAuth, pdfAtt("b.pdf", "b")))
-	if err := e.svc.Claim(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	e.claim()
 	e.poll()
 	if n := e.n(`SELECT count(*) FROM documents`); n != 2 || e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ''`) != 0 {
+		t.Fatalf("documents = %d", n)
+	}
+}
+
+func TestAMailboxSetUpAfterStartingDoesNotInheritOldRecords(t *testing.T) {
+	e := newEnv(t)
+	e.folders("INBOX", "")
+	e.oldRecord()
+	e.claim()
+	// The same numbers in another mailbox, chosen before the first check.
+	e.pointAt("other", serve(t, "other", nil, msg("alex@example.org", acceptAddr, "n1@example.org", goodAuth, pdfAtt("a.pdf", "a"))))
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM documents`); n != 1 {
 		t.Fatalf("documents = %d", n)
 	}
 }

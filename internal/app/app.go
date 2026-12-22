@@ -171,6 +171,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 
 	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now}
+	if err := a.Mail.Claim(ctx); err != nil {
+		return nil, err
+	}
 	a.OAuth = &oauth.Server{DB: d, Auth: a.Auth, Settings: a.Settings, Log: seclogs, Now: a.now,
 		Session:    a.webSession,
 		SignInPath: "/#/login",

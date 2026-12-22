@@ -113,6 +113,7 @@ func TestMailRememberedBeforeAnUpgradeIsNotReadAgain(t *testing.T) {
 	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES (1, 1, 'done', 'imported 1', ?)`, e.svc.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
+	e.claim()
 	e.poll()
 	if e.n(`SELECT count(*) FROM documents`) != 0 {
 		t.Fatal("a message already filed was filed again")

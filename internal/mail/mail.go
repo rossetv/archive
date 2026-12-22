@@ -378,9 +378,6 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}()
 
 	box := mailboxKey(cfg)
-	if err := s.Claim(ctx); err != nil {
-		return err
-	}
 	if err := s.PruneHeld(ctx); err != nil {
 		return err
 	}
@@ -605,7 +602,7 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 }
 
 // Claim gives the records kept without a mailbox to the one the saved settings
-// name.
+// name. Call it at start-up, before the settings can be changed.
 func (s *Service) Claim(ctx context.Context) error {
 	cfg, err := s.Settings.Mail(ctx)
 	if err != nil || cfg.Host == "" {

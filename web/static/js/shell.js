@@ -142,7 +142,7 @@ export function routeChanged(r) {
   state.route = r;
   // The document screen replaces its title once it has the document.
   document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
-  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) location.hash = '#/settings/account';
+  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
   closeMenu();
   closeSheet();
   renderChrome();

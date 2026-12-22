@@ -2,6 +2,7 @@
 // (a boolean or a promise of one, asked before another page replaces it).
 import { h } from './dom.js';
 import { lost, session } from './api.js';
+import * as steps from './steps.js';
 
 const routes = [];
 const modules = new Map();
@@ -44,10 +45,7 @@ export function parse(hash = location.hash) {
   return { route: null, name: segs[0], params: {}, hash };
 }
 
-export function navigate(hash) {
-  if (location.hash === hash) go();
-  else location.hash = hash;
-}
+export const navigate = (hash) => steps.navigate(hash);
 
 export const current = () => (active ? { name: active.name, params: active.params } : null);
 
@@ -56,6 +54,7 @@ export const waiting = () => h('div', { class: 'wait', role: 'status' }, h('span
 
 async function go() {
   const mine = ++token;
+  steps.heard();
   const { ctx, allow } = started;
   const next = parse();
   let entry = history.state?.n;
@@ -66,13 +65,14 @@ async function go() {
   if (!allow(next)) return;
   // Signed out, nothing can be saved, so there is nothing to ask.
   if (active?.mod.canLeave && ctx.me()) {
+    const move = steps.deciding(entry - shown);
     let ok = false;
     try { ok = await active.mod.canLeave(); } catch (e) { console.error(e); }
+    if (mine !== token) return move.drop();
+    if (!ok) return move.stay();
+    await move.leave();
     if (mine !== token) return;
-    if (!ok) {
-      if (entry !== shown) history.go(shown - entry);
-      return;
-    }
+    entry = history.state?.n ?? entry;
   }
   const swap = () => {
     if (mine !== token) return;
@@ -148,10 +148,10 @@ async function fill(next, root) {
 
 export function start(opts) {
   started = opts;
-  addEventListener('hashchange', () => {
+  steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
-    if (active && location.hash === active.hash) token++;
-    else go();
+    moved: () => { if (active && location.hash === active.hash) token++; else go(); },
+    redraw: go,
   });
   return go();
 }

@@ -588,6 +588,8 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .srow.inline .control { min-height: 0; }
 /* Text alone needs no room for a control. */
 @media (width < 700px) { .srow { row-gap: var(--space-4); } .srow .control:not(:has(button, input, select, textarea, .seg)) { min-height: 0; } }
+/* Without a hint there is no third row to keep apart. */
+.srow:not(:has(> .hint)) { row-gap: 0; }
 .how summary { min-height: var(--size-touch); padding: var(--space-12) var(--space-16); color: var(--colour-accent); cursor: pointer; }
 .how summary + .rule { border-top: 1px solid var(--colour-line); }
 .status { display: flex; align-items: flex-start; gap: var(--space-10); min-width: 0; color: var(--colour-text-secondary); line-height: var(--line-height-snug); }
@@ -597,6 +599,9 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 .secret .masked { flex: 1; min-width: 0; font-family: inherit; font-size: var(--font-size-body); color: var(--colour-text-secondary); }
 .savebar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20)); left: 50%; z-index: var(--z-bar); display: flex; align-items: center; gap: var(--space-8); width: max-content; max-width: min(560px, calc(100vw - var(--space-24))); min-height: var(--size-bar); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-20); border-radius: calc(var(--size-bar) / 2); translate: -50% 0; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
 .savebar .btn { flex: none; }
+/* What the bar has to tell takes a row of its own where the buttons would squeeze it. */
+.savebar.told { background-color: var(--glass-tint-solid); }
+@media (width < 700px) { .savebar.told { flex-wrap: wrap; justify-content: flex-end; } .savebar.told .msg { flex: 1 0 100%; } }
 .savebar.leaving { pointer-events: none; animation: fade-out var(--duration-exit) var(--easing-in) forwards, sink-out var(--duration-exit) var(--easing-in) forwards; }
 @keyframes sink-out { to { transform: translateY(var(--motion-rise)); } }
 @media (prefers-reduced-motion: reduce) { .savebar.leaving { display: none; } }

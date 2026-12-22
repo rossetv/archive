@@ -162,3 +162,42 @@ test('a document trashed while being filed says filing is paused and is not poll
   await page.clock.runFor(10_000);
   expect(gets).toBe(1);
 });
+
+test('Set date sends the date in the box, however often the panel was redrawn since it was first typed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const doc = { ...await saved(page, id), status: 'needs', fix: 'date', date: '', reason: 'No date found' };
+  let sent;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+    return route.fulfill({ json: doc });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const input = page.getByLabel('Date of the document');
+  await input.fill('2021-04-01');
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await input.fill('2022-05-02');
+  await page.getByRole('button', { name: 'Set date' }).click();
+  await expect.poll(() => sent).toEqual({ date: '2022-05-02' });
+});
+
+test('a tag that failed to save keeps its suggestions when the panel is redrawn', async ({ page, standin, expectError }) => {
+  const { id, note } = await open(page, standin);
+  await page.route('**/api/values/tag*', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'for-' + new URL(route.request().url()).searchParams.get('q') }] } }));
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  // Twice: the tag, then the note.
+  expectError(500, `/api/documents/${id}`);
+  expectError(500, `/api/documents/${id}`);
+  const input = page.getByRole('combobox', { name: 'New tag' });
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await input.fill('mine');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved', { exact: true }).first()).toBeVisible();
+  const options = page.locator('datalist#values-tag option');
+  await expect(options).toHaveCount(1);
+  await note.fill('A note');
+  await note.blur();
+  await expect(page.getByText('Not saved', { exact: true })).toHaveCount(2);
+  await input.fill('min');
+  await expect(options).toHaveAttribute('value', 'for-min');
+});

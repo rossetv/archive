@@ -209,7 +209,8 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
     try {
       const r = await mine.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(input.value.trim())}`);
       known = r.values || [];
-      clear(list).append(...known.map((v) => h('option', { value: v.name })));
+      // The redraw may keep this field and swap the list beside it.
+      clear(input.nextSibling).append(...known.map((v) => h('option', { value: v.name })));
     } catch { /* suggestions are optional */ }
   };
   fill();

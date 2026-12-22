@@ -21,14 +21,16 @@ export function callout() {
     if (d.fix === 'date' && can('edit')) {
       // Kept in st, so that a redraw does not empty the field.
       const input = h('input', { class: 'field compact auto', type: 'date', value: value('date', st.needsDate || ''), 'aria-label': 'Date of the document' });
-      const set = () => {
+      // Looked up by where the event came from: a redraw may swap the field and keep the button beside it.
+      const set = (e) => {
+        const input = e.target.closest('.c-actions').querySelector('input');
         if (!input.value || Number(input.value.split('-')[0]) < 1000) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
         const mine = st;
         input.dataset.done = 'true';
         setDate(input.value).then((ok) => ok && mine.ctx.refreshMe());
       };
       input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(); } });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(e); } });
       fix = [input, h('button', { type: 'button', class: 'btn primary small', onclick: set }, 'Set date'),
         h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
     } else if (can('rerun')) {

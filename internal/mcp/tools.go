@@ -984,15 +984,20 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 // seesTag reports whether the tag is on a document the person can see, or is
 // one an administrator may know of. A hidden tag and a missing one read the same.
 func (t *tools) seesTag(ctx context.Context, ref api.SetRef) (bool, error) {
-	match, arg := "x.name = ?", any(ref.Name)
-	if ref.ID != 0 {
-		match, arg = "x.id = ?", ref.ID
+	want := ref.ID
+	if want == 0 {
+		var err error
+		if want, err = db.Named(ctx, t.DB.R, "tags", ref.Name, 0); errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
 	}
 	live, args := authz.Visible(t.p, "d", authz.Live)
 	var id int64
 	var seen bool
 	err := t.DB.R.QueryRowContext(ctx, "SELECT x.id, EXISTS (SELECT 1 FROM document_tags dt JOIN documents d ON d.id = dt.document_id WHERE dt.tag_id = x.id AND "+ //nolint:gosec // fixed fragments, values travel as arguments
-		live+") FROM tags x WHERE "+match, append(args, arg)...).Scan(&id, &seen)
+		live+") FROM tags x WHERE x.id = ?", append(args, want)...).Scan(&id, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -1175,9 +1180,12 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 		return nil, taxonomy.ErrForbidden
 	}
 	var id int64
-	var known int
+	var known bool
 	err := t.DB.Write(ctx, func(tx *sql.Tx) (err error) {
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+valueTables[in.Kind]+" WHERE name = ?", strings.TrimSpace(in.Name)).Scan(&known); err != nil { //nolint:gosec // table names come from a fixed map
+		switch _, err := db.Named(ctx, tx, valueTables[in.Kind], strings.TrimSpace(in.Name), 0); {
+		case err == nil:
+			known = true
+		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
 		id, err = taxonomy.Upsert(ctx, tx, in.Kind, in.Name)
@@ -1186,7 +1194,7 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if known == 0 {
+	if !known {
 		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, in.Kind, id)})
 	}
 	return struct {

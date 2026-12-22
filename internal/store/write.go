@@ -200,12 +200,19 @@ func (e *editor) upsert(table, name string) (nameRef, error) {
 	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
 		return nameRef{}, invalid("bad name")
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?) ON CONFLICT(name) DO NOTHING", name); err != nil { //nolint:gosec // tables come from a fixed map
+	id, err := db.Named(e.ctx, e.tx, table, name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
+		if err != nil {
+			return nameRef{}, err
+		}
+		id, err = r.LastInsertId()
+		return nameRef{ID: id, Name: name}, err
+	}
+	if err != nil {
 		return nameRef{}, err
 	}
-	out := nameRef{}
-	err := e.tx.QueryRowContext(e.ctx, "SELECT id, name FROM "+table+" WHERE name = ?", name).Scan(&out.ID, &out.Name) //nolint:gosec // tables come from a fixed map
-	return out, err
+	return e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
 }
 
 // refFor returns the value with this id, or the zero ref for none.

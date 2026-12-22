@@ -12,6 +12,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -32,7 +33,8 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 		}
 		id := v.ID
 		if id == 0 {
-			err := e.tx.QueryRowContext(e.ctx, "SELECT id FROM tags WHERE name = ?", v.Name).Scan(&id)
+			var err error
+			id, err = db.Named(e.ctx, e.tx, "tags", v.Name, 0)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return r, err
 			}

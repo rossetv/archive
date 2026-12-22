@@ -107,6 +107,24 @@ test('putting off setting up a way to sign in goes on to the page that was opene
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
 });
 
+test('a slow first load keeps one spinner until the screen is there', async ({ page }) => {
+  let answerMe;
+  let sendScreen;
+  const me = new Promise((resolve) => { answerMe = resolve; });
+  const screen = new Promise((resolve) => { sendScreen = resolve; });
+  await page.route('**/api/me', async (route) => { await me; await route.continue(); });
+  await page.route('**/js/library.js', async (route) => { await screen; await route.continue(); });
+  await page.goto('/#/library', { waitUntil: 'commit' });
+  await page.locator('.wait').evaluate((el) => { el.dataset.first = ''; });
+  answerMe();
+  // The title is set as the router takes over, with the screen's script still on its way.
+  await expect(page).toHaveTitle('Library · Archive');
+  await expect(page.locator('.wait')).toHaveCount(1);
+  await expect(page.locator('.wait[data-first]')).toHaveCount(1);
+  sendScreen();
+  await expect(page.locator('.wait')).toHaveCount(0);
+});
+
 test('a server that is away at load says so and comes back by itself', async ({ page, expectError }) => {
   expectError(502, '/api/me');
   expectError(502, '/healthz');

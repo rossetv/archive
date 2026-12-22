@@ -169,12 +169,12 @@ async function boot() {
   try {
     await loadMe();
   } catch {
+    spinner.remove();
     shell.setMe(null);
     frame.entryRoot.replaceChildren(cantReach(boot));
     return;
   } finally {
     settled = true;
-    spinner.remove();
   }
   await styled;
   frame.entryRoot.replaceChildren();
@@ -184,7 +184,7 @@ async function boot() {
     session.set(OPENED, location.hash);
     history.replaceState(null, '', '#/setup');
   }
-  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable });
+  await start({ root: shell.rootFor, ctx, onChange: shell.routeChanged, allow, unavailable, spinner });
 }
 
 await boot();

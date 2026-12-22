@@ -107,11 +107,11 @@ async function fill(next, root) {
     leaveScreen();
     root.replaceChildren(unavailable(problem, retry));
   };
-  spinner?.remove();
-  if (!next.route) return failed('unknown');
-  const own = spinner = waiting();
-  document.body.append(own);
+  // One already showing carries on: a new one would be hidden again for a moment.
+  const own = spinner = spinner?.isConnected ? spinner : waiting();
+  if (!own.isConnected) document.body.append(own);
   try {
+    if (!next.route) return failed('unknown');
     let mod = modules.get(next.route);
     if (!mod) {
       const src = next.route.source;
@@ -142,12 +142,15 @@ async function fill(next, root) {
     if (problem) failed(problem, go);
     else session.drop('archive-reloaded');
   } finally {
-    own.remove();
+    // A later screen has taken it over, and removes it.
+    if (mine === drawn) own.remove();
   }
 }
 
+// opts.spinner: the one the first load put up, if it did.
 export function start(opts) {
   started = opts;
+  spinner = opts.spinner;
   steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
     moved: () => { if (active && location.hash === active.hash) token++; else go(); },

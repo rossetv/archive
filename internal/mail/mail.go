@@ -87,6 +87,9 @@ type Service struct {
 	// filing holds the held messages being filed now.
 	filingMu sync.Mutex
 	filing   map[int64]bool
+	// verdicts is what the sender check said of each listed held message, by trusted id and content.
+	verdictMu sync.Mutex
+	verdicts  map[string]bool
 }
 
 // Status is the mailbox state shown in settings. State is "ok", "error" or

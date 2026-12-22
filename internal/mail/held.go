@@ -279,13 +279,28 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	s.verdictMu.Lock()
+	defer s.verdictMu.Unlock()
+	// Rebuilt each time, so it holds only what is still listed. Kept in memory: a new version of the check starts afresh.
+	verdicts := make(map[string]bool, len(out))
 	for i := range out {
 		h := &out[i]
-		if h.Reason != reasonAuth && !s.heldVerified(cfg, shas[i]) {
-			h.Reason = reasonAuth
+		if h.Reason != reasonAuth && cfg.RequireAuthenticated {
+			key := trustedAuthserv(cfg) + "\x00" + shas[i]
+			passed, known := s.verdicts[key]
+			if !known {
+				passed, known = s.checkStored(cfg, shas[i])
+			}
+			if known {
+				verdicts[key] = passed
+			}
+			if !passed {
+				h.Reason = reasonAuth
+			}
 		}
 		h.CanAllow = mayAllow(h.Reason, h.From)
 	}
+	s.verdicts = verdicts
 	return out, nil
 }
 
@@ -304,22 +319,29 @@ func holdReason(cfg settings.Mail, h message.Header, otherwise string) string {
 	return otherwise
 }
 
-// heldVerified applies the sender check to a stored message, reading only as
-// far as its header. A message that cannot be read does not pass.
+// heldVerified applies the sender check to a stored message. A message that
+// cannot be read does not pass.
 func (s *Service) heldVerified(cfg settings.Mail, sha string) bool {
 	if !cfg.RequireAuthenticated {
 		return true
 	}
+	passed, _ := s.checkStored(cfg, sha)
+	return passed
+}
+
+// checkStored reads a stored message only as far as its header. read is false
+// when it could not be read, which says nothing lasting about it.
+func (s *Service) checkStored(cfg settings.Mail, sha string) (passed, read bool) {
 	f, err := s.Files.Open(sha)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer func() { _ = f.Close() }()
 	e, err := message.Read(f)
 	if e == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
-		return false
+		return false, false
 	}
-	return holdReason(cfg, e.Header, "") == ""
+	return holdReason(cfg, e.Header, "") == "", true
 }
 
 // HeldFiles lists the attachments of a held message.

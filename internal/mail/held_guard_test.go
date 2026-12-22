@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,40 @@ func TestMailGivenUpOnHalfwayIsSaidToBePartlyFiled(t *testing.T) {
 	held, err := e.svc.ListHeld(context.Background())
 	if err != nil || len(held) != 1 || held[0].Reason != reasonFailed || held[0].Filed != 1 {
 		t.Fatalf("held = %+v, %v", held, err)
+	}
+}
+
+func TestTheSenderCheckReadsAHeldMessageOncePerSetting(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "v1@example.net", netAuth, pdfAtt("a.pdf", "a")))
+	if !held[0].CanAllow {
+		t.Fatalf("held = %+v", held[0])
+	}
+	var sha string
+	if err := e.d.R.QueryRow(`SELECT blob_sha256 FROM held_mail`).Scan(&sha); err != nil {
+		t.Fatal(err)
+	}
+	path, err := e.svc.Files.Path(sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With the file gone, only a kept answer can still vouch for the sender.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := e.svc.ListHeld(ctx); err != nil || !again[0].CanAllow {
+		t.Errorf("listed again: %+v, %v", again, err)
+	}
+	cfg, err := e.svc.Settings.Mail(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TrustedAuthservID = "other.example.com"
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := e.svc.ListHeld(ctx); err != nil || other[0].CanAllow {
+		t.Errorf("with another trusted server: %+v, %v", other, err)
 	}
 }

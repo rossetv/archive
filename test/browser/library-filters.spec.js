@@ -76,19 +76,24 @@ test('a filter picked from the keyboard keeps the focus and the place', async ({
   expect(await place()).toBe(before);
 });
 
-test('the picked filter stays put also where the sheet cannot scroll that far back', async ({ page }) => {
+test('a filter picked near the top leaves no blank space above the first choice', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const filters = await openFilters(page, { dates: false });
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
-  const place = () => bill.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.panel-body').getBoundingClientRect().top));
+  const body = filters.locator('.panel-body');
+  // How far under the sheet's top edge the first choice starts.
+  const blank = () => body.evaluate((el) => {
+    const first = [...el.children].find((c) => c.offsetHeight);
+    return Math.round(first.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
+  });
   await bill.focus();
-  // Near the top, with more going from above the choice than there is to scroll back over.
-  await bill.evaluate((el) => { el.closest('.panel-body').scrollTop = 20; });
-  const before = await place();
+  // With more going from above the choice than there is to scroll back over.
+  await body.evaluate((el) => { el.scrollTop = 20; });
+  const before = await blank();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
   await expect(bill).toBeFocused();
-  expect(await place()).toBe(before);
+  expect(await blank()).toBe(before);
 });
 
 test('a filter pressed by key while out of sight does not pull the sheet to it', async ({ page }) => {

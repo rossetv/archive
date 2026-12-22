@@ -321,17 +321,11 @@ export function openFilters() {
     const seen = body.clientHeight;
     const stood = stands();
     draw(T.facets);
-    // Room left above by an earlier choice goes before it is measured again.
-    body.style.paddingTop = '';
     const now = stands();
     // One out of sight is not followed: the sheet stays where it is.
     if (stood !== null && now !== null && stood >= at && stood < at + seen) {
-      at += now - stood;
-      // Less above it than there is to scroll back over: empty room takes the place of the rest.
-      if (at < 0) {
-        body.style.paddingTop = `${parseFloat(getComputedStyle(body).paddingTop) - at}px`;
-        at = 0;
-      }
+      // With less above it than there is to scroll back over, it moves up: a blank at the top would be worse.
+      at = Math.max(0, at + now - stood);
     }
     // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
     room.style.height = '0';

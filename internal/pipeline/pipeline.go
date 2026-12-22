@@ -361,11 +361,13 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 }
 
 // restartBlocked queues every document the AI stopped from the step that
-// failed, those in the Trash too, whose jobs wait until they are taken out. It
-// is the archive acting, not a person, so no one's scope applies.
+// failed, those in the Trash too, whose jobs wait until they are taken out.
+// One a person has accepted with no text is read as well, unless it is in the
+// Trash. It is the archive acting, not a person, so no one's scope applies.
 func (p *Pipeline) restartBlocked(ctx context.Context) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look'
+		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1
+			AND (d.status = 'needs_look' OR d.status = 'ready' AND d.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND TRIM(g.text) <> ''))
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err

@@ -23,7 +23,7 @@ type confirmation struct {
 }
 
 // Confirm settles a document waiting for a person by accepting it as it is,
-// also one that could not be read, unless the AI may yet read it.
+// also one that could not be read.
 func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.DocumentResponse, error) {
 	if err := need(p, authz.Edit); err != nil {
 		return api.DocumentResponse{}, err
@@ -41,26 +41,23 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		if d.awaiting {
 			return invalid("choose a collection first")
 		}
-		// A file with no text may never have any, but not while a job is on it, nor
-		// while a working AI connection would still read it.
-		var textless, busy, blocked bool
+		// A file with no text may never have any, but not while a job is on it.
+		var textless, reading, blocked bool
 		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM pages WHERE document_id = d.id AND TRIM(text) <> ''),
-			EXISTS (SELECT 1 FROM jobs WHERE document_id = d.id AND state IN ('queued', 'running')), d.ai_blocked
-			FROM documents d WHERE d.id = ?`, id).Scan(&textless, &busy, &blocked); err != nil {
+			EXISTS (SELECT 1 FROM jobs WHERE document_id = d.id AND kind IN ('extract', 'ocr', 'classify') AND state IN ('queued', 'running')), d.ai_blocked
+			FROM documents d WHERE d.id = ?`, id).Scan(&textless, &reading, &blocked); err != nil {
 			return err
 		}
-		if textless && busy {
+		if textless && reading {
 			return invalid("this document is still being read, so try again when that has finished")
-		}
-		if textless && blocked {
-			return invalid("the AI could not read this document: fix the AI connection in Settings, or read it again")
 		}
 		if err := e.markReady(id); err != nil {
 			return err
 		}
 		// Accepted as it is, so saving the AI settings no longer starts it again; it
-		// still has to be indexed, which the AI never got to.
-		if blocked {
+		// still has to be indexed, which the AI never got to. With no text it stays
+		// marked, so that a working AI connection still reads it.
+		if blocked && !textless {
 			if _, err := tx.ExecContext(ctx, "UPDATE documents SET ai_blocked = 0 WHERE id = ?", id); err != nil {
 				return err
 			}

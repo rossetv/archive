@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // refusingAI is the fake provider behind a switch: while broken it refuses the
@@ -128,5 +130,39 @@ func TestRunningOutOfCreditIsSaidOnTheDocumentAndInHealth(t *testing.T) {
 	w := e.health.Warnings()
 	if len(w) != 1 || w[0].Fault != health.FaultBilling || !strings.Contains(w[0].Message, "out of credit") {
 		t.Errorf("warnings %+v", w)
+	}
+}
+
+func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
+	e, r := refusingEnv(t)
+	r.set(401, "", `{"error":{"message":"Incorrect API key"}}`)
+	id := e.upload(t, "scan.pdf", pdfOf(""))
+	trashed := e.upload(t, "other.pdf", pdfOf("", ""))
+	st := store.New(e.db)
+	for _, d := range []int64{id, trashed} {
+		e.status(t, d, "needs_look")
+		e.jobsIdle(t)
+	}
+	title := "Named by hand"
+	if _, err := st.Edit(context.Background(), e.alex, id, api.PatchRequest{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []int64{id, trashed} {
+		if _, err := st.Confirm(context.Background(), e.alex, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, trashed)
+
+	r.set(0, "", "")
+	e.save(t)
+	e.jobsIdle(t)
+	got := e.str(t, `SELECT status || '|' || title || '|' || EXISTS (SELECT 1 FROM pages WHERE document_id = documents.id AND text <> '')
+		FROM documents WHERE id = ?`, id)
+	if got != "ready|"+title+"|1" {
+		t.Errorf("accepted: %q", got)
+	}
+	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, trashed); got != "ready" {
+		t.Errorf("in the Trash: %q", got)
 	}
 }

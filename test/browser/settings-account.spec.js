@@ -140,6 +140,9 @@ test.describe('after a recovery link', () => {
     await page.getByRole('menuitem', { name: 'Sign-in' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
     await page.goto('/#/settings/account');
+    // The link's session is refused Users and groups, so the page offers no way there.
+    await expect(page.getByText('An admin can change it.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Change it under Users and groups' })).toHaveCount(0);
     const notice = page.locator('.recovering', { hasText: 'This link' });
     await expect(notice).toContainText('only opens your own settings');
     await notice.getByRole('button', { name: 'Sign out' }).click();

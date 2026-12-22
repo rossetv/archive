@@ -230,8 +230,8 @@ export async function account(c, ctx) {
   // What adds a way in, all of which the server would refuse someone stranded.
   const adding = [];
   const addsAWay = (n) => { adding.push(n); return n; };
-  // A link session reaches no page but this one.
-  const renames = !me.link_session && me.perms.includes('manage_users');
+  // A recovery session is refused Users and groups.
+  const renames = !me.recovery && me.perms.includes('manage_users');
   c.append(sgroup('Profile', '', [
       srow('Name', h('span', null, u.name), renames ? h('a', { href: '#/settings/users' }, 'Change it under Users and groups') : 'An admin can change it.'),
       srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),

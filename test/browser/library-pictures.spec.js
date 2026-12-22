@@ -170,7 +170,8 @@ test.describe('the preview as its window grows', () => {
     await madeUp(page, 1);
     await page.route(/\/thumb/, (route) => route.fulfill({ status: 204 }));
     await page.route(/\/pages\//, (route) => { held[new URL(route.request().url()).searchParams.get('w')] = route; });
-    await page.goto('/#/library');
+    // The page's load waits for the held picture.
+    await page.goto('/#/library', { waitUntil: 'commit' });
     await expect.poll(() => Object.keys(held)).toEqual(['800']);
     return held;
   }

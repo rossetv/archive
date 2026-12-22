@@ -434,7 +434,6 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 				return false, invalid("bad date: use a day from 1900 to a year from now")
 			}
 			changed = true
-			corrected = append(corrected, "date")
 			var oldJSON, newJSON, arg any
 			if d.date.Valid {
 				oldJSON = jsonString(d.date.String)
@@ -442,6 +441,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if v != "" {
 				newJSON, arg = jsonString(v), v
 				gaveDate = true
+				corrected = append(corrected, "date")
 			}
 			if err := e.setColumn(d, "date", arg); err != nil {
 				return false, err
@@ -477,7 +477,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 		changed = true
-		if f.field != "person" {
+		if f.field != "person" && nv.ID != 0 {
 			corrected = append(corrected, f.field)
 		}
 		var arg any
@@ -553,7 +553,8 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, nil
 	}
 	// An edit settles a document waiting on a date, sender or collection only by supplying
-	// that field, and one the AI doubted by correcting what it could have got wrong.
+	// that field, and one the AI doubted by correcting what it could have got wrong,
+	// on this document alone: a bulk change says nothing about its other details.
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if err := e.markReady(id); err != nil {
 			return false, err
@@ -561,7 +562,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
 		}
-	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 {
+	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && e.batch == "" {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}

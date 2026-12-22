@@ -84,3 +84,32 @@ func TestSendingBackAnUnnamedCollectionLeavesTheDocumentWhereItIs(t *testing.T) 
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestABulkChangeOrAClearedValueLeavesTheDoubt(t *testing.T) {
+	ctx := context.Background()
+	cleared := ""
+	for name, change := range map[string]func(*Store) error{
+		"bulk sender": func(s *Store) error {
+			_, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1}, Op: "set_sender", Value: &api.SetRef{Name: "Brand New Ltd"}}, 0)
+			return err
+		},
+		"cleared date": func(s *Store) error {
+			_, err := s.Edit(ctx, boss, 1, api.PatchRequest{Date: &cleared})
+			return err
+		},
+		"cleared sender": func(s *Store) error {
+			_, err := s.Edit(ctx, boss, 1, api.PatchRequest{Sender: &api.SetRef{}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := doubted(t)
+			if err := change(s); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(t, s); got != doubtedState {
+				t.Errorf("after the change: %s", got)
+			}
+		})
+	}
+}

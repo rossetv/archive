@@ -13,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -424,7 +425,7 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64) error {
 
 func (a *applier) tags() ([]ref, error) {
 	rows, err := a.tx.QueryContext(a.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, a.id)
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +473,9 @@ func (a *applier) setTags(names []string) error {
 			return err
 		}
 	}
-	slices.SortFunc(next, func(x, y ref) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
+	if next, err = a.tags(); err != nil {
+		return err
+	}
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
 	return a.log("tags", string(oldJ), string(newJ))

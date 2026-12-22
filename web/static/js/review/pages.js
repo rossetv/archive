@@ -16,7 +16,8 @@ const ahead = new Map(); // the width each first page was read ahead at
 export function fetchAhead(id) {
   const column = document.querySelector('.rv-sheet:not(.leaving) .rv-pages')?.clientWidth;
   if (!column) return;
-  ahead.set(id, pageWidth(column * (phone() ? CLOSEST : 1)));
+  // Most open whole; one opened close on its doubt gets its sharper picture then.
+  ahead.set(id, pageWidth(column));
   new Image().src = pageSrc(id, 1, ahead.get(id));
 }
 
@@ -29,8 +30,20 @@ function closeness(doubts, column, room) {
   return k >= 1.15 ? k : 1;
 }
 
+// Gives a sheet on screen a sharper picture if it has outgrown the one it has.
+function look(el) {
+  const img = el.querySelector('img');
+  const r = el.getBoundingClientRect();
+  if (img?.getAttribute('src') && r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth);
+}
+
+// A window moved to a screen of another density keeps its size, which no observer of sizes sees.
+addEventListener('resize', () => document.querySelectorAll('.rv-page, .rv-fan .paper').forEach(look));
+
 // Asks for each sheet's picture once the sheet has a width, and for a sharper one if a sheet on screen outgrows it.
 function sized(sheets, id, doubts) {
+  // A sheet zoomed while off screen is looked at again as it comes into view.
+  const seen = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) look(e.target); }));
   const observer = new ResizeObserver((entries) => entries.forEach(({ target: el }) => {
     const img = el.querySelector('img');
     if (!img || !el.clientWidth) return;
@@ -42,10 +55,14 @@ function sized(sheets, id, doubts) {
       img.src = pageSrc(doc, n, Math.max(pageWidth(el.clientWidth * k), (n === 1 && ahead.get(doc)) || 0));
       return;
     }
-    const r = el.getBoundingClientRect();
-    if (r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth);
+    look(el);
   }));
-  sheets.forEach((el) => observer.observe(el));
+  sheets.forEach((el) => {
+    observer.observe(el);
+    seen.observe(el);
+    // A lazy picture may arrive only once its sheet has been looked at.
+    el.querySelector('img')?.addEventListener('load', () => look(el));
+  });
 }
 
 const percent = (n) => `${n * 100}%`;

@@ -183,7 +183,7 @@ for (const [name, viewport, deviceScaleFactor, width] of [
       const [id] = await waiting(page, standin, 1);
       await doubts(page, id, [doubt('title', 'The top is cut off', 'Boiler service')]);
       const asked = [];
-      page.on('request', (r) => { if (r.url().includes('/pages/')) asked.push(new URL(r.url()).search); });
+      page.on('request', (r) => { if (r.url().includes(`/documents/${id}/pages/`)) asked.push(new URL(r.url()).search); });
       await page.goto(`/#/review/${id}`);
       const picture = page.locator('.rv-page img');
       // An A4 page stops a little short of 2400, at the most pixels the server draws.
@@ -729,5 +729,56 @@ test.describe('a phone on its side', () => {
     await expect.poll(async () => (await sheet.boundingBox()).y < (await bar(page).boundingBox()).y).toBe(true);
     await page.setViewportSize({ width: 844, height: 390 });
     await expect.poll(beside).toBe(true);
+  });
+});
+
+const natural = (page, n) => sheet(page).locator(`[data-page="${n}"] img`).evaluate((img) => img.naturalWidth);
+
+test.describe('the pictures of a page', () => {
+  test.describe('on a laptop', () => {
+    test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+    test('get sharper on a denser screen', async ({ page, standin }) => {
+      const [id] = await waiting(page, standin, 1);
+      await page.goto(`/#/review/${id}`);
+      await expect.poll(() => natural(page, 1)).toBe(800);
+      // As when the window is dragged to a screen of another density, which only a resize tells of.
+      await page.evaluate(() => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        window.dispatchEvent(new Event('resize'));
+      });
+      await expect.poll(() => natural(page, 1)).toBe(1600);
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+
+    test('get sharper as each comes into view of someone zoomed in', async ({ page, standin }) => {
+      const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
+      const sharp = [];
+      page.on('request', (r) => { if (r.url().endsWith('?w=1600')) sharp.push(new URL(r.url()).pathname.split('/').pop()); });
+      await page.goto(`/#/review/${id}`);
+      await expect.poll(() => natural(page, 1)).toBe(800);
+      const box = await sheet(page).locator('[data-page="1"]').boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + 100);
+      await expect.poll(() => natural(page, 1)).toBe(1600);
+      await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
+      await expect.poll(() => natural(page, 3)).toBe(1600);
+      expect(sharp).not.toContain('12');
+    });
+  });
+
+  test.describe('on a dense phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+    test('are read ahead for the next document at the width it opens at', async ({ page, standin }) => {
+      const [first, next] = await waiting(page, standin, 2);
+      const asked = [];
+      page.on('request', (r) => { if (r.url().includes(`/documents/${next}/pages/`)) asked.push(new URL(r.url()).search); });
+      await page.goto(`/#/review/${first}`);
+      await expect.poll(() => asked.length).toBeGreaterThan(0);
+      expect(asked).toEqual(['?w=1200']);
+    });
   });
 });

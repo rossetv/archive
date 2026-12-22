@@ -338,3 +338,49 @@ test.describe('a phone on its side', () => {
     await expect.poll(down).toBe(0);
   });
 });
+
+// As when the window is dragged to a screen of another density, which only a resize tells of.
+const denser = (page) => page.evaluate(() => {
+  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+  window.dispatchEvent(new Event('resize'));
+});
+
+test.describe('on a laptop', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+  test('a denser screen gets a sharper picture of the page shown', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
+    await expect.poll(own).toBe(800);
+    await denser(page);
+    await expect.poll(own).toBe(1600);
+  });
+});
+
+test.describe('on a dense laptop', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+  test('full screen asks for a page it has had at that page’s own shape, not the one before', async ({ page }) => {
+    const { id } = await longDocument(page);
+    // The second page lies on its side.
+    await page.route(`**/api/documents/${id}/pages/*`, (route) => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const w = Number(searchParams.get('w'));
+      const h = Math.round(pathname.endsWith('/2') ? w / 1.414 : w * 1.414);
+      return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
+    });
+    const asked = widthsAsked(page);
+    await page.goto(`/#/doc/${id}`);
+    await expect(pageImage(page, 1)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(pageImage(page, 2)).toBeVisible();
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    const shown = viewer(page).getByRole('img');
+    await expect.poll(() => shown.evaluate((img) => img.naturalWidth)).toBe(2400);
+    await viewer(page).getByRole('button', { name: 'Previous page' }).click();
+    await expect(shown).toHaveAccessibleName('Page 1 of 12');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect([...new Set(asked)]).toEqual(['1:1600', '2:1600', '2:2400']);
+  });
+});

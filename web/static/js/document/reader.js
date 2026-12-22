@@ -52,6 +52,15 @@ function fit(frame, box) {
   else if (box.firstElementChild?.tagName === 'IMG') sharpen(box.firstElementChild, room(box), () => fit(frame, box));
 }
 
+// Height over width of each page seen, so that it is asked for at its own shape the next time.
+export const keepShape = (state, n, img) => (state.shapes ??= new Map()).set(n, img.naturalHeight / img.naturalWidth);
+
+// A window moved to a screen of another density keeps its size, which no observer of sizes sees.
+addEventListener('resize', () => {
+  const box = st?.root.querySelector('.paper.scan > div, .photo-stage > div');
+  if (box) fit(box.parentNode, box);
+});
+
 // frame is the page on screen, box the part of it the image goes in.
 function show(frame, box, n) {
   const mine = st;
@@ -59,6 +68,7 @@ function show(frame, box, n) {
   const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
   picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
     mine.img = img;
+    keepShape(mine, n, img);
     // The window may have grown while it was coming.
     if (st === mine && box.isConnected) fit(frame, box);
   });

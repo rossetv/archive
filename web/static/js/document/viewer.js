@@ -2,8 +2,9 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
-import { picture, onSwipe, pageAddress } from './reader.js';
+import { picture, onSwipe, pageAddress, keepShape } from './reader.js';
 import { sharpen, widthOf } from '../common.js';
+import { st } from './state.js';
 
 const STEP = 1.5;
 // A window too low to read a whole page in, such as a phone's on its side.
@@ -14,7 +15,7 @@ const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].c
 // onClose is told the page that was being read. shown is the picture on the document page, if it has one.
 export function openViewer({ page, pages, shown, onClose }) {
   let n = page;
-  // Height over width of the last page seen, which the next one most likely shares.
+  // Height over width of the last page seen, which one not yet seen most likely shares.
   let shape = shown?.naturalHeight / shown?.naturalWidth || 0;
   let zoom = 1;
   let img = null;
@@ -92,9 +93,10 @@ export function openViewer({ page, pages, shown, onClose }) {
     out.disabled = inn.disabled = true;
     stage.classList.remove('zoomed');
     // No narrower than the document page asks, which would want this page next.
-    picture(box, box, pageAddress(n, widest(shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, null, (loaded) => {
+    picture(box, box, pageAddress(n, widest(st.shapes?.get(n) ?? shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, null, (loaded) => {
       img = loaded;
       shape = img.naturalHeight / img.naturalWidth;
+      keepShape(st, n, img);
       fit();
       stage.scrollTo(0, 0);
       place = [0, 0];

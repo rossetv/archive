@@ -34,14 +34,12 @@ test.describe('for someone who may only view', () => {
 test.describe('saving', () => {
   test.use({ ownStandin: true });
 
-  test('a name with nowhere to break stays inside the window', async ({ page, standin, isMobile }) => {
+  test('a name with nowhere to break stays inside the window', async ({ page, standin }) => {
     const name = 'x'.repeat(200);
     const { id } = await addDocument(page, standin);
     const patched = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { sender: { name }, add_tags: [{ name }] } });
     expect(patched.ok(), await patched.text()).toBe(true);
     for (const [path, heading] of Object.entries(PAGES)) {
-      // The people list and the mail page do not fit a phone whatever the names are.
-      if (isMobile && ['users', 'email'].includes(path)) continue;
       await test.step(path, async () => {
         await page.goto(`/#/settings/${path}`);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
@@ -341,6 +339,45 @@ test.describe('while a save runs', () => {
     release();
     await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
   });
+
+  test('a page come back to takes no typing until the save lands, and the next save is accepted', async ({ page }) => {
+    const release = await heldByKeyboard(page);
+    await elsewhere(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+    await arrive(page, 'Classification rules');
+    await expect(page.getByText('Your earlier changes are still being saved.')).toBeVisible();
+    // Forced, as a person taps whether or not the page takes it.
+    await page.getByRole('button', { name: 'Add rule' }).click({ force: true });
+    await page.keyboard.type('Too soon');
+    release();
+    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // The bar of the page that was left may still be on its way out.
+    await expect(page.locator('.savebar')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 2' }).fill('File car papers under Home');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Rule 2' })).toHaveValue('File car papers under Home');
+  });
+});
+
+test.describe('a save refused after its page was left', () => {
+  for (const [how, status, json, said] of [
+    ['for a fault', 500, { error: 'no room left' }, 'Not saved: Classification rules. No room left'],
+    ['as changed by someone else', 409, { error: 'changed', stale: true }, 'Not saved: Classification rules. Someone else changed it'],
+  ]) {
+    test(`${how} is told with the page’s name`, async ({ page, expectError }) => {
+      expectError(status, '/api/rules');
+      const release = await heldSave(page);
+      await elsewhere(page);
+      await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+      await arrive(page, 'Collections');
+      release({ status, json });
+      await expect(page.locator('.toasts .msg').filter({ hasText: said })).toBeVisible();
+    });
+  }
 });
 
 test('a late save answers no other page’s question, and that page does not claim to be saving', async ({ page }) => {

@@ -30,6 +30,8 @@
 .panel.viewer-panel .grabber { display: none; }
 .viewer { position: relative; display: flex; flex-direction: column; height: 100%; }
 .viewer-stage { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.viewer-stage.zoomed { cursor: grab; }
+.viewer-stage.dragging { cursor: grabbing; }
 .viewer-page { flex: none; margin: auto; }
 .viewer-page img { display: block; max-width: none; height: auto; }
 .viewer-page .page-fail { pointer-events: auto; }

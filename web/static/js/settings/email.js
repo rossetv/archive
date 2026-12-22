@@ -9,6 +9,8 @@ export async function email(c, ctx) {
   const m = await api.get('/api/settings/mail');
   // Unfiled mail belongs to no collection yet, so only someone who sees them all hears of it.
   const seesAll = ctx.me().all_collections;
+  // A new sender takes the list of people, and sight of every collection.
+  const mayAdd = ctx.can('manage_users') && seesAll;
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited);
   const f = {
@@ -143,8 +145,8 @@ export async function email(c, ctx) {
       h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`))))
       .concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : []) : h('div', { class: 'rule t2' }, 'Nothing skipped.')) : '',
     sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.'
-      + (ctx.can('manage_users') ? '' : ' Only someone who manages users can add a sender.'), wrap,
-      h('button', { type: 'button', class: 'btn small', disabled: !people.length, onclick: () => {
+      + (mayAdd ? '' : ' Only someone who manages users and sees every collection can add a sender.'), wrap,
+      h('button', { type: 'button', class: 'btn small', disabled: !mayAdd || !people.length, onclick: () => {
         senders.push({ address: '', user_id: people[0].id, name: '' });
         bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();
       } }, icon('plus', 's'), 'Add sender')));

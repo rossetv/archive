@@ -21,7 +21,7 @@ export async function signin(c, ctx) {
     const [web, mcp] = [0, 1].map((i) => (s.gateway.audiences[i] || '').trim());
     return { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: mcp ? [web, mcp] : [web] } };
   };
-  const bar = savebar(ctx, async () => {
+  const bar = savebar(ctx, async (asking) => {
     if (signinDirty) {
       const moved = s.mode === 'own' && hadPasskeys && madeAt && host(s.public_url) !== madeAt;
       if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
@@ -33,8 +33,8 @@ export async function signin(c, ctx) {
         if (!check.ok) throw new Error(check.message);
       }
       if (s.mode !== was) {
-        if (!(await confirmed(ctx, 'Change the sign-in mode?', 'Everyone else is signed out and has to sign in the new way.', 'Change it'))) return false;
-      } else if (moved && !(await confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move'))) return false;
+        if (!(await asking(() => confirmed(ctx, 'Change the sign-in mode?', 'Everyone else is signed out and has to sign in the new way.', 'Change it')))) return false;
+      } else if (moved && !(await asking(() => confirmed(ctx, 'Move to a new address?', 'Passkeys made for the old address stop working. Add a new one under Your account once you are at the new one.', 'Move')))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';

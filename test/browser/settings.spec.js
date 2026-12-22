@@ -247,3 +247,43 @@ test.describe('while a save runs', () => {
     await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
   });
 });
+
+test('a late save answers no other page’s question, and that page does not claim to be saving', async ({ page }) => {
+  const release = await heldSave(page);
+  await elsewhere(page);
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
+  await page.locator('.snav').getByRole('link', { name: 'Email inbox' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('mail.example.com');
+  await elsewhere(page);
+  const question = page.getByRole('dialog');
+  await expect(question).toBeVisible();
+  release({ json: {} });
+  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
+  await expect(question).toContainText('is not saved');
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByRole('textbox', { name: 'Server', exact: true })).toHaveValue('mail.example.com');
+});
+
+test('a save refused while the question is open leaves the keyboard in the question', async ({ page, expectError }) => {
+  expectError(500, '/api/rules');
+  const release = await heldSave(page);
+  await elsewhere(page);
+  const keep = page.getByRole('dialog').getByRole('button', { name: 'Keep editing' });
+  await keep.focus();
+  const failed = page.waitForResponse((r) => r.status() === 500);
+  release({ status: 500, json: { error: 'no room left' } });
+  await failed;
+  await expect(keep).toBeFocused();
+  await expect(page.getByText('no room left')).toHaveCount(0);
+  await keep.click();
+  await expect(page.getByText('no room left').first()).toBeVisible();
+});
+
+test('adding a sender is not offered to someone who cannot see every collection', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), all_collections: false } });
+  });
+  await page.goto('/#/settings/email');
+  await expect(page.getByRole('button', { name: 'Add sender' })).toBeDisabled();
+});

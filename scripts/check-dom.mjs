@@ -1,5 +1,5 @@
 // Fails when the web app could turn text into markup or a settings module does not load: run before shipping the static files.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -63,6 +63,10 @@ async function settingsModulesLoad() {
     } catch (e) {
       problems.push(`${relative(root, f)}: ${e.message}`);
     }
+  }
+  // Importing settings.js never runs its page imports, so their paths are read from its source.
+  for (const [, path] of readFileSync(join(js, 'settings.js'), 'utf8').matchAll(/\bimport\('(\.\/settings\/[^']+)'\)/g)) {
+    if (!existsSync(join(js, path))) problems.push(`web/static/js/settings.js: imports ${path}, which does not exist`);
   }
 }
 await settingsModulesLoad();

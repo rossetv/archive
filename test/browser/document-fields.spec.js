@@ -597,3 +597,30 @@ test('discarding a day that does not exist sends nothing and keeps the saved dat
   await expect(page.getByRole('button', { name: /^Date:/ })).toBeVisible();
   expect((await saved(page, id)).date).toBe(before);
 });
+
+test('a reload is not questioned after a save that finished with the cursor back in the box', async ({ page, standin }) => {
+  const { id, field, note } = await open(page, standin);
+  for (const box of [note, field]) {
+    const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+    await box.fill('Saved under the cursor');
+    await box.blur();
+    await box.focus();
+    release();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(box).toBeFocused();
+    expect(await asks(page)).toBe(false);
+    await box.blur();
+  }
+});
+
+test('"Set date" with the date already saved leaves nothing to ask about', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { date } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'date', reason: 'Is this the date?' });
+  await page.goto(`/#/doc/${id}`);
+  const sent = changes(page);
+  await page.getByLabel('Date of the document').fill(date);
+  await page.getByRole('button', { name: 'Set date' }).click();
+  expect(await asks(page)).toBe(false);
+  expect(sent).toEqual([]);
+});

@@ -170,8 +170,14 @@ const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset
 // Brings old up to next, leaving alone what has not changed, so that a click in progress still lands, and
 // never touching keep, so that typing goes on.
 function sync(old, next, keep) {
+  if (old === keep) {
+    // What is typed stays, but what counts as saved moves on, or a save that ends under the cursor would
+    // leave the box looking unsent.
+    if (old.matches('textarea') && old.defaultValue !== next.defaultValue) old.defaultValue = next.defaultValue;
+    return;
+  }
   // A box holding something that is no date has no value another could take over.
-  if (old === keep || old.dataset?.held) return;
+  if (old.dataset?.held) return;
   const a = [...old.childNodes];
   const b = [...next.childNodes];
   const paired = old.nodeName === next.nodeName && a.length === b.length && a.every((n, i) => like(n, b[i]));

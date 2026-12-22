@@ -48,6 +48,8 @@ export function callout() {
       // Kept in st, so that a redraw does not empty the field; set as the value, not the default, so that
       // it counts as typed until it is saved.
       input.value = value('date', st.needsDate || '');
+      // The date already saved is nothing waiting to be sent.
+      if (input.value === d.date) input.defaultValue = input.value;
       const take = (box) => {
         const mine = st;
         takeDate(box).then((ok) => ok && mine.ctx.refreshMe());

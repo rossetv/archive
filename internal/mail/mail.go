@@ -82,6 +82,9 @@ type Service struct {
 	lastErr string
 	// progress says how far a backlog has got, while one is being read.
 	progress string
+	// Checks are numbered as they begin: begun is the latest, done the latest
+	// finished, and came the messages that one handled.
+	begun, done, came int
 }
 
 // Status is the mailbox state shown in settings. State is "ok", "error" or
@@ -91,6 +94,9 @@ type Status struct {
 	Message       string
 	CheckedAt     time.Time
 	MessagesToday int
+	// ChecksBegun and ChecksDone number the latest check to begin and to finish;
+	// Read counts the messages the finished one handled.
+	ChecksBegun, ChecksDone, Read int
 	// Failing counts messages still being retried after an error.
 	Failing int
 	// RecentSkipped lists mail left unfiled in the last week, losses first;
@@ -168,6 +174,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	s.stateMu.Lock()
 	st.CheckedAt, st.Message = s.checked, s.lastErr
 	progress := s.progress
+	st.ChecksBegun, st.ChecksDone, st.Read = s.begun, s.done, s.came
 	s.stateMu.Unlock()
 	switch {
 	case cfg.Host == "":
@@ -351,8 +358,20 @@ func (s *Service) Test(ctx context.Context) error {
 func (s *Service) Poll(ctx context.Context) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stateMu.Lock()
+	s.begun++
+	check := s.begun
+	s.stateMu.Unlock()
+	// read and total count the messages the search returned; fresh, those this poll handled.
+	var read, total, fresh int
 	// Deferred first so that it runs last, over what the others recorded on the way out.
 	defer func() {
+		// The check is over only once what it found has been recorded.
+		defer func() {
+			s.stateMu.Lock()
+			s.done, s.came = check, fresh
+			s.stateMu.Unlock()
+		}()
 		if v := recover(); v != nil {
 			logPanic("mail check caused a panic", v)
 			err = errPanic
@@ -381,8 +400,6 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}
 	defer stop()
 	defer func() { _ = c.Close() }()
-	// read and total count the messages the search returned; fresh, those this poll handled.
-	var read, total, fresh int
 	defer func() {
 		// The poll's own time running out, with mail getting through, is a backlog and no fault.
 		if fresh > 0 && ctx.Err() != nil && parent.Err() == nil {

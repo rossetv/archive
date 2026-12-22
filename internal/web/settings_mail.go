@@ -53,14 +53,14 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 		if err != nil {
 			return out, err
 		}
-		out.Status = api.MailStatus{State: st.State, Message: st.Message}
+		out.Status = api.MailStatus{State: st.State, Message: st.Message, ChecksBegun: st.ChecksBegun, ChecksDone: st.ChecksDone}
 		if !st.CheckedAt.IsZero() {
 			out.Status.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
 			out.LastCheckAt = out.Status.CheckedAt
 		}
 		// Unfiled mail belongs to no collection yet.
 		if me, _ := PrincipalFrom(ctx); me.AllCollections {
-			out.Status.MessagesToday = st.MessagesToday
+			out.Status.MessagesToday, out.Status.Read = st.MessagesToday, st.Read
 			out.RecentSkippedMore = st.SkippedMore
 			for _, k := range st.RecentSkipped {
 				out.RecentSkipped = append(out.RecentSkipped, api.SkippedMail{At: k.At.UTC().Format(time.RFC3339), From: k.From, Subject: k.Subject, Outcome: k.Outcome})
@@ -271,6 +271,10 @@ func (s *settingsAPI) pollMail(w http.ResponseWriter, r *http.Request) {
 	password, err := s.Secrets.Status(r.Context(), secrets.MailPassword)
 	if err != nil {
 		settingsFail(w, err)
+		return
+	}
+	if password.NeedsReentry {
+		settingsFail(w, settingsConflict("Enter the mail password again, then save."))
 		return
 	}
 	if cfg.Host == "" || len(cfg.AcceptAddresses) == 0 || !password.Set {

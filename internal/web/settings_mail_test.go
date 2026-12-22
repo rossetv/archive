@@ -74,6 +74,16 @@ func TestCheckNowIsRefusedUntilTheMailboxIsSetUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.ok(t, 204, "POST", "/api/settings/mail/poll", "")
+	// Under another installation key the saved password cannot be read.
+	sec, err := secrets.New(t.Context(), e.f.DB, secrets.Key{9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.Secrets = sec
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	if out := e.ok(t, 409, "POST", "/api/settings/mail/poll", ""); !strings.Contains(out, "password again") {
+		t.Errorf("refusal: %s", out)
+	}
 }
 
 func TestTestingTypedValuesTriesWhatWasTypedAndSavesNothing(t *testing.T) {

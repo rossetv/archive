@@ -31,15 +31,37 @@ export async function email(c, ctx) {
   }, () => reload(ctx), values);
   const text = (key, label, hint, attrs) => srow(label, input({ value: f[key], 'aria-label': label, oninput: (e) => { f[key] = e.target.value; bar.mark(); }, ...attrs }), hint);
 
-  const s = m.status;
-  const checked = m.last_check_at ? ` · last checked ${when(m.last_check_at)}` : '';
-  let state;
-  if (m.password.needs_reentry) state = status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
-  else if (!m.server) state = status('', 'Not set up yet.');
-  else if (s.state === 'error') state = status('bad', `${s.message || 'Can’t connect.'}${checked}`);
-  else if (s.state === 'ok' && m.last_check_at) state = status('ok', ['Connected' + checked, s.message || (seesAll && `${plural(s.messages_today, 'message', 'messages')} read today`)].filter(Boolean).join(' · '));
-  else state = status('', 'Not checked yet.');
+  // What the top line says of the saved mailbox, as last read.
+  const stateOf = (now) => {
+    const s = now.status;
+    const checked = now.last_check_at ? ` · last checked ${when(now.last_check_at)}` : '';
+    if (now.password.needs_reentry) return status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
+    if (!now.server) return status('', 'Not set up yet.');
+    if (s.state === 'error') return status('bad', `${s.message || 'Can’t connect.'}${checked}`);
+    if (s.state === 'ok' && now.last_check_at) return status('ok', ['Connected' + checked, s.message || (seesAll && `${plural(s.messages_today, 'message', 'messages')} read today`)].filter(Boolean).join(' · '));
+    return status('', 'Not checked yet.');
+  };
+  const state = h('span', null, stateOf(m));
   const result = h('span', { role: 'status' });
+  // Asks for a check, then reads the status until that one has ended.
+  const checkNow = async () => {
+    const read = () => api.get('/api/settings/mail');
+    const before = (await read()).status.checks_begun || 0;
+    await api.post('/api/settings/mail/poll');
+    result.replaceChildren(status('busy', 'Checking the mailbox…'));
+    for (let tries = 0; tries < 90 && result.isConnected; tries++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const now = await read();
+      if ((now.status.checks_done || 0) <= before) continue;
+      state.replaceChildren(stateOf(now));
+      const s = now.status;
+      if (s.state === 'error') result.replaceChildren(status('bad', s.message));
+      else if (!seesAll) result.replaceChildren(status('ok', 'Checked.'));
+      else result.replaceChildren(status('ok', s.message || (s.read ? `${plural(s.read, 'new message', 'new messages')} read.` : 'Nothing new.')));
+      return;
+    }
+    result.replaceChildren(status('', 'Still checking. Look again in a few minutes.'));
+  };
   const passwordRow = h('div', { class: 'srow' });
   const drawPassword = () => {
     // A saved password is for one server, and saving another server without one removes it.
@@ -89,7 +111,8 @@ export async function email(c, ctx) {
       }) }, icon('refresh', 's'), 'Test connection'),
       h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
         result.replaceChildren();
-        try { await api.post('/api/settings/mail/poll'); result.append(status('ok', 'Checking the mailbox now.')); } catch (err) { result.append(status('bad', err.message)); }
+        try { await checkNow(); } catch (err) { result.replaceChildren(status('bad', err.message)); }
+        await refresh();
       }) }, 'Check now'), result], 'Test connection tries what is on this page, saved or not. Check now reads new mail with the saved settings.', 'mail-status'),
       serverRow,
       srow('Security', select([['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'None (not secure)']], f.security, {

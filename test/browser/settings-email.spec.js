@@ -43,3 +43,16 @@ test('a new server asks for the password again and the port follows the security
   await page.getByRole('textbox', { name: 'Server' }).fill('imap.example.org');
   await expect(page.getByRole('alert')).toContainText('enter the password again');
 });
+
+test('Check now says how the check ended', async ({ page, standin }) => {
+  await open(page);
+  const button = page.getByRole('button', { name: 'Check now' });
+  const result = page.locator('.mail-status [role="status"]');
+  await button.click();
+  await expect(result).toHaveText('Nothing new.');
+  await standin.control('/mailserver', { mode: 'down' });
+  await button.click();
+  await expect(result).toContainText('Could not reach the mail server');
+  await expect(page.locator('.mail-status').first()).not.toContainText('Connected');
+  await standin.control('/mailserver', { mode: 'ok' });
+});

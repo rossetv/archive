@@ -81,3 +81,27 @@ func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
 		t.Errorf("preview by a non-admin: %d", rec.Code)
 	}
 }
+
+func TestHeldMailIsLeftToSomeoneWhoSeesEveryCollection(t *testing.T) {
+	e := newDocsEnv(t)
+	// Alex may manage settings here, but sees only one collection.
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Alex}},
+		{"POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Alex}},
+		{"POST", "/api/held/7/drop", nil},
+		{"POST", "/api/held/7/undrop", nil},
+		{"GET", "/api/held/7/files", nil},
+		{"GET", "/api/held/7/files/0/preview", nil},
+	} {
+		rec := e.json(e.Alex, c.method, c.path, c.body)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), needsAllCollections) {
+			t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if h := e.Held; len(h.accepted)+len(h.allowed)+len(h.dropped)+len(h.restored) != 0 {
+		t.Errorf("held mail was decided on: %+v", h)
+	}
+}

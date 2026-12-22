@@ -682,7 +682,7 @@ func (s *Service) DropHeld(ctx context.Context, id, by int64) error {
 	if err != nil {
 		return err
 	}
-	outcome := "Dropped"
+	outcome := "Discarded"
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, by).Scan(&name); err == nil && name != "" {
 		outcome += " by " + name
 	}

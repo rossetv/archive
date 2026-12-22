@@ -6,7 +6,7 @@ import { act, load } from '../activity.js';
 import { A, count } from './ui.js';
 
 const WHY = {
-  unknown: 'The sender is not on the allow-list.',
+  unknown: 'The sender is not listed under Who may send in.',
   auth: 'It could not be checked that this sender really sent it, so it may be forged.',
   no_upload: 'The person this sender’s mail is filed for may not upload documents.',
   failed: 'Filing it failed.',
@@ -40,7 +40,7 @@ function row(m) {
       typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
       mayAllow(m) && button('allow', 'Allow sender…', () => holdSheet(m, true)),
       button('file', 'File once', () => holdSheet(m, false)),
-      button('drop', 'Drop', () => drop(m), 'ghost')));
+      button('drop', 'Discard', () => drop(m), 'ghost')));
 }
 
 const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
@@ -76,7 +76,7 @@ function drop(m) {
   run(m, async () => {
     const r = await ctx.api.post(`/api/held/${m.id}/drop`);
     if (!r?.undo) {
-      ctx.toast('Message dropped', { kind: 'ok' });
+      ctx.toast('Message discarded', { kind: 'ok' });
       return;
     }
     if (!note?.shown()) dropped = new Set();
@@ -86,7 +86,7 @@ function drop(m) {
 }
 
 function offerUndo(ctx, ids) {
-  note = ctx.toast(ids.size === 1 ? 'Message dropped' : `${ids.size} messages dropped`, { kind: 'ok', undo: () => undrop(ctx, ids) });
+  note = ctx.toast(ids.size === 1 ? 'Message discarded' : `${ids.size} messages discarded`, { kind: 'ok', undo: () => undrop(ctx, ids) });
 }
 
 // One that cannot come back does not stop the rest.
@@ -110,7 +110,7 @@ async function undrop(ctx, ids) {
     ids.delete(id);
   }
   if (A.st) await load();
-  if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer dropped.` : 'There was nothing left to bring back.');
+  if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer discarded.` : 'There was nothing left to bring back.');
   if (problem) {
     offerUndo(ctx, ids);
     throw problem;
@@ -170,7 +170,7 @@ async function holdSheet(m, allow) {
     sheetHead(heading, () => sheet.close()),
     h('p', { class: 'desc held-text' }, allow
       ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
-      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to the allow-list.' : ''}`),
+      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to Who may send in.' : ''}`),
     ...(m.reason === 'auth' ? [h('p', { class: 'desc held-text' }, WHY.auth)] : []),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));

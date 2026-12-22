@@ -2,7 +2,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
-import { plural, head, notice, failed, dialog, submitter } from './ui.js';
+import { plural, holdHere, head, notice, failed, dialog, submitter } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
@@ -60,7 +60,7 @@ export async function taxonomy(c, ctx) {
       : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.';
     c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : limits),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
-        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; draw(); },
+        type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: () => { taxKind = k; find = ''; holdHere(); draw(); },
       }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),
       h('div', { class: 'row-flex toolbar' }, search), table);
     paint();

@@ -104,7 +104,7 @@ If the server reaches the internet only through a proxy, set `HTTPS_PROXY` on th
 ## Sign-in modes
 
 - Archive's own sign-in: passkeys, or password plus authenticator code, and Archive is its own OAuth server for Claude. Needs nothing else.
-- Single sign-on through a gateway (Cloudflare Access): see [cloudflare.md](cloudflare.md).
+- A gateway in front of Archive (Cloudflare Access): see [cloudflare.md](cloudflare.md).
 
 An admin can change the mode later in Settings, Sign-in.
 

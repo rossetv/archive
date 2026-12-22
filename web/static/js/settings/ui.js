@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { busy, CHANGED } from '../api.js';
 import { leave as animateOut } from '../sheet.js';
+import { toast } from '../toast.js';
 
 /* ---------- small helpers ---------- */
 
@@ -26,6 +27,12 @@ export function when(iso) {
 export const midSentence = (iso) => when(iso).replace('Today', 'today');
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// Says a change that only shows. The region is put in place as a page is headed, before there is anything
+// to say, or a screen reader may miss the first words; not on import, which has to work without a page.
+let spoken;
+const region = () => (spoken ||= document.body.appendChild(h('div', { class: 'vh', role: 'status' })));
+export const say = (text) => region().replaceChildren(h('span', null, text));
+
 export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
   h('div', { class: 'head' }, h('span', null, label)),
   h('div', { class: 'control' }, control),
@@ -35,7 +42,10 @@ export const sgroup = (title, sub, inner, extra) => h('section', { class: 'sgrou
   h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, title), sub && h('div', { class: 'subt' }, sub)), extra),
   h('div', { class: 'card' }, inner));
 
-export const head = (title, sub, action) => h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+export const head = (title, sub, action) => {
+  region();
+  return h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+};
 
 export const status = (kind, text) => h('span', { class: ['status', kind === 'bad' && 'err'] }, h('span', { class: ['dot', kind] }), h('span', null, text));
 
@@ -82,7 +92,7 @@ export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
 
 export function failed(e, retry) {
   return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'),
-    retry && h('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'));
+    retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { holdHere(); retry(); } }, 'Try again')));
 }
 
 async function copy(ctx, text) {
@@ -149,13 +159,20 @@ function hold(place) {
   put();
 }
 
+// Call before redrawing what holds the focused control.
+export const holdHere = () => hold(placeOf(document.activeElement));
+
 /* ---------- dialogs ---------- */
 
 // build(close) returns {body, foot}; the dialog is a sheet over the page.
 export function dialog(ctx, { title, desc, wide, onClose }, build) {
   let handle;
   const place = placeOf(document.activeElement);
-  const close = () => handle.close();
+  // A button that dismisses passes its click; code that closes on an answer passes nothing.
+  const close = (click) => {
+    if (!click && !handle.panel.closest('.leaving')) handle.panel.dataset.answered = '';
+    handle.close();
+  };
   const { body, foot } = build(close);
   const content = document.createDocumentFragment();
   content.append(
@@ -173,8 +190,17 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
-    try { await fn(); } catch (e) {
-      note.append(notice(e.stale ? CHANGED : e.message));
+    const panel = btn.closest('.panel');
+    // Dismissed while the request was on its way: how it ended is still to be told.
+    const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
+    const tell = (kind, lead, why = '') => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why}`.trim(), { kind, sticky: true, dismiss: () => {} });
+    try {
+      await fn();
+      if (dismissed()) tell('ok', 'Done');
+    } catch (e) {
+      const why = e.stale ? CHANGED : e.message;
+      if (dismissed()) { tell('bad', 'Not done', why); return; }
+      note.append(notice(why));
       if (e.stale) {
         note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
         // Centred, so that buttons pinned to the foot of a sheet do not cover it.

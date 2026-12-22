@@ -124,9 +124,9 @@ export function drawBar() {
     (here || paged) && h('span', { class: 'walk' },
       here && documents(here), here && h('span', { class: 'sep' }),
       paged && h('span', { class: 'pages row-flex' },
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', disabled: st.page <= 1, onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
-        h('span', { class: 'count' }, `p. ${st.page} of ${d.pages}`),
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', disabled: st.page >= d.pages, onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
+        h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', 'aria-disabled': String(st.page <= 1), onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
+        h('span', { class: 'count', role: 'status' }, `p. ${st.page} of ${d.pages}`),
+        h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => { st.mode = m; draw(); } },
@@ -136,11 +136,27 @@ export function drawBar() {
     actions().length > 0 && h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, actions()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');
-  if (bar) update(bar, next);
-  else ctx.barHost.replaceChildren(next);
+  if (bar) {
+    const held = bar.contains(document.activeElement) && document.activeElement.ariaLabel;
+    update(bar, next);
+    // What the bar holds can shift along it, which replaces the control the keyboard was on.
+    if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
+  } else ctx.barHost.replaceChildren(next);
   placeBar();
   giveBack();
 }
+
+// Only the page on screen is printed, and the paper says so. A page listener, as browsers print by many routes.
+let printNote;
+addEventListener('beforeprint', () => {
+  printNote?.remove();
+  const d = st?.doc;
+  if (!d || st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return;
+  const way = can('download') ? ' To print every page, download the original and print that.' : '';
+  printNote = h('p', null, `Only page ${st.page} of ${d.pages} is printed here.${way}`);
+  st.root.querySelector('.reader')?.prepend(printNote);
+});
+addEventListener('afterprint', () => printNote?.remove());
 
 // Another document is another screen, which starts with the focus on its page.
 function giveBack() {

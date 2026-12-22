@@ -13,11 +13,11 @@ export function arriving() {
 
 export function recentRow(d) {
   const meta = [d.sender && d.sender.name, d.person && d.person.name !== 'Household' && d.person.name].filter(Boolean);
-  return h('a', { class: 'entry', href: '#/doc/' + d.id, 'aria-label': d.title || d.file },
+  return h('a', { class: 'entry', href: '#/doc/' + d.id },
     h('span', { class: 'thumbwrap' }, thumb(d)),
     h('span', { class: 'text' },
       h('span', { class: ['ttl', !d.title && 'untitled'] }, d.title || d.file),
-      h('span', { class: 'meta' }, meta.flatMap((m, i) => (i ? [h('span', { class: 'sep' }, '·'), h('span', null, m)] : [h('span', null, m)])))),
+      h('span', { class: 'meta' }, meta.flatMap((m, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), h('span', null, m)] : [h('span', null, m)])))),
     h('span', { class: 'side' },
       h('span', { class: 'date' }, d.date ? fmtDate(d.date) : h('span', { class: 't3' }, 'No date')),
       h('span', { class: 'kind' }, (d.type && d.type.name) || '')));

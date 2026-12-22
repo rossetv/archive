@@ -252,7 +252,7 @@ func (s *Service) failIngest(w http.ResponseWriter, err error) {
 	case errors.Is(err, ingest.ErrUnsupported):
 		fail(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted; send the right file to the same link")
 	case errors.Is(err, ingest.ErrForbidden):
-		fail(w, http.StatusForbidden, "this link may not upload there; an administrator must give the account upload rights")
+		fail(w, http.StatusForbidden, "this link may not upload there; an administrator must give the account the Upload permission")
 	default:
 		slog.Error("upload link ingest failed", "err", err)
 		fail(w, http.StatusInternalServerError, tryAgain)

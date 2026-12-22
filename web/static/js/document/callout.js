@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
-import { takeDate, unsaved } from './side.js';
+import { takeDate, unsaved, keepPlace } from './side.js';
 import { rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { needsKey, openReview } from '../review/pile.js';
 
@@ -31,19 +31,28 @@ function textless() {
   return mine.textless;
 }
 
+// Where the keyboard goes once a button here has done its work: to the next thing asked, else the page.
+const after = (act) => keepPlace(act, () => st.root.querySelector('.callout :is(input, .c-actions button)'));
+
+function keyNotice(missing) {
+  const what = missing ? 'No AI key is set yet.' : 'The AI key was refused.';
+  if (!st.ctx.can('manage_settings')) return `${what} An admin needs to set it up. `;
+  return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI providers'), '. '];
+}
+
 export function callout() {
   const d = st.doc;
   if (d.in_trash) {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('trash'), h('div', null,
-      h('strong', null, 'This document is in the Trash.'), ' Restore it to edit or open it from the library again.',
+      h('strong', null, 'This document is in the Trash.'), can('restore') ? ' Restore it to edit it again.' : ' Someone allowed to restore can bring it back.',
       d.status === 'processing' && h('p', null, 'Filing paused while in the Trash.'),
       h('div', { class: 'c-actions' },
-        can('restore') && h('button', { type: 'button', class: 'btn primary small', onclick: restore }, icon('restore', 's'), 'Restore'),
+        can('restore') && h('button', { type: 'button', class: 'btn primary small', onclick: () => after(restore) }, icon('restore', 's'), 'Restore'),
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete forever…'))));
   }
   if (d.status !== 'needs') delete st.textless;
   else {
-    const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => rerun('retry', 'Trying again') }, icon('refresh', 's'), 'Retry now');
+    const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
     const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
     const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming });
@@ -57,8 +66,9 @@ export function callout() {
       if (input.value === d.date) input.defaultValue = input.value;
       const take = (box) => {
         const mine = st;
-        takeDate(box).then((ok) => ok && mine.ctx.refreshMe());
+        const saved = takeDate(box).then((ok) => ok && mine.ctx.refreshMe());
         draw();
+        return saved;
       };
       // Also asked on leaving the page, where the button has not been pressed.
       input.commit = () => { if (input.value || input.validity.badInput) take(input); };
@@ -66,19 +76,21 @@ export function callout() {
       const set = (e) => {
         const box = e.target.closest('.c-actions').querySelector('input');
         if (!box.value && !box.validity.badInput) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
-        take(box);
+        after(() => take(box));
       };
       input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; delete input.dataset.held; });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(e); } });
       fix = [accept, input, h('button', { type: 'button', class: ['btn', !accept && 'primary', 'small'], onclick: set }, 'Set date'),
-        !d.date && h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
+        !d.date && h('button', { type: 'button', class: 'btn small', onclick: () => after(noDate) }, 'It has no date')];
     } else fix = [accept, retry(!accept && 'primary')];
     if (keep) {
-      const file = () => { const mine = st; patch({ collection: keep.id }, 'collection', String(keep.id)).then((ok) => ok && mine.ctx.refreshMe()); };
-      fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: file }, icon('check', 's'), h('span', null, `Keep in ${keep.name}`)),
+      const file = () => { const mine = st; return patch({ collection: keep.id }, 'collection', String(keep.id)).then((ok) => ok && mine.ctx.refreshMe()); };
+      fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: () => after(file) }, icon('check', 's'), h('span', null, `Keep in ${keep.name}`)),
         retry()];
     }
-    let why = d.reason || '';
+    // For a missing or refused key, what the reader can do about it stands in place of the server's sentence.
+    const key = needsKey(d) && keyNotice(d.cause === 'no_key');
+    let why = key ? '' : d.reason || '';
     if (accept) {
       if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';
@@ -89,7 +101,7 @@ export function callout() {
     }
     const any = [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
-      h('strong', null, 'Needs a look.'), ' ' + why, any && h('div', { class: 'c-actions' }, fix),
+      h('strong', null, 'Needs a look.'), ' ', key, why, any && h('div', { class: 'c-actions' }, fix),
       d.fix === 'date' && can('edit') && unsaved('date')));
   }
   if (d.status === 'processing') {

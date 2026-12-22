@@ -1,0 +1,44 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// waiting makes document 1 need a look, with text on its only page.
+func waiting(t *testing.T) *Store {
+	t.Helper()
+	s := newStore(t)
+	exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'why' WHERE id = 1")
+	exec(t, s, "INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (1, 1, 'Dear Alex', 'layer')")
+	return s
+}
+
+func TestLooksRightIsRefusedWhileADocumentWaitsForItsRules(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "UPDATE documents SET awaiting_rules = 1 WHERE id = 1")
+	exec(t, s, "INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (1, 'classify', 1, 1)")
+	_, err := s.Confirm(context.Background(), boss, 1)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "choose a collection first") {
+		t.Fatalf("confirm: %v", err)
+	}
+	if got := state(t, s); got != "needs_look/retry/why/0" {
+		t.Errorf("refused, but now %s", got)
+	}
+}
+
+func TestAcceptingADocumentTheAIStoppedIndexesItAndStopsRestartingIt(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "UPDATE documents SET ai_blocked = 1 WHERE id = 1")
+	woken := false
+	s.Wake = func() { woken = true }
+	if _, err := s.Confirm(context.Background(), boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := one[string](t, s, "SELECT ai_blocked || '/' || (SELECT COALESCE(group_concat(kind), '') FROM jobs WHERE document_id = 1) FROM documents WHERE id = 1")
+	if got != "0/embed" || !woken {
+		t.Errorf("blocked/jobs %s, woken %v", got, woken)
+	}
+}

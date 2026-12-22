@@ -76,7 +76,7 @@ func TestRestoringTheNightlySnapshotBringsBackItsStateAndKeepsLaterFiles(t *test
 	// The restore, exactly as docs/backup.md gives it.
 	guide, err := os.ReadFile("../docs/backup.md")
 	must(t, err)
-	for _, step := range []string{"rm -f archive.db-wal archive.db-shm", "cp backup/archive-", "archive.db", "files/files/<ab>/<sha>", "upload them again"} {
+	for _, step := range []string{"cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&\n   chown 65532:65532 /data/archive.db", "files/files/<ab>/<sha>", "upload them again"} {
 		if !strings.Contains(string(guide), step) {
 			t.Fatalf("docs/backup.md no longer says %q; update the test with the guide", step)
 		}
@@ -86,11 +86,11 @@ func TestRestoringTheNightlySnapshotBringsBackItsStateAndKeepsLaterFiles(t *test
 	for _, left := range []string{db + "-wal", db + "-shm"} { // what the replaced database leaves behind
 		must(t, os.WriteFile(left, bytes.Repeat([]byte{0xA5}, 4096), 0o600))
 	}
-	must(t, os.Remove(db+"-wal"))
-	must(t, os.Remove(db+"-shm"))
 	data, err := os.ReadFile(snapshot)
 	must(t, err)
 	must(t, os.WriteFile(db, data, 0o600))
+	must(t, os.Remove(db+"-wal"))
+	must(t, os.Remove(db+"-shm"))
 	r.boot()
 
 	if got := listing(t, web); got != atSnapshot {

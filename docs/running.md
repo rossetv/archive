@@ -13,6 +13,16 @@ docker run -d --name archive --restart unless-stopped \
 - Photos and PDFs briefly use 100 to 450 MB while they are converted or read. Give the container a memory limit that allows it; Archive sets its own Go memory limit to 80% of the container's.
 - Before an upgrade, have free disk space of about twice the size of `archive.db`, for the database's growth and a new snapshot.
 
+## Update
+
+```sh
+docker pull ghcr.io/rossetv/archive:latest
+docker stop archive
+docker rm archive
+```
+
+Then run the `docker run` command above again, with any extra options you added. The data stays in the volume. To stay on one build, use a dated tag such as `ghcr.io/rossetv/archive:YYYY.MM.DD` instead of `latest`.
+
 ## Settings from the environment
 
 | Variable | Default | Meaning |
@@ -30,8 +40,9 @@ The same can be given as `--data`, `--addr` and `--key`. Everything else is in t
 | `archive.db` | the database (plus `-wal` and `-shm` files while running) |
 | `archive.key` | the key for stored secrets, unless `ARCHIVE_KEY` moves it |
 | `backup/` | nightly database snapshots |
-| `orphans/` | files no document refers to, moved here as `orphans/<ab>/<sha>`, deleted after 30 days |
-| the rest | document files |
+| `orphans/` | a deleted document's file, moved here as `orphans/<ab>/<sha>` and deleted after 30 days |
+| `files/` | the documents |
+| `cache/` | rebuilt when needed |
 
 ## Going back to an older version
 
@@ -40,7 +51,8 @@ An upgrade can rebuild database tables, so going back means restoring a snapshot
 ```sh
 docker stop archive
 docker run --rm -v archive-data:/data alpine sh -c \
-  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
 docker rm archive
 ```
 
@@ -51,6 +63,26 @@ Then start the older image with the `docker run` command above.
 Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and with Archive's own sign-in Claude's connector signs in through it.
 
 At first-run setup the public address is required for passkey sign-in and optional for password sign-in. Setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain HTTP at any other address, so Archive refuses setup there. Reach it at `http://localhost:8080` through an ssh tunnel (`ssh -L 8080:localhost:8080 <host>`) or a port published on localhost, finish setup, then set the HTTPS address in Settings, Sign-in.
+
+Uploads are up to 100 MB, so the proxy must accept that. Caddy does by default:
+
+```
+archive.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+nginx refuses anything over 1 MB unless told otherwise. Inside your HTTPS `server` block:
+
+```nginx
+location / {
+    client_max_body_size 101m;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8080;
+}
+```
 
 ### Behind a proxy or tunnel
 
@@ -72,15 +104,15 @@ If the server reaches the internet only through a proxy, set `HTTPS_PROXY` on th
 ## Sign-in modes
 
 - Archive's own sign-in: passkeys, or password plus authenticator code, and Archive is its own OAuth server for Claude. Needs nothing else.
-- Single sign-on through a gateway (Cloudflare Access): see [cloudflare.md](cloudflare.md).
+- A gateway in front of Archive (Cloudflare Access): see [cloudflare.md](cloudflare.md).
 
 An admin can change the mode later in Settings, Sign-in.
 
 ## First run and recovery
 
-On first start, with no users, Archive logs a one-time setup link. Open it, create the first admin, pick the mode. If you lose the link, restart Archive: while there are no users, each start logs a new one.
+On first start, with no users, Archive logs a one-time setup link. It starts `http://localhost:8080`: replace that with the address you reach Archive at, keep the rest. Open it, create the first admin, pick the mode. If you lose the link, restart Archive: while there are no users, each start logs a new one.
 
-Once an admin exists, `recover` prints a fresh one-time admin sign-in link (before that, it refuses with "no admin exists yet"). Use it for a wrong gateway value, a lost passkey or authenticator, or a forgotten password, which you then set again under Your account:
+Once an admin exists, `recover` prints a fresh one-time admin sign-in link, valid for one hour (before that, it refuses with "no admin exists yet"). Use it for a wrong gateway value, a lost passkey or authenticator, or a forgotten password, which you then set again under Your account:
 
 ```sh
 docker exec archive /archive recover

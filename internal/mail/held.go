@@ -59,7 +59,7 @@ type Held struct {
 	Files      int
 	Reason     string
 	CanAllow   bool
-	// Filed counts the documents it has already given, though it is still held.
+	// Filed counts the documents it gave that are still in the archive, though it is still held.
 	Filed int
 }
 
@@ -96,6 +96,57 @@ func (s *Service) noteFiled(ctx context.Context, id int64, n int) {
 	if _, err := s.DB.W.ExecContext(context.WithoutCancel(ctx), `UPDATE held_mail SET filed = max(filed, ?) WHERE id = ?`, n, id); err != nil {
 		slog.Warn("held mail count not kept", "held", id, "err", err)
 	}
+}
+
+// inArchive is how many of the documents a held message gave are in the archive
+// still, out of the filed count kept for it. A message that cannot be read now
+// keeps that count.
+func (s *Service) inArchive(ctx context.Context, sha string, filed int) int {
+	if filed == 0 {
+		return 0
+	}
+	list, err := s.attachmentSums(sha)
+	if err != nil {
+		return filed
+	}
+	var n int
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT sha256) FROM documents
+		WHERE trashed_at IS NULL AND sha256 IN (SELECT value FROM json_each(?))`, list).Scan(&n); err != nil {
+		slog.Warn("held mail count not read", "err", err)
+		return filed
+	}
+	return min(n, filed)
+}
+
+// attachmentSums lists, as JSON, the sha256 of each attachment of the message
+// stored under sha. A stored message never changes, so it is read once.
+func (s *Service) attachmentSums(sha string) (string, error) {
+	if list, ok := s.sums.Load(sha); ok {
+		return list.(string), nil
+	}
+	raw, err := s.heldRaw(sha)
+	if err != nil {
+		return "", err
+	}
+	e, err := readEntity(raw)
+	if err != nil {
+		return "", err
+	}
+	sums := []string{}
+	if _, err := eachAttachment(e, func(_ attachment, r io.Reader) error {
+		sum := sha256.New()
+		_, _ = io.Copy(sum, r)
+		sums = append(sums, hex.EncodeToString(sum.Sum(nil)))
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	list, err := json.Marshal(sums)
+	if err != nil {
+		return "", err
+	}
+	s.sums.Store(sha, string(list))
+	return string(list), nil
 }
 
 // partlyMark opens the part of a note that counts documents.
@@ -200,7 +251,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 // goes without either: dropping it was noted then.
 func (s *Service) PruneHeld(ctx context.Context) error {
 	now, droppedBefore := s.Now().Unix(), s.Now().Add(-droppedKeep).Unix()
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, from_addr, subject, received_at, dropped_at IS NOT NULL, filed FROM held_mail
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, from_addr, subject, received_at, dropped_at IS NOT NULL, filed, blob_sha256 FROM held_mail
 		WHERE expires_at <= ? OR dropped_at <= ?`, now, droppedBefore)
 	if err != nil {
 		return err
@@ -208,13 +259,14 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 	type expired struct {
 		id, received  int64
 		from, subject string
+		sha           string
 		dropped       bool
 		filed         int
 	}
 	var gone []expired
 	for rows.Next() {
 		var x expired
-		if err := rows.Scan(&x.id, &x.from, &x.subject, &x.received, &x.dropped, &x.filed); err != nil {
+		if err := rows.Scan(&x.id, &x.from, &x.subject, &x.received, &x.dropped, &x.filed, &x.sha); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -246,7 +298,8 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 			continue
 		}
 		s.noteSkippedFrom(ctx, "held-expired/"+strconv.FormatInt(x.id, 10)+"/"+strconv.FormatInt(x.received, 10), x.from, x.subject,
-			"Held mail expired after 30 days without a decision"+partlyFiled(x.filed))
+			"Held mail expired after 30 days without a decision"+partlyFiled(s.inArchive(ctx, x.sha, x.filed)))
+		s.sums.Delete(x.sha)
 		if s.SecLog != nil {
 			if err := s.SecLog.Write(ctx, seclog.HeldDropped, nil, "", map[string]any{"held": x.id, "expired": true}); err != nil {
 				slog.Warn("expired held mail not logged", "held", x.id, "err", err)
@@ -282,6 +335,9 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	for i := range out {
+		out[i].Filed = s.inArchive(ctx, shas[i], out[i].Filed)
 	}
 	s.verdictMu.Lock()
 	defer s.verdictMu.Unlock()
@@ -613,12 +669,12 @@ func (s *Service) heldRaw(sha string) ([]byte, error) {
 // UndropHeld brings it back until PruneHeld deletes it. It refuses with
 // ErrFiling one that is being filed.
 func (s *Service) DropHeld(ctx context.Context, id, by int64) error {
-	var from, subject, name string
+	var from, subject, name, sha string
 	var received int64
 	var filed int
 	err := s.unclaimed(id, func() error {
 		return s.DB.W.QueryRowContext(ctx, `UPDATE held_mail SET dropped_at = ? WHERE id = ? AND dropped_at IS NULL
-			RETURNING from_addr, subject, received_at, filed`, s.Now().Unix(), id).Scan(&from, &subject, &received, &filed)
+			RETURNING from_addr, subject, received_at, filed, blob_sha256`, s.Now().Unix(), id).Scan(&from, &subject, &received, &filed, &sha)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -630,7 +686,8 @@ func (s *Service) DropHeld(ctx context.Context, id, by int64) error {
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, by).Scan(&name); err == nil && name != "" {
 		outcome += " by " + name
 	}
-	s.noteSkippedFrom(ctx, droppedRef(id, received), from, subject, outcome+partlyFiled(filed))
+	s.noteSkippedFrom(ctx, droppedRef(id, received), from, subject, outcome+partlyFiled(s.inArchive(ctx, sha, filed)))
+	s.sums.Delete(sha) // read again if the drop is undone
 	return nil
 }
 
@@ -657,12 +714,14 @@ func droppedRef(id, received int64) string {
 
 // removeHeld deletes a held message that has been filed.
 func (s *Service) removeHeld(ctx context.Context, id int64) error {
-	r, err := s.DB.W.ExecContext(ctx, `DELETE FROM held_mail WHERE id = ?`, id)
+	var sha string
+	err := s.DB.W.QueryRowContext(ctx, `DELETE FROM held_mail WHERE id = ? RETURNING blob_sha256`, id).Scan(&sha)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if n, _ := r.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
+	s.sums.Delete(sha)
 	return nil
 }

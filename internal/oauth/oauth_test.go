@@ -255,7 +255,7 @@ func TestConsentPageCarriesAUsableTokenAndAStylesheetThePolicyAllows(t *testing.
 	f := authzForm(client, challenge(verifier))
 	w := e.do("GET", "/oauth/authorize?"+f.Encode(), nil, nil)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `value="allow"`) || !strings.Contains(body, "Empty Trash") {
+	if w.Code != 200 || !strings.Contains(body, `value="allow"`) || !strings.Contains(body, "Delete documents for good") {
 		t.Fatalf("consent page = %d", w.Code)
 	}
 	if strings.Contains(body, "<style") || strings.Contains(body, " style=") ||

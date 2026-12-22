@@ -389,3 +389,32 @@ func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
 		t.Fatalf("message is %d bytes long", len(err.Error()))
 	}
 }
+
+// A permanent failure is what makes the caller ask for the pages one at a time.
+func TestAReadingCutOffForLengthIsRefusedAndNotAskedAgain(t *testing.T) {
+	whole := `{"pages":[{"page":1,"text":"one"},{"page":2,"text":"tw"}]}`
+	half, _ := json.Marshal(whole[:30])
+	for name, tc := range map[string]struct {
+		provider Provider
+		answer   string
+	}{
+		"anthropic, half an answer": {Anthropic, `{"stop_reason":"max_tokens","content":[{"type":"text","text":` + string(half) + `}]}`},
+		"anthropic, only thinking":  {Anthropic, `{"stop_reason":"max_tokens","content":[{"type":"thinking","thinking":""}]}`},
+		"anthropic, closed answer":  {Anthropic, strings.Replace(anthropicText(whole), "end_turn", "max_tokens", 1)},
+		"openai, half an answer":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":` + string(half) + `}]}]}`},
+		"openai, only reasoning":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = io.WriteString(w, tc.answer)
+			}))
+			defer s.Close()
+			out, _, err := New(tc.provider, fakeKey, WithBaseURL(s.URL)).OCR(context.Background(), "m", [][]byte{[]byte("a"), []byte("b")})
+			if out != nil || KindOf(err) != Permanent || calls.Load() != 1 {
+				t.Fatalf("pages %v, err %v, %d calls", out, err, calls.Load())
+			}
+		})
+	}
+}

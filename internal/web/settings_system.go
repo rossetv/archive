@@ -560,7 +560,7 @@ var logKinds = map[string][2]string{
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Discarded held mail"},
-	seclog.HeldRestored:     {"settings", "Brought back dropped mail"},
+	seclog.HeldRestored:     {"settings", "Brought back discarded mail"},
 	seclog.ClaudeConnected:  {"claude", "Connected Claude"},
 	seclog.RecoveryLink:     {"signin", "Made a recovery link"},
 	seclog.DeletedForever:   {"trash", "Deleted a document forever"},
@@ -885,7 +885,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if cfg, err := s.Store.SignIn(ctx); err == nil {
 		switch {
 		case cfg.Mode == settings.ModeCloudflare:
-			signinSummary = "Single sign-on through Cloudflare Access"
+			signinSummary = "A gateway in front of Archive (Cloudflare Access)"
 		case cfg.Passkeys && !cfg.PasswordCode:
 			signinSummary = "Archive's own: passkey"
 		case !cfg.Passkeys:

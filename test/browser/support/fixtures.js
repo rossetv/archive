@@ -73,6 +73,12 @@ const test = base.test.extend({
     await use((status, path) => expectedErrors.push({ status, path }));
   },
 
+  // A route handler may still be fetching when a test's body ends, which would fail a test that passed.
+  page: async ({ page }, use) => {
+    await use(page);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+
   context: async ({ context, standin, user, expectedErrors }, use) => {
     const problems = [];
     const { hostname } = new URL(standin.url);

@@ -208,8 +208,6 @@ test('ticks on documents the arrivals card leaves out still count', async ({ pag
   await expect(page.getByRole('region', { name: 'Arriving and needing a look' })).toContainText(`${far.length + 4} need a look`);
   await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
   expect(await reached(page)).toHaveLength(far.length);
-  // A request still in the route when the page closes would fail the test.
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('ids that arrive after the filters have changed leave the actions usable', async ({ page, standin }) => {

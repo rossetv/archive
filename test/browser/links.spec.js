@@ -39,10 +39,13 @@ test('a passkey link offers a new authenticator code', async ({ page, standin, e
 
 test('a code pasted with a space keeps all six digits while setting up an authenticator', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
+  // Six digits are sent at once, and these are made up.
+  expectError(400, '/api/totp/confirm');
   await page.goto(await link(standin, 'passkey'));
   await page.getByRole('button', { name: /authenticator/i }).click();
   const code = page.getByLabel('Code', { exact: true });
   await code.fill('896 748');
+  await expect(page.getByRole('alert')).toBeVisible();
   await expect(code).toHaveValue('896748');
 });
 
@@ -83,7 +86,6 @@ test.describe('an old sign-in with no password', () => {
     await page.goto(url);
     await page.getByRole('button', { name: /authenticator/i }).click();
     await page.getByLabel('Code', { exact: true }).fill('896748');
-    await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByRole('heading', { name: 'You still need a password' })).toBeVisible();
     await expect(page.getByText('recovery link')).toContainText(`archive recover --base ${new URL(standin.url).origin}`);
     await expect(page.getByText('Sign-in updated')).toHaveCount(0);

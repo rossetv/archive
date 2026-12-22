@@ -232,13 +232,13 @@ export async function account(c, ctx) {
   c.append(head('Your account'));
   // A recovery session opens settings and nothing else, which the page would not otherwise say.
   const leave = h('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.currentTarget, () => signOut()) }, icon('sign-out', 's'), 'Sign out');
-  if (me.recovery) {
-    c.append(h('div', { class: 'card rule recovering' },
-      h('div', { class: 'body' }, me.mode === 'sso'
-        ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
-        : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.'),
-      h('div', { class: 'acts' }, leave)));
-  }
+  const recovering = h('div', { class: 'body' }, me.mode === 'sso'
+    ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
+    : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.');
+  if (me.recovery) c.append(h('div', { class: 'card rule recovering' }, recovering, h('div', { class: 'acts' }, leave)));
+  // What was made here: only a whole way in says the person is set, since a password or a code from before
+  // may be the half they lost.
+  const made = new Set();
   const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
     'You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run this on the server:',
     copyline(ctx, recoverCommand(), 'recovery command')));
@@ -248,29 +248,35 @@ export async function account(c, ctx) {
   const addsAWay = (n) => { adding.push(n); return n; };
   // A recovery session is refused Users and groups.
   const renames = !me.recovery && me.perms.includes('manage_users');
-  c.append(sgroup('Profile', '', [
+  const profile = sgroup('Profile', '', [
       srow('Name', h('span', null, u.name), renames ? h('a', { href: '#/settings/users' }, 'Change it under Users and groups') : 'An admin can change it.'),
       srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),
       srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
       srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
       srow('Can do', h('div', { class: 'row-flex' }, permBadges(me.perms))),
-    ]));
+    ]);
   const themes = seg(THEMES, ctx.theme(), 'Theme', (v) => ctx.setTheme(v));
   // The account menu and another tab change it too.
   const paint = () => [...themes.children].forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === ctx.theme())));
   addEventListener('archive-theme', paint);
   addCleanup(() => removeEventListener('archive-theme', paint));
-  c.append(sgroup('Appearance', '', srow('Theme', themes)));
+  const about = [profile, sgroup('Appearance', '', srow('Theme', themes))];
+  // Someone on a recovery link came for the sign-in sections, so those go first.
+  if (!me.recovery) c.append(...about);
   const keys = h('div');
   const sessions = h('div');
   let keysGroup;
   let hasPassword = false;
-  const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => Promise.all([drawKeys(), !me.link_session && drawSessions()]), gateway) }, 'Set password');
-  const setCode = h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up');
+  const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => { made.add('password'); return Promise.all([drawKeys(), !me.link_session && drawSessions()]); }, gateway) }, 'Set password');
+  const setCode = h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway) }, 'Set up');
   const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
     stranded.hidden = !noWayIn;
+    const whole = made.has('passkey') || (made.has('password') && made.has('code')) || session.get('archive-secured');
+    if (me.recovery && me.mode !== 'sso' && !noWayIn && whole) {
+      recovering.textContent = 'You’re set. Sign out, then sign in to see your documents.';
+    }
     for (const n of adding) n.hidden = Boolean(noWayIn);
     hasPassword = Boolean(password);
     setPassword.textContent = hasPassword ? 'Change password' : 'Set password';
@@ -330,6 +336,7 @@ export async function account(c, ctx) {
   if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
   else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for good.';
   const added = async () => {
+    made.add('passkey');
     await drawKeys();
     if (back) ctx.navigate(back);
   };
@@ -346,6 +353,7 @@ export async function account(c, ctx) {
       h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
       h('div', { class: 'acts' }, setCode)))));
   }
+  if (me.recovery) c.append(...about);
   const signedIn = sgroup('Where you’re signed in', '', sessions, elsewhere);
   if (!me.link_session) c.append(signedIn);
   const claude = h('div');

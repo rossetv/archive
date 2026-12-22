@@ -323,3 +323,32 @@ func TestScopedAdminRenameToAHiddenValuesNameIsRefusedNotMerged(t *testing.T) {
 		t.Fatal("a value was merged away")
 	}
 }
+
+func TestANameIsTheSameInCapitalsWhateverItsLetters(t *testing.T) {
+	s, d := setup(t)
+	id := func(name string) (id int64) {
+		t.Helper()
+		if err := d.Write(ctx, func(tx *sql.Tx) (err error) {
+			id, err = taxonomy.Upsert(ctx, tx, taxonomy.Sender, name)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	muller, edf := id("Müller GmbH"), id("Électricité de France")
+	// The second spelling of the É is a plain E and a separate accent.
+	for name, want := range map[string]int64{"MÜLLER GMBH": muller, "ÉLECTRICITÉ DE FRANCE": edf, "E\u0301lectricite\u0301 de France": edf} {
+		if got := id(name); got != want {
+			t.Errorf("%q is sender %d, want %d", name, got, want)
+		}
+	}
+	if got := id("Muller GmbH"); got == muller {
+		t.Error("a name without its accent was taken as the one with it")
+	}
+	other := id("Zed")
+	got, merged, err := s.Rename(ctx, editor, taxonomy.Sender, other, "müller gmbh")
+	if err != nil || !merged || got != muller {
+		t.Errorf("rename to a name held in other capitals: id %d merged %v %v", got, merged, err)
+	}
+}

@@ -17,6 +17,21 @@ function forget() {
   session.drop('archive-email');
 }
 
+// What has to be typed elsewhere, on a row of its own with a button that copies it.
+export function keyRow(shown, copied = shown) {
+  const said = h('span', { class: 'vh', role: 'status' });
+  // Only a secure page may write to the clipboard.
+  const button = navigator.clipboard && h('button', { type: 'button', class: 'btn small' }, 'Copy');
+  let back;
+  button?.addEventListener('click', async () => {
+    const done = await navigator.clipboard.writeText(copied).then(() => true, () => false);
+    button.textContent = said.textContent = done ? 'Copied' : 'Couldn’t copy';
+    clearTimeout(back);
+    back = setTimeout(() => { button.textContent = 'Copy'; said.textContent = ''; }, 1600);
+  });
+  return h('span', { class: 'setup-key copy' }, h('code', { class: 'mono' }, shown), button, said);
+}
+
 function alertBox(message) {
   return h('p', { class: 'alert', role: 'alert' }, message);
 }
@@ -62,31 +77,31 @@ export async function methods() {
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
-const lostHint = () => h('p', { class: 'hint centred' }, `Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link; if you are the only admin, run “${recoverCommand()}” on the server.`);
+// The command is of use to one person only, so it is folded away from everybody else.
+const onlyAdmin = (lede) => h('details', { class: 'only-admin hint' },
+  h('summary', null, 'Only admin?', icon('chevron-down', 's')), h('p', null, lede), keyRow(recoverCommand()));
+
+const lostHint = () => h('div', { class: 'lost' },
+  h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link.'),
+  onlyAdmin('Run this on the server for a recovery link:'));
 
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });
   const button = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Sign in with a passkey');
-  button.addEventListener('click', async () => {
-    let failed = false;
-    await busy(button, async () => {
-      note.replaceChildren();
-      try {
-        const begin = await api.post('/api/login/passkey/begin');
-        const credential = await passkey(begin.options);
-        // Left, or moved on, while the passkey was being checked.
-        // A panel on its way out is still in the page, but inert.
-        if (!button.isConnected || button.closest('[inert]')) return;
-        await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
-        await done();
-      } catch (e) {
-        failed = true;
-        note.append(alertBox(e.message));
-      }
-    });
-    // Disabled while it ran, the button lost the focus.
-    if (failed) button.focus();
-  });
+  button.addEventListener('click', () => busy(button, async () => {
+    note.replaceChildren();
+    try {
+      const begin = await api.post('/api/login/passkey/begin');
+      const credential = await passkey(begin.options);
+      // Left, or moved on, while the passkey was being checked.
+      // A panel on its way out is still in the page, but inert.
+      if (!button.isConnected || button.closest('[inert]')) return;
+      await api.post('/api/login/passkey/finish', { ceremony: begin.ceremony, credential });
+      await done();
+    } catch (e) {
+      note.append(alertBox(e.message));
+    }
+  }));
   return [button, note];
 }
 
@@ -137,6 +152,7 @@ function codeForm({ back, onDone }) {
     note,
     h('div', { class: 'entry-group' }, user, h('label', null, h('span', { class: 'label' }, 'Code'), field)),
     h('div', { class: 'actions' }, back, submit));
+  field.addEventListener('complete', () => form.requestSubmit());
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     busy(submit, async () => {
@@ -173,7 +189,7 @@ function gateway(root, stranger) {
     h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
     h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
     h('div', { class: 'entry-form' }, again,
-      h('p', { class: 'hint centred' }, `Locked out? Run “${recoverCommand()}” on the server for a one-time link.`)));
+      onlyAdmin('Locked out? Run this on the server for a one-time link:')));
   again.focus();
 }
 
@@ -217,7 +233,8 @@ function code(root, ctx) {
 }
 
 export async function render(root, params, ctx) {
-  await loadStyles('signin');
+  // The second holds the row a command is shown in.
+  await Promise.all([loadStyles('signin'), loadStyles('setup')]);
   const wanted = nextParam();
   if (wanted) session.set('archive-next', wanted);
   if (ctx.me()) return onward(ctx);

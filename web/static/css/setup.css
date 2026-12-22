@@ -4,6 +4,22 @@
 .choice .s { display: block; }
 .seg.start { align-self: flex-start; }
 .setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
+.setup-key.copy { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-8); padding: var(--space-6) var(--space-6) var(--space-6) var(--space-12); text-align: left; user-select: auto; }
+/* Broken at its spaces, between a key's groups or a command's words, and only then inside one. */
+.setup-key.copy code { flex: 1; min-width: 0; word-break: normal; overflow-wrap: anywhere; user-select: all; }
+@media (pointer: coarse) { .setup-key .btn { height: var(--size-touch); } }
+.alert .setup-key, .lede .setup-key { color: var(--colour-text-primary); font-size: var(--font-size-callout); }
+/* The key and its code, folded away on the phone that would have to scan itself. */
+.other-device summary, .only-admin summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); cursor: pointer; list-style: none; }
+.other-device summary::-webkit-details-marker, .only-admin summary::-webkit-details-marker { display: none; }
+.other-device[open] summary svg, .only-admin[open] summary svg { rotate: 180deg; }
+.only-admin summary { justify-content: center; gap: var(--space-4); }
+.other-device[open] { display: flex; flex-direction: column; gap: var(--space-12); }
+.password { position: relative; }
+.password .field { padding-right: var(--space-64); }
+.password .btn { position: absolute; right: var(--space-2); bottom: calc((var(--size-control-large) - var(--size-touch)) / 2); height: var(--size-touch); }
+@media (pointer: coarse) { .password .btn { bottom: 0; } }
+.hint.met { display: flex; align-items: center; gap: var(--space-4); color: var(--colour-ok); }
 textarea.field.mono { min-height: 64px; }
 .field-row { display: flex; flex-direction: column; gap: var(--space-6); }
 .field-row[hidden] { display: none; }

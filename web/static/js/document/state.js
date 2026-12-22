@@ -1,6 +1,6 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
-import { draw } from '../document.js';
+import { draw, load } from '../document.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -63,7 +63,14 @@ export function save(key, typed, send) {
       }
       setPill(mine.pending ? 'saving' : null);
       draw();
-      fail(e);
+      // Refused rather than lost on the way: what the page was showing may be why.
+      const before = mine.doc;
+      if (e.status >= 400 && e.status < 500) load().then(() => {
+        if (st !== mine) return;
+        // The server's own reason says little to a person once the page shows that something else happened first.
+        fail(mine.doc === before ? e : new Error(`Not done: this document was changed elsewhere. It now shows the latest.${draft ? ' What you typed is kept.' : ''}`));
+      });
+      else fail(e);
       return false;
     }
   });

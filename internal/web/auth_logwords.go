@@ -14,7 +14,7 @@ var settingWords = map[string]string{
 	"signin":                "Changed the sign-in settings",
 	"ai":                    "Changed the AI settings",
 	"mail":                  "Changed the email inbox settings",
-	"rules":                 "Changed the filing rules",
+	"rules":                 "Changed the classification rules",
 	"collections":           "Changed the collections",
 	"collection_rules":      "Changed the collection rules",
 	"trusted_proxies":       "Changed the trusted proxy settings",
@@ -57,6 +57,13 @@ func logWords(e seclog.Entry) (group, what string) {
 	case seclog.UserChanged:
 		if w, ok := userWords[str("action")]; ok {
 			what = w
+		}
+	case seclog.HeldAccepted:
+		if kept, _ := e.Detail["kept"].(bool); kept {
+			what = "Tried to file held mail, but nothing was filed"
+			if allowed, _ := e.Detail["allowed_sender"].(bool); allowed {
+				what = "Allowed a sender, but nothing was filed from the held mail"
+			}
 		}
 	case seclog.SignIn:
 		if str("kind") == auth.KindRecovery {

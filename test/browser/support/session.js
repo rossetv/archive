@@ -8,8 +8,8 @@ async function signIn(scope, standin, who) {
   await scope.getByLabel('Password').fill(password);
   await scope.getByRole('button', { name: 'Continue' }).click();
   const { code } = await standin.control('/totp', { user: who });
+  // The sixth digit sends the form.
   await scope.getByLabel('Code', { exact: true }).fill(code);
-  await scope.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 // A page picture still on its way as a session ends is refused, and the browser logs that. Call before the page loads.

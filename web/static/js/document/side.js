@@ -125,6 +125,8 @@ function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
   if (!el) return;
   el.focus();
+  // Typing replaces the old name; a caret left before it would run the two together.
+  el.select?.();
   // An open calendar takes the keys, so it opens by itself only where there is no keyboard to type with.
   if (el.showPicker && el.type === 'date' && matchMedia('(pointer: coarse)').matches) try { el.showPicker(); } catch { /* needs a gesture */ }
 }

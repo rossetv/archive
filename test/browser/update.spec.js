@@ -92,9 +92,13 @@ test.describe('signing in', () => {
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Continue' }).click();
     const { code } = await standin.control('/totp', { user: 'sam' });
+    // The sixth digit sends the form: held back, so that the page is looked at while signing in is under way.
+    let send;
+    await page.route('**/api/login/code', (route) => { send = () => route.continue(); });
     await page.getByLabel('Code', { exact: true }).fill(code);
+    await expect.poll(() => Boolean(send)).toBe(true);
     expect(await samePage(page)).toBe(true);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    send();
     await expect(account(page)).toBeVisible();
     await expect.poll(() => samePage(page)).toBe(false);
   });

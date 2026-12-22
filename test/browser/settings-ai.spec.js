@@ -83,3 +83,23 @@ test('a model list that arrives after the provider changed again is dropped', as
   await expect(model).toHaveValue('openai-only');
   await expect(model.getByRole('option')).toHaveText(['openai-only']);
 });
+
+test('a key test says how many stopped documents were started again, counting those the save of the key started', async ({ page }) => {
+  let after = { documents: 1 };
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const settings = await (await route.fetch({ method: 'GET', postData: '' })).json();
+    return route.fulfill({ json: { ...settings, restarted: { documents: 2 } } });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.', restarted: after } }));
+  await page.goto('/#/settings/ai');
+  const key = keyRow(page, 'OpenAI');
+  await key.getByRole('button', { name: 'Replace' }).click();
+  await page.getByRole('dialog').getByLabel('API key').fill('made-up');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save and test' }).click();
+  await expect(key.getByRole('status')).toHaveText('The key works. 3 documents started again.');
+
+  after = {};
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(key.getByRole('status')).toHaveText('The key works. Waiting documents were started again.');
+});

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
@@ -155,7 +157,8 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
 	}
 	// Saved even when unchanged: only a save tells of a new key.
-	if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
+	n, restarted := s.restarting(ctx, func() { err = s.Store.Put(ctx, settings.KeyAI, cfg) })
+	if err != nil {
 		settingsFail(w, err)
 		return
 	}
@@ -164,6 +167,9 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		settingsFail(w, err)
 		return
+	}
+	if n > 0 {
+		out.Restarted = restarted
 	}
 	JSON(w, http.StatusOK, out)
 }
@@ -228,9 +234,42 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	}
 	// So that topping up an account needs no change to save.
 	if res.OK && s.Restart != nil {
-		s.Restart(r.Context())
+		_, restarted := s.restarting(r.Context(), func() { s.Restart(r.Context()) })
+		// Out of credit, what was started again stops again.
+		if !broke {
+			res.Restarted = restarted
+		}
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+// restarting runs apply and says how many documents the AI had stopped it
+// started again: n of them, and the answer for the asker, which gives no number
+// when some are ones they may not see. Those in the Trash wait, so are not counted.
+func (s *settingsAPI) restarting(ctx context.Context, apply func()) (n int, out *api.Restarted) {
+	var stopped string
+	err := s.DB.R.QueryRowContext(ctx, `SELECT json_group_array(id) FROM documents WHERE ai_blocked <> 0 AND trashed_at IS NULL`).Scan(&stopped)
+	apply()
+	if err == nil {
+		id, _ := IdentityFrom(ctx)
+		vis, args := authz.Visible(id.Principal, "d", authz.Live)
+		if !id.Principal.Has(authz.View) {
+			vis, args = "0", nil
+		}
+		var seen int
+		err = s.DB.R.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE `+vis+`) FROM documents d
+			WHERE d.ai_blocked = 0 AND d.id IN (SELECT value FROM json_each(?))`, append(args, stopped)...).Scan(&n, &seen) //nolint:gosec // vis comes from authz.Visible and binds its values
+		if err == nil {
+			out = &api.Restarted{}
+			if seen == n {
+				out.Documents = &n
+			}
+		}
+	}
+	if err != nil {
+		slog.Error("web: count the documents started again", "err", err)
+	}
+	return n, out
 }
 
 func (s *settingsAPI) outOfCredit(part string) bool {

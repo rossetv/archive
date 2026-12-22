@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
-import { date, sgroup, head, status, select, dialog, submitter, confirmDialog, addCleanup, savebar, reload } from './ui.js';
+import { date, plural, sgroup, head, status, select, dialog, submitter, confirmDialog, addCleanup, savebar, reload } from './ui.js';
 
 const PROVIDERS = [['anthropic', 'Anthropic'], ['openai', 'OpenAI']];
 const STEPS = [
@@ -8,6 +8,14 @@ const STEPS = [
   ['classify', 'Classifying', 'Writes the title, date, sender, type, tags, person and collection.'],
   ['embed', 'Search by meaning', 'Changing this rebuilds the search index in the background. Keyword search keeps working.'],
 ];
+
+// The save of a new key and the test after it can each start stopped documents again. No
+// number is given when the server withholds one: some are documents the person may not see.
+function startedAgain(restarts) {
+  if (restarts.some((r) => r && r.documents === undefined)) return ' Waiting documents were started again.';
+  const n = restarts.reduce((sum, r) => sum + (r?.documents || 0), 0);
+  return n ? ` ${plural(n, 'document', 'documents')} started again.` : '';
+}
 
 export async function ai(c, ctx) {
   let s = await api.get('/api/settings/ai');
@@ -41,9 +49,10 @@ export async function ai(c, ctx) {
     const row = h('div', { class: 'srow' });
     let result;
     // One line says how the key is doing: the newest test, or the last failure until there is one.
-    const test = async () => {
+    const test = async (saved) => {
       result.replaceChildren();
-      try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message)); } catch (err) { result.replaceChildren(status('bad', err.message)); }
+      // The test says nothing of a restart while reading cannot resume, and then neither does the save's.
+      try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message + (r.restarted ? startedAgain([saved, r.restarted]) : ''))); } catch (err) { result.replaceChildren(status('bad', err.message)); }
     };
     const draw = () => {
       const st = k();
@@ -53,14 +62,14 @@ export async function ai(c, ctx) {
         h('div', { class: 'head' }, h('span', { class: 'with-mark' }, h('span', { class: 'avatar small' }, label[0]), label)),
         h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, line)),
           h('button', { type: 'button', class: 'btn small', onclick: () => keyDialog(provider, label) }, st.set ? 'Replace' : 'Add key'),
-          st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, test) }, 'Test'),
+          st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => test()) }, 'Test'),
           st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
             title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
           }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); }) }, 'Remove')),
         h('p', { class: 'hint' }, result));
     };
     draw();
-    keyRows[provider] = { draw, test: () => test() };
+    keyRows[provider] = { draw, test };
     return row;
   };
 
@@ -70,6 +79,7 @@ export async function ai(c, ctx) {
     const { note, btn } = submitter('Save and test', async () => {
       if (!key.value.trim()) throw new Error('Paste the key first.');
       s = await api.put('/api/settings/ai', { [provider + '_key']: key.value.trim() });
+      const { restarted } = s;
       key.value = '';
       close();
       forgetModels(provider);
@@ -80,7 +90,7 @@ export async function ai(c, ctx) {
         bar.mark();
       }
       drawSteps();
-      await keyRows[provider].test();
+      await keyRows[provider].test(restarted);
     });
     return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
   });

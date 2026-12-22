@@ -133,6 +133,8 @@ type AISettingsResponse struct {
 	Classify     AIStep       `json:"classify"`
 	Embed        AIStep       `json:"embed"`
 	Reindex      Reindex      `json:"reindex"`
+	// Restarted is set when this save started stopped documents again.
+	Restarted *Restarted `json:"restarted,omitempty"`
 }
 
 // AISettingsRequest is the body of PUT /api/settings/ai. Keys use omitzero.

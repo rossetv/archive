@@ -2,6 +2,7 @@
 import { h, svg, clear, mark } from './dom.js';
 import { icon } from './icons.js';
 import { uploadFiles } from './shell.js';
+import { dropFiles } from './upload.js';
 
 const PAGE = 60;
 const BULK_CAP = 500;
@@ -726,7 +727,7 @@ function dropEvents() {
     if (!hasFiles(e)) return;
     e.preventDefault();
     hide();
-    uploadFiles([...e.dataTransfer.files]);
+    dropFiles(e.dataTransfer);
   });
   stops.push(hide);
   listen(window, 'archive:uploaded', () => load());

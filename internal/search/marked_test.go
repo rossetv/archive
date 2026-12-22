@@ -36,3 +36,25 @@ func TestANumberTypedInFullIsMarkedWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestANumberTypedJoinedBesideAWordIsShownAsPrinted(t *testing.T) {
+	d := open(t)
+	page := "Your policy for 2024. " + strings.Repeat("padding before it all. ", 40) + "Number 8501 2345 678 applies."
+	write(t, d, func(tx *sql.Tx) { addDoc(t, tx, 1, 1, 1, false, "Letter", page) })
+	for q, want := range map[string][]string{
+		"policy 85012345678":      {"policy", "8501 2345 678"},
+		"85012345678 policy 2024": {"policy", "2024", "8501 2345 678"},
+	} {
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		if err != nil || len(hits) != 1 {
+			t.Fatalf("%q: hits=%+v err=%v", q, hits, err)
+		}
+		if got := marked(hits[0].Text, hits[0].Ranges); !slices.Contains(got, want[len(want)-1]) {
+			t.Errorf("%q marks %q in %q", q, got, hits[0].Text)
+		}
+		text, ranges, err := search.PageRanges(ctx, d.R, 1, 1, q)
+		if got := marked(text, ranges); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q: PageRanges marks %q, %v", q, got, err)
+		}
+	}
+}

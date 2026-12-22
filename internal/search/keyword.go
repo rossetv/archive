@@ -158,8 +158,8 @@ func anyTerm(q string) string {
 	return strings.Join(all, " OR ")
 }
 
-// spelledOn is a page's text and where to mark it for q: each number typed in
-// more than one group, whole, and otherwise what is printed another way. visible
+// spelledOn is a page's text and where to mark it for q: each number typed,
+// whole, and otherwise what is printed another way. visible
 // says FTS5 found something to mark itself, which only a whole number betters.
 // at is the span a snippet is cut around; there are no spans if FTS5's will do.
 func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (text string, spans [][2]int, at [2]int, err error) {
@@ -168,8 +168,12 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 		all = append(append(all, a.forms...), a.whole...)
 		if slices.ContainsFunc(a.whole, func(f form) bool { return strings.ContainsFunc(f.text, unicode.IsDigit) }) {
 			numbers = append(numbers, a.whole...)
-		} else {
-			others = append(others, a.forms...)
+			continue
+		}
+		others = append(others, a.forms...)
+		// A number typed joined may be printed in groups.
+		if f := a.forms[0]; a.whole == nil && len(f.text) >= minEnding && strings.ContainsFunc(f.text, unicode.IsDigit) {
+			numbers = append(numbers, f)
 		}
 	}
 	if visible && len(numbers) == 0 {

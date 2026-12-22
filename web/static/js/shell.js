@@ -32,16 +32,24 @@ export const setTheme = (t) => window.archiveTheme.set(t);
 
 const styles = new Map();
 
+// A link that failed has no sheet, or one whose rules may not be read.
+function loaded(link) {
+  try { return link.sheet.cssRules.length > 0; } catch { return false; }
+}
+
 // A screen's own stylesheet, added once the first time it is shown; one that failed is asked for again.
 export function loadStyles(name) {
   const href = `/css/${name}.css`;
   if (!styles.has(href)) {
-    if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
+    const old = document.querySelector(`link[href="${href}"]`);
+    if (old && loaded(old)) return Promise.resolve();
     styles.set(href, new Promise((resolve) => {
       const link = h('link', { rel: 'stylesheet', href });
       link.onload = resolve;
       link.onerror = () => { styles.delete(href); link.remove(); resolve(); };
-      document.head.append(link);
+      // In its old place, so that the order of the rules stays.
+      if (old) old.replaceWith(link);
+      else document.head.append(link);
     }));
   }
   return styles.get(href);

@@ -3,6 +3,7 @@
 import { h, clear, mark } from './dom.js';
 import { icon } from './icons.js';
 import { api, passkey } from './api.js';
+import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -56,9 +57,7 @@ export function thumb(d, extra) {
 }
 
 export function addStylesheet(href) {
-  if (!document.head.querySelector(`link[href="${href}"]`)) {
-    document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
+  loadStyles(href.slice('/css/'.length, -'.css'.length));
 }
 
 /* ---------- the passkey check before deleting for good ---------- */

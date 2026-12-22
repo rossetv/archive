@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -144,12 +144,8 @@ func (d *Docs) heldToDisk(ctx context.Context, id int64, n int) (path, mime stri
 	if err != nil {
 		return "", "", err
 	}
-	if bytes.HasPrefix(data, []byte("%PDF-")) {
-		mime = "application/pdf"
-	} else if kind, ok := imaging.Detect(data); ok {
-		mime = "image/" + string(kind)
-	}
-	if mime == "" {
+	mime, ok := ingest.Sniff(data)
+	if !ok {
 		return "", "", errNoPreview
 	}
 	// Beside the stored files, whose clean-up removes one left by a crash.

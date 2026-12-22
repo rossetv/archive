@@ -186,11 +186,12 @@ func (p *Pipeline) ReindexStatus(ctx context.Context) (api.Reindex, error) {
 		return api.Reindex{}, nil
 	}
 	var total, done, queued int
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE `+withText, model).Scan(&total, &done)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE d.trashed_at IS NULL AND `+withText, model).Scan(&total, &done)
 	if err != nil {
 		return api.Reindex{}, err
 	}
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND state IN ('queued', 'running')`, KindEmbed).Scan(&queued)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j JOIN documents d ON d.id = j.document_id
+		WHERE j.kind = ? AND j.state IN ('queued', 'running') AND d.trashed_at IS NULL`, KindEmbed).Scan(&queued)
 	if err != nil {
 		return api.Reindex{}, err
 	}

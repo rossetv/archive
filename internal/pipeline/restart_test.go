@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -115,27 +114,6 @@ func TestChoosingAWorkingEmbeddingModelClearsTheOldError(t *testing.T) {
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "" {
 		t.Errorf("reason %q", got)
-	}
-}
-
-func TestATrashedDocumentIsNotRestarted(t *testing.T) {
-	e, r := refusingEnv(t)
-	r.set(401, "", `{}`)
-	id := e.upload(t, "bill.pdf", pdfOf(billText))
-	e.status(t, id, "needs_look")
-	e.jobsIdle(t)
-	if err := e.db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE documents SET trashed_at = 1 WHERE id = ?`, id)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	r.set(0, "", "")
-	e.save(t)
-	e.jobsIdle(t)
-	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, id); got != "needs_look" {
-		t.Errorf("status %q", got)
 	}
 }
 

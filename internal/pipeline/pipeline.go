@@ -124,12 +124,39 @@ func New(d Deps) *Pipeline {
 
 // Handlers returns the job handlers by kind, for jobs.Runner.
 func (p *Pipeline) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{
+	handlers := map[string]jobs.Handler{
 		KindExtract:  p.extract,
 		KindOCR:      p.ocr,
 		KindClassify: p.classify,
 		KindEmbed:    p.embed,
 	}
+	for kind, run := range handlers {
+		handlers[kind] = func(ctx context.Context, j jobs.Job) error {
+			if err := p.putOffTrashed(ctx, j.DocumentID); err != nil {
+				return err
+			}
+			return run(ctx, j)
+		}
+	}
+	return handlers
+}
+
+// trashWait is how long after leaving the Trash a document may wait to carry
+// on: taking it out does not wake the queue.
+const trashWait = 10 * time.Minute
+
+// putOffTrashed returns a deferral for a document in the Trash, so that no more
+// is spent on it until it is taken out.
+func (p *Pipeline) putOffTrashed(ctx context.Context, id int64) error {
+	var trashed bool
+	err := p.DB.R.QueryRowContext(ctx, `SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?`, id).Scan(&trashed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && trashed {
+		return jobs.Defer(trashWait)
+	}
+	return err
 }
 
 // SecretClients builds the Client dependency from the stored provider keys.
@@ -338,10 +365,11 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 }
 
 // restartBlocked queues every document the AI stopped from the step that
-// failed. It is the archive acting, not a person, so no one's scope applies.
+// failed, those in the Trash too, whose jobs wait until they are taken out. It
+// is the archive acting, not a person, so no one's scope applies.
 func (p *Pipeline) restartBlocked(ctx context.Context) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look' AND d.trashed_at IS NULL
+		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look'
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err

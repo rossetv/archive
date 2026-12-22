@@ -51,6 +51,14 @@ func Limited(err error, n int) error {
 	return &kindError{err: err, giveUpAt: n}
 }
 
+type deferral struct{ wait time.Duration }
+
+func (d deferral) Error() string { return "job put off for " + d.wait.String() }
+
+// Defer asks for the job to run again after wait, without counting an attempt:
+// there was nothing to do yet, so nothing failed.
+func Defer(wait time.Duration) error { return deferral{wait} }
+
 // ErrInterrupted ends a job that was running each time the process stopped
 // without finishing it, which suggests the job itself stops the process. A stop
 // the runner was asked for does not count.
@@ -169,7 +177,12 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	// The outcome is saved even when ctx ended, or the job would be lost.
 	save := context.WithoutCancel(ctx)
 	defer r.Queue.Wake()
+	var later deferral
 	switch {
+	case errors.As(err, &later):
+		job.Attempts--
+		next := r.Queue.now().Add(later.wait)
+		r.finish(save, job, "queued", "", &next)
 	case err == nil:
 		r.finish(save, job, "done", "", nil)
 	case ctx.Err() != nil && !isPermanent(err):
@@ -214,7 +227,7 @@ const (
 )
 
 // finish records the outcome; a non-nil retryAt schedules the next attempt.
-// The attempt itself was counted when the job was claimed.
+// The attempt was counted when the job was claimed; job.Attempts is what stays.
 func (r *Runner) finish(ctx context.Context, job Job, state, lastErr string, retryAt *time.Time) {
 	var err error
 	for i := range saveRetries {
@@ -236,8 +249,8 @@ func (r *Runner) save(ctx context.Context, job Job, state, lastErr string, retry
 	return r.Queue.db.Write(ctx, func(tx *sql.Tx) error {
 		switch {
 		case retryAt != nil:
-			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-				retryAt.Unix(), lastErr, now, job.ID)
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', attempts = ?, run_after = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+				job.Attempts, retryAt.Unix(), lastErr, now, job.ID)
 			return err
 		case state == "failed":
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = ?, updated_at = ? WHERE id = ?`,

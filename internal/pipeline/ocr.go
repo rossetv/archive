@@ -124,6 +124,10 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	read := func(imgs [][]byte) (texts []string, err error) {
 		err = p.withLimit(ctx, cfg.OCR.Provider, func() (err error) {
+			// Asked before every call: a long scan can be trashed half way.
+			if err := p.putOffTrashed(ctx, d.id); err != nil {
+				return err
+			}
 			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
 			return err
 		})

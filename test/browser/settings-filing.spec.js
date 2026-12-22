@@ -49,6 +49,18 @@ test('someone who cannot manage people still sees who a rule names', async ({ pa
   await expect(page.getByText('Uploaded by Sam')).toBeVisible();
 });
 
+test('a rule about someone who has not signed in yet shows who it names', async ({ page }) => {
+  await page.route('**/api/users', async (route) => {
+    const res = await route.fetch();
+    const { users } = await res.json();
+    await route.fulfill({ response: res, json: { users: users.map((u) => ({ ...u, invited: u.id === UPLOADER.user.id })) } });
+  });
+  await fakeRules(page, [UPLOADER]);
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('button', { name: 'Edit rule' }).click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Person' })).toHaveValue(String(UPLOADER.user.id));
+});
+
 test('a rule about a removed person is marked and does not stop the others being saved', async ({ page }) => {
   const saved = await fakeRules(page, [
     { ...UPLOADER, user_removed: true },

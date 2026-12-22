@@ -15,7 +15,7 @@ export async function collections(c, ctx) {
     return;
   }
   let people = [];
-  if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited && !p.disabled);
+  if (ctx.can('manage_users')) people = (await api.get('/api/users')).users;
   // What each save says it started from, so that it cannot undo what someone else made since.
   const read = { collections: cols.version, rules: rulesReply.version };
   const rows = cols.collections.map((x) => ({ ...x }));

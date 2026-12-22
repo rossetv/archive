@@ -126,6 +126,55 @@ test('no delete is sent for a restore that started while the passkey was asked',
   release();
 });
 
+for (const [name, answer, said] of [
+  ['done', { status: 204 }, 'Deleted for good'],
+  ['refused', { status: 500, json: { error: 'The disk is full' } }, 'The disk is full'],
+]) {
+  test(`a delete ${name} after its dialog was closed is still told`, async ({ page, standin, expectError }) => {
+    const [{ id, title }] = await addTrashed(page, standin, 1);
+    await fakePasskey(page);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      await held;
+      return route.fulfill(answer);
+    });
+    if (answer.status === 500) expectError(500, `/api/documents/${id}`);
+    await page.goto('/#/trash');
+    const row = page.locator('.li', { hasText: title });
+    await row.getByRole('button', { name: 'Delete forever…' }).click();
+    await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Deleting…');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    release();
+    await expect(page.locator('.toast .msg')).toHaveText(said);
+  });
+}
+
+test('a delete that ends after the person has moved on does not take them back', async ({ page, standin }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  await fakePasskey(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    await held;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete forever…' }).click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Deleting…');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  release();
+  await expect(page.locator('.toast .msg')).toHaveText('Deleted for good');
+  await expect(page).toHaveURL(/#\/activity$/);
+});
+
 test('failures of a restore are told after leaving the Trash', async ({ page, standin, expectError }) => {
   const docs = await addTrashed(page, standin, 2);
   const release = await holdRestores(page, [docs[1].id]);

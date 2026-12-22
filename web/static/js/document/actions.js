@@ -20,7 +20,10 @@ export async function moveToTrash() {
   const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
   try {
     await api.post(url('/trash'));
-  } catch (e) { return problem(e); }
+  } catch (e) {
+    problem(e);
+    return reloadRefused(mine, e);
+  }
   if (st === mine) {
     // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
     mine.drafts = {};
@@ -52,12 +55,21 @@ export async function restore() {
     mine.ctx.toast('Restored', { kind: 'ok' });
     mine.ctx.refreshMe();
     if (st === mine) await load();
-  } catch (e) { mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' }); }
+  } catch (e) {
+    mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+    return reloadRefused(mine, e);
+  }
+}
+
+// Refused rather than lost on the way: the document may no longer be as the page shows it.
+function reloadRefused(mine, e) {
+  if (st === mine && e.status >= 400 && e.status < 500) return load();
 }
 
 export async function deleteForever() {
-  const { ctx } = st;
-  const d = st.doc;
+  const mine = st;
+  const { ctx } = mine;
+  const d = mine.doc;
   const path = url();
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
@@ -69,7 +81,8 @@ export async function deleteForever() {
     },
   });
   if (done) {
-    ctx.navigate('#/trash');
+    // The person may have gone elsewhere while it ran.
+    if (st === mine) ctx.navigate('#/trash');
     ctx.toast('Deleted for good', { kind: 'ok' });
   }
 }

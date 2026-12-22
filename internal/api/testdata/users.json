@@ -1,5 +1,5 @@
 {"users": [
-  {"id": 1, "name": "Alex Moreno", "email": "alex@example.com", "initials": "AM", "groups": [{"id": 1, "name": "Admins"}], "signin": "passkey", "invited": false, "last_seen_at": "2026-12-21T10:28:00Z"},
+  {"id": 1, "name": "Alex Moreno", "email": "alex@example.com", "initials": "AM", "groups": [{"id": 1, "name": "Admins"}], "senders": ["alex@example.com"], "signin": "passkey", "invited": false, "last_seen_at": "2026-12-21T10:28:00Z"},
   {"id": 3, "name": "Jo Moreno", "email": "jo@example.com", "initials": "JM", "groups": [{"id": 3, "name": "Jo"}], "signin": "password", "invited": false, "last_seen_at": "2026-12-18T14:00:00Z"},
   {"id": 5, "name": "Mia Moreno", "email": "mia@example.com", "initials": "MM", "groups": [{"id": 4, "name": "Household helpers"}], "signin": "none", "invited": true}
 ]}

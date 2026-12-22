@@ -77,6 +77,9 @@ type ManagedUser struct {
 	Signin     string `json:"signin"`
 	Invited    bool   `json:"invited"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
+	// Senders are the addresses whose mail is filed as this person, told to
+	// someone who may also manage settings.
+	Senders []string `json:"senders,omitempty"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
 }

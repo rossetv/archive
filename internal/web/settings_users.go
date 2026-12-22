@@ -131,7 +131,29 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 	if seen > 0 {
 		m.LastSeenAt = settingsTime(seen)
 	}
-	return m, nil
+	var err error
+	if p, _ := PrincipalFrom(ctx); p.Admin() {
+		m.Senders, err = s.senderAddresses(ctx, u.ID)
+	}
+	return m, err
+}
+
+// senderAddresses lists the allowed mail senders filed as a user.
+func (s *settingsAPI) senderAddresses(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT address FROM mail_senders WHERE user_id = ? ORDER BY address`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 func (s *settingsAPI) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +416,7 @@ func (s *settingsAPI) listInvites(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.InvitesResponse{Invites: []api.Invite{}}
 	for _, in := range pending {
-		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt), Ended: in.Ended}
+		i := api.Invite{ID: in.ID, Name: in.Name, Email: in.Email, Groups: []api.Ref{}, ExpiresAt: settingsTime(in.ExpiresAt), Ended: in.Ended, By: in.By}
 		for _, g := range in.GroupIDs {
 			if n, ok := names[g]; ok {
 				i.Groups = append(i.Groups, api.Ref{ID: g, Name: n})

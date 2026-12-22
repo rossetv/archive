@@ -129,7 +129,17 @@ function inviteDialog(ctx, { groups, collections, draw }) {
   });
 }
 
-function userDialog(ctx, p, { groups, collections, draw }) {
+// What goes with a person, said before the button that removes them.
+function goesWith(ctx, p, invites) {
+  // Only someone who may manage settings is told the addresses.
+  const mail = !ctx.can('manage_settings') ? 'Any address allowed to email files in as them is taken off the list, and mail from it is then held.'
+    : p.senders && `Mail from ${p.senders.join(', ')} is no longer filed as theirs: it is held.`;
+  const sent = invites.filter((i) => i.by === p.id && !i.ended).map((i) => i.name || i.email);
+  const links = sent.length && `${sent.length === 1 ? 'The invite' : 'The invites'} they sent to ${sent.join(', ')} ${sent.length === 1 ? 'stops' : 'stop'} working until renewed.`;
+  return [mail, links].filter(Boolean);
+}
+
+function userDialog(ctx, p, { groups, collections, invites, draw }) {
   const who = p.name || p.email;
   const more = p.groups.some((mine) => groups.some((g) => g.id === mine.id && beyond(ctx, g, collections)));
   // Behind a gateway there is no link to cancel: they are removed like anybody else.
@@ -164,7 +174,8 @@ function userDialog(ctx, p, { groups, collections, draw }) {
       close();
       confirmDialog(ctx, {
         title: linked ? `Cancel the invite for ${who}?` : `Remove ${who}?`,
-        desc: linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
+        desc: [linked ? 'The link stops working.' : 'They lose access at once. Their documents stay. Rules on the Collections page about what they upload stop applying.',
+          ...goesWith(ctx, p, invites)].join(' '),
         label: linked ? 'Cancel invite' : 'Remove access',
       }, async () => { sayEnded(ctx, await api.del('/api/users/' + p.id)); await draw(); });
     } }, linked ? 'Cancel invite' : 'Remove access');

@@ -105,6 +105,25 @@ test.describe('for someone who may manage people and nothing else', () => {
   });
 });
 
+test('removing a person says first which mail addresses and invites go with them', async ({ page }) => {
+  const { users } = await (await page.request.get('/api/users')).json();
+  const robin = users.find((u) => u.email.startsWith('robin'));
+  await page.route('**/api/users', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.users.find((u) => u.id === robin.id).senders = ['robin.work@example.com'];
+    await route.fulfill({ response: res, json: body });
+  });
+  const invite = { id: 99, name: 'Casey', email: 'casey@example.com', groups: [], by: robin.id, expires_at: '2027-01-01T00:00:00Z' };
+  await page.route('**/api/invites', (route) => route.fulfill({ json: { invites: [invite] } }));
+  await page.goto('/#/settings/users');
+  await page.locator('.people-tbl tbody tr', { hasText: robin.email }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Remove access|Cancel invite)$/ }).click();
+  const confirm = page.getByRole('dialog').last();
+  await expect(confirm).toContainText('robin.work@example.com');
+  await expect(confirm).toContainText('Casey');
+});
+
 test('a group change that ends invites says how many', async ({ page }) => {
   await page.route('**/api/groups/*', async (route) => {
     const res = await route.fetch();

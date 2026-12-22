@@ -179,3 +179,40 @@ func TestTheOverviewCountsNobodyBehindAGatewayAsAnInviteWaiting(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestAPeopleManagerIsToldWhichMailAddressesAndInvitesHangOnAPerson(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO mail_senders (address, user_id) VALUES ('sam.work@example.com', ?)`, e.f.Sam); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 201, "POST", "/api/invites", `{"name":"Robin","email":"robin@example.com"}`)
+	sendersOfSam := func(as int64) []string {
+		var got api.UsersResponse
+		authDecodeInto(t, e.do(as, "GET", "/api/users", ""), &got)
+		for _, u := range got.Users {
+			if u.ID == e.f.Sam {
+				return u.Senders
+			}
+		}
+		t.Fatal("Sam is not listed")
+		return nil
+	}
+	if got := sendersOfSam(e.f.Alex); !slices.Equal(got, []string{"sam.work@example.com"}) {
+		t.Errorf("senders: %v", got)
+	}
+	if got := readAs[api.InvitesResponse](t, e, "/api/invites").Invites; len(got) != 1 || got[0].By != e.f.Alex {
+		t.Errorf("invites: %+v", got)
+	}
+	// The allow list is a settings page: managing people alone does not show it.
+	managers, err := e.f.Auth.CreateGroup(context.Background(), auth.Group{Name: "Managers", Perms: authz.ManageUsers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.SetUserGroups(context.Background(), e.f.Sam, []int64{managers}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sendersOfSam(e.f.Sam); got != nil {
+		t.Errorf("told without settings: %v", got)
+	}
+}

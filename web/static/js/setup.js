@@ -272,7 +272,7 @@ async function setup(root, token, ctx) {
           } }, 'Use a password');
           note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
             h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}.`),
-            h('p', null, 'To carry on there, click the address bar at the top of your browser. Replace everything before ', h('code', { class: 'mono' }, '/#/'),
+            h('p', null, 'To carry on there, in the address bar replace everything before ', h('code', { class: 'mono' }, '/#/'),
               ' with ', h('code', { class: 'mono' }, there), ', leave the rest as it is, and press Enter.'),
             h('p', null, 'If nothing answers there yet, use a password for now and add a passkey later.'),
             h('div', { class: 'row-flex' }, instead)));

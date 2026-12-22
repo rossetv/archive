@@ -5,7 +5,7 @@ import { replace, waiting } from './router.js';
 import { settles } from './document/callout.js';
 import { barParts, chips, endScreen } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
-import { calm, fan, fetchAhead, frame, gestures, mark, pagesOf, swap } from './review/pages.js';
+import { calm, doubtPage, fan, fetchAhead, frame, gestures, mark, pagesOf, swap } from './review/pages.js';
 import { cameFrom, needsKey } from './review/pile.js';
 import { current, file, plural, read, said, shown, takeBack } from './review/step.js';
 
@@ -18,13 +18,14 @@ const open = () => R.steps.filter((s) => !s.done);
 const docsIn = (steps) => steps.reduce((n, s) => n + s.docs.length, 0);
 const nameOf = (s) => s.docs[0].title || s.docs[0].file;
 const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
 
 export async function render(root, params, ctx) {
   if (!ctx.can('edit')) { location.replace('#/activity'); return; }
   const bg = document.querySelector('.bg');
   const mine = R = {
     root, ctx, bg, from: cameFrom(), steps: [], trail: [], pos: -1, edit: false, ended: false, loading: false, saving: false, round: false,
-    seq: 0, since: 0, zoomed: false,
+    seq: 0, since: 0, zoomed: false, scrolled: false, width: innerWidth,
   };
   const view = h('div', { class: 'rv' },
     h('h1', { class: 'vh' }, 'Review'),
@@ -46,6 +47,8 @@ export async function render(root, params, ctx) {
     back: () => backward(),
     tap: (point) => { if (!cur().key) R.zoomed = frame(sheet(), doubt(), barHeight(), { smooth: true, point: R.zoomed ? false : point }); },
   });
+  // Their own scrolling; from then on only an answer or a button of theirs moves the page.
+  for (const type of ['wheel', 'touchmove', 'pointerdown']) $('.rv-stage').addEventListener(type, () => { mine.scrolled = true; }, { passive: true });
   view.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') peek(e, true); });
   view.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse') peek(e, false); });
   view.addEventListener('focusin', (e) => peek(e, true));
@@ -228,6 +231,7 @@ function answer(value) {
     step.at++;
     R.edit = false;
     R.since = performance.now();
+    R.scrolled = false;
     drawBar();
     show();
     return;
@@ -334,6 +338,7 @@ function progress() {
 function draw(how) {
   const step = cur();
   R.since = performance.now();
+  R.scrolled = false;
   R.bg?.classList.add('dim');
   $('.rv-bar').hidden = false;
   $('.rv-info').hidden = step.key || !step.data;
@@ -341,8 +346,12 @@ function draw(how) {
   swap($('.rv-stage'), content, how);
   drawBar();
   show();
-  // The doubt is found once its page has a size.
-  sheet().querySelectorAll('img').forEach((img) => img.addEventListener('load', () => { if (R && cur() === step && img.isConnected) settle(); }, { once: true }));
+  // The doubt is found once its page has a size; pages that load after that one move nothing.
+  sheet().querySelectorAll('img').forEach((img) => img.addEventListener('load', () => {
+    if (!R || cur() !== step || !img.isConnected || R.scrolled) return;
+    const target = img.closest('.rv-sheet').querySelector(`[data-page="${doubtPage(doubt())}"]`);
+    if (!target || target === img.parentNode || target.classList.contains('loading')) settle();
+  }, { once: true }));
   progress();
 }
 
@@ -445,6 +454,7 @@ function onKey(e) {
   if (!R || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu')) return;
   const typing = e.target.matches?.('input');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
+  if (SCROLL_KEYS.includes(e.key)) R.scrolled = true;
   if (e.key === 'Escape') {
     take();
     if (R.edit) { R.edit = false; drawBar(); } else leave();
@@ -463,8 +473,12 @@ function onKey(e) {
 
 function onResize() {
   if (!R || R.ended || R.pos < 0 || $('#rv-input')) return;
+  const turned = innerWidth !== R.width;
+  R.width = innerWidth;
   measure();
-  settle();
+  // A phone resizes as its toolbar comes and goes, under a finger that is scrolling.
+  if (!R.scrolled) settle();
+  else if (turned) { sheet().querySelector('.rv-pages')?.removeAttribute('style'); R.zoomed = false; }
 }
 
 // The on-screen keyboard covers the foot of the page, so the bar rides on top of it.

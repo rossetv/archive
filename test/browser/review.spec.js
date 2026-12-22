@@ -1,3 +1,5 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
@@ -124,6 +126,41 @@ test.describe('a second press that comes at once', () => {
       await expect.poll(async () => (await read(page, id)).status).toBe('ready');
     });
   }
+});
+
+// A twelve-page document from the samples, waiting on a doubt about its first page.
+async function longDocument(page, standin, list) {
+  const sample = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
+  await standin.control('/ai', { mode: 'error400' });
+  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer: sample } } });
+  const [{ document_id: id }] = (await added.json()).results;
+  expect((await filed(page, id)).status).toBe('needs');
+  await doubts(page, id, list);
+  return id;
+}
+
+const sheet = (page) => page.locator('.rv-sheet:not(.leaving)');
+// How far down the screen a page starts.
+const top = (page, n) => sheet(page).locator(`[data-page="${n}"]`).evaluate((el) => el.getBoundingClientRect().top);
+const loaded = (page, n) => expect(sheet(page).locator(`[data-page="${n}"]`)).not.toHaveClass(/loading/);
+test('pages loading do not move the page under someone who has scrolled', async ({ page, standin }) => {
+  const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/pages/*`, async (route) => { await held; await route.continue(); });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toBeVisible();
+  await sheet(page).hover();
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  release();
+  await loaded(page, 1);
+  await loaded(page, 2);
+  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  await page.setViewportSize({ width: page.viewportSize().width, height: page.viewportSize().height - 60 });
+  // The resize is handled before the next frame is drawn.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
 });
 
 test('a pile is gone through with a yes, another value, a skip and an undo', async ({ page, standin }) => {

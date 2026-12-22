@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -156,7 +157,18 @@ func TestAnAcceptedScanIsReadOnceTheKeyWorks(t *testing.T) {
 
 	r.set(0, "", "")
 	e.save(t)
-	e.jobsIdle(t)
+	e.until(t, `SELECT COUNT(*) FROM jobs WHERE document_id = ? AND state IN ('queued','running')`, []any{id}, "0")
+	doc, err := st.Get(context.Background(), e.alex, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range doc.History {
+		if h.Field == "confirmed" {
+			if _, err := st.Undo(context.Background(), e.alex, h.ID); h.CanUndo || !errors.Is(err, store.ErrInvalid) {
+				t.Errorf("once read: can_undo %v, Undo = %v", h.CanUndo, err)
+			}
+		}
+	}
 	got := e.str(t, `SELECT status || '|' || title || '|' || EXISTS (SELECT 1 FROM pages WHERE document_id = documents.id AND text <> '')
 		FROM documents WHERE id = ?`, id)
 	if got != "ready|"+title+"|1" {

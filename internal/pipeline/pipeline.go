@@ -366,25 +366,33 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 // Trash. It is the archive acting, not a person, so no one's scope applies.
 func (p *Pipeline) restartBlocked(ctx context.Context) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1
+		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready' FROM documents d WHERE d.ai_blocked = 1
 			AND (d.status = 'needs_look' OR d.status = 'ready' AND d.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND TRIM(g.text) <> ''))
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err
 		}
 		var ids []int64
+		accepted := map[int64]bool{}
 		for rows.Next() {
 			var id int64
-			if err := rows.Scan(&id); err != nil {
+			var ready bool
+			if err := rows.Scan(&id, &ready); err != nil {
 				_ = rows.Close()
 				return err
 			}
-			ids = append(ids, id)
+			ids, accepted[id] = append(ids, id), ready
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
 		for _, id := range ids {
+			// Reading it replaces the acceptance, which must not be undone after.
+			if accepted[id] {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, id, p.Now().Unix()); err != nil {
+					return err
+				}
+			}
 			kind, step, _, payload, err := p.rerunPlan(ctx, tx, id, "retry")
 			if err != nil {
 				return err

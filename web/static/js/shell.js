@@ -79,6 +79,9 @@ function askToStop(going, lost) {
   });
 }
 
+// The message about a sign-out that failed: one at a time.
+let failure;
+
 export async function signOut(then = '#/login') {
   const going = uploading();
   const lost = unsent();
@@ -88,7 +91,8 @@ export async function signOut(then = '#/login') {
     await api.post('/api/logout', {}, { ask: false });
   } catch (e) {
     if (e.status !== 401) {
-      toast('Signing out failed. You’re still signed in.', { kind: 'bad', sticky: true, action: { label: 'Try again', fn: () => signOut(then) } });
+      failure?.close();
+      failure = toast('Signing out failed. You’re still signed in.', { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Try again', fn: () => signOut(then) } });
       return;
     }
   }

@@ -108,8 +108,13 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	var unread []int
 	var need []bool
 	var later error
+	checked := last
 	if !pl.ForceOCR {
-		need = textcheck.NeedsReading(texts[:last], func(i int) bool {
+		// Nothing read of the page where the room ran out would be kept either.
+		if left < 0 {
+			checked--
+		}
+		need = textcheck.NeedsReading(texts[:checked], func(i int) bool {
 			has, err := p.hasImage(doc, ctx, i+1)
 			if err != nil {
 				if mayPass(err, job) {
@@ -127,7 +132,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return fileProblem(later)
 	}
 	for n := 1; n <= doc.Pages; n++ {
-		if pl.ForceOCR || n <= last && need[n-1] || broken[n] {
+		if pl.ForceOCR || n <= checked && need[n-1] || broken[n] {
 			unread = append(unread, n)
 			// Kept in case the reading comes back with nothing.
 			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {

@@ -138,3 +138,23 @@ test('a long name chosen as a filter fits a phone, whole for whoever asks', asyn
   }
   await noSidewaysScroll(page);
 });
+
+test('a date that is not one is said and kept, and a two-digit year is this century', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const filters = await openFilters(page);
+  const from = filters.getByLabel('From date');
+  await from.focus();
+  await page.keyboard.type('02312026');
+  await page.keyboard.press('Enter');
+  await filters.getByLabel('To date').focus();
+  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
+  expect(await from.evaluate((el) => el.validity.badInput)).toBe(true);
+
+  await from.fill('');
+  await from.focus();
+  await page.keyboard.type('030526');
+  const applied = listRequest(page, 'from=2026-03-05');
+  await page.keyboard.press('Enter');
+  await applied;
+  await expect(filters.getByRole('alert')).toHaveCount(0);
+});

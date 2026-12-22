@@ -38,10 +38,23 @@ function dateRange() {
   const inputs = [['from', 'From'], ['to', 'To']].map(([key, label]) => {
     // Every digit of a typed year is a whole date to the browser, so typing waits for Enter or leaving.
     let typing = false;
-    const commit = () => {
-      const v = input.value;
-      if (!T.lib || input.validity.badInput || (v && v < '1000')) return;
+    // What was in force when a typed date was refused: what was typed stays until that changes.
+    let held = null;
+    const note = h('p', { class: 'hint', role: 'alert', hidden: true });
+    const say = (text) => {
+      note.textContent = text;
+      note.hidden = !text;
+      held = text ? S[key] : null;
       typing = false;
+    };
+    const commit = () => {
+      if (!T.lib) return;
+      if (input.validity.badInput) return say('There is no such date.');
+      let v = input.value;
+      // A year typed with two digits is this century's.
+      if (v.startsWith('00')) input.value = v = '20' + v.slice(2);
+      if (v && v < '1000') return say('Type the year in full.');
+      say('');
       if (v === S[key]) return;
       S[key] = v;
       changed();
@@ -58,14 +71,18 @@ function dateRange() {
       onblur: () => {
         commit();
         typing = false;
-        if (document.activeElement !== input) input.value = S[key];
+        if (note.hidden && document.activeElement !== input) input.value = S[key];
       },
     });
-    return { key, input, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input) };
+    const sync = () => {
+      if (!note.hidden && S[key] !== held) say('');
+      if (note.hidden && document.activeElement !== input) input.value = S[key];
+    };
+    return { sync, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input, note) };
   });
   return {
     el: h('div', { class: 'range' }, inputs.map((i) => i.el)),
-    sync: () => inputs.forEach(({ key, input }) => { if (document.activeElement !== input) input.value = S[key]; }),
+    sync: () => inputs.forEach((i) => i.sync()),
   };
 }
 

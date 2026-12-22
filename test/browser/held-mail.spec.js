@@ -176,3 +176,21 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await button(dialog, 'Allow and file').click();
   await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held; its row says why.');
 });
+
+test('held mail is offered only to people who may add files, and a refusal says why', async ({ page, standin, expectError }) => {
+  const subject = `Who may file ${Date.now()}`;
+  await standin.control('/mail', { from: 'robin@example.net', subject });
+  let mail;
+  await expect.poll(async () => (mail = (await (await page.request.get('/api/activity')).json()).held.find((m) => m.subject === subject))).toBeTruthy();
+  const { users } = await (await page.request.get('/api/users')).json();
+  const robin = users.find((u) => u.name.startsWith('Robin'));
+  await page.goto('/#/activity');
+  await button(row(page, subject), 'File once').click();
+  const choices = page.getByRole('dialog').getByRole('combobox', { name: 'File as' }).locator('option');
+  await expect(choices.filter({ hasText: 'Alex' })).toHaveCount(1);
+  await expect(choices.filter({ hasText: robin.name })).toHaveCount(0);
+  // Someone's rights may be taken away while the list is open, so the server still says why.
+  const refused = await page.request.post(`/api/held/${mail.id}/accept`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { user_id: robin.id } });
+  expect(refused.status()).toBe(403);
+  expect((await refused.json()).error).toContain('may not add documents');
+});

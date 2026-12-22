@@ -299,7 +299,7 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 }
 
 // storeOCR writes the text the model read for the pages in nums, which are then
-// no longer missed. A blank reading leaves the typed text a page already has.
+// no longer missed. A blank reading leaves the text a page already has.
 func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
 	missed, err := missedPages(ctx, tx, id)
 	if err != nil {
@@ -312,7 +312,7 @@ func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []str
 	for i, n := range nums {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
 			ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
-				WHEN pages.source = 'layer' AND trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
+				WHEN trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
 				ELSE excluded.text END`, id, n, texts[i]); err != nil {
 			return err
 		}

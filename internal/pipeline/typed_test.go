@@ -71,3 +71,31 @@ func TestWithoutAKeyTheTypedTextIsStoredAndTheScanReadOnceOneIsSet(t *testing.T)
 		t.Errorf("%d pages read once the key was set, want the scanned one", n)
 	}
 }
+
+// answerPages makes the reading model give these texts, one per image, to every call.
+func answerPages(e *env, t *testing.T, texts ...string) {
+	t.Helper()
+	e.onReading(t, func(w http.ResponseWriter, _, images int) bool {
+		pages := make([]map[string]any, images)
+		for i := range pages {
+			pages[i] = map[string]any{"page": i + 1, "text": texts[i]}
+		}
+		text, _ := json.Marshal(map[string]any{"pages": pages})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+			"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+		return true
+	})
+}
+
+func TestASecondBlankReadingStillKeepsTheTypedText(t *testing.T) {
+	e := newEnv(t, 0)
+	answerPages(e, t, "Words", " ")
+	id := e.upload(t, "letter.pdf", footedScan())
+	e.status(t, id, "ready")
+	e.rerun(t, id, "text")
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	if got := e.pageTwo(t, id); got != footer {
+		t.Errorf("page 2 text %q, want the typed footer", got)
+	}
+}

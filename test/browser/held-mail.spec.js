@@ -4,6 +4,9 @@ const { noSidewaysScroll } = require('./support/helpers');
 const row = (page, subject) => page.locator('.held-row', { hasText: subject });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
+// A route handler still fetching when the page closes would fail a case that has passed.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
+
 // Stands in for fields the server may send with held mail.
 async function holds(page, rows) {
   await page.route('**/api/activity', async (route) => {

@@ -51,6 +51,14 @@ async function recoverStaysPut() {
 }
 await recoverStaysPut();
 
+// Linking the screens catches a mistyped import between their modules; the frame needs these globals to load.
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.addEventListener = () => {};
+globalThis.history = { state: null, replaceState() {}, pushState() {} };
+for (const name of ['library', 'document', 'activity', 'trash']) {
+  await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);

@@ -37,12 +37,18 @@ type DocumentRow struct {
 	Step       *int   `json:"step,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Fix        string `json:"fix,omitempty"`
-	Photo      bool   `json:"photo"`
-	File       string `json:"file"`
-	SizeBytes  int64  `json:"size_bytes"`
-	Via        Via    `json:"via"`
-	AddedAt    string `json:"added_at"`
-	Match      *Match `json:"match,omitempty"`
+	// Cause says why a document needs a look: "doubt", "no_date", "no_sender",
+	// "no_collection", "unread_pages", "no_text", "no_key", "key_refused",
+	// "no_credit", "ai_down", "ai_refused", "too_large", "locked",
+	// "unreadable" or "failed". CanRetry is set when reading it again may help.
+	Cause     string `json:"cause,omitempty"`
+	CanRetry  bool   `json:"can_retry,omitempty"`
+	Photo     bool   `json:"photo"`
+	File      string `json:"file"`
+	SizeBytes int64  `json:"size_bytes"`
+	Via       Via    `json:"via"`
+	AddedAt   string `json:"added_at"`
+	Match     *Match `json:"match,omitempty"`
 	// URL is the document's web address, set only in answers to Claude.
 	URL string `json:"url,omitempty"`
 }
@@ -89,8 +95,11 @@ type FacetsResponse struct {
 	Tag        []FacetValue `json:"tag"`
 	Collection []FacetValue `json:"collection"`
 	NoDate     int          `json:"no_date"`
-	FirstDate  string       `json:"first_date,omitempty"`
-	LastDate   string       `json:"last_date,omitempty"`
+	// AddedWeek counts the documents added in the last seven days, which the
+	// filter added=7d lists.
+	AddedWeek int    `json:"added_week"`
+	FirstDate string `json:"first_date,omitempty"`
+	LastDate  string `json:"last_date,omitempty"`
 }
 
 // ArrivalsResponse answers GET /api/arrivals (perm view): documents still

@@ -1,0 +1,84 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/query"
+)
+
+func TestReviewAsksForTheMissingFieldFirstAndPlacesEachValueOnItsPage(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if _, err := s.db.W.Exec(`UPDATE documents SET doubts = '[{"field":"title","why":"cut off","printed":"BETA   BILL","others":[{"value":"gamma"},{"value":"alpha"}]},
+		{"field":"date","why":"two dates","others":[{"value":"2026-02-02","printed":"2 February 2026"}]}]' WHERE id = 9;
+		INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'nothing here', 'layer'), (9, 2, 'A beta bill of 2 February 2026, gamma', 'layer')`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Review(ctx, alex, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(r)
+	want := `{"cause":"no_date","can_retry":false,"reason":"why","doubts":[` +
+		`{"field":"date","why":"why","guess":{"value":"2026-01-10"},"others":[{"value":"2026-02-02","page":2}]},` +
+		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma","page":2}]}]}`
+	if string(got) != want {
+		t.Errorf("review = %s\nwant     %s", got, want)
+	}
+	sam := authz.Principal{UserID: 2, Collections: []int64{2}, Perms: authz.View}
+	if _, err := s.Review(ctx, sam, 9); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a hidden document: %v", err)
+	}
+	if r, err := s.Review(ctx, alex, 1); err != nil || r.Cause != "" || len(r.Doubts) != 0 {
+		t.Errorf("a ready document: %+v, %v", r, err)
+	}
+}
+
+func TestCauseSaysWhetherReadingAgainCanHelp(t *testing.T) {
+	for _, c := range []struct {
+		step, reason  string
+		blocked       int
+		doubt, unread bool
+		cause         string
+		retry         bool
+	}{
+		{"retry", "Set a model and its key in Settings", 1, false, false, "no_key", false},
+		{"retry", "OpenAI key was refused", 1, false, false, "key_refused", false},
+		{"retry", ReasonProviderDown, 1, false, false, "ai_down", true},
+		{"retry", "the request was too large for the AI provider", 1, false, false, "too_large", false},
+		{"retry", "Page 2 could not be read", 2, false, true, "unread_pages", true},
+		{"retry", "two dates", 0, true, false, "doubt", true},
+		{"", "Password protected", 0, false, false, "locked", false},
+		{"sender", "no sender", 0, false, false, "no_sender", false},
+	} {
+		if cause, retry := cause(c.step, c.reason, c.blocked, c.doubt, c.unread); cause != c.cause || retry != c.retry {
+			t.Errorf("%q: %s %v, want %s %v", c.reason, cause, retry, c.cause, c.retry)
+		}
+	}
+}
+
+func TestAddedThisWeekListsAndCountsOnlyWhatTheReaderSees(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if _, err := s.db.W.Exec(`UPDATE documents SET created_at = ? WHERE id IN (1, 6, 8)`, time.Now().Add(-6*24*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	alexOwn := authz.Principal{UserID: 1, Collections: []int64{1}, Perms: authz.View}
+	week, err := query.Parse(url.Values{"added": {"7d"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := listAll(t, s, alexOwn, week, "", 100); len(got) != 1 || got[0] != 1 {
+		t.Errorf("listed %v", got)
+	}
+	f, err := s.Facets(ctx, alexOwn, week)
+	if err != nil || f.AddedWeek != 1 || f.Total != 1 {
+		t.Errorf("added_week %d of %d, %v", f.AddedWeek, f.Total, err)
+	}
+}

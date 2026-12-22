@@ -177,3 +177,20 @@ func TestAnswerIsCappedAndNamesTrimmed(t *testing.T) {
 		t.Fatal("sender not trimmed")
 	}
 }
+
+func TestDoubtsAreKeptOnlyForWhatIsStillOpen(t *testing.T) {
+	a := answer{Confidence: "low", Doubts: []Doubt{
+		{Field: "date", Why: "two dates", Others: []Alternative{{Value: "not a date"}, {Value: "2024-03-09"}}},
+		{Field: "sender", Why: "a person set it"},
+		{Field: "date", Why: "again"},
+		{Field: "amount", Why: "no such field"},
+	}}
+	got := build(a, Input{SetByPerson: FieldSender}, ai.Usage{}).Doubts
+	if len(got) != 1 || got[0].Field != "date" || len(got[0].Others) != 1 || got[0].Others[0].Value != "2024-03-09" {
+		t.Errorf("doubts = %+v", got)
+	}
+	a.Confidence = "high"
+	if got := build(a, Input{}, ai.Usage{}).Doubts; got != nil {
+		t.Errorf("doubts on a sure reading: %+v", got)
+	}
+}

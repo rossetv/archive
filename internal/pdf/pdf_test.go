@@ -424,3 +424,26 @@ func TestHasImageCountsOnlyImagesCoveringHalfThePage(t *testing.T) {
 		})
 	}
 }
+
+func TestFindPlacesTextOnThePage(t *testing.T) {
+	ctx := context.Background()
+	e := New()
+	t.Cleanup(func() { _ = e.Close() })
+	path := filepath.Join(t.TempDir(), "a.pdf")
+	if err := os.WriteFile(path, textPDF("Total due 40 on 2 February"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close(ctx) }()
+	// The line starts 50 points in and 92 points down a 612 by 792 page.
+	x, y, w, h, ok, err := d.Find(ctx, 1, "total DUE")
+	if err != nil || !ok || x < 0.07 || x > 0.1 || y < 0.08 || y > 0.12 || w < 0.05 || w > 0.3 || h <= 0 || h > 0.04 {
+		t.Errorf("box = %v %v %v %v, %v, %v", x, y, w, h, ok, err)
+	}
+	if _, _, _, _, ok, err := d.Find(ctx, 1, "3 March"); ok || err != nil {
+		t.Errorf("text the page does not hold: %v, %v", ok, err)
+	}
+}

@@ -307,8 +307,16 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if gaveUp && len(unread) > 0 {
 			blockedAs = pagesLeftByAI
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, updated_at = ? WHERE id = ?`,
-			status, step, reason, blockedAs, a.now, d.id); err != nil {
+		doubts := ""
+		if len(res.Doubts) > 0 {
+			b, err := json.Marshal(res.Doubts)
+			if err != nil {
+				return err
+			}
+			doubts = string(b)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, doubts = ?, updated_at = ? WHERE id = ?`,
+			status, step, reason, blockedAs, doubts, a.now, d.id); err != nil {
 			return err
 		}
 		// A doubt about what was read, not a missing field or a failed reading.

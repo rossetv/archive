@@ -689,7 +689,7 @@ func TestDocsActivity(t *testing.T) {
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
 		t.Errorf("accept: %d", rec.Code)
 	}
-	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 204 {
+	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 200 {
 		t.Errorf("drop: %d", rec.Code)
 	}
 	if !slices.Equal(e.Held.accepted, []int64{7}) || !slices.Equal(e.Held.dropped, []int64{7}) {
@@ -744,5 +744,28 @@ func TestArrivalsAndActivityCarryTrueTotals(t *testing.T) {
 	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
 	if arr.ProcessingTotal != 55 || act.ProcessingTotal != 55 || len(arr.Processing) >= 55 {
 		t.Errorf("totals: arrivals %d (%d rows), activity %d", arr.ProcessingTotal, len(arr.Processing), act.ProcessingTotal)
+	}
+}
+
+func TestReviewMarksWhereAValueStandsOnAPDF(t *testing.T) {
+	e := newDocsEnv(t)
+	data := []byte("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+		"4 0 obj<</Length 44>>stream\nBT /F1 18 Tf 50 700 Td (Water bill) Tj ET\nendstream endobj\n" +
+		"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+	sha, _, err := e.D.Files.Put(context.Background(), bytes.NewReader(data), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', doubt = 1, title = 'Water bill', sha256 = ?,
+		doubts = '[{"field":"title","why":"cut off"}]' WHERE id = ?`, sha, e.AlexDoc)
+	e.exec(t, `INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, 'Water bill', 'layer')`, e.AlexDoc)
+	var r api.ReviewResponse
+	rec := e.call(e.Alex, "GET", alexDocPath(e.sweepFixture, "/review"), nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || len(r.Doubts) != 1 || r.Doubts[0].Guess == nil {
+		t.Fatalf("review: %d %s", rec.Code, rec.Body)
+	}
+	if b := r.Doubts[0].Guess.Box; b == nil || b.W <= 0 || b.Y > 0.2 {
+		t.Errorf("box = %+v", b)
 	}
 }

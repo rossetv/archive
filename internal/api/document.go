@@ -72,6 +72,49 @@ type RerunRequest struct {
 	What string `json:"what"`
 }
 
+// ReviewResponse answers GET /api/documents/{id}/review (perm view): what a
+// person has to settle on a document that needs a look, in the order to ask.
+// For a document that needs none, cause is "" and doubts is empty. Cause and
+// can_retry are those of DocumentRow. The documents to go through, newest
+// first, are GET /api/documents?status=needs&sort=added.
+type ReviewResponse struct {
+	Cause    string  `json:"cause"`
+	CanRetry bool    `json:"can_retry"`
+	Reason   string  `json:"reason"`
+	Doubts   []Doubt `json:"doubts"`
+}
+
+// Doubt is one thing to settle. Field is "title", "date", "sender", "type",
+// "person", or "read" for a page that could not be read, which Page names.
+// Guess is the value the document has now, null when it has none; a date is
+// YYYY-MM-DD and the others are names. Others are what else it could be.
+type Doubt struct {
+	Field  string      `json:"field"`
+	Why    string      `json:"why"`
+	Guess  *Candidate  `json:"guess"`
+	Others []Candidate `json:"others"`
+	Page   int         `json:"page,omitempty"`
+}
+
+// Candidate is a value a field could take. Page is the page it is printed on
+// and Box where on that page, each absent when not known.
+type Candidate struct {
+	Value string `json:"value"`
+	Page  int    `json:"page,omitempty"`
+	Box   *Box   `json:"box,omitempty"`
+	// Printed is the value as the page words it.
+	Printed string `json:"-"`
+}
+
+// Box is a part of a page image, in fractions of its width and height from the
+// top left.
+type Box struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
 // Other document endpoints without a JSON body:
 //   - GET /api/documents/{id}/pages/{n}: the page as image/jpeg (perm view).
 //   - GET /api/documents/{id}/download: the original as an attachment (perm download).

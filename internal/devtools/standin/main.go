@@ -96,7 +96,11 @@ func run(o options) {
 	must(err)
 	o.port = ln.Addr().(*net.TCPAddr).Port
 	public := fmt.Sprintf("http://localhost:%d", o.port)
+	var tlsLn net.Listener
 	if o.tls {
+		// Taken now, before the fakes can be given this port.
+		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port+1))
+		must(err)
 		public = fmt.Sprintf("https://localhost:%d", o.port+1)
 	}
 
@@ -180,8 +184,7 @@ func run(o options) {
 	if o.tls {
 		tl := httptest.NewUnstartedServer(a.Handler)
 		_ = tl.Listener.Close()
-		tl.Listener, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port+1))
-		must(err)
+		tl.Listener = tlsLn
 		tl.StartTLS()
 		defer tl.Close()
 	}

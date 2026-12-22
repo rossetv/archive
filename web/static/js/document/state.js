@@ -17,16 +17,18 @@ export const value = (key, saved) => st.drafts[key]?.value ?? saved;
 
 export function discard(key) {
   delete st.drafts[key];
-  if (key === 'date') {
-    delete st.needsDate;
-    // Marked as handed over: a blur still on its way would send the emptied box, clearing the saved date.
-    for (const box of st.root.querySelectorAll('[data-field="date"]')) {
+  // Nothing the field's boxes hold is sent from here on, not even by a blur that has not run yet.
+  for (const box of st.root.querySelectorAll('[data-field]')) {
+    if (box.dataset.field !== key) continue;
+    if (box.matches('textarea')) box.value = box.defaultValue = st.doc[key] || '';
+    else {
       box.dataset.done = 'true';
       box.value = '';
       delete box.dataset.held;
     }
-    if (st.editing === 'date') st.editing = null;
   }
+  if (st.editing === key) st.editing = null;
+  if (key === 'date') delete st.needsDate;
   draw();
 }
 

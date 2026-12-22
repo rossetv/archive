@@ -21,7 +21,8 @@ export function unsaved(key, what = 'Not saved') {
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, d.send ? what : `${what}: ${d.failed}`),
     d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
-    h('button', { type: 'button', class: 'btn ghost small', onclick: () => discard(key) }, 'Discard'));
+    // A click takes the focus first, and a box sends what it holds when it is left.
+    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => discard(key) }, 'Discard'));
 }
 
 // Title and note: saved on leaving the field, put back by Escape.
@@ -53,7 +54,7 @@ export function head() {
   const d = st.doc;
   let title;
   if (canEdit()) {
-    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'aria-label': 'Title' }));
+    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' }));
     const fit = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
     title.addEventListener('input', fit);
     title.addEventListener('focus', fit);
@@ -233,7 +234,7 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
   const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
-  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'aria-label': label });
+  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'data-field': kind, 'aria-label': label });
   let known = [];
   let timer;
   const fill = async () => {
@@ -314,7 +315,7 @@ export function tags() {
 export function note() {
   const d = st.doc;
   if (!canEdit()) return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
-  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'aria-label': 'Note' }));
+  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': 'Note' }));
   return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), area, unsaved('note'));
 }
 

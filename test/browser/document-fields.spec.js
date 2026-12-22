@@ -517,9 +517,66 @@ function changes(page) {
   return sent;
 }
 
+const refuseChanges = (page, id) => page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
 
 // Long enough for a box the keyboard has left to have handed its value over.
 const handedOver = (page) => page.waitForTimeout(400);
+
+for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender', 'Sender', 'Someone new'], ['type', 'Type', 'Some kind'], ['person', 'Person', 'Robin Example']]) {
+  test(`discarding a ${field} that was not saved, with its box open again, sends nothing`, async ({ page, standin, expectError, hasTouch }) => {
+    // A phone's calendar opens by itself and would take the keys.
+    await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+    const { id } = await open(page, standin);
+    const before = await saved(page, id);
+    await refuseChanges(page, id);
+    const sent = changes(page);
+    const edit = page.locator(`.drow[data-key="${field}"] button.edit`);
+    const box = page.locator(`.drow[data-key="${field}"] input`);
+    const notSaved = page.getByText('Not saved', { exact: true });
+    const discard = page.getByRole('button', { name: 'Discard' });
+    const ways = [
+      () => (hasTouch ? discard.tap() : discard.click()),
+      async () => { await discard.focus(); await discard.press('Enter'); },
+    ];
+    for (const discardIt of ways) {
+      expectError(500, `/api/documents/${id}`);
+      await edit.click();
+      await box.dispatchEvent('keydown', { key: '2' });
+      await box.fill(typedIn);
+      await box.press('Enter');
+      await expect(notSaved).toBeVisible();
+      await edit.click();
+      await expect(box, `${label} shows what was not saved`).toHaveValue(typedIn);
+      sent.length = 0;
+      await discardIt();
+      await expect(notSaved).toHaveCount(0);
+      await handedOver(page);
+      expect(sent).toEqual([]);
+    }
+    await page.reload();
+    await expect(edit).toBeVisible();
+    expect((await saved(page, id))[field]).toEqual(before[field]);
+  });
+}
+
+test('discarding a note that was not saved sends nothing typed since either', async ({ page, standin, expectError, hasTouch }) => {
+  const { id, note } = await open(page, standin);
+  await refuseChanges(page, id);
+  const sent = changes(page);
+  expectError(500, `/api/documents/${id}`);
+  await note.fill('Not to be');
+  await note.blur();
+  const discard = page.getByRole('button', { name: 'Discard' });
+  await expect(discard).toBeVisible();
+  await note.press('End');
+  await page.keyboard.type(' nor this');
+  sent.length = 0;
+  await (hasTouch ? discard.tap() : discard.click());
+  await expect(discard).toHaveCount(0);
+  await note.blur();
+  await expect(note).toHaveValue('');
+  expect(sent).toEqual([]);
+});
 
 test('discarding a day that does not exist sends nothing and keeps the saved date', async ({ page, standin, browserName, hasTouch }) => {
   test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');

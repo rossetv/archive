@@ -42,3 +42,15 @@ func TestAcceptingADocumentTheAIStoppedIndexesItAndStopsRestartingIt(t *testing.
 		t.Errorf("blocked/jobs %s, woken %v", got, woken)
 	}
 }
+
+func TestAConfirmationRecordsWhatTheDocumentWaitedFor(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "UPDATE documents SET doubt = 1, ai_blocked = 1 WHERE id = 1")
+	if _, err := s.Confirm(context.Background(), boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := one[string](t, s, "SELECT old FROM history WHERE document_id = 1 AND field = 'confirmed'")
+	if got != `{"step":"retry","reason":"why","doubt":true,"blocked":true}` {
+		t.Errorf("recorded %s", got)
+	}
+}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -11,6 +12,15 @@ import (
 
 // embedKind is the pipeline's job that indexes a document for meaning search.
 const embedKind = "embed"
+
+// confirmation is what a confirmation's history entry keeps: why the document
+// was waiting.
+type confirmation struct {
+	Step    string `json:"step"`
+	Reason  string `json:"reason"`
+	Doubt   bool   `json:"doubt"`
+	Blocked bool   `json:"blocked"`
+}
 
 // Confirm settles a document waiting for a person by accepting it as it is.
 // One that was never read is refused: there is nothing to accept.
@@ -47,14 +57,20 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		if err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil {
+		blocked, err := res.RowsAffected()
+		if err != nil {
 			return err
-		} else if n > 0 {
+		}
+		if blocked > 0 {
 			if _, err := jobs.NewQueue(s.db).Enqueue(ctx, tx, id, embedKind, nil); err != nil {
 				return err
 			}
 		}
-		if err := e.log(id, "confirmed", nil, nil); err != nil {
+		was, err := json.Marshal(confirmation{Step: d.step, Reason: d.reason, Doubt: d.doubt, Blocked: blocked > 0})
+		if err != nil {
+			return err
+		}
+		if err := e.log(id, "confirmed", string(was), nil); err != nil {
 			return err
 		}
 		return e.finish(d)

@@ -253,6 +253,6 @@ export function openFilters() {
   T.onFilters = fill;
   // Or the sheet goes on to focus the first date field, which opens a phone's picker.
   foot.querySelector('.btn.primary').focus({ preventScroll: true });
-  // The date box's focus has already scrolled a low screen past the title.
-  s.panel.scrollTop = 0;
+  // Focus scrolls a low screen past the title, and WebKit only after this turn.
+  requestAnimationFrame(() => { s.panel.scrollTop = 0; });
 }

@@ -625,6 +625,11 @@ func (t *tools) looksRight(ctx context.Context, in looksRightIn) (any, error) {
 		settle = t.Store.NoDate
 	}
 	d, err := settle(ctx, t.p, in.ID)
+	if errors.Is(err, store.ErrInvalid) {
+		if cur, getErr := t.Store.Get(ctx, t.p, in.ID); getErr == nil && cur.Reason == "Password protected" {
+			return nil, badInput("this file is password protected, so it cannot be read: a person must upload a copy without the password")
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

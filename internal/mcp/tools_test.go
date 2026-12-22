@@ -419,6 +419,22 @@ func TestEmptyModeAndSortAreTheDefaults(t *testing.T) {
 	ok[trashOut](t, cs, "list_documents", m{"trash": true, "sort": ""})
 }
 
+func TestLooksRightOnAProtectedFileAsksForAnUnprotectedCopy(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.DB.W.Exec(`DELETE FROM pages WHERE document_id = ?`, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.DB.W.Exec(`UPDATE documents SET status = 'needs_look', step = 'text', reason = 'Password protected' WHERE id = ?`, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	for _, args := range []m{{"id": f.SamDoc}, {"id": f.SamDoc, "no_date": true}} {
+		if text, isErr := call(t, cs, "looks_right", args); !isErr || !strings.Contains(text, "upload a copy without the password") {
+			t.Errorf("%v: %v %q", args, isErr, text)
+		}
+	}
+}
+
 func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)

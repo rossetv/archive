@@ -164,3 +164,26 @@ test('the Library link on the Library shows the whole list, and with nothing to 
   await expect(rows(page)).toHaveCount(130);
   expect(await entries()).toBe(before);
 });
+
+const hidden = (page, value) => page.evaluate((v) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => v });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, value);
+const listIds = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value.ids);
+
+// Answers /api/arrivals with whatever is in `now.processing`.
+async function arrivals(page, now) {
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: now.processing, needs_look: [], processing_total: now.processing.length, needs_look_total: 0 },
+  }));
+}
+
+test('a document that a later page repeats is listed once', async ({ page }) => {
+  const all = await longList(page);
+  // As after a document was added above: the next page starts one row early.
+  await page.route(/\/api\/documents\?.*cursor=60/, (route) => route.fulfill({ json: { documents: all.slice(59, 119), total: 130, sort: 'newest', next_cursor: '' } }));
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Show 60 more' }).click();
+  await expect(rows(page)).toHaveCount(119);
+  expect(await listIds(page)).toEqual(all.slice(0, 119).map((d) => d.id));
+});

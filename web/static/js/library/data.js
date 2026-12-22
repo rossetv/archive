@@ -60,6 +60,12 @@ export function keepPlace() {
 
 /* ---------- fetching ---------- */
 
+// A page can start on a document the one before ended with, when the list changed between them.
+function joined(have, more) {
+  const seen = new Set(have.map((d) => d.id));
+  return have.concat(more.filter((d) => !seen.has(d.id)));
+}
+
 async function fetchDocs(params, count) {
   const q = new URLSearchParams(params);
   q.set('limit', String(Math.min(count, MOST)));
@@ -68,7 +74,7 @@ async function fetchDocs(params, count) {
     q.set('limit', String(Math.min(count - out.documents.length, MOST)));
     q.set('cursor', out.next_cursor);
     const next = await M.ctx.api.get('/api/documents?' + q);
-    out.documents = out.documents.concat(next.documents);
+    out.documents = joined(out.documents, next.documents);
     out.next_cursor = next.next_cursor;
   }
   return out;
@@ -106,7 +112,7 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
     if (more) {
       const dr = await M.ctx.api.get(`/api/documents?${query}&cursor=${encodeURIComponent(T.next)}`);
       if (mine !== M.seq) return false;
-      T.docs = T.docs.concat(dr.documents);
+      T.docs = joined(T.docs, dr.documents);
       T.next = dr.next_cursor;
     } else {
       const get = (path) => M.ctx.api.get(path);

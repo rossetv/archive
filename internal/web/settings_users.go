@@ -156,7 +156,7 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.auditUser(r, "created", auth.User{ID: id, Name: req.Name, Email: req.Email}, nil)
+	s.auditUser(r, "created", auth.User{ID: id, Name: req.Name, Email: req.Email}, map[string]any{"groups_added": named(gids, names)})
 	s.writeUser(w, r, id, http.StatusCreated, names)
 }
 
@@ -221,6 +221,8 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		renamed["from"] = u.Name
 		u.Name = name
 	}
+	renamed["groups_added"] = named(without(gids, u.GroupIDs), names)
+	renamed["groups_removed"] = named(without(u.GroupIDs, gids), names)
 	s.auditUser(r, "updated", u, renamed)
 	s.writeUser(w, r, id, http.StatusOK, names)
 }
@@ -289,7 +291,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.auditInvite(r, "invited", auth.Invite{Name: strings.TrimSpace(req.Name), Email: req.Email})
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "invited", "name": strings.TrimSpace(req.Name), "email": req.Email, "groups_added": named(gids, names)})
 	s.link(w, r, tok, "invite/", inviteTTL)
 }
 
@@ -364,6 +366,25 @@ func (s *settingsAPI) renewInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditInvite(r, "invite_renewed", in)
 	s.link(w, r, tok, "invite/", inviteTTL)
+}
+
+// group is the stored group with id, or an empty one.
+func (s *settingsAPI) group(r *http.Request, id int64) (auth.Group, error) {
+	gs, err := s.Auth.ListGroups(r.Context())
+	for _, g := range gs {
+		if g.ID == id {
+			return g, err
+		}
+	}
+	return auth.Group{}, err
+}
+
+// auditGroup logs a group's creation or change with what its access gained and lost.
+func (s *settingsAPI) auditGroup(r *http.Request, detail map[string]any, old, now auth.Group) {
+	// A name that cannot be read leaves the entry without it rather than unwritten.
+	collections, _ := s.collectionNames(r)
+	groupAccess(detail, old, now, collections)
+	s.audit(r, seclog.UserChanged, detail)
 }
 
 // auditUser logs a change to a person, naming them as they were then.
@@ -535,7 +556,8 @@ func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_created", "group": id, "name": g.Name})
+	detail := map[string]any{"action": "group_created", "group": id, "name": g.Name}
+	s.auditGroup(r, detail, auth.Group{}, g)
 	s.writeGroup(w, r, id, http.StatusCreated)
 }
 
@@ -549,9 +571,9 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		g, err = s.groupFrom(r, req, id)
 	}
-	var names map[int64]string
+	var old auth.Group
 	if err == nil {
-		names, err = s.groupNames(r)
+		old, err = s.group(r, id)
 	}
 	if err == nil {
 		err = s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
@@ -561,10 +583,10 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	detail := map[string]any{"action": "group_updated", "group": id, "name": g.Name}
-	if old := names[id]; old != g.Name {
-		detail["from"] = old
+	if old.Name != g.Name {
+		detail["from"] = old.Name
 	}
-	s.audit(r, seclog.UserChanged, detail)
+	s.auditGroup(r, detail, old, g)
 	s.writeGroup(w, r, id, http.StatusOK)
 }
 

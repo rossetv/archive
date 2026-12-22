@@ -239,7 +239,12 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, _ := PrincipalFrom(ctx)
 	vis, vargs := visibleDocs(p, "d")
+	var added, removed, renamed, newDefault []logCollection
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var oldDefault int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(id), 0) FROM collections WHERE is_default = 1`).Scan(&oldDefault); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
 		if err != nil {
 			return err
@@ -286,6 +291,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				}
 				return err
 			}
+			removed = append(removed, logCollection{ID: id, Name: exName[id]})
 		}
 		// Park names first so a swap of two names does not collide.
 		for _, c := range req.Collections {
@@ -301,9 +307,21 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		for _, c := range req.Collections {
 			if c.ID != 0 {
 				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = ? WHERE id = ?`, c.Name, c.ID == req.DefaultID, c.ID)
+				if c.Name != exName[c.ID] {
+					renamed = append(renamed, logCollection{ID: c.ID, Name: c.Name, From: exName[c.ID]})
+				}
+				if c.ID == req.DefaultID && c.ID != oldDefault {
+					newDefault = []logCollection{{ID: c.ID, Name: c.Name}}
+				}
 			} else {
-				_, err = tx.ExecContext(ctx, `INSERT INTO collections (id, name)
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, `INSERT INTO collections (id, name)
 					VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'collections'), ?)`, c.Name)
+				if err == nil {
+					var id int64
+					id, err = res.LastInsertId()
+					added = append(added, logCollection{ID: id, Name: c.Name})
+				}
 			}
 			if err != nil {
 				return err
@@ -316,7 +334,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collections"})
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collections", "added_collections": added,
+		"removed_collections": removed, "renamed_collections": renamed, "default_collection": newDefault})
 	s.getCollections(w, r)
 }
 

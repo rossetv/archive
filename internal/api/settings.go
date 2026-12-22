@@ -386,7 +386,8 @@ type ConnectorRecent struct {
 }
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
-// upload_links, trash or claude. Subject is who or what was acted on.
+// upload_links, trash or claude. Subject is who or what was acted on, followed
+// by what changed where the change is to what someone or something may reach.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`

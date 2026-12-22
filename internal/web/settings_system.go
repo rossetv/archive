@@ -325,7 +325,7 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-				Subject: logSubject(e, p.AllCollections), ByClaude: byClaude(e)})
+				Subject: logSubject(e, p), ByClaude: byClaude(e)})
 			cursor = e.ID
 		}
 		more = next != 0
@@ -637,11 +637,20 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 		}
 		next.Header = http.CanonicalHeaderKey(strings.TrimSpace(req.Header))
 	}
-	if err := s.Store.Put(r.Context(), settings.KeyTrustedProxies, next); err != nil {
+	old, err := s.Store.TrustedProxies(r.Context())
+	if err == nil {
+		err = s.Store.Put(r.Context(), settings.KeyTrustedProxies, next)
+	}
+	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs)})
+	detail := map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs),
+		"addresses_added": without(next.CIDRs, old.CIDRs), "addresses_removed": without(old.CIDRs, next.CIDRs)}
+	if next.Header != old.Header {
+		detail["header"] = next.Header
+	}
+	s.audit(r, seclog.SettingChanged, detail)
 	JSON(w, http.StatusOK, proxyResponse(r, next))
 }
 

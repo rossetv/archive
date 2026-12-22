@@ -460,13 +460,16 @@ func (a *App) meaning(clients func(context.Context, string) (*ai.Client, error))
 	}
 }
 
-// activityCount counts the documents the person should look at.
+// activityCount counts the documents waiting for the person to settle them.
 func (a *App) activityCount(ctx context.Context, p authz.Principal) (int, error) {
-	processing, needsLook, err := a.Store.ArrivalCounts(ctx, p)
+	if !p.Has(authz.Edit) {
+		return 0, nil
+	}
+	_, needsLook, err := a.Store.ArrivalCounts(ctx, p)
 	if errors.Is(err, store.ErrForbidden) {
 		return 0, nil
 	}
-	return processing + needsLook, err
+	return needsLook, err
 }
 
 // warnings lists the health warnings, for people who manage settings.

@@ -66,7 +66,7 @@ test('an idle page looks again after half a minute, and not while hidden', async
   await page.clock.install();
   const server = await activity(page);
   await page.goto('/#/activity');
-  await expect(page.getByText('Nothing waiting')).toBeVisible();
+  await expect(page.getByText('Nothing needs you')).toBeVisible();
   await page.clock.runFor(20_000);
   expect(server.asked).toBe(1);
   server.now.needs_look = [undated(1)];
@@ -93,7 +93,7 @@ test('one request brings the screen and its badge, and a warning that appears re
   let others = 0;
   await page.route('**/api/arrivals', (route) => { others++; return route.continue(); });
   await page.goto('/#/activity');
-  await expect(page.getByRole('navigation').getByLabel('6 waiting')).toBeVisible();
+  await expect(page.getByRole('navigation').getByLabel('3 waiting')).toBeVisible();
   await meWarns(page, [meMailDown]);
   server.now.warnings = [mailDown];
   await comeBack(page);
@@ -120,7 +120,8 @@ test('a warning already shown does not have the account read again on each visit
 });
 
 test('the keyboard stays on Review when the count changes', async ({ page }) => {
-  const server = await activity(page, { needs_look: [undated(1)] });
+  // Retry all stands before Review, so the first button of the new card is the wrong one.
+  const server = await activity(page, { needs_look: [undated(1)], retry_ids: [1] });
   await page.goto('/#/activity');
   await review(page, 1).focus();
   server.now.needs_look = [undated(2), undated(1)];
@@ -263,4 +264,47 @@ test('leaving while an action is still running breaks nothing', async ({ page })
   await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
   await answer();
   await expect(page.locator('.toasts')).toContainText('Trying 1 document again');
+});
+
+test('a section shows only when it has something, and the keyboard stays on the page when one goes', async ({ page, expectError }) => {
+  const mail = { id: 9001, from: 'sam@example.net', subject: 'Letter', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true };
+  const server = await activity(page, { recent: [doc(5, { status: 'ready' })] });
+  await page.route('**/api/held/9001/drop', (route) => {
+    server.now.held = [];
+    return route.fulfill({ json: { undo: true } });
+  });
+  await page.goto('/#/activity');
+  const quiet = page.getByText('Nothing needs you. New documents file themselves.');
+  const headings = page.getByRole('heading', { name: /^(Needs a look|Arriving|Held mail)/ });
+  await expect(quiet).toBeVisible();
+  await expect(headings).toHaveCount(0);
+  server.now.held = [mail];
+  await comeBack(page);
+  await expect(headings).toHaveText([/^Held mail/]);
+  await expect(quiet).toHaveCount(0);
+  await page.getByRole('button', { name: 'Discard', exact: true }).press('Enter');
+  await expect(quiet).toBeVisible();
+  await expect(headings).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Letter 5/ })).toBeFocused();
+  server.status = 500;
+  expectError(500, '/api/activity');
+  await comeBack(page);
+  await expect(page.getByText('Couldn’t refresh')).toBeVisible();
+  await expect(quiet).toHaveCount(0);
+});
+
+test('a recently added row says when it came and how', async ({ page }) => {
+  await activity(page, { recent: [doc(5, { status: 'ready', date: '2022-02-02', added_at: '2025-03-04T12:00:00Z', via: { how: 'upload', by: 'Robin' } })] });
+  await page.goto('/#/activity');
+  const row = page.locator('a.entry', { hasText: 'Letter 5' });
+  await expect(row).toContainText('Uploaded by Robin');
+  await expect(row).toContainText('4 Mar 2025');
+  await expect(row).not.toContainText('2022');
+});
+
+test('filing a held message says which one', async ({ page }) => {
+  await activity(page, { held: [{ id: 9001, from: 'sam@example.net', subject: 'March statement', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true }] });
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'File once', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('March statement');
 });

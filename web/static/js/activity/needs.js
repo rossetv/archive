@@ -3,14 +3,14 @@ import { h } from '../dom.js';
 import { showFirstPage, thumb } from '../common.js';
 import { KEY, keyless, openReview, reviewable } from '../review/pile.js';
 import { load } from '../activity.js';
-import { A, count } from './ui.js';
+import { A } from './ui.js';
 
 const plural = (n) => `${n} ${n === 1 ? 'document' : 'documents'}`;
 
 export function needsLook() {
   const { needs_look: rows, needs_look_total: total } = A.st.data;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look ', count(total ? '' : 'Nothing waiting')),
-    total ? pile(rows, total) : h('p', { class: 't2' }, 'Everything has been filed.'));
+  if (!total) return null;
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look'), pile(rows, total));
 }
 
 const UNSURE = ['doubt', 'no_date', 'no_sender'];

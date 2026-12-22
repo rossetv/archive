@@ -22,3 +22,6 @@ a.t { display: block; color: inherit; }
   .pile-acts .btn { height: var(--size-control-sheet); }
   .pile-acts .btn.primary { font-size: var(--font-size-headline); }
 }
+/* Said in place of the sections when nothing waits for anyone. */
+.quiet { display: flex; align-items: center; gap: var(--space-12); }
+.quiet .i { flex: none; color: var(--colour-ok); }

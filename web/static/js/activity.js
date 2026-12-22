@@ -82,7 +82,8 @@ async function tellShell(mine, data) {
     mine.waiting = null;
     if (A.st !== mine) return;
   }
-  const waiting = data.processing_total + data.needs_look_total + data.held.length;
+  // What is being read needs nobody, and only someone who may edit can settle what needs a look.
+  const waiting = (mine.ctx.can('edit') ? data.needs_look_total : 0) + data.held.length;
   if (waiting === mine.waiting) return;
   mine.waiting = waiting;
   mine.ctx.setActivityCount(waiting);
@@ -125,11 +126,16 @@ function draw() {
   const { ctx, data, root, stale } = A.st;
   const needs = keyed(needsLook(), 'needs');
   const coming = keyed(arriving(), 'arriving', data.processing);
+  // Held mail is in no collection yet, so only someone who sees them all is shown it.
+  const mail = ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held);
+  const broken = health();
   const sections = [
-    health(),
+    broken,
     data.processing.length ? [coming, needs] : [needs, coming],
-    // Held mail is in no collection yet, so only someone who sees them all is shown it.
-    ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held),
+    mail,
+    // An old answer cannot say that nothing has come up since.
+    !stale && !broken && !needs && !coming && !mail && h('div', { class: 'sect card pad quiet', 'data-key': 'quiet' },
+      icon('check'), h('span', { class: 't2' }, 'Nothing needs you. New documents file themselves.')),
     keyed(h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Recently added'),
       data.recent.length ? h('div', null, data.recent.map(recentRow)) : h('p', { class: 't2' }, 'Nothing has been filed yet.')), 'recent', data.recent),
   ];

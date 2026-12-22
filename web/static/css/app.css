@@ -474,6 +474,8 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .tags-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .callout { display: flex; gap: var(--space-10); padding: var(--space-14) var(--space-16); border-radius: var(--radius-card); background-color: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .callout > .i { color: var(--colour-accent); margin-top: 1px; }
+/* It can name a document, and a name may have nowhere to break. */
+.callout > div { min-width: 0; overflow-wrap: anywhere; }
 .callout.bad { background-color: var(--colour-bad-wash); }
 .callout.bad > .i { color: var(--colour-bad); }
 .callout.neutral { background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }

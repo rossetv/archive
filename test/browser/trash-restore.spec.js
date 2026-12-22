@@ -282,3 +282,21 @@ test('someone who may restore but not view is not offered to open it', async ({ 
   await expect(said).toBeVisible();
   await expect(said.getByRole('button')).toHaveCount(0);
 });
+
+test('a long name with no spaces wraps inside the question about deleting it for good', async ({ page, standin }) => {
+  await addTrashed(page, standin, 1);
+  const name = 'scan_'.repeat(8) + 'abcdefghij'.repeat(12);
+  await page.route('**/api/trash', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, documents: [{ ...body.documents[0], title: name }] } });
+  });
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: 'Delete for good…' }).click();
+  const said = page.getByRole('dialog').locator('.callout > div');
+  for (const [width, height] of [[390, 844], [844, 390], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    expect(await said.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right
+      && el.scrollWidth <= el.clientWidth), `${width}x${height}`).toBe(true);
+  }
+});

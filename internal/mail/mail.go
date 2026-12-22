@@ -819,16 +819,16 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 	return p, err
 }
 
-// file ingests each attachment of raw as a document filed as p. fallback
-// names the message when it has no Message-ID.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, fallback string) (int, error) {
+// file ingests each attachment of raw as a document filed as p. ref names this
+// message in the skipped list, and its ingest key when it has no Message-ID.
+func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, ref string) (int, error) {
 	e, err := readEntity(raw)
 	if err != nil {
 		return 0, nil
 	}
 	base := messageID(e.Header)
 	if base == "" {
-		base = fallback
+		base = ref
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
 	to := deliveredTo(e.Header, accepted)
@@ -845,10 +845,10 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		})
 		switch {
 		case errors.Is(err, ingest.ErrUnsupported):
-			s.noteSkipped(ctx, "mail:"+base+":"+strconv.Itoa(a.Index), e.Header, "Unsupported file type: "+shorten(name))
+			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Unsupported file type: "+shorten(name))
 			return nil
 		case errors.Is(err, ingest.ErrTooLarge):
-			s.noteSkipped(ctx, "mail:"+base+":"+strconv.Itoa(a.Index), e.Header, "Attachment too large: "+shorten(name))
+			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Attachment too large: "+shorten(name))
 			return nil
 		case err != nil && tr.err != nil:
 			unread++ // the part cannot be decoded; the rest of the message is still filed
@@ -860,7 +860,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 		return nil
 	})
 	if err == nil {
-		s.noteParts(ctx, "mail:"+base, e.Header, w, w.unread+unread)
+		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
 	}
 	return n, err
 }

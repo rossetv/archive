@@ -192,7 +192,7 @@ function nameOf(k, value) {
 
 export function activeChips() {
   const chips = [];
-  const chip = (text, remove) => chips.push(h('span', { class: 'chip on has-x' }, text,
+  const chip = (text, remove) => chips.push(h('span', { class: 'chip on has-x' }, h('span', { class: 't', title: text }, text),
     h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + text, onclick: remove }, icon('close', 's'))));
   for (const k of FACETS) for (const v of S.f[k]) chip(nameOf(k, v), () => toggle(k, v));
   if (S.from) chip('From ' + fmtDate(S.from), () => { S.from = ''; changed(); });

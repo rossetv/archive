@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
 
 // The server's counts, with extra senders and whatever else a test needs.
 async function facets(page, change) {
@@ -122,4 +123,18 @@ test('a filter that matches nothing is still named on its chip', async ({ page }
   const [sender] = (await (await page.request.get('/api/facets')).json()).sender;
   await page.goto(`/#/library?q=zzzzzz&sender=${sender.value}`);
   await expect(page.getByRole('button', { name: `Remove ${sender.name}` })).toBeVisible();
+});
+
+test('a long name chosen as a filter fits a phone, whole for whoever asks', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const long = { tag: 'warranty'.repeat(8), sender: 'Northwind'.repeat(7), collection: 'Household'.repeat(7) };
+  await facets(page, (f) => {
+    for (const [kind, name] of Object.entries(long)) f[kind].push({ value: '999', name, count: 1 });
+  });
+  await page.goto('/#/library?tag=999&sender=999&collection=999');
+  for (const name of Object.values(long)) {
+    await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeInViewport();
+    await expect(page.locator('#results .active-chips').getByTitle(name, { exact: true })).toHaveText(name);
+  }
+  await noSidewaysScroll(page);
 });

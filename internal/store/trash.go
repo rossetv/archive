@@ -31,11 +31,16 @@ func (s *Store) MoveToTrash(ctx context.Context, p authz.Principal, id int64) er
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
 }
 
-// untrash takes a document out of the Trash and makes the jobs that waited for
-// that due.
+// untrash takes a document out of the Trash, makes the jobs that waited for
+// that due and uses up its history's record of the trashing, so that undoing
+// that cannot reverse a later one.
 func (e *editor) untrash(id int64) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, updated_at = ? WHERE id = ?",
 		e.now, id); err != nil {
+		return err
+	}
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE document_id = ? AND field = ? AND undone_at IS NULL",
+		e.now, id, fieldTrash); err != nil {
 		return err
 	}
 	return jobs.Unpark(e.ctx, e.tx, id)

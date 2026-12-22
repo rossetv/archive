@@ -142,6 +142,9 @@ func TestDroppedHeldMailMovedBackToTheInboxIsHeldAgain(t *testing.T) {
 	if err := e.svc.DropHeld(context.Background(), held[0].ID, 1); err != nil {
 		t.Fatal(err)
 	}
+	// Moved back hours later, while the drop can still be undone.
+	later := e.svc.Now().Add(droppedKeep - time.Hour)
+	e.svc.Now = func() time.Time { return later }
 	c := e.client()
 	if _, err := c.Select("Processed", nil).Wait(); err != nil {
 		t.Fatal(err)
@@ -150,8 +153,11 @@ func TestDroppedHeldMailMovedBackToTheInboxIsHeldAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.poll()
-	if n := e.n(`SELECT count(*) FROM held_mail`); n != 1 {
-		t.Fatalf("held = %d", n)
+	if n := e.n(`SELECT count(*) FROM held_mail WHERE dropped_at IS NULL AND expires_at = ?`, later.Add(limits.HeldMailTTL).Unix()); n != 1 {
+		t.Fatalf("held with a fresh month to decide = %d", n)
+	}
+	if got := e.skipped(); slices.ContainsFunc(got, func(s Skipped) bool { return strings.HasPrefix(s.Outcome, "Dropped") }) {
+		t.Errorf("still listed as dropped: %+v", got)
 	}
 }
 

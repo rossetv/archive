@@ -117,8 +117,13 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 		switch {
 		case present || before:
 		case dropped:
-			// A person moved a dropped message back, so it is held again.
-			if _, err := tx.ExecContext(ctx, `UPDATE held_mail SET dropped_at = NULL, reason = ? WHERE blob_sha256 = ?`, reason, sha); err != nil {
+			// A person moved a dropped message back, so it is held again, as long as a new one.
+			var id, received int64
+			if err := tx.QueryRowContext(ctx, `UPDATE held_mail SET dropped_at = NULL, reason = ?, expires_at = ? WHERE blob_sha256 = ? RETURNING id, received_at`,
+				reason, now.Add(limits.HeldMailTTL).Unix(), sha).Scan(&id, &received); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_skipped WHERE ref = ?`, droppedRef(id, received)); err != nil {
 				return err
 			}
 		case n >= limits.HeldMailMaxCount:

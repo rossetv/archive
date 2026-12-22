@@ -302,8 +302,23 @@ export function openFilters() {
   const foot = h('div', { class: 'panel-foot' });
   const content = h('div', { class: 'filters' }, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
   const draw = facetGroups(body, true);
+  // Fewer choices must not pull the list, or the sheet, from under the finger: empty room takes their place.
+  const room = h('div', { hidden: true });
+  // Or it is squeezed to what fits, which is what it is there to prevent.
+  room.style.flexShrink = '0';
+  body.append(room);
   const fill = () => keepFocus(content, () => {
+    const at = body.scrollTop;
+    const seen = body.clientHeight;
     draw(T.facets);
+    // Measured where the choices end: a box not yet full is as tall as it was, not as what is in it.
+    room.style.height = '0';
+    room.hidden = !at;
+    if (at) {
+      const end = room.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      room.style.height = `${Math.max(0, at + seen - end)}px`;
+      body.scrollTop = at;
+    }
     put(foot,
       // The page's own message is behind the sheet.
       T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),

@@ -13,7 +13,8 @@ function previewDoc() {
 // The row marked is the one the pane shows, chosen or not; with no pane, the one chosen.
 export function markShown() {
   if (!T.main) return;
-  const id = innerWidth >= WIDE ? previewDoc()?.id : T.current;
+  // Not innerWidth: a phone lays the page out to answer it.
+  const id = matchMedia(`(width >= ${WIDE}px)`).matches ? previewDoc()?.id : T.current;
   for (const row of T.main.querySelectorAll('.entry[data-id]')) row.classList.toggle('current', Number(row.dataset.id) === id);
 }
 

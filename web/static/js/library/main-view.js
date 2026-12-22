@@ -53,7 +53,6 @@ export function drawMain() {
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
   drawTheEnd(main);
-  markShown();
   markStuck();
   if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
   refocus();
@@ -125,6 +124,8 @@ function paint(main) {
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
   put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  // Before anything is measured: a mark put on a row that has been styled would fade in.
+  markShown();
   tilePictures(main);
   placeBar();
   drawBarCount();

@@ -120,7 +120,7 @@ func tunnel(conn net.Conn, user *url.Userinfo, addr string) error {
 	switch {
 	case res.StatusCode == http.StatusProxyAuthRequired:
 		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Put the proxy's user name and password in HTTPS_PROXY, %s", addr, status, orDirect)}
-	case res.StatusCode >= http.StatusBadGateway && res.StatusCode <= http.StatusGatewayTimeout:
+	case res.StatusCode >= http.StatusInternalServerError:
 		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY could not connect to %s (%s). Check the server and port, %s", addr, status, orDirect)}
 	case res.StatusCode < 200 || res.StatusCode > 299:
 		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Allow that address in the proxy, %s", addr, status, orDirect)}

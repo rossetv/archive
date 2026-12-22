@@ -238,6 +238,7 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 	}{
 		"forbidden":      {proxy: &fakeProxy{status: "403 Forbidden"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "403", "Allow that address", "NO_PROXY"}},
 		"wants a login":  {proxy: &fakeProxy{status: "407 Proxy Authentication Required"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "407", "password in HTTPS_PROXY", "NO_PROXY"}},
+		"server error":   {proxy: &fakeProxy{status: "500 Internal Server Error"}, want: []string{"could not connect to mail.example.com:993", "500"}},
 		"bad gateway":    {proxy: &fakeProxy{status: "502 Bad Gateway"}, want: []string{"could not connect to mail.example.com:993", "502", "Check the server and port", "NO_PROXY"}},
 		"unavailable":    {proxy: &fakeProxy{status: "503 Service Unavailable"}, want: []string{"could not connect to mail.example.com:993", "503"}},
 		"gateway timed":  {proxy: &fakeProxy{status: "504 Gateway Timeout"}, want: []string{"could not connect to mail.example.com:993", "504"}},

@@ -48,6 +48,9 @@ func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
 			if strings.Contains(body, planted) || strings.Contains(body, client) {
 				t.Errorf("page echoes the request: %s", body)
 			}
+			if got := w.Header().Get("Cache-Control"); got != "no-store, no-transform" {
+				t.Errorf("cache = %q", got)
+			}
 			if !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") || w.Header().Get("Location") != "" {
 				t.Errorf("headers = %v", w.Header())
 			}

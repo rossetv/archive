@@ -195,8 +195,10 @@ function glide(from) {
 }
 
 function failure() {
+  // A refusal may come without a full stop.
+  const said = /[.!?…]$/.test(T.error) ? T.error : `${T.error}.`;
   return h('div', { class: ['callout bad', T.stale && 'stale'], role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
-    h('div', null, h('p', null, T.error, T.stale && ' The list below is from before.'),
+    h('div', null, h('p', null, T.stale ? `${said} The list below is from before.` : T.error),
       T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
 }
 

@@ -220,6 +220,15 @@ test('a search that fails says so, and the old rows are not passed off as its an
   await expect(page.getByText('Best matches')).toBeVisible();
 });
 
+test('a refusal with no full stop does not run into the next sentence', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  expectError(400, '/api/documents');
+  await page.route(/\/api\/documents\?.*q=/, (route) => route.fulfill({ status: 400, json: { error: 'no such filter (year)' } }));
+  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await expect(page.locator('#results').getByRole('alert')).toContainText('No such filter (year). The list below is from before.');
+});
+
 test('dates the wrong way round are named', async ({ page }) => {
   await page.goto('/#/library?from=2025-02-01&to=2024-01-01');
   await expect(page.locator('#results')).toContainText('The From date is after the To date.');

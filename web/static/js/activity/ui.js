@@ -14,7 +14,7 @@ const inUse = (el) => el.contains(document.activeElement) || [...el.querySelecto
 // Brings what is shown up to date in place: an unchanged element stays, and so does one in use, though it
 // goes once the server no longer has it and nothing is being typed in it.
 export function patch(shown, fresh) {
-  // A button that had the keyboard before its card was built anew.
+  // What the button that had the keyboard does, before its card was built anew. Its label may have changed since.
   let refocus = null;
   const was = new Map([...shown.children].map((el) => [key(el), el]));
   const next = [...fresh.children].map((el) => {
@@ -28,7 +28,7 @@ export function patch(shown, fresh) {
     // A card that says what it was built from is replaced when that changes, in use or not.
     if (el.dataset.as) {
       if (old.dataset.as === el.dataset.as) return old;
-      if (old.contains(document.activeElement)) refocus = [el, document.activeElement.textContent];
+      if (old.contains(document.activeElement)) refocus = [el, document.activeElement.dataset.act];
       return el;
     }
     return old.isEqualNode(el) || inUse(old) ? old : el;
@@ -40,5 +40,5 @@ export function patch(shown, fresh) {
     while (shown.children[i] !== el && el.parentNode === shown && el.contains(document.activeElement)) shown.insertBefore(shown.children[i], el.nextSibling);
     if (shown.children[i] !== el) shown.insertBefore(el, shown.children[i] || null);
   });
-  if (refocus) [...refocus[0].querySelectorAll('button')].find((b) => b.textContent === refocus[1])?.focus({ preventScroll: true });
+  if (refocus) refocus[0].querySelector(`[data-act="${refocus[1]}"]`)?.focus({ preventScroll: true });
 }

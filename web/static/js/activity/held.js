@@ -28,7 +28,7 @@ export function held() {
 }
 
 function row(m) {
-  const button = (label, onclick, kind) => h('button', { type: 'button', class: ['btn small', kind], disabled: busy.has(m.id), onclick }, label);
+  const button = (act, label, onclick, kind) => h('button', { type: 'button', class: ['btn small', kind], 'data-act': act, disabled: busy.has(m.id), onclick }, label);
   return h('div', { class: 'li col held-row', 'data-id': m.id },
     h('span', { class: 'avatar small' }, icon('mail', 's')),
     h('div', { class: 'grow' }, h('div', { class: 't' }, h('bdi', null, m.subject || '(no subject)')),
@@ -37,10 +37,10 @@ function row(m) {
       m.filed > 0 && h('div', { class: 's held-why' }, `Partly filed: ${m.filed} ${m.filed === 1 ? 'document is' : 'documents are'} in the archive.`)),
     h('div', { class: 'acts' },
       // Only a server that can say whether a sender may be allowed also serves the attachments.
-      typeof m.can_allow === 'boolean' && m.files > 0 && button('Preview', () => previewSheet(m)),
-      mayAllow(m) && button('Allow sender…', () => holdSheet(m, true)),
-      button('File once', () => holdSheet(m, false)),
-      button('Drop', () => drop(m), 'ghost')));
+      typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
+      mayAllow(m) && button('allow', 'Allow sender…', () => holdSheet(m, true)),
+      button('file', 'File once', () => holdSheet(m, false)),
+      button('drop', 'Drop', () => drop(m), 'ghost')));
 }
 
 const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
@@ -50,6 +50,8 @@ async function run(m, send) {
   if (busy.has(m.id)) return;
   const { ctx } = A.st;
   const focused = [...buttonsOf(m.id)].find((b) => b === document.activeElement);
+  // The row may be built anew meanwhile, so the button is found again by what it does.
+  const action = focused?.dataset.act;
   focused?.blur();
   busy.add(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = true; });
@@ -62,7 +64,7 @@ async function run(m, send) {
   if (!ok) await load();
   busy.delete(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = false; });
-  if (focused?.isConnected && document.activeElement === document.body) focused.focus();
+  if (action && document.activeElement === document.body) [...buttonsOf(m.id)].find((b) => b.dataset.act === action)?.focus();
 }
 
 // The Undo message and the drops it speaks of: a later drop joins them while it is still shown.

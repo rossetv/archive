@@ -118,6 +118,30 @@ test('a warning already shown does not have the account read again on each visit
   expect(me.asked).toBe(before);
 });
 
+test('the keyboard stays on Review when the count changes', async ({ page }) => {
+  const server = await activity(page, { needs_look: [undated(1)] });
+  await page.goto('/#/activity');
+  await review(page, 1).focus();
+  server.now.needs_look = [undated(2), undated(1)];
+  await comeBack(page);
+  await expect(review(page, 2)).toBeFocused();
+});
+
+test('the keyboard stays on a held message’s button when its row is built anew', async ({ page, expectError }) => {
+  const mail = { id: 9001, from: 'sam@example.net', subject: 'Letter', files: 2, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true };
+  const server = await activity(page, { held: [mail] });
+  await page.route('**/api/held/*/drop', (route) => {
+    server.now.held = [{ ...mail, filed: 1 }];
+    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  expectError(500, '/api/held/9001/drop');
+  await page.goto('/#/activity');
+  const drop = page.getByRole('button', { name: 'Drop', exact: true });
+  await drop.press('Enter');
+  await expect(page.getByText('Partly filed')).toBeVisible();
+  await expect(drop).toBeFocused();
+});
+
 test('an older answer arriving last does not replace a newer one', async ({ page }) => {
   const server = await activity(page, { needs_look: [undated(1)] });
   await page.goto('/#/activity');

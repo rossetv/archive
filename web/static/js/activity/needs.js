@@ -50,10 +50,10 @@ function pile(rows, total) {
     h('span', { class: 'pile-stack', 'aria-hidden': 'true' }, top.map((d) => showFirstPage(thumb(d), d))),
     h('div', { class: 'grow' }, h('div', { class: 'headline' }, headline), h('div', { class: 's' }, sub)),
     h('div', { class: 'pile-acts' },
-      retry && h('button', { type: 'button', class: 'btn', onclick: retryAll }, 'Retry all'),
+      retry && h('button', { type: 'button', class: 'btn', 'data-act': 'retry', onclick: retryAll }, 'Retry all'),
       mine > 0
-        ? h('button', { type: 'button', class: 'btn primary', onclick: () => openReview(ctx.navigate) }, `Review ${mine}`)
-        : h('button', { type: 'button', class: 'btn', onclick: showInLibrary }, 'Show in the Library')));
+        ? h('button', { type: 'button', class: 'btn primary', 'data-act': 'open', onclick: () => openReview(ctx.navigate) }, `Review ${mine}`)
+        : h('button', { type: 'button', class: 'btn', 'data-act': 'open', onclick: showInLibrary }, 'Show in the Library')));
   // Thumbnails load into the card, so it is compared by what it was built from.
   card.dataset.as = JSON.stringify([headline, sub, mine, retry, top.map((d) => d.id)]);
   return card;

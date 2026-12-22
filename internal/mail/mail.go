@@ -201,7 +201,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}
 	if st.Failing > 0 && st.State == "ok" {
 		st.State = "error"
-		st.Message = retryingMessage(st.Failing)
+		st.Message = RetryingMessage(st.Failing)
 	}
 	day := s.Now().UTC().Truncate(24 * time.Hour).Unix()
 	if err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM mail_seen WHERE at >= ?`, day).Scan(&st.MessagesToday); err != nil {
@@ -214,7 +214,8 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	return st, err
 }
 
-func retryingMessage(n int) string {
+// RetryingMessage is the status message while n emails wait to be filed again.
+func RetryingMessage(n int) string {
 	if n == 1 {
 		return "1 email couldn't be filed and will be tried again"
 	}

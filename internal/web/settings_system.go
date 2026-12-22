@@ -707,7 +707,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	case failed(health.Mail) != "":
 		email = card("email", "Email inbox", "bad", failed(health.Mail))
 	case mailState.Failing > 0 && mailState.State == "error":
-		email = card("email", "Email inbox", "warn", mailState.Message)
+		me, _ := PrincipalFrom(ctx)
+		email = card("email", "Email inbox", "warn", mailMessage(me, mailState))
 	case mailCfg.Host != "" && seen(health.Mail):
 		email = card("email", "Email inbox", "ok", "Connected")
 	case mailCfg.Host != "":

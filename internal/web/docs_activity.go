@@ -43,7 +43,7 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
 	// Held mail is in no collection yet: it is for those who may decide on it.
-	if d.Mail != nil && p.Admin() && p.AllCollections {
+	if d.Mail != nil && p.Admin() && seesEverything(p) {
 		held, err := d.Mail.ListHeld(ctx)
 		if err != nil {
 			docsFail(w, err)
@@ -63,10 +63,12 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.
 func mayDecideHeld(w http.ResponseWriter, r *http.Request) bool {
-	if docsPrincipal(r).AllCollections {
+	p := docsPrincipal(r)
+	if seesEverything(p) {
 		return true
 	}
-	Error(w, http.StatusForbidden, needsAllCollections)
+	refusal := sightRefusal(p, errNeedsAllCollections)
+	Error(w, refusal.status, refusal.msg)
 	return false
 }
 

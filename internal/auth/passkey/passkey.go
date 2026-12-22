@@ -417,20 +417,20 @@ func (s *Service) useProof(ctx context.Context, tx *sql.Tx, proof string, userID
 	return nil
 }
 
-// maker is whose link a passkey is being added through, 0 for nobody's.
-func (s *Service) maker(ctx context.Context, tx *sql.Tx, c ceremony) (int64, error) {
+// origin is that of the passkey a ceremony adds.
+func (s *Service) origin(ctx context.Context, tx *sql.Tx, c ceremony) (auth.Origin, error) {
 	if h, ok := strings.CutPrefix(c.action, proofLink); ok {
 		hash, err := hex.DecodeString(h)
 		if err != nil {
-			return 0, ErrNotAuthorized
+			return nil, ErrNotAuthorized
 		}
-		return s.Auth.LinkMaker(ctx, tx, hash, c.userID)
+		return s.Auth.StoredLinkOrigin(ctx, tx, hash)
 	}
-	by, err := s.Auth.SessionMaker(ctx, tx, c.sessionID, c.userID)
+	o, err := s.Auth.SessionOrigin(ctx, tx, c.sessionID, c.userID)
 	if errors.Is(err, auth.ErrNoSession) {
 		err = ErrNotAuthorized
 	}
-	return by, err
+	return o, err
 }
 
 // FinishRegistration verifies the browser's attestation (the raw JSON body)
@@ -472,13 +472,13 @@ func (s *Service) FinishRegistration(ctx context.Context, userID int64, ceremony
 		if err := s.useProof(ctx, tx, c.action, userID, wa.Config.RPID); err != nil {
 			return err
 		}
-		by, err := s.maker(ctx, tx, c)
+		origin, err := s.origin(ctx, tx, c)
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host, made_by)
+		res, err := tx.ExecContext(ctx, `INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at, flags, aaguid, transports, host, origin)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, cred.ID, cred.PublicKey, cred.Authenticator.SignCount, p.Name, p.CreatedAt,
-			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID), by)
+			packFlags(cred.Flags), cred.Authenticator.AAGUID, strings.Join(transports, ","), strings.ToLower(wa.Config.RPID), origin)
 		if err != nil {
 			return err
 		}

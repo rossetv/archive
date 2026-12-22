@@ -286,16 +286,16 @@ func (a *App) directOnly(h http.Handler) http.Handler {
 
 // webSession names the person signed in to the web app by cookie, for the
 // OAuth authorize page. A recovery session does not count.
-func (a *App) webSession(r *http.Request) (int64, bool) {
+func (a *App) webSession(r *http.Request) (userID, sessionID int64, ok bool) {
 	c, err := r.Cookie(web.SessionCookie)
 	if err != nil || c.Value == "" {
-		return 0, false
+		return 0, 0, false
 	}
 	s, err := a.Auth.LookupSession(r.Context(), c.Value)
 	if err != nil || s.Kind != auth.KindNormal {
-		return 0, false
+		return 0, 0, false
 	}
-	return s.UserID, true
+	return s.UserID, s.ID, true
 }
 
 // mcpVerifier checks bearer tokens by the sign-in mode in force: Archive's own

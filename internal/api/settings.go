@@ -81,7 +81,9 @@ type GroupRequest struct {
 
 // ManagedUser is a person on the users page. Signin is "passkey",
 // "password", "needs_setup" (a password whose authenticator code can no longer
-// be read and must be set up again) or "none" (invited, or signed in by a gateway).
+// be read and must be set up again), "needs_link" (a change of access ended how
+// they signed in, so they wait for a new recovery link) or "none" (invited, or
+// signed in by a gateway).
 type ManagedUser struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`

@@ -178,7 +178,7 @@ func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
 	if err := e.f.Auth.SetUserGroups(ctx, e.f.Sam, []int64{managers}); err != nil {
 		t.Fatal(err)
 	}
-	maker := func(v auth.View) error { v.MadeBy(e.f.Sam); return nil }
+	maker := func(v auth.View) error { v.MadeBy(e.f.Sam, 0); return nil }
 	if _, err := e.f.Auth.IssueNamedInvite(ctx, "", "kim@example.com", nil, inviteTTL, maker); err != nil {
 		t.Fatal(err)
 	}

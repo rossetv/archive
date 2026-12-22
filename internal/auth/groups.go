@@ -13,6 +13,9 @@ import (
 const EveryPerm = authz.View | authz.Download | authz.Upload | authz.Edit | authz.Trash |
 	authz.Restore | authz.EmptyTrash | authz.ManageSettings | authz.ManageUsers
 
+// changeMaker is who makes a change and in which session, zero when no guard said.
+type changeMaker struct{ user, session int64 }
+
 // Guard judges a change inside the change's own transaction, before anything is
 // altered, so that another change cannot slip between the two. An error abandons it.
 type Guard func(View) error
@@ -22,12 +25,13 @@ type View struct {
 	ctx   context.Context
 	tx    reader
 	s     *Service
-	maker *int64
+	maker *changeMaker
 	after *[]Guard
 }
 
-// MadeBy records who is making the change, for what goes on depending on them.
-func (v View) MadeBy(userID int64) { *v.maker = userID }
+// MadeBy records who is making the change, and in which session (0 for none), for
+// what goes on depending on them.
+func (v View) MadeBy(userID, sessionID int64) { *v.maker = changeMaker{userID, sessionID} }
 
 // Afterwards judges the change once it is made, still inside its transaction. An
 // error abandons it.
@@ -78,13 +82,13 @@ func ownsUnseen(ctx context.Context, q rowQuerier, caller authz.Principal, owner
 
 // write runs fn in a transaction once every guard has passed in it.
 func (s *Service) write(ctx context.Context, guards []Guard, fn func(tx *sql.Tx) error) error {
-	return s.writeBy(ctx, guards, func(tx *sql.Tx, _ int64) error { return fn(tx) })
+	return s.writeBy(ctx, guards, func(tx *sql.Tx, _ changeMaker) error { return fn(tx) })
 }
 
-// writeBy is write for a change that keeps who made it, zero when no guard said.
-func (s *Service) writeBy(ctx context.Context, guards []Guard, fn func(tx *sql.Tx, maker int64) error) error {
+// writeBy is write for a change that keeps who made it.
+func (s *Service) writeBy(ctx context.Context, guards []Guard, fn func(tx *sql.Tx, maker changeMaker) error) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		var maker int64
+		var maker changeMaker
 		var after []Guard
 		v := View{ctx, tx, s, &maker, &after}
 		for _, g := range guards {

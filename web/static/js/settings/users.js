@@ -28,7 +28,7 @@ export async function users(c, ctx) {
   await draw();
 }
 
-const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Gateway', needs_setup: 'Password, code lost' };
+const SIGNIN_LABELS = { passkey: 'Passkey', password: 'Password + code', none: 'Gateway', needs_setup: 'Password, code lost', needs_link: 'Needs a new link' };
 
 const sees = (g) => (g.all_collections ? 'all collections' : g.collections.map((x) => x.name).join(', ') || 'no collections');
 
@@ -73,7 +73,7 @@ function peopleTable(ctx, all) {
           h('div', { class: 'grow' }, h('div', null, p.name), h('div', { class: 'fn t3' }, p.email),
             // Phones hide the column that says so.
             p.invited && h('div', { class: 'phone-only' }, invited()),
-            p.signin === 'needs_setup' && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
+            ['needs_setup', 'needs_link'].includes(p.signin) && h('div', { class: 'fn t2' }, 'Needs a recovery link to sign in again')))),
         h('td', null, badges(p.groups)),
         h('td', { class: 'hide-phone t2' }, p.invited ? invited() : SIGNIN_LABELS[p.signin] || p.signin),
         h('td', { class: 'hide-phone t2' }, p.last_seen_at ? when(p.last_seen_at) : '—'));
@@ -207,7 +207,8 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
     return {
       body: [field('Name', name), field('Email', email),
         h('p', { class: 'hint' }, 'An email address can’t be changed. A new address needs a new invite.'), boxList('Groups', boxes), link,
-        h('p', { class: 'hint' }, 'For a lost passkey or authenticator, or a forgotten password.'), note],
+        h('p', { class: 'hint' }, p.signin === 'needs_link' ? 'Their way to sign in has ended. Make this link and send it to them, so that they can set up a new one.'
+          : 'For a lost passkey or authenticator, or a forgotten password.'), note],
       // "Cancel" beside "Cancel invite" would not say which of the two it does.
       foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, linked ? 'Close' : 'Cancel'), btn],
     };

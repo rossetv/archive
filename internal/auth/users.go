@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,14 +22,16 @@ type User struct {
 	HasTOTP     bool
 	CreatedAt   int64
 	LastSeenAt  int64 // last visit through the gateway; 0 is never
+	// SignInEnded is set once a change of access has ended how they signed in.
+	SignInEnded bool
 	GroupIDs    []int64
 }
 
-const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at, last_seen_at`
+const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at, last_seen_at, sign_in_ended`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt, &u.LastSeenAt)
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt, &u.LastSeenAt, &u.SignInEnded)
 	return u, err
 }
 
@@ -270,7 +271,7 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 	if err := keepAccess(ctx, tx, change); err != nil {
 		return err
 	}
-	var renew []string
+	var ended []Ended
 	for i, id := range users {
 		after, err := holdings(ctx, tx, id)
 		if err != nil {
@@ -280,11 +281,12 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 			if err := s.endUserLinks(ctx, tx, id); err != nil {
 				return err
 			}
-			var ends ErrNewSignIn
-			if err := s.endOutgrown(ctx, tx, after); errors.As(err, &ends) {
-				renew = append(renew, ends.Names...)
-			} else if err != nil {
+			e, err := s.endOutgrown(ctx, tx, after)
+			if err != nil {
 				return err
+			}
+			if e != nil {
+				ended = append(ended, *e)
 			}
 		}
 		if before[i].Has(authz.ManageUsers) && !after.Has(authz.ManageUsers) {
@@ -293,10 +295,10 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 			}
 		}
 	}
-	if len(renew) > 0 {
-		return ErrNewSignIn{Names: renew}
+	if err := s.endOutgrownInvites(ctx, tx); err != nil {
+		return err
 	}
-	return s.endOutgrownInvites(ctx, tx)
+	return s.judgeEnded(ctx, tx, ended)
 }
 
 func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {

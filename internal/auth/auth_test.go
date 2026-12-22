@@ -717,7 +717,7 @@ func TestAnInviteWorksWhileItsMakerMayGrantWhatItGives(t *testing.T) {
 	s, _ := newSvc(t)
 	admin := adminSetup(t, s)
 	gid, _ := s.CreateGroup(ctx, Group{Name: "Family", Perms: authz.View})
-	byAdmin := func(v View) error { v.MadeBy(admin); return nil }
+	byAdmin := func(v View) error { v.MadeBy(admin, 0); return nil }
 	link, err := s.IssueNamedInvite(ctx, "Sam", "sam@example.com", []int64{gid}, time.Hour, byAdmin)
 	if err != nil {
 		t.Fatal(err)

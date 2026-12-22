@@ -56,8 +56,8 @@ type Server struct {
 	Auth     *auth.Service
 	Settings *settings.Store
 	Log      *seclog.Log // optional
-	// Session returns the user signed in to the web app for r, from its cookie.
-	Session func(r *http.Request) (userID int64, ok bool)
+	// Session returns the user signed in to the web app for r, and their session, from its cookie.
+	Session func(r *http.Request) (userID, sessionID int64, ok bool)
 	// SignInPath is where an unsigned-in person is sent; the original
 	// authorize address goes along as ?next=. Empty means "/".
 	SignInPath string

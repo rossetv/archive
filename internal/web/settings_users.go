@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -119,6 +120,8 @@ func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]
 		// Behind a gateway there is nothing to set up: only having come counts.
 		if cfg.Mode == settings.ModeCloudflare {
 			m.Invited = u.LastSeenAt == 0
+		} else if u.SignInEnded {
+			m.Signin, m.Invited = "needs_link", false
 		}
 	}
 	var session *int64
@@ -296,7 +299,7 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, errNoName)
 		return
 	}
-	ctx, err := s.mayEndSignIn(r.Context(), req.EndSignIn)
+	ctx, err := s.endingSignIn(r, req.EndSignIn)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -333,24 +336,71 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 	s.writeUser(w, r, id, http.StatusOK, names, ended, deleted...)
 }
 
-// mayEndSignIn is ctx for a change that may end ways to sign in: when the request says
-// so, and behind a gateway, where nobody signs in with them.
-func (s *settingsAPI) mayEndSignIn(ctx context.Context, asked bool) (context.Context, error) {
+// errNewSignIn asks before a change that ends how somebody signs in is made.
+type errNewSignIn struct{ msg string }
+
+func (e errNewSignIn) Error() string { return e.msg }
+
+// endingSignIn is the request's context for a change of access that may end how people
+// sign in: it is refused when whoever needs a new link could not get one from the caller,
+// and otherwise until asked says it may be made. Behind a gateway nobody needs a link.
+func (s *settingsAPI) endingSignIn(r *http.Request, asked bool) (context.Context, error) {
+	ctx := r.Context()
 	cfg, err := s.Store.SignIn(ctx)
-	if asked || err == nil && cfg.Mode == settings.ModeCloudflare {
-		ctx = auth.EndingWaysIn(ctx)
+	if err != nil {
+		return ctx, err
 	}
-	return ctx, err
+	public, err := s.Store.PublicURL(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	return auth.JudgingEnded(ctx, func(v auth.View, ended []auth.Ended) error {
+		if cfg.Mode == settings.ModeCloudflare {
+			return nil
+		}
+		var needLink, others, beyond []string
+		for _, e := range ended {
+			way, err := wayInOf(v, signInAt{cfg, public}, []int64{e.UserID}, 0, 0)
+			if err != nil {
+				return err
+			}
+			if way.reach != noWay {
+				others = append(others, e.Name)
+				continue
+			}
+			needLink = append(needLink, e.Name)
+			for _, may := range mayActAs(r, e.UserID) {
+				if err := may(v); errors.Is(err, errBeyondCaller) {
+					beyond = append(beyond, e.Name)
+					break
+				} else if err != nil {
+					return err
+				}
+			}
+		}
+		if len(beyond) > 0 {
+			return &apiErr{http.StatusForbidden, "Nothing was changed. This would end the way " + andList(beyond) +
+				" can sign in, and you could not make the new link needed afterwards. Ask someone with full access to make this change."}
+		}
+		if asked {
+			return nil
+		}
+		msg := "Signing in was set up through somebody who has less access than this gives."
+		if len(needLink) > 0 {
+			msg += " Saving signs out " + andList(needLink) + " and disconnects their Claude. To get back in, they need a new recovery link from you."
+		}
+		if len(others) > 0 {
+			msg += " Saving signs out " + andList(others) + " where that was used, and disconnects their Claude. They can sign in again with what they set up since."
+		}
+		return errNewSignIn{msg}
+	}), nil
 }
 
-// endsSignIn says what a change that needs EndSignIn does to the people it names.
-func endsSignIn(names []string) string {
-	who := names[0]
+func andList(names []string) string {
 	if n := len(names) - 1; n > 0 {
-		who = strings.Join(names[:n], ", ") + " and " + names[n]
+		return strings.Join(names[:n], ", ") + " and " + names[n]
 	}
-	return who + " set up signing in through a link from somebody who has less access than this gives. " +
-		"Saving ends that way to sign in. They are signed out, Claude is disconnected from their account, and they need a new recovery link from you to get back in."
+	return names[0]
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -585,13 +635,8 @@ func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
 	}
 	var tok string
 	if err == nil {
-		who, _ := IdentityFrom(r.Context())
-		p := who.Principal
-		var via int64
-		if p.UserID == id {
-			via = who.LinkBy
-		}
-		tok, err = s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, auth.PasskeyIssuer{By: p.UserID, Via: via}, passkeyLinkTTL, mayActAs(r, id)...)
+		p, _ := PrincipalFrom(r.Context())
+		tok, err = s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, auth.PasskeyIssuer{By: p.UserID}, passkeyLinkTTL, mayActAs(r, id)...)
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -801,7 +846,7 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if err == nil {
-		ctx, err = s.mayEndSignIn(ctx, req.EndSignIn)
+		ctx, err = s.endingSignIn(r, req.EndSignIn)
 	}
 	var ended int
 	if err == nil {

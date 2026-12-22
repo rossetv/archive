@@ -173,7 +173,7 @@ func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	userID, ok := s.session(r)
+	userID, _, ok := s.session(r)
 	if !ok {
 		path := s.SignInPath
 		if path == "" {
@@ -190,9 +190,9 @@ func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 	_ = consent.Execute(w, map[string]any{"Theme": theme(r), "R": req, "Client": name, "CSRF": s.csrfToken(userID, req)})
 }
 
-func (s *Server) session(r *http.Request) (int64, bool) {
+func (s *Server) session(r *http.Request) (userID, sessionID int64, ok bool) {
 	if s.Session == nil {
-		return 0, false
+		return 0, 0, false
 	}
 	return s.Session(r)
 }
@@ -252,9 +252,10 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, r, http.StatusForbidden, notOurs)
 		return
 	}
-	userID, ok := s.session(r)
+	const signedOut = "You are no longer signed in to Archive."
+	userID, sessionID, ok := s.session(r)
 	if !ok {
-		refuse(w, r, http.StatusUnauthorized, "You are no longer signed in to Archive.")
+		refuse(w, r, http.StatusUnauthorized, signedOut)
 		return
 	}
 	req, err := s.parse(r, r.PostForm)
@@ -276,11 +277,19 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		code, h := auth.NewToken()
 		err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(r.Context(), `INSERT INTO oauth_codes
-				(code_hash, client_id, user_id, challenge, redirect_uri, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				h, req.ClientID, userID, req.Challenge, req.RedirectURI, req.Resource, s.now().Add(codeTTL).Unix())
+			origin, err := s.Auth.SessionOrigin(r.Context(), tx, sessionID, userID)
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(r.Context(), `INSERT INTO oauth_codes
+				(code_hash, client_id, user_id, challenge, redirect_uri, resource, expires_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				h, req.ClientID, userID, req.Challenge, req.RedirectURI, req.Resource, s.now().Add(codeTTL).Unix(), origin)
 			return err
 		})
+		if errors.Is(err, auth.ErrNoSession) {
+			refuse(w, r, http.StatusUnauthorized, signedOut)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return

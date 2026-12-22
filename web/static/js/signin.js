@@ -53,7 +53,7 @@ async function methods() {
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
-const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator? Ask an admin for a recovery link.');
+const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link.');
 
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });

@@ -22,7 +22,7 @@ Everything else (AI keys, mailbox, users, collections) is set in the web app. On
 
 ## First run
 
-Open the setup link from the log, create the first admin and choose the sign-in mode. If you lock yourself out (wrong Cloudflare audience, lost passkey), run:
+Open the setup link from the log, create the first admin and choose the sign-in mode. If you lock yourself out (wrong gateway audience, lost passkey, forgotten password), run:
 
 ```sh
 docker exec archive /archive recover

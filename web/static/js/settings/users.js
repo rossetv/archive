@@ -155,7 +155,7 @@ function userDialog(ctx, p, { groups, collections, draw }) {
       try {
         const l = await api.post(`/api/users/${p.id}/passkey-link`);
         close();
-        showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. It lets them add a passkey and set up a new authenticator.', l);
+        showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. For a lost passkey or authenticator, or a forgotten password: it lets them add a passkey, set up a new authenticator and set a new password.', l);
       } catch (e) { note.replaceChildren(notice(e.message)); }
     }));
     const remove = h('button', { type: 'button', class: 'btn ghost danger push', onclick: () => {
@@ -168,7 +168,7 @@ function userDialog(ctx, p, { groups, collections, draw }) {
     } }, linked ? 'Cancel invite' : 'Remove access');
     return {
       body: [field('Name', name), field('Email', email), boxList('Groups', boxes), link,
-        h('p', { class: 'hint' }, 'Lets them add a passkey and set up a new authenticator.'), note],
+        h('p', { class: 'hint' }, 'For a lost passkey or authenticator, or a forgotten password.'), note],
       foot: [remove, h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
     };
   }).panel.classList.add('people-dialog');

@@ -76,7 +76,7 @@ An admin can change the mode later in Settings, Sign-in.
 
 On first start, with no users, Archive logs a one-time setup link. Open it, create the first admin, pick the mode. If you lose the link, restart Archive: while there are no users, each start logs a new one.
 
-Once an admin exists, `recover` prints a fresh one-time admin sign-in link (before that, it refuses with "no admin exists yet"):
+Once an admin exists, `recover` prints a fresh one-time admin sign-in link (before that, it refuses with "no admin exists yet"). Use it for a wrong gateway value, a lost passkey or authenticator, or a forgotten password, which you then set again under Your account:
 
 ```sh
 docker exec archive /archive recover

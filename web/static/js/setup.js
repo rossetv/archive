@@ -405,7 +405,8 @@ async function passkeyLink(root, link, ctx) {
     }
   }));
   root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Get back in'),
-    h('p', { class: 'lede' }, 'Choose how you’ll sign in from now on. This link works once.'),
+    h('p', { class: 'lede' }, 'Choose how you’ll sign in from now on. This link works once.',
+      allowed.passwordCode && ' Forgotten your password? Choose either, then set a new one under Your account.'),
     h('div', { class: 'entry-form' },
       allowed.passkeys && h('div', { class: 'entry-group' },
         h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name),

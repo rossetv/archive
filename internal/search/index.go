@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -58,7 +59,8 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	// One field a line: words are only ever joined within a line.
 	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person}, "\n")), m.Type, m.Person}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
-		extra = append(extra, d.Format("2006 01 1 January 02 2"))
+		// The last four are the date typed in numbers, joined.
+		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,?,?,?,?,'')`,
 		rid, m.Title, m.Sender, tags, m.Notes); err != nil {
@@ -242,6 +244,18 @@ func reference(run []word) bool {
 	})
 }
 
+// dayOf is the number of an ordinal such as 12th, or "".
+func dayOf(w string) string {
+	if len(w) < 3 || len(w) > 4 {
+		return ""
+	}
+	n, suffix := w[:len(w)-2], strings.ToLower(w[len(w)-2:])
+	if _, err := strconv.ParseUint(n, 10, 8); err != nil || !slices.Contains([]string{"st", "nd", "rd", "th"}, suffix) {
+		return ""
+	}
+	return n
+}
+
 // spellings lists the other ways text may be typed: punctuated words and the
 // groups of a number written as one, and the endings of long numbers.
 func spellings(text string) string {
@@ -283,6 +297,9 @@ func spellings(text string) string {
 	}
 	for _, w := range ws {
 		endings(w.text)
+		if day := dayOf(w.text); day != "" {
+			add(day)
+		}
 	}
 	for _, c := range chains(ws, punctuated) {
 		joined(c)

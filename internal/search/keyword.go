@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -102,6 +103,9 @@ func term(w string, typing bool) string {
 
 // forms is what a typed word is found as: itself, and its singular or plural.
 func forms(w string, typing bool) []form {
+	if day := dayOf(w); day != "" {
+		return []form{{w, typing}, {day, false}}
+	}
 	// Numbers take no ending, and each distinct one a prefix covers costs time.
 	if strings.ContainsFunc(w, unicode.IsDigit) {
 		return []form{{w, typing}}
@@ -122,6 +126,19 @@ func forms(w string, typing bool) []form {
 		out = append(out, form{w[:len(w)-1] + "ies", true})
 	}
 	return out
+}
+
+// typedDate is the date q spells in numbers, day first, or "".
+func typedDate(q string) string {
+	for _, f := range strings.Fields(q) {
+		f = strings.NewReplacer(".", "/", "-", "/").Replace(strings.Trim(f, ".,;:()"))
+		for _, layout := range []string{"2/1/2006", "2/1/06"} {
+			if d, err := time.Parse(layout, f); err == nil {
+				return d.Format(time.DateOnly)
+			}
+		}
+	}
+	return ""
 }
 
 // anyTerm matches the index rows (a page, or the details) that hold any word of
@@ -176,7 +193,8 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY g.score, d.id`, matches, pageStride, where), append([]any{anyTerm(f.Q), anyTerm(f.Q)}, args...)...)
+		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, g.score, d.id`, matches, pageStride, where),
+		append(append([]any{anyTerm(f.Q), anyTerm(f.Q)}, args...), typedDate(f.Q))...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}

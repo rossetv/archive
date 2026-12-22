@@ -7,6 +7,7 @@ import (
 
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/search"
 )
 
 func TestOnlySingleNumbersAndReferencesAreFoundByTheirEnd(t *testing.T) {
@@ -33,7 +34,11 @@ func finds(t *testing.T, d *db.DB, want map[string][]int64) {
 		if err != nil {
 			t.Fatalf("%q: %v", q, err)
 		}
-		if got := ids(hits); !slices.Equal(got, w) {
+		var got []int64
+		for _, h := range hits {
+			got = append(got, h.DocID)
+		}
+		if !slices.Equal(got, w) {
 			t.Errorf("%q finds %v, want %v", q, got, w)
 		}
 	}
@@ -71,4 +76,21 @@ func TestAnAmountIsFoundWithoutItsThousandsComma(t *testing.T) {
 		addDoc(t, tx, 1, 1, 1, false, "Letter", "total 2,314.77 due")
 	})
 	finds(t, d, map[string][]int64{"2314.77": {1}, "2,314.77": {1}, "2314 due": {1}})
+}
+
+func TestADateTypedInNumbersPutsTheDocumentOfThatDateFirst(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		// Printing the date over and over must not outrank being of that date.
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "12/03/2024 12/03/2024 12/03/24 12/03/24 12th March 2024")
+		addDoc(t, tx, 2, 1, 1, false, "Boiler", "service record")
+		if _, err := tx.Exec(`UPDATE documents SET doc_date = '2024-03-12' WHERE id = 2`); err != nil {
+			t.Fatal(err)
+		}
+		if err := search.IndexDetails(ctx, tx, 2, search.Meta{Title: "Boiler", Date: "2024-03-12"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	finds(t, d, map[string][]int64{"12/03/2024": {2, 1}, "12/03/24": {2, 1}, "12.3.2024": {2}})
+	finds(t, d, map[string][]int64{"12th March 2024 boiler": {2}, "12 March 2024 letter": {1}})
 }

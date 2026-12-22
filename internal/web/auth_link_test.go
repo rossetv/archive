@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 	webstatic "github.com/rossetv/archive/web"
 )
 
@@ -540,4 +541,46 @@ func TestAPasskeyThatIsTheOnlyWayInIsNotTakenFromTheOneWhoLetsOthersIn(t *testin
 	if got := listed(owner); len(got) != 1 || got[0].OnlyWay {
 		t.Errorf("with a password and code: %+v", got)
 	}
+}
+
+// With no address a passkey can be made for, the link must survive the choice of one.
+func TestAPasskeyThatCannotBeMadeUsesNoLinkUp(t *testing.T) {
+	ctx := context.Background()
+	for name, address := range map[string]string{"no address": "", "a bare IP": "https://192.0.2.7"} {
+		e := newFixEnv(t, nil, nil)
+		if err := e.Settings.Put(ctx, settings.KeyPublicURL, address); err != nil {
+			t.Fatal(err)
+		}
+		refused := func(rec *httptest.ResponseRecorder) {
+			t.Helper()
+			if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "aren’t set up") || strings.Contains(body, "settings") {
+				t.Errorf("%s: %d %s", name, rec.Code, body)
+			}
+		}
+		here := "https://archive.example.com"
+		refused(e.postFrom(here, "/api/login/passkey/begin", ""))
+		invite, err := e.Auth.IssueInvite(ctx, "robin@example.com", nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(e.postFrom(here, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`))
+		authWantStatus(t, e.postFrom(here, "/api/invites/"+invite+"/accept", `{"method":"password","password":"correct horse battery"}`), http.StatusOK)
+		link, err := e.Auth.IssueLink(ctx, auth.LinkPasskey, &e.Sam, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(e.postFrom(here, "/api/passkey-link/"+link+"?for=passkey", ""))
+		authWantStatus(t, e.postFrom(here, "/api/passkey-link/"+link, ""), http.StatusOK)
+	}
+}
+
+func TestSetupAtABareIPKeepsItsLinkWhenAPasskeyIsChosen(t *testing.T) {
+	e := newAuthEnv(t)
+	token, _, err := e.auth.EnsureSetupLink(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"token":"` + token + `","name":"Alex","email":"alex@example.com","method":"passkey","public_url":"https://192.0.2.7"}`
+	authWantStatus(t, e.do("POST", "/api/setup", body), http.StatusBadRequest)
+	authWantStatus(t, e.do("POST", "/api/setup", strings.Replace(body, "192.0.2.7", "archive.example.com", 1)), http.StatusOK)
 }

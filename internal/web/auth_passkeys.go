@@ -209,10 +209,24 @@ func (d *AuthDeps) otherAddress(r *http.Request) string {
 		return "" // passkeyFail answers for it
 	}
 	at, from := settings.Origin(raw), settings.Origin(r.Header.Get("Origin"))
-	if at == "" || from == "" || from == at {
+	if at == "" || from == "" || from == at || !passkey.Works(raw) {
 		return ""
 	}
 	return at
+}
+
+// noAddress reports that no public address is saved that a passkey can be made for.
+func (d *AuthDeps) noAddress(r *http.Request) bool {
+	raw, err := d.Settings.PublicURL(r.Context())
+	return err == nil && !passkey.Works(raw)
+}
+
+const notSetUp = "Passkeys aren’t set up on this Archive yet: "
+
+// canMove reports that changing the public address is open to this session: it takes a
+// person who has everything, or the recover command's session.
+func canMove(id Identity) bool {
+	return !id.Link && id.Principal.Has(authz.ManageSettings) && (id.Recovery || coversEverything(&id.Principal))
 }
 
 // refuseAddress names the address passkeys work at and what this person can do about it.
@@ -222,6 +236,14 @@ func refuseAddress(w http.ResponseWriter, at, next string) {
 
 // atOtherAddress refuses a signed-in person a passkey at another address.
 func (d *AuthDeps) atOtherAddress(w http.ResponseWriter, r *http.Request, id Identity) bool {
+	if d.noAddress(r) {
+		next := "ask an admin."
+		if canMove(id) {
+			next = "set a public address with a name, not a bare IP, under Settings, Sign-in."
+		}
+		Error(w, http.StatusConflict, notSetUp+next)
+		return true
+	}
 	at := d.otherAddress(r)
 	if at == "" {
 		return false
@@ -241,11 +263,9 @@ func (d *AuthDeps) wayFromOtherAddress(r *http.Request, id Identity, at string) 
 	if err != nil {
 		return "", err
 	}
-	// Changing the address takes a person who has everything, or the recover command's session.
-	recovering := id.Recovery && !id.Link
-	if id.Principal.Has(authz.ManageSettings) && !id.Link && (recovering || coversEverything(&id.Principal)) {
+	if canMove(id) {
 		next := "If Archive now lives here, change the public address under Settings, Sign-in, then try again."
-		if recovering || hostname(at) == hostname(r.Header.Get("Origin")) {
+		if id.Recovery || hostname(at) == hostname(r.Header.Get("Origin")) {
 			return next, nil
 		}
 		noPassword, err := d.needsMethod(ctx, id.Principal.UserID, settings.SignIn{PasswordCode: cfg.PasswordCode})
@@ -272,6 +292,14 @@ func (d *AuthDeps) wayFromOtherAddress(r *http.Request, id Identity, at string) 
 // linkAtOtherAddress refuses a passkey to someone holding a one-time link at another
 // address. It goes before the link is used up, so that it still works there.
 func (d *AuthDeps) linkAtOtherAddress(w http.ResponseWriter, r *http.Request, passwords bool) bool {
+	if d.noAddress(r) {
+		next := "ask whoever sent you this link."
+		if passwords {
+			next += " Or choose another way here."
+		}
+		Error(w, http.StatusConflict, notSetUp+next)
+		return true
+	}
 	at := d.otherAddress(r)
 	if at == "" {
 		return false

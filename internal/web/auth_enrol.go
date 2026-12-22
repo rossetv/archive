@@ -153,6 +153,11 @@ func (d *AuthDeps) setupPublicURL(w http.ResponseWriter, r *http.Request, method
 			Error(w, http.StatusBadRequest, err.Error())
 			return "", false
 		}
+		// Refused before the link is spent: no passkey can be made at a bare IP address.
+		if method == "passkey" && !passkey.Works(pub) {
+			Error(w, http.StatusBadRequest, "a passkey needs an address with a name, not a bare IP: choose a password, or open Archive by a name")
+			return "", false
+		}
 		return pub, true
 	}
 	if method != "passkey" {

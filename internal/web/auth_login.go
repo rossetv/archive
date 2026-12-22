@@ -125,6 +125,10 @@ func (d *AuthDeps) loginPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	if !d.methodOn(w, r, true) {
 		return
 	}
+	if d.noAddress(r) {
+		Error(w, http.StatusConflict, notSetUp+"use your email and password, or ask an admin.")
+		return
+	}
 	if at := d.otherAddress(r); at != "" {
 		refuseAddress(w, at, "Open Archive there to sign in with one. If Archive has moved, run “archive recover” on the server to get in and change the address.")
 		return

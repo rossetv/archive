@@ -372,3 +372,11 @@ for (const [view, where] of [['list', 'just below'], ['grid', 'above']]) {
     expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1);
   });
 }
+
+test('a right-to-left name stands on its own in a row', async ({ page }) => {
+  const all = await longList(page);
+  all[0] = { ...all[0], status: 'ready', date: '2026-01-02', sender: { id: 1, name: 'שלום' } };
+  await page.goto('/#/library');
+  const first = page.locator(`#results .entry[data-id="${all[0].id}"]`);
+  await expect(first.locator('.meta bdi', { hasText: 'שלום' })).toHaveCount(1);
+});

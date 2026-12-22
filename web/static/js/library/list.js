@@ -34,10 +34,12 @@ export function entry(d, tile = false) {
   const canEdit = M.ctx.can('edit');
   const m = d.match;
   const busy = d.status === 'processing';
-  const from = busy ? h('span', null, viaText(d.via)) : d.sender && h('span', null, d.sender.name);
+  // Each name on its own, so that a right-to-left one does not reorder what stands beside it.
+  const named = (name, cls) => h('span', { class: cls }, h('bdi', null, name));
+  const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name);
   const who = busy ? [] : [
-    d.person && d.person.name !== 'Household' && h('span', null, d.person.name),
-    M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', { class: 'coll' }, d.collection.name),
+    d.person && d.person.name !== 'Household' && named(d.person.name),
+    M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
   let side, sideText;
   if (busy) {
@@ -47,7 +49,7 @@ export function entry(d, tile = false) {
   } else {
     const items = [
       h('span', { class: 'date' }, d.date ? fmtDate(d.date) : h('span', { class: 't3' }, 'No date')),
-      d.type && h('span', { class: 'kind' }, d.type.name),
+      d.type && named(d.type.name, 'kind'),
     ].filter(Boolean);
     side = tile ? dotted(items) : items;
     sideText = whole(items);

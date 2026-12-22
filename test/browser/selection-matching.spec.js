@@ -73,7 +73,7 @@ test('Show brings back every document the filters hid', async ({ page, standin }
   await page.getByRole('menuitem', { name: 'Remove a tag…' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Batch/ }).click();
   await expect(bar(page)).toContainText(`${ids.length} hidden by filters`);
-  await bar(page).getByRole('button', { name: 'Show' }).click();
+  await bar(page).getByRole('button', { name: 'Show', exact: true }).click();
   await expect(rows(page).first()).toBeVisible();
   await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
   expect(await reached(page)).toHaveLength(ids.length);

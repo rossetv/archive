@@ -220,7 +220,7 @@ test('files that could not be sent are kept, and only those are retried', async 
 
   // Closed by accident, the files are still there.
   await report.getByRole('button', { name: 'Close' }).last().click();
-  await page.getByRole('button', { name: 'Show' }).click();
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
   down = false;
   asked.length = 0;
   await report.getByRole('button', { name: 'Retry 2 files' }).click();

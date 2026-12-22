@@ -257,6 +257,8 @@ test('someone with no way to sign in is taken to set one up from any page, and c
   expectError(403, '/api/password');
   await createAdmin(page, standin);
   await page.goto(`${standin.url}/#/library`);
+  // WebKit logs an error for a page left while its scripts load.
+  await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
   await page.reload();
   await expect(securing(page)).toBeVisible();
   // As the server answers once the hour has passed.

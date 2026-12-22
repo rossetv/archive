@@ -62,8 +62,8 @@ test('a tick that the filters hide is said and not acted on', async ({ page, has
   // The selection outlives the action.
   await expect(bar(page)).toContainText('2 selected');
 
-  await bar(page).getByRole('button', { name: 'Show' }).click();
-  await expect(bar(page).getByRole('button', { name: 'Show' })).toBeHidden();
+  await bar(page).getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(bar(page).getByRole('button', { name: 'Show', exact: true })).toBeHidden();
 });
 
 test('Shift ticks a range and the focus stays on the tick', async ({ page }) => {

@@ -42,3 +42,20 @@ test('the theme choice is told to the server, which renders pages that run no sc
   await page.evaluate(() => window.archiveTheme.set('system'));
   await expect.poll(cookie).toBe('system');
 });
+
+test('a change of theme is made at once, with no colour easing behind it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
+  await page.evaluate(() => window.archiveTheme.set('system'));
+  const eased = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.eased)))));
+  await page.evaluate(() => {
+    window.eased = 0;
+    addEventListener('transitionrun', () => { window.eased++; }, true);
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  expect(await eased()).toBe(0);
+  await page.evaluate(() => window.archiveTheme.set('dark'));
+  expect(await eased()).toBe(0);
+});

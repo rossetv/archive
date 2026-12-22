@@ -7,7 +7,11 @@
 
   function apply() {
     const root = document.documentElement;
+    root.dataset.switching = '';
     root.dataset.theme = chosen === 'system' ? (lightSystem.matches ? 'light' : 'dark') : chosen === 'light' ? 'light' : 'dark';
+    // Reading a size has the new colours computed while nothing may ease.
+    void root.offsetWidth;
+    delete root.dataset.switching;
     // The server renders the Claude connection page, which runs no script, so it reads the choice from here.
     document.cookie = `theme=${window.archiveTheme.get()}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
     // The browser's own bars, and the standalone app's, take the page colour.

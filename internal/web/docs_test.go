@@ -772,3 +772,48 @@ func TestReviewMarksWhereAValueStandsOnAPDF(t *testing.T) {
 		t.Errorf("box = %+v", b)
 	}
 }
+
+func TestDocsAnswersAreRefusedWhenWhatWasSeenHasChanged(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', doc_date = '2025-06-12' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"2025-06-03","confirm":true,"seen":{"date":"2025-01-01"}}`))
+	var out struct {
+		Document api.DocumentResponse `json:"document"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != 409 {
+		t.Fatalf("stale answer: %d %s", rec.Code, rec.Body)
+	}
+	if out.Document.Date != "2025-06-12" || out.Document.Status != "needs" || len(out.Document.History) != 0 {
+		t.Errorf("changed all the same: %+v", out.Document)
+	}
+}
+
+func TestDocsAnswerAndConfirmationAreSavedTogetherOrNotAtAll(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', title = 'Old' WHERE id = ?`, e.AlexDoc)
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	const answer = `{"title":"New","confirm":true,"seen":{"title":"Old"}}`
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
+		t.Fatalf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Old" || len(doc.History) != 0 {
+		t.Errorf("half saved: %+v", doc)
+	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
+	rec = e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	doc = decodeInto[api.DocumentResponse](t, rec)
+	if rec.Code != 200 || doc.Title != "New" || doc.Status != "ready" || len(doc.History) != 2 {
+		t.Errorf("saved: %d %+v", rec.Code, doc)
+	}
+}
+
+func TestDocsNoDateAnswerSettlesADocumentWaitingForOne(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'date', doc_date = NULL WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"","confirm":true,"seen":{"date":""}}`))
+	if doc := decodeInto[api.DocumentResponse](t, rec); rec.Code != 200 || doc.Status != "ready" || len(doc.History) == 0 {
+		t.Errorf("no date: %d %s", rec.Code, rec.Body)
+	}
+}

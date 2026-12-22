@@ -93,6 +93,20 @@ func (d *Docs) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc, err := d.Store.Edit(r.Context(), docsPrincipal(r), id, req)
+	if errors.Is(err, store.ErrChanged) {
+		now, gerr := d.Store.Get(r.Context(), docsPrincipal(r), id)
+		if gerr != nil {
+			docsFail(w, gerr)
+			return
+		}
+		JSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "document": now})
+		return
+	}
+	// A refused confirmation is written for the reader.
+	if req.Confirm && errors.Is(err, store.ErrInvalid) {
+		Error(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+		return
+	}
 	if err != nil {
 		docsFail(w, err)
 		return

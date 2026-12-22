@@ -588,6 +588,20 @@ func (e *editor) markReady(id int64) error {
 // noDateMark is the history value of "this document has no date".
 const noDateMark = "no date"
 
+func (e *editor) noDate(d *docState) error {
+	if err := e.markReady(d.id); err != nil {
+		return err
+	}
+	d.bits |= classify.FieldDate
+	if err := e.log(d.id, "date", nil, jsonString(noDateMark)); err != nil {
+		return err
+	}
+	if err := e.logSettled(d.id, "date", nil); err != nil {
+		return err
+	}
+	return e.finish(d)
+}
+
 // NoDate settles a document waiting on a date by recording that it has none.
 func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.DocumentResponse, error) {
 	if err := need(p, authz.Edit); err != nil {
@@ -602,17 +616,7 @@ func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.Do
 		if d.status != "needs_look" || d.step != "date" {
 			return invalid("this document is not waiting on a date")
 		}
-		if err := e.markReady(id); err != nil {
-			return err
-		}
-		d.bits |= classify.FieldDate
-		if err := e.log(id, "date", nil, jsonString(noDateMark)); err != nil {
-			return err
-		}
-		if err := e.logSettled(id, "date", nil); err != nil {
-			return err
-		}
-		return e.finish(d)
+		return e.noDate(d)
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err
@@ -627,11 +631,66 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 		return api.DocumentResponse{}, err
 	}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := s.newEditor(ctx, tx, p, "").edit(id, r)
-		return err
+		e := s.newEditor(ctx, tx, p, "")
+		if r.Seen != nil {
+			if err := e.unchanged(id, *r.Seen); err != nil {
+				return err
+			}
+		}
+		if _, err := e.edit(id, r); err != nil || !r.Confirm {
+			return err
+		}
+		d, err := e.load(id, authz.Live)
+		switch {
+		case err != nil:
+			return err
+		case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
+			return nil
+		case d.step == "date" && !d.date.Valid:
+			if r.Date != nil && *r.Date == "" {
+				return e.noDate(d)
+			}
+			return nil
+		}
+		return s.confirm(e, d)
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err
 	}
+	if r.Confirm {
+		s.wake()
+	}
 	return s.Get(ctx, p, id)
+}
+
+// unchanged answers ErrChanged when a value in seen is no longer the document's.
+func (e *editor) unchanged(id int64, seen api.Seen) error {
+	d, err := e.load(id, authz.Live)
+	if err != nil {
+		return err
+	}
+	now := map[*string]string{seen.Title: d.title, seen.Date: d.date.String}
+	for field, was := range map[string]*string{"sender": seen.Sender, "type": seen.Type, "person": seen.Person} {
+		ref, err := e.refFor(specs[field].table, d.ids[field])
+		if err != nil {
+			return err
+		}
+		if was != nil {
+			now[was] = ref.Name
+		}
+	}
+	for was, is := range now {
+		if was != nil && *was != is {
+			return ErrChanged
+		}
+	}
+	// A collection the caller may not see reads as 0.
+	collection := d.collection
+	if !e.canSeeCollection(collection) {
+		collection = 0
+	}
+	if seen.Collection != nil && *seen.Collection != collection {
+		return ErrChanged
+	}
+	return nil
 }

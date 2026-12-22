@@ -63,6 +63,23 @@ type PatchRequest struct {
 	Note       *string  `json:"note,omitempty"`
 	AddTags    []SetRef `json:"add_tags,omitempty"`
 	RemoveTags []int64  `json:"remove_tags,omitempty"`
+	// Confirm also settles a document that needs a look, when the change leaves
+	// nothing else to ask; all of it is saved or none.
+	Confirm bool `json:"confirm,omitempty"`
+	// Seen is what the person was looking at: a value that differs by now
+	// refuses the whole request with 409 {error, document}.
+	Seen *Seen `json:"seen,omitempty"`
+}
+
+// Seen holds values as a person saw them; absent fields are not compared, and
+// "" means none. Sender, type and person are names.
+type Seen struct {
+	Title      *string `json:"title,omitempty"`
+	Date       *string `json:"date,omitempty"`
+	Sender     *string `json:"sender,omitempty"`
+	Type       *string `json:"type,omitempty"`
+	Person     *string `json:"person,omitempty"`
+	Collection *int64  `json:"collection,omitempty"`
 }
 
 // RerunRequest is the body of POST /api/documents/{id}/rerun (perm edit).

@@ -346,7 +346,7 @@ func TestInviteAcceptCreatesUserWithGroupsOnce(t *testing.T) {
 	if e, err := s.InviteEmail(ctx, link); err != nil || e != "Sam@Example.com" {
 		t.Fatal(e, err)
 	}
-	id, err := s.AcceptInvite(ctx, link, "Sam")
+	id, _, err := s.AcceptInvite(ctx, link, "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestInviteAcceptCreatesUserWithGroupsOnce(t *testing.T) {
 	if u.ID != id || len(u.GroupIDs) != 1 || u.GroupIDs[0] != gid {
 		t.Fatalf("user = %+v", u)
 	}
-	if _, err := s.AcceptInvite(ctx, link, "Sam"); err != ErrInvalidLink {
+	if _, _, err := s.AcceptInvite(ctx, link, "Sam"); err != ErrInvalidLink {
 		t.Fatalf("reused invite: %v", err)
 	}
 }
@@ -725,7 +725,7 @@ func TestAnInviteWorksWhileItsMakerMayGrantWhatItGives(t *testing.T) {
 	if err := s.UpdateGroup(ctx, Group{ID: gid, Name: "Family", Perms: authz.View | authz.Edit}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.AcceptInvite(ctx, link, "Sam")
+	id, _, err := s.AcceptInvite(ctx, link, "Sam")
 	if err != nil {
 		t.Fatalf("an invite its maker may still grant: %v", err)
 	}

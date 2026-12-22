@@ -109,7 +109,7 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.log(r.Context(), seclog.FirstAdmin, uid, nil)
-	d.enrol(w, r, uid, req.Token, req.Method, req.Password)
+	d.enrol(w, r, uid, nil, req.Method, req.Password)
 }
 
 // plainHTTPOffLoopback reports whether the browser reached Archive over plain
@@ -222,7 +222,7 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	if !gateway && req.Method == "passkey" && d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
 		return
 	}
-	uid, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
+	uid, origin, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
 	if errors.Is(err, auth.ErrInvalidLink) {
 		Error(w, http.StatusNotFound, "this link is invalid or has expired")
 		return
@@ -236,7 +236,7 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	d.enrol(w, r, uid, token, req.Method, req.Password)
+	d.enrol(w, r, uid, origin, req.Method, req.Password)
 }
 
 // enrol signs the new person in and starts the chosen method; the browser
@@ -249,10 +249,10 @@ func inviteeName(name, email string) string {
 	return emailName(email)
 }
 
-func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, link, method, password string) {
+func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, origin auth.Origin, method, password string) {
 	ctx := r.Context()
 	// Sign in first: the link is already spent, so a failed method must leave a session to add one from.
-	tok, err := d.Auth.EnrolSession(ctx, uid, link, ClientIP(ctx), r.UserAgent())
+	tok, err := d.Auth.EnrolSession(ctx, uid, origin, ClientIP(ctx), r.UserAgent())
 	if err == nil {
 		err = d.signedIn(w, r, uid, auth.KindNormal, tok)
 	}

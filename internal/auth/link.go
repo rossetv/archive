@@ -499,9 +499,9 @@ func (s *Service) InviteWho(ctx context.Context, plain string) (email, name stri
 }
 
 // AcceptInvite uses the link and creates the user with the invited groups that still exist.
-func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, error) {
-	var id int64
-	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+// It also returns the invite's origin, for their first session.
+func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (id int64, origin Origin, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		l, err := s.consumeTx(ctx, tx, LinkInvite, plain)
 		if err != nil {
 			return err
@@ -510,6 +510,7 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, 
 		if err := json.Unmarshal(l.Payload, &p); err != nil {
 			return ErrInvalidLink
 		}
+		origin = p.Via.with(p.By)
 		if id, err = createUserTx(ctx, tx, p.Email, name, s.now().Unix()); err != nil {
 			return err
 		}
@@ -525,7 +526,7 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, 
 		}
 		return setGroupsTx(ctx, tx, id, groups)
 	})
-	return id, err
+	return id, origin, err
 }
 
 // CompleteSetup uses the setup link and creates the first user in a built-in

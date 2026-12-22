@@ -791,3 +791,29 @@ func TestInviteKeepsTheNameTheAdminTyped(t *testing.T) {
 		t.Errorf("stored name = %q, %v", u.Name, err)
 	}
 }
+
+func TestSetupAndJoiningSignInThoughTheUsedLinkIsClearedAtOnce(t *testing.T) {
+	e := newAuthEnv(t)
+	ctx := context.Background()
+	// As the clean-up of used links would, at the worst moment.
+	if _, err := e.auth.DB.W.Exec(`CREATE TRIGGER clear_used AFTER UPDATE OF used_at ON links BEGIN DELETE FROM links WHERE id = NEW.id; END`); err != nil {
+		t.Fatal(err)
+	}
+	setup, _, err := e.auth.EnsureSetupLink(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const password = `"method":"password","password":"correct horse battery"`
+	rec := e.do("POST", "/api/setup", `{"token":"`+setup+`","name":"Robin","email":"robin@example.com",`+password+`}`)
+	if rec.Code != 200 || authCookie(rec, SessionCookie) == nil {
+		t.Errorf("setting up: %d %s", rec.Code, rec.Body)
+	}
+	invite, err := e.auth.IssueInvite(ctx, "mia@example.com", nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = e.do("POST", "/api/invites/"+invite+"/accept", `{`+password+`}`)
+	if rec.Code != 200 || authCookie(rec, SessionCookie) == nil {
+		t.Errorf("joining: %d %s", rec.Code, rec.Body)
+	}
+}

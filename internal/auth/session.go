@@ -79,11 +79,9 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, kind, ip, ua 
 	return plain, err
 }
 
-// EnrolSession starts the first session of somebody who has just used link to set up or join.
-func (s *Service) EnrolSession(ctx context.Context, userID int64, link, ip, ua string) (string, error) {
-	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(tx *sql.Tx) (Origin, error) {
-		return s.StoredLinkOrigin(ctx, tx, hashToken(link))
-	})
+// EnrolSession starts the first session of somebody who has just set up Archive or joined.
+func (s *Service) EnrolSession(ctx context.Context, userID int64, origin Origin, ip, ua string) (string, error) {
+	return s.startSession(ctx, Session{UserID: userID, IP: ip, UserAgent: ua}, func(*sql.Tx) (Origin, error) { return origin, nil })
 }
 
 // PasskeySession starts a session for somebody who has just signed in with a passkey,

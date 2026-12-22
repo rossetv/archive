@@ -97,7 +97,7 @@ func TestAnInviteNamingAMissingGroupCanStillBeAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.f.Auth.AcceptInvite(ctx, tok, "Robin"); err != nil {
+	if _, _, err := e.f.Auth.AcceptInvite(ctx, tok, "Robin"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -240,7 +240,7 @@ func TestAGroupMadeForAnInviteGoesOnlyWhileItIsNothingElse(t *testing.T) {
 	invite("max", again)
 	invite("max", again)
 	tok := invite("jo", joined)
-	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	jo, _, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestAnUnusedGroupMadeForAnInviteIsRemovedByItself(t *testing.T) {
 	}
 	moved, other := group("Moved on", "true"), group("Elsewhere", "false")
 	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(moved)+`]}`)
-	jo, err := e.f.Auth.AcceptInvite(ctx, tok, "Jo")
+	jo, _, err := e.f.Auth.AcceptInvite(ctx, tok, "Jo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestAMoveSaysWhichInviteGroupWentWithIt(t *testing.T) {
 	makeOwner(t, e)
 	made := idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"Shared with Jo","perms":["view"],"collection_ids":[],"for_invite":true}`))
 	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(made)+`]}`)
-	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	jo, _, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -277,3 +277,27 @@ func TestAnOldSignInWithNoWayToSignInAgainIsSaidToTheirOwnAccountOnly(t *testing
 		t.Error("someone with a password and a code was told there is no way in")
 	}
 }
+
+// A passkey made for the address Archive has left signs nobody in.
+func TestAPasskeyForAnotherAddressDoesNotCountAsAWayIn(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	c := e.session(t, e.Sam, auth.KindNormal, true)
+	needs := func(host string) bool {
+		if _, err := e.DB.W.Exec(`INSERT OR REPLACE INTO passkeys (user_id, credential_id, public_key, created_at, host) VALUES (?, x'01', x'02', 1, ?)`, e.Sam, host); err != nil {
+			t.Fatal(err)
+		}
+		var out api.MeResponse
+		authDecodeInto(t, e.do("GET", "/api/me", "", c), &out)
+		return out.NeedsMethod
+	}
+	if !needs("old.example.com") {
+		t.Error("a passkey for another address was counted")
+	}
+	if needs("archive.example.com") {
+		t.Error("a passkey for this address was not counted")
+	}
+	// Its address was never recorded, so it may well work here.
+	if needs("") {
+		t.Error("a passkey of unknown address was not counted")
+	}
+}

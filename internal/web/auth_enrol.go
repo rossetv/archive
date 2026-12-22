@@ -461,9 +461,15 @@ func (d *AuthDeps) addingFirstWay(ctx context.Context, id Identity, passkeys boo
 }
 
 // needsMethod reports that the person has no complete way to sign in that is
-// switched on: neither a passkey nor a password with a code.
+// switched on: neither a passkey for the public address nor a password with a code.
+// A passkey whose address was never recorded counts, as it may well work here.
 func (d *AuthDeps) needsMethod(ctx context.Context, uid int64, cfg settings.SignIn) (needs bool, err error) {
+	public, err := d.Settings.PublicURL(ctx)
+	if err != nil {
+		return false, err
+	}
 	err = d.Auth.DB.R.QueryRowContext(ctx, `SELECT NOT (? AND password_hash IS NOT NULL AND totp_secret_enc IS NOT NULL
-		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id)) FROM users WHERE id = ?`, cfg.PasswordCode, cfg.Passkeys, uid).Scan(&needs)
+		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND host IN ('', ?))) FROM users WHERE id = ?`,
+		cfg.PasswordCode, cfg.Passkeys, hostname(public), uid).Scan(&needs)
 	return needs, err
 }

@@ -178,7 +178,11 @@ func (d *Docs) render(ctx context.Context, b docsBlob, n int, variant string) ([
 	if err != nil {
 		return nil, err
 	}
-	if b.mime == "application/pdf" {
+	return d.renderFile(ctx, path, b.mime, n, variant)
+}
+
+func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant string) ([]byte, error) {
+	if mime == "application/pdf" {
 		doc, err := d.PDF.Open(ctx, path)
 		if err != nil {
 			return nil, err
@@ -190,9 +194,9 @@ func (d *Docs) render(ctx context.Context, b docsBlob, n int, variant string) ([
 		data, _, _, err := doc.RenderPage(ctx, n)
 		return data, err
 	}
-	kind, ok := imaging.KindOfMIME(b.mime)
+	kind, ok := imaging.KindOfMIME(mime)
 	if !ok {
-		return nil, errors.Join(pdf.ErrInvalid, errors.New("unrenderable type "+b.mime))
+		return nil, errors.Join(pdf.ErrInvalid, errors.New("unrenderable type "+mime))
 	}
 	if variant != "" {
 		return imaging.ViewJPEG(ctx, d.Heavy, path, kind, variant == docsLargeVariant)

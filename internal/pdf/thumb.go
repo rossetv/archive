@@ -67,6 +67,6 @@ func pageThumbnail(ctx context.Context, engine Opener, path string) ([]byte, err
 		return nil, err
 	}
 	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
-	a, err := doc.use(ctx, opThumb, 1)
+	a, err := doc.use(ctx, request{Op: opThumb, Page: 1})
 	return a.image(), err
 }

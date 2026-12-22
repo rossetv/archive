@@ -14,6 +14,9 @@ func (d *Docs) activity(r *Registry) {
 	r.Handle("POST", "/api/held/{id}/accept", authz.ManageSettings, d.heldAccept)
 	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
 	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
+	r.Handle("POST", "/api/held/{id}/undrop", authz.ManageSettings, d.heldUndrop)
+	r.Handle("GET", "/api/held/{id}/files", authz.ManageSettings, d.heldFiles)
+	r.Handle("GET", "/api/held/{id}/files/{n}/preview", authz.ManageSettings, d.heldPreview)
 }
 
 func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +26,12 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	processing, needsLook, err := d.Store.ArrivalCounts(ctx, p)
+	processing, _, err := d.Store.ArrivalCounts(ctx, p)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	waiting, err := d.Store.Waiting(ctx, p)
 	if err != nil {
 		docsFail(w, err)
 		return
@@ -33,15 +41,16 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: needsLook, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
-	if d.Mail != nil && p.Admin() {
+	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
+	// Held mail is in no collection yet: it is for those who may decide on it.
+	if d.Mail != nil && p.Admin() && seesEverything(p) {
 		held, err := d.Mail.ListHeld(ctx)
 		if err != nil {
 			docsFail(w, err)
 			return
 		}
 		for _, h := range held {
-			out.Held = append(out.Held, api.HeldMail{ID: h.ID, From: h.From, Subject: h.Subject, Files: h.Files, ReceivedAt: h.ReceivedAt.UTC().Format("2006-01-02T15:04:05Z07:00")})
+			out.Held = append(out.Held, api.HeldMail{ID: h.ID, From: h.From, Subject: h.Subject, Files: h.Files, ReceivedAt: h.ReceivedAt.UTC().Format("2006-01-02T15:04:05Z07:00"), Reason: h.Reason, CanAllow: h.CanAllow, Filed: h.Filed})
 		}
 	}
 	if d.Warnings != nil {
@@ -54,10 +63,12 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.
 func mayDecideHeld(w http.ResponseWriter, r *http.Request) bool {
-	if docsPrincipal(r).AllCollections {
+	p := docsPrincipal(r)
+	if seesEverything(p) {
 		return true
 	}
-	Error(w, http.StatusForbidden, needsAllCollections)
+	refusal := sightRefusal(p, errNeedsAllCollections)
+	Error(w, refusal.status, refusal.msg)
 	return false
 }
 
@@ -78,12 +89,13 @@ func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "user_id is required")
 		return
 	}
-	if _, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID); err != nil {
+	n, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID)
+	if err != nil {
 		docsFail(w, err)
 		return
 	}
 	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID})
-	w.WriteHeader(http.StatusNoContent)
+	JSON(w, http.StatusOK, api.AcceptHeldResponse{DocumentsFiled: n})
 }
 
 func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +107,10 @@ func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {
 	if !mayDecideHeld(w, r) {
 		return
 	}
-	if err := d.Mail.DropHeld(r.Context(), id); err != nil {
+	if err := d.Mail.DropHeld(r.Context(), id, docsPrincipal(r).UserID); err != nil {
 		docsFail(w, err)
 		return
 	}
 	d.audit(r, seclog.HeldDropped, map[string]any{"held": id})
-	w.WriteHeader(http.StatusNoContent)
+	JSON(w, http.StatusOK, api.DropHeldResponse{Undo: true})
 }

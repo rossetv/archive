@@ -15,11 +15,14 @@ func TestTheActivityCountIncludesHeldMailForThoseWhoSeeIt(t *testing.T) {
 	f := newSweepFixture(t)
 	if err := f.DB.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at)
-			VALUES ('bills@example.com', 'Statement', 1, printf('%064d', 1), 1, '[]', 9999999999)`)
+			VALUES ('bills@example.com', 'Statement', 1, printf('%064d', 1), 1, '[]', 9999999999);
+			INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at, dropped_at)
+			VALUES ('bills@example.com', 'Dropped', 1, printf('%064d', 2), 1, '[]', 9999999999, 1)`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	grantEverything(t, f, f.Alex)
 	d, _, _, _ := newTestDocs(f, t.TempDir())
 	areas := d.Areas()
 	areas.Session = SessionArea(SessionDeps{AuthDeps: AuthDeps{Auth: f.Auth, Settings: f.Settings},

@@ -76,6 +76,15 @@ const signedOutMessage = () => (mode === 'sso'
   ? 'Your sign-in has ended. Reload the page to sign in again.'
   : 'You’re signed out. Sign in to carry on.');
 
+// Whether the person has done anything since the last request that counted as theirs. What the page sends with
+// nothing done since, such as a refresh on a timer, is marked, so that it does not keep them signed in.
+let acted = true;
+const act = () => { acted = true; };
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'click', 'popstate']) addEventListener(type, act, { capture: true, passive: true });
+// Coming back to the page. Not captured, which would count every element the page itself focuses.
+addEventListener('focus', act);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) act(); });
+
 // How often a read has found the server unreachable.
 let losses = 0;
 export const lost = () => losses;
@@ -100,6 +109,8 @@ async function request(method, path, body, opts, again) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  if (!acted) headers['X-Archive-Unprompted'] = '1';
+  acted = false;
   const sentAt = signIns;
   // Set here, so that a request sent again after signing in gets the whole time again.
   if (opts?.timeout) init.signal = AbortSignal.timeout(opts.timeout);

@@ -48,8 +48,12 @@ type Filter struct {
 	NoDate                                    bool   // only documents with no date of their own
 	Senders, Types, Tags, People, Collections []int64
 	Statuses                                  []string
+	AddedWeek                                 bool // only documents added in the last seven days
 	Which                                     authz.Which
 }
+
+// AddedWeekSQL is the condition for documents added in the last seven days.
+func AddedWeekSQL(alias string) string { return alias + ".created_at >= unixepoch() - 7*24*3600" }
 
 // Clause is extra SQL a caller composes into Where, such as a match against
 // the full-text index. Its SQL must use placeholders only.
@@ -116,6 +120,13 @@ func Parse(v url.Values) (Filter, error) {
 		f.NoDate = true
 	default:
 		return f, fmt.Errorf("bad date %q", v.Get("date"))
+	}
+	switch v.Get("added") {
+	case "":
+	case "7d":
+		f.AddedWeek = true
+	default:
+		return f, fmt.Errorf("bad added %q", v.Get("added"))
 	}
 	if f.From != "" && f.To != "" && f.From > f.To {
 		return f, errors.New("from is after to")
@@ -216,6 +227,9 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		if f.To != "" {
 			and(alias+".doc_date <= ?", f.To)
 		}
+	}
+	if f.AddedWeek {
+		and(AddedWeekSQL(alias))
 	}
 	for _, c := range extra {
 		and("("+c.SQL+")", c.Args...)

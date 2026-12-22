@@ -1,7 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"image"
+	"image/png"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,14 +22,17 @@ func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed,
 		return mail.Allowed{}, mail.ErrNoUser
 	}
 	f.allowed = append(f.allowed, id)
-	return mail.Allowed{Released: []int64{id, id + 1}, Documents: 3, Unverified: 1}, nil
+	if f.givesNothing {
+		return mail.Allowed{Kept: 1}, nil
+	}
+	return mail.Allowed{Released: []int64{id, id + 1}, Documents: 3, Mails: 2, Unverified: 1, Kept: 1}, nil
 }
 
 func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	e := newDocsEnv(t)
 	grantEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
-	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"mails_filed":2,"documents_filed":3,"held_unverified":1}` {
+	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"mails_filed":2,"documents_filed":3,"held_unverified":1,"held_kept":1}` {
 		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
 	}
 	if !slices.Equal(e.Held.allowed, []int64{7}) {
@@ -44,5 +52,97 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	}
 	if rec := e.json(e.Sam, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 403 {
 		t.Errorf("allow by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestAllowingASenderIsLoggedWhenTheirMailStaysHeld(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	e.D.SecLog = seclog.New(e.DB)
+	e.Held.givesNothing = true
+	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 {
+		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
+	}
+	if en := e.entryOf(t, seclog.HeldAccepted); en.Detail["held"] != float64(7) || en.Detail["allowed_sender"] != true {
+		t.Errorf("entry: %+v", en)
+	}
+}
+
+func TestAManagerWhoSeesSomeCollectionsGetsNoHeldListOrCount(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at)
+		VALUES ('bills@example.com', 'Statement', 1, printf('%064d', 1), 1, '[]', 9999999999)`)
+	// Alex may manage settings here, but sees only one collection until given them all.
+	held := func() (listed, counted int) {
+		var arrivals struct {
+			ActivityCount int `json:"activity_count"`
+		}
+		rec := e.call(e.Alex, "GET", "/api/arrivals", nil)
+		if err := json.Unmarshal(rec.Body.Bytes(), &arrivals); err != nil {
+			t.Fatal(err)
+		}
+		return len(decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held), arrivals.ActivityCount
+	}
+	if listed, counted := held(); listed != 0 || counted != 0 {
+		t.Errorf("some collections: listed %d, counted %d", listed, counted)
+	}
+	grantEverything(t, e.sweepFixture, e.Alex)
+	if listed, counted := held(); listed != 1 || counted != 1 {
+		t.Errorf("every collection: listed %d, counted %d", listed, counted)
+	}
+}
+
+func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	e.Held.attachments = [][]byte{photo.Bytes(), []byte("<html><script>alert(1)</script></html>"), []byte("%PDF-1.7 broken")}
+
+	rec := e.call(e.Alex, "GET", "/api/held/7/files/0/preview", nil)
+	h := rec.Header()
+	if rec.Code != 200 || h.Get("Content-Type") != "image/jpeg" || h.Get("Cache-Control") != "private, no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("photo: %d %v", rec.Code, h)
+	}
+	for n, want := range map[string]int{"1": 415, "2": 422, "3": 404, "-1": 404} {
+		if rec := e.call(e.Alex, "GET", "/api/held/7/files/"+n+"/preview", nil); rec.Code != want || strings.Contains(rec.Body.String(), "script") {
+			t.Errorf("attachment %s: %d %s", n, rec.Code, rec.Body)
+		}
+	}
+	blob, err := e.D.Files.Path(strings.Repeat("0", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(blob)), ".tmp-*")); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
+	}
+	if rec := e.call(e.Sam, "GET", "/api/held/7/files/0/preview", nil); rec.Code != 403 {
+		t.Errorf("preview by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestHeldMailIsLeftToSomeoneWhoSeesEveryCollection(t *testing.T) {
+	e := newDocsEnv(t)
+	// Alex may manage settings here, but sees only one collection.
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Alex}},
+		{"POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Alex}},
+		{"POST", "/api/held/7/drop", nil},
+		{"POST", "/api/held/7/undrop", nil},
+		{"GET", "/api/held/7/files", nil},
+		{"GET", "/api/held/7/files/0/preview", nil},
+	} {
+		rec := e.json(e.Alex, c.method, c.path, c.body)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), needsAllCollections) {
+			t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if h := e.Held; len(h.accepted)+len(h.allowed)+len(h.dropped)+len(h.restored) != 0 {
+		t.Errorf("held mail was decided on: %+v", h)
 	}
 }

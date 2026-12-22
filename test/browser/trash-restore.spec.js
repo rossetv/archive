@@ -1,0 +1,240 @@
+const { test, expect } = require('./support/fixtures');
+const { addDocument } = require('./support/documents');
+const { noSidewaysScroll } = require('./support/helpers');
+
+async function addTrashed(page, standin, count) {
+  const docs = [];
+  for (let i = 0; i < count; i++) {
+    const doc = await addDocument(page, standin);
+    const moved = await page.request.post(`/api/documents/${doc.id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+    expect(moved.ok(), await moved.text()).toBe(true);
+    docs.push(doc);
+  }
+  return docs;
+}
+
+const inTrash = async (page, id) => Boolean((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash);
+
+// Holds every restore until release(), then answers it, failing the ids in `failing`.
+async function holdRestores(page, failing = []) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/documents/*/restore', async (route) => {
+    await held;
+    const id = Number(route.request().url().split('/').at(-2));
+    if (failing.includes(id)) await route.fulfill({ status: 500, json: { error: 'Something broke' } });
+    else await route.continue();
+  });
+  return release;
+}
+
+// A passkey that always says yes, and a delete that only records that it was asked for.
+async function fakePasskey(page) {
+  await page.addInitScript(() => {
+    const bytes = new ArrayBuffer(1);
+    const get = async () => ({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes } });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+  });
+  await page.route('**/api/stepup/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { challenge: 'AAAA' } } } }));
+  await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
+  const deletes = [];
+  await page.route('**/api/trash/empty', (route) => {
+    deletes.push(route.request().url());
+    return route.fulfill({ json: { count: 0 } });
+  });
+  return deletes;
+}
+
+test('Restore selected works again after it has been used', async ({ page, standin }) => {
+  const [one, two] = await addTrashed(page, standin, 2);
+  await page.goto('/#/trash');
+  for (const { id, title } of [one, two]) {
+    await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+    await page.getByRole('button', { name: 'Restore 1 selected' }).click();
+    await expect(page.locator('.li', { hasText: title })).toHaveCount(0);
+    expect(await inTrash(page, id)).toBe(false);
+  }
+});
+
+test('a failed Restore can be pressed again and has its icon back', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  await page.route(`**/api/documents/${id}/restore`, (route) => route.fulfill({ status: 500, json: { error: 'Something broke' } }), { times: 1 });
+  expectError(500, `/api/documents/${id}/restore`);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const restore = row.getByRole('button', { name: 'Restore' });
+  await restore.click();
+  await expect(page.locator('.toast .msg')).toContainText('Something broke');
+  await expect(restore).not.toHaveAttribute('aria-busy');
+  await expect(restore.locator('.i')).toBeVisible();
+  await restore.click();
+  await expect(row).toHaveCount(0);
+});
+
+test('Empty Trash waits for a running restore, also after leaving and coming back', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 2);
+  const release = await holdRestores(page);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const waiting = page.getByRole('button', { name: 'Restoring…, one moment' });
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(waiting).toBeDisabled();
+  await noSidewaysScroll(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await expect(row.getByRole('button', { name: 'Restore' })).toHaveAttribute('aria-busy', 'true');
+  await expect(waiting).toBeDisabled();
+  release();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeEnabled();
+});
+
+test('a restore that fails after coming back leaves its row ready to press', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  const release = await holdRestores(page, [id]);
+  expectError(500, `/api/documents/${id}/restore`);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const restore = row.getByRole('button', { name: 'Restore' });
+  await restore.click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await expect(restore).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(page.locator('.toasts')).toContainText('Something broke');
+  await expect(restore).not.toHaveAttribute('aria-busy');
+  await expect(restore).not.toHaveAttribute('aria-disabled');
+});
+
+test('no delete is sent for a restore that started while the passkey was asked', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  const deletes = await fakePasskey(page);
+  const release = await holdRestores(page);
+  await page.goto('/#/trash');
+  const restore = page.locator('.li', { hasText: title }).locator('.restore');
+  await page.getByRole('button', { name: 'Empty Trash…' }).click();
+  // The dialog covers the row, so the press is made from inside the page.
+  await restore.dispatchEvent('click');
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Restoring…, one moment');
+  expect(deletes).toEqual([]);
+  release();
+});
+
+test('failures of a restore are told after leaving the Trash', async ({ page, standin, expectError }) => {
+  const docs = await addTrashed(page, standin, 2);
+  const release = await holdRestores(page, [docs[1].id]);
+  expectError(500, `/api/documents/${docs[1].id}/restore`);
+  await page.goto('/#/trash');
+  for (const { title } of docs) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await page.getByRole('button', { name: 'Restore 2 selected' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'Trash' })).toHaveCount(0);
+  release();
+  await expect(page.locator('.toasts')).toContainText('Restored 1 of 2. Something broke');
+});
+
+test('two queued presses on a delete open one dialog', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  await page.goto('/#/trash');
+  const sheets = page.locator('.sheet-layer');
+  const twice = (button) => button.evaluate((b) => {
+    b.click();
+    b.click();
+    return document.querySelectorAll('.sheet-layer').length;
+  });
+  for (const button of [
+    page.locator('.li', { hasText: title }).getByRole('button', { name: 'Delete forever…' }),
+    page.getByRole('button', { name: 'Empty Trash…' }),
+  ]) {
+    expect(await twice(button)).toBe(1);
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(sheets).toHaveCount(0);
+  }
+});
+
+test('a double tap on Restore asks once', async ({ page, standin }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  let asked = 0;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/restore`, async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  await row.getByRole('button', { name: 'Restore' }).dblclick();
+  await expect(row.getByRole('button', { name: 'Restore' })).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(row).toHaveCount(0);
+  expect(asked).toBe(1);
+});
+
+test('documents in the Trash are found by name and restored together', async ({ page, standin }) => {
+  const [one, two, kept] = await addTrashed(page, standin, 3);
+  await page.goto('/#/trash');
+  const rows = page.locator('.trash-list .li');
+  const filter = page.getByRole('searchbox', { name: 'Filter the Trash' });
+
+  await filter.fill(one.title.replace('Own', 'ówn'));
+  await expect(rows).toHaveCount(1);
+  await noSidewaysScroll(page);
+  await page.getByRole('checkbox', { name: `Select ${one.title}` }).click();
+  await filter.fill(two.title);
+  await page.getByRole('checkbox', { name: `Select ${two.title}` }).click();
+  await filter.fill(kept.title);
+  await page.getByRole('button', { name: 'Restore 2 selected (2 hidden)' }).click();
+  await expect(page.locator('.toast .msg')).toContainText('Restored 2 documents');
+
+  await filter.fill('');
+  await expect(page.locator('.li', { hasText: kept.title })).toBeVisible();
+  await expect(page.locator('.li', { hasText: one.title })).toHaveCount(0);
+  await expect(page.locator('.li', { hasText: two.title })).toHaveCount(0);
+  expect(await inTrash(page, one.id)).toBe(false);
+  expect(await inTrash(page, two.id)).toBe(false);
+  expect(await inTrash(page, kept.id)).toBe(true);
+});
+
+test('a row in the Trash opens its document', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  // Page images of a trashed document may be refused.
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.goto('/#/trash');
+  await page.getByRole('link', { name: title }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await expect(page.getByText(title).first()).toBeVisible();
+});
+
+test('an empty Trash says so once', async ({ page }) => {
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: [] } }));
+  await page.goto('/#/trash');
+  await expect(page.getByRole('heading', { name: 'Trash is empty' })).toBeVisible();
+  await expect(page.getByText(/30 days/)).toHaveCount(1);
+  await expect(page.getByText('Empty', { exact: true })).toHaveCount(0);
+});
+
+test('restoring several names the one that had already left the Trash', async ({ page, standin, expectError }) => {
+  const docs = await addTrashed(page, standin, 3);
+  await page.goto('/#/trash');
+  for (const { title } of docs) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+  await page.request.post(`/api/documents/${docs[1].id}/restore`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+  expectError(404, `/api/documents/${docs[1].id}/restore`);
+  await page.getByRole('button', { name: 'Restore 3 selected' }).click();
+  await expect(page.locator('.toast .msg')).toHaveText(`Restored 2 documents. “${docs[1].title}” was no longer in the Trash.`);
+});
+
+test('a filter over a Trash too full to list says it searched only part', async ({ page, standin }) => {
+  await addTrashed(page, standin, 1);
+  await page.route('**/api/trash', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), total: 1500 } });
+  });
+  await page.goto('/#/trash');
+  await page.getByRole('searchbox', { name: 'Filter the Trash' }).fill('nothing like it');
+  await expect(page.locator('.trash-none')).toContainText(/Only the newest \d+ were searched/);
+});

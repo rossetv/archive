@@ -183,6 +183,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   arm(item);
   const current = () => slots.get(slot) === item && item.version === version;
   return {
+    shown: current,
     update(next) {
       if (!current()) return;
       if (next.kind !== undefined) { look(next.kind); queue(); }

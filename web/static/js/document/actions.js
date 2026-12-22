@@ -1,6 +1,7 @@
 // What can be done to the open document.
 import { sendStepup, confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
+import { restoring, RESTORING } from '../trash.js';
 import { st, url, save } from './state.js';
 
 export async function rerun(what, message) {
@@ -52,7 +53,10 @@ export async function deleteForever() {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
     what: `“${d.title || d.file}” and its history will be gone.`,
-    run: (token) => sendStepup('DELETE', path, token),
+    run: (token) => {
+      if (restoring(d.id)) throw new Error(RESTORING);
+      return sendStepup('DELETE', path, token);
+    },
   });
   if (done) {
     ctx.navigate('#/trash');
@@ -67,12 +71,18 @@ export async function noDate() {
   if (await save(null, null, async (opts) => { await api.post(path, undefined, opts); return api.get(doc, opts); })) refreshMe();
 }
 
+// The values of a document as its page shows them.
+const seenIn = (d) => ({
+  title: d.title || '', date: d.date || '', sender: d.sender?.name || '', type: d.type?.name || '', person: d.person?.name || '',
+  collection: d.collection.id,
+});
+
 // Settles a document that needs a look as it is.
 export async function looksRight() {
   const mine = st;
   if (mine.confirming) return;
   const { api, toast, refreshMe } = mine.ctx;
-  const path = url('/confirm');
+  const path = url();
   const before = new Set(mine.doc.history.map((e) => e.id));
   // The button is redrawn, which would drop the keyboard's place.
   const redraw = () => {
@@ -82,11 +92,27 @@ export async function looksRight() {
   };
   mine.confirming = true;
   redraw();
-  const ok = await save(null, null, (opts) => api.post(path, undefined, opts));
+  let changed = false;
+  const ok = await save(null, null, async (opts) => {
+    try {
+      // Read when sent, after the person's own saves before it.
+      return await api.patch(path, { confirm: true, seen: seenIn(mine.doc) }, opts);
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      changed = true;
+      return api.get(path, opts);
+    }
+  });
   mine.confirming = false;
   redraw();
   if (!ok) return;
   refreshMe();
+  if (changed) {
+    const settled = mine.doc.status !== 'needs';
+    toast(`“${mine.doc.title || mine.doc.file}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
+  }
+  // Also left as it is when something else is now asked first, which the callout says.
+  if (changed || mine.doc.status === 'needs') return;
   const entry = mine.doc.history.find((e) => !before.has(e.id) && e.can_undo);
   toast('Marked as looking right', {
     undo: entry && (() => {

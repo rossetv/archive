@@ -138,12 +138,12 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 }
 
 // heldCount counts the held mail Activity shows p: only an admin who can open
-// that screen learns of any.
+// that screen and sees every collection learns of any.
 func heldCount(ctx context.Context, h *db.DB, p authz.Principal) (n int, err error) {
-	if !p.Has(authz.View) || !p.Admin() {
+	if !p.Has(authz.View) || !p.Admin() || !p.AllCollections {
 		return 0, nil
 	}
-	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail`).Scan(&n)
+	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail WHERE dropped_at IS NULL`).Scan(&n)
 	return n, err
 }
 

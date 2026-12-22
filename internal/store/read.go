@@ -273,6 +273,12 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where+" AND d.doc_date IS NULL", args...).Scan(&out.NoDate); err != nil {
 		return out, err
 	}
+	week := f
+	week.AddedWeek = false
+	where, args = query.Where(p, week, "d", query.FacetNone, extra...)
+	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where+" AND "+query.AddedWeekSQL("d"), args...).Scan(&out.AddedWeek); err != nil {
+		return out, err
+	}
 	var first, last sql.NullString
 	q, a := query.DateRangeSQL(p, f, extra...)
 	if err := s.db.R.QueryRowContext(ctx, q, a...).Scan(&first, &last); err != nil {

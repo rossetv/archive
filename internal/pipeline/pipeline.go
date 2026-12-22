@@ -557,7 +557,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider 
 // stoppedFor reports whether a document stopped at a job of kind for something
 // that a working key and account of provider put right.
 func stoppedFor(reason, kind string, cfg settings.AI, provider ai.Provider) bool {
-	for _, refusal := range []string{" is out of credit", " refused the key", " key was refused", " refused this key", " refused access"} {
+	for _, refusal := range append([]string{ai.OutOfCredit}, ai.KeyRefusals...) {
 		if strings.HasPrefix(reason, provider.Name()+refusal) {
 			return true
 		}
@@ -670,6 +670,14 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 			}
 			if what == "text" || what == "classify" {
 				if err := clearReread(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+			// Pages the model could not read, and that a person now has it try again,
+			// are not tried once more by every Retry all.
+			if kind == KindExtract {
+				if _, err := tx.ExecContext(ctx, `UPDATE documents SET unread_retried = 1
+					WHERE id = ? AND status = 'needs_look' AND ai_blocked <> ? AND missed_pages <> '[]'`, id, stoppedByAI); err != nil {
 					return err
 				}
 			}

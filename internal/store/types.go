@@ -64,7 +64,8 @@ const statusNeeds = "needs"
 // rowSelect lists the columns scanRow reads; callers add the key column after it.
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
-	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email, d.awaiting_rules, d.text_cut`
+	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email, d.awaiting_rules,
+	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
@@ -106,10 +107,13 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		sID, tID, pID                        sql.NullInt64
 		sName, tName, pName                  sql.NullString
 		owner, email                         string
+		blocked                              int
+		doubt, unread                        bool
 	)
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
-		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email, &out.waiting, &out.textCut}
+		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email, &out.waiting,
+		&blocked, &doubt, &unread, &out.textCut}
 	if withKey {
 		dst = append(dst, &out.key)
 	}
@@ -124,6 +128,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	switch status {
 	case "needs_look":
 		out.Status, out.Reason, out.Fix = statusNeeds, reason, step
+		out.Cause, out.CanRetry = cause(step, reason, blocked, doubt, unread)
 	case "processing":
 		out.Status = status
 		n := -1

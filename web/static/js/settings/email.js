@@ -7,10 +7,10 @@ const PORTS = { tls: 993, starttls: 143, none: 143 };
 
 export async function email(c, ctx) {
   const m = await api.get('/api/settings/mail');
-  // Unfiled mail belongs to no collection yet, so only someone who sees them all hears of it.
-  const seesAll = ctx.me().all_collections;
-  // A new sender takes the list of people, and sight of every collection.
-  const mayAdd = ctx.can('manage_users') && seesAll;
+  // Unfiled mail belongs to no collection yet, so only someone who sees every file hears of it.
+  const seesAll = ctx.me().all_collections && ctx.can('view');
+  // A new sender takes the list of people, and every collection.
+  const mayAdd = ctx.can('manage_users') && ctx.me().all_collections;
   let people = [];
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited);
   const f = {

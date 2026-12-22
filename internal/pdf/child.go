@@ -32,21 +32,25 @@ const (
 	opView               // a page for the screen
 	opLarge              // a page for the screen, zoomed
 	opThumb              // the top of a page, small
+	opFind               // where a text stands on a page
 )
 
 type request struct {
 	Op   op
 	Path string
 	Page int
+	Find string
 }
 
 type answer struct {
 	Pages         int
 	Text          Text
 	HasImage      bool
-	Images        [][]byte // JPEGs
-	Width, Height int      // of an image that comes alone
-	Kind          int      // the place in kinds of the error's kind, from 1
+	Images        [][]byte   // JPEGs
+	Width, Height int        // of an image that comes alone
+	Box           [4]float64 // x, y, width and height in fractions of the page
+	Found         bool
+	Kind          int // the place in kinds of the error's kind, from 1
 	Err           string
 }
 

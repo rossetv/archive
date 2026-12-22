@@ -26,7 +26,8 @@ export function when(iso) {
   if (mins < 60) return `${mins} min ago`;
   const hm = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (t.toDateString() === new Date().toDateString()) return 'Today ' + hm;
-  return `${t.getDate()} ${MONTHS[t.getMonth()]}, ${hm}`;
+  const year = t.getFullYear() === new Date().getFullYear() ? '' : ` ${t.getFullYear()}`;
+  return `${t.getDate()} ${MONTHS[t.getMonth()]}${year}, ${hm}`;
 }
 
 export function viaText(v) {

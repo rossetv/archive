@@ -184,6 +184,11 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 			answer = paper{Title: "Uploaded letter", Sender: "Unknown sender", Kind: "Letter", Tags: []string{}}.filing()
 		}
 	}
+	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 {
+		why := "Someone else may have sent it"
+		f["confidence"], f["reason"] = "low", why
+		f["doubts"] = []map[string]any{{"field": "sender", "why": why, "printed": "", "others": []any{}}}
+	}
 	text, _ := json.Marshal(answer)
 	if anthropic {
 		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": string(text)}}})

@@ -74,6 +74,24 @@ type Input struct {
 	Candidates  []collections.Candidate
 }
 
+// Doubt is a detail the model was not sure of, with what else it could be.
+type Doubt struct {
+	Field string `json:"field"` // "title", "date", "sender", "type" or "person"
+	Why   string `json:"why"`
+	// Printed is the chosen value as the document words it.
+	Printed string        `json:"printed,omitempty"`
+	Others  []Alternative `json:"others,omitempty"`
+}
+
+// Alternative is another value a doubted field could take.
+type Alternative struct {
+	Value   string `json:"value"`
+	Printed string `json:"printed,omitempty"`
+}
+
+// maxAlternatives keeps the choices to what fits under a field.
+const maxAlternatives = 3
+
 // Result holds the values the caller may apply: Fields says which are set,
 // and it never includes a bit in Input.SetByPerson.
 type Result struct {
@@ -88,7 +106,8 @@ type Result struct {
 	MatchedRules []int64 // plain-language collection rule ids that apply
 	NeedsLook    bool
 	Reason       string
-	BadDate      bool // the model gave a date that was not taken
+	BadDate      bool    // the model gave a date that was not taken
+	Doubts       []Doubt // set with NeedsLook, in the order to ask about
 	Usage        ai.Usage
 }
 
@@ -96,7 +115,7 @@ const instructions = `You file scanned and digital documents in a household arch
 
 var schema = json.RawMessage(`{
  "type":"object","additionalProperties":false,
- "required":["title","date","sender","type","tags","person","note","matched_collection_rules","confidence","reason"],
+ "required":["title","date","sender","type","tags","person","note","matched_collection_rules","confidence","reason","doubts"],
  "properties":{
   "title":{"type":"string"},
   "date":{"type":"string","description":"YYYY-MM-DD or empty"},
@@ -107,7 +126,17 @@ var schema = json.RawMessage(`{
   "note":{"type":"string","description":"One short line worth remembering, or empty"},
   "matched_collection_rules":{"type":"array","items":{"type":"integer"},"description":"Ids of the collection rules this document matches"},
   "confidence":{"type":"string","enum":["high","medium","low"]},
-  "reason":{"type":"string","description":"What is unclear when confidence is low, else empty"}
+  "reason":{"type":"string","description":"What is unclear when confidence is low, else empty"},
+  "doubts":{"type":"array","description":"When confidence is low, each detail you are unsure of, the least sure first; else empty","items":{"type":"object","additionalProperties":false,
+   "required":["field","why","printed","others"],
+   "properties":{
+    "field":{"type":"string","enum":["title","date","sender","type","person"]},
+    "why":{"type":"string","description":"One short plain line"},
+    "printed":{"type":"string","description":"The words of the document your value comes from, exactly as written, or empty"},
+    "others":{"type":"array","description":"Other values it could be, if the document shows any","items":{"type":"object","additionalProperties":false,
+     "required":["value","printed"],
+     "properties":{"value":{"type":"string","description":"A date is YYYY-MM-DD"},"printed":{"type":"string","description":"Exactly as written in the document, or empty"}}}}
+   }}}
  }}`)
 
 // StaticPrompt is the instructions and rules: the same for every document, so
@@ -206,6 +235,7 @@ type answer struct {
 	Matched    []int64  `json:"matched_collection_rules"`
 	Confidence string   `json:"confidence"`
 	Reason     string   `json:"reason"`
+	Doubts     []Doubt  `json:"doubts"`
 }
 
 // PlausibleDate reports whether date is a real YYYY-MM-DD day from 1900 to a
@@ -288,5 +318,32 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	}
 	r.Reason = strings.TrimSpace(a.Reason)
 	r.NeedsLook = a.Confidence == "low"
+	if r.NeedsLook {
+		r.Doubts = cleanDoubts(a.Doubts, in.SetByPerson)
+	}
 	return r
+}
+
+// cleanDoubts keeps one doubt for each field no person has set, bounded like
+// the values themselves.
+func cleanDoubts(in []Doubt, byPerson Field) []Doubt {
+	fields := map[string]Field{"title": FieldTitle, "date": FieldDate, "sender": FieldSender, "type": FieldType, "person": FieldPerson}
+	var out []Doubt
+	for _, d := range in {
+		f, ok := fields[d.Field]
+		if !ok || byPerson&f != 0 {
+			continue
+		}
+		delete(fields, d.Field)
+		clipped := Doubt{Field: d.Field, Why: clean(d.Why, maxNameRunes), Printed: clean(d.Printed, maxNameRunes)}
+		for _, o := range d.Others {
+			v := clean(o.Value, maxTitleRunes)
+			if v == "" || (f == FieldDate && !PlausibleDate(v, time.Now())) || len(clipped.Others) == maxAlternatives {
+				continue
+			}
+			clipped.Others = append(clipped.Others, Alternative{Value: v, Printed: clean(o.Printed, maxNameRunes)})
+		}
+		out = append(out, clipped)
+	}
+	return out
 }

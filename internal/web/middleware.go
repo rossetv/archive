@@ -155,6 +155,10 @@ func slidTTL(sess auth.Session) time.Duration {
 func (s *Server) resolve(r *http.Request, mode settings.SignIn) (Identity, bool, error) {
 	ctx := r.Context()
 	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+		// The pages mark what they send by themselves. A picture is never all that a person asks for.
+		if r.Header.Get("X-Archive-Unprompted") != "" || r.Header.Get("Sec-Fetch-Dest") == "image" {
+			ctx = auth.Unprompted(ctx)
+		}
 		sess, err := s.auth.LookupSession(ctx, c.Value)
 		switch {
 		case err == nil:

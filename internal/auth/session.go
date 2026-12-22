@@ -15,7 +15,7 @@ const (
 	KindNormal   = "normal"
 	KindRecovery = "recovery"
 
-	// touchEvery is the least gap between two writes of a session's last_seen.
+	// touchEvery is the least gap between two writes of a session's last_seen or expiry.
 	touchEvery = time.Minute
 )
 
@@ -34,6 +34,8 @@ type Session struct {
 	LinkBy    int64
 	IP        string
 	UserAgent string
+	// lifetime is how long the session runs from when its expiry last moved, in seconds.
+	lifetime int64
 	// Slid is set when this lookup moved the expiry, so the cookie needs a new Max-Age.
 	Slid bool
 }
@@ -115,8 +117,8 @@ func (s *Service) insertSession(ctx context.Context, tx *sql.Tx, x Session, ttl 
 		freshUntil = now.Add(limits.FreshSignIn).Unix()
 	}
 	plain, hash := NewToken()
-	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link, link_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, x.UserID, x.Kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, x.IP, truncate(x.UserAgent, 300), x.Link, x.LinkBy)
+	_, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, kind, created_at, last_seen, expires_at, fresh_until, ip, user_agent, link, link_by, lifetime)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, hash, x.UserID, x.Kind, now.Unix(), now.Unix(), now.Add(ttl).Unix(), freshUntil, x.IP, truncate(x.UserAgent, 300), x.Link, x.LinkBy, int64(ttl/time.Second))
 	return plain, err
 }
 
@@ -127,16 +129,23 @@ func truncate(s string, n int) string {
 	return s
 }
 
-const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link, link_by`
+const sessionCols = `id, user_id, kind, created_at, last_seen, expires_at, COALESCE(fresh_until, 0), ip, user_agent, link, link_by, lifetime`
 
 func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 	var x Session
-	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link, &x.LinkBy)
+	err := sc.Scan(&x.ID, &x.UserID, &x.Kind, &x.CreatedAt, &x.LastSeen, &x.ExpiresAt, &x.FreshUntil, &x.IP, &x.UserAgent, &x.Link, &x.LinkBy, &x.lifetime)
 	return x, err
 }
 
-// LookupSession finds a live session by its plain token and slides a normal
-// session's expiry forward, writing at most once a minute.
+type unprompted struct{}
+
+// Unprompted marks a request no person asked for, which leaves a session's expiry as it is.
+func Unprompted(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unprompted{}, true)
+}
+
+// LookupSession finds a live session by its plain token, records when a normal
+// one was seen and slides its expiry forward, each at most once a minute.
 func (s *Service) LookupSession(ctx context.Context, plain string) (Session, error) {
 	now := s.now()
 	x, err := scanSession(s.DB.R.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE token_hash = ? AND expires_at > ?`, hashToken(plain), now.Unix()))
@@ -156,22 +165,36 @@ func (s *Service) LookupSession(ctx context.Context, plain string) (Session, err
 			return Session{}, ErrNoSession
 		}
 	}
-	if x.Kind == KindNormal && now.Unix()-x.LastSeen >= int64(touchEvery/time.Second) {
+	if x.Kind != KindNormal {
+		return x, nil
+	}
+	length := x.lifetime
+	if length == 0 {
+		length = x.ExpiresAt - x.LastSeen
+	}
+	every := int64(touchEvery / time.Second)
+	slide := ctx.Value(unprompted{}) == nil && now.Unix()-(x.ExpiresAt-length) >= every
+	if !slide && now.Unix()-x.LastSeen < every {
+		return x, nil
+	}
+	exp := x.ExpiresAt
+	if slide {
 		// Slide by the session's own length, capped at the current setting so a shortened one bites.
 		cur, err := s.SessionLifetime(ctx, x.Kind)
 		if err != nil {
 			return Session{}, err
 		}
-		exp := now.Add(min(time.Duration(x.ExpiresAt-x.LastSeen)*time.Second, cur)).Unix()
-		err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen = ?, expires_at = ? WHERE id = ?`, now.Unix(), exp, x.ID)
-			return err
-		})
-		if err != nil {
-			return Session{}, err
-		}
-		x.LastSeen, x.ExpiresAt, x.Slid = now.Unix(), exp, true
+		length = min(length, int64(cur/time.Second))
+		exp = now.Unix() + length
 	}
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen = ?, expires_at = ?, lifetime = ? WHERE id = ?`, now.Unix(), exp, length, x.ID)
+		return err
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	x.LastSeen, x.ExpiresAt, x.lifetime, x.Slid = now.Unix(), exp, length, slide
 	return x, nil
 }
 

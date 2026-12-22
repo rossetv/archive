@@ -1,0 +1,181 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+const row = (page, subject) => page.locator('.held-row', { hasText: subject });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+// A route handler still fetching when the page closes would fail a case that has passed.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
+
+// Stands in for fields the server may send with held mail.
+async function holds(page, rows) {
+  await page.route('**/api/activity', async (route) => {
+    const response = await route.fetch();
+    const held = rows().map((m, i) => ({ id: 9000 + i, from: 'sam@example.net', subject: `Letter ${i}`, files: 1, received_at: '2026-03-04T12:00:00Z', ...m }));
+    await route.fulfill({ response, json: { ...await response.json(), held } });
+  });
+}
+
+test('a stranger’s mail is shown as plain text and Drop is sent once', async ({ page, standin }) => {
+  const subject = `<img src=x onerror=alert(1)> ${Date.now()}`;
+  await standin.control('/mail', { from: 'robin@example.net', subject });
+  await expect.poll(async () => (await (await page.request.get('/api/activity')).json()).held.map((m) => m.subject)).toContain(subject);
+
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let drops = 0;
+  await page.route('**/api/held/*/drop', async (route) => {
+    drops++;
+    await released;
+    await route.continue();
+  });
+  await page.goto('/#/activity');
+  const mail = row(page, subject);
+  await expect(mail).toContainText('robin@example.net');
+  await expect(mail.locator('img')).toHaveCount(0);
+  await expect(button(mail, 'Preview')).toBeVisible();
+  await button(mail, 'Drop').click();
+  await expect(button(mail, 'Drop')).toBeDisabled();
+  await expect(button(mail, 'File once')).toBeDisabled();
+  release();
+  await expect(mail).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Message dropped');
+  await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
+  expect(drops).toBe(1);
+});
+
+test('allowing the sender is offered only when it may be trusted', async ({ page }) => {
+  const long = 'x'.repeat(200);
+  await holds(page, () => [
+    { subject: 'Forged', reason: 'auth', can_allow: true, from: `${long}@example.net` },
+    { subject: 'Stranger', reason: 'unknown', can_allow: true },
+    { subject: 'Refused', reason: 'no_upload', can_allow: false },
+    { subject: 'Nobody', from: '' },
+    { subject: 'Whole domain', from: '*@example.net' },
+    { subject: long, reason: '' },
+    { subject: 'Empty', reason: 'no_document', can_allow: true },
+    { subject: 'Halfway', reason: 'failed', can_allow: true, filed: 1 },
+  ]);
+  await page.goto('/#/activity');
+  await expect(row(page, 'Forged')).toContainText('may be forged');
+  await expect(row(page, 'Empty')).toContainText('nothing Archive can file');
+  await expect(row(page, 'Halfway')).toContainText('Partly filed: 1 document is in the archive.');
+  await expect(button(row(page, 'Stranger'), 'Allow sender…')).toBeVisible();
+  for (const subject of ['Forged', 'Refused', 'Nobody', 'Whole domain']) {
+    await expect(button(row(page, subject), 'File once')).toBeVisible();
+    await expect(button(row(page, subject), 'Allow sender…')).toHaveCount(0);
+  }
+  await noSidewaysScroll(page);
+  await button(row(page, 'Forged'), 'File once').click();
+  await expect(page.getByRole('dialog')).toContainText('may be forged');
+  await noSidewaysScroll(page);
+});
+
+test('a drop the server can take back offers Undo', async ({ page }) => {
+  let dropped = false;
+  await holds(page, () => (dropped ? [] : [{ subject: 'Come back' }]));
+  await page.route('**/api/held/9000/drop', (route) => { dropped = true; return route.fulfill({ json: { undo: true } }); });
+  await page.route('**/api/held/9000/undrop', (route) => { dropped = false; return route.fulfill({ status: 204 }); });
+  await page.goto('/#/activity');
+  await button(row(page, 'Come back'), 'Drop').click();
+  await expect(row(page, 'Come back')).toHaveCount(0);
+  await button(page.locator('.toast'), 'Undo').click();
+  await expect(row(page, 'Come back')).toBeVisible();
+});
+
+test('attachments can be looked at before deciding', async ({ page, expectError }) => {
+  await holds(page, () => [{ subject: 'Two files', files: 2, can_allow: true }]);
+  let asked = 0;
+  await page.route('**/api/held/9000/files', (route) => (asked++
+    ? route.fulfill({ json: { files: [{ name: 'scan.pdf', size: 2048 }, { name: '<b>odd</b>.zip', size: 10 }] } })
+    : route.fulfill({ status: 500, json: { error: 'Could not list the files' } })));
+  // A 1x1 picture.
+  const picture = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+  await page.route('**/api/held/9000/files/0/preview', (route) => route.fulfill({ contentType: 'image/gif', body: picture }));
+  await page.route('**/api/held/9000/files/1/preview', (route) => route.fulfill({ status: 404, json: { error: 'no preview' } }));
+  expectError(500, '/api/held/9000/files');
+  expectError(404, '/api/held/9000/files/1/preview');
+
+  await page.goto('/#/activity');
+  await button(row(page, 'Two files'), 'Preview').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Could not list the files');
+  await button(dialog, 'Try again').click();
+  await expect(dialog).toContainText('<b>odd</b>.zip');
+  await expect(dialog.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
+  // A lazy picture is asked for only once it is near the screen.
+  await dialog.locator('figure').nth(1).scrollIntoViewIfNeeded();
+  await expect(dialog).toContainText('No preview of this file');
+});
+
+test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route(/\/api\/held\/\d+\/(un)?drop$/, (route) => {
+    const [id, op] = route.request().url().split('/').slice(-2);
+    if (op === 'drop') gone.add(Number(id));
+    else gone.delete(Number(id));
+    return route.fulfill(op === 'drop' ? { json: { undo: true } } : { status: 204 });
+  });
+  await page.goto('/#/activity');
+  for (const subject of ['First', 'Second']) {
+    await button(row(page, subject), 'Drop').press('Enter');
+    await expect(row(page, subject)).toHaveCount(0);
+  }
+  await expect(page.locator('.toast')).toContainText('2 messages dropped');
+  await page.keyboard.press('Control+z');
+  await expect(row(page, 'First')).toBeVisible();
+  await expect(row(page, 'Second')).toBeVisible();
+});
+
+test('Undo brings back what it can and says how much that was', async ({ page, expectError }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route('**/api/held/*/drop', (route) => { gone.add(Number(route.request().url().split('/').at(-2))); return route.fulfill({ json: { undo: true } }); });
+  await page.route('**/api/held/9000/undrop', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await page.route('**/api/held/9001/undrop', (route) => { gone.delete(9001); return route.fulfill({ status: 204 }); });
+  expectError(404, '/api/held/9000/undrop');
+  await page.goto('/#/activity');
+  for (const subject of ['First', 'Second']) {
+    await button(row(page, subject), 'Drop').click();
+    await expect(row(page, subject)).toHaveCount(0);
+  }
+  await button(page.locator('.toast'), 'Undo').click();
+  await expect(row(page, 'Second')).toBeVisible();
+  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer dropped.']);
+});
+
+test('mail someone else has dealt with is said to be gone and leaves the list', async ({ page, expectError }) => {
+  let gone = false;
+  await holds(page, () => (gone ? [] : [{ subject: 'Taken' }]));
+  await page.route('**/api/held/9000/drop', (route) => { gone = true; return route.fulfill({ status: 404, json: { error: 'not found' } }); });
+  expectError(404, '/api/held/9000/drop');
+  await page.goto('/#/activity');
+  await button(row(page, 'Taken'), 'Drop').click();
+  await expect(page.locator('.toast')).toContainText('already gone');
+  await expect(row(page, 'Taken')).toHaveCount(0);
+});
+
+test('allowing a sender and filing once say only what happens', async ({ page }) => {
+  await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
+  await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1, held_kept: 1 } }));
+  let documents = 0;
+  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: documents++ } }));
+  await page.goto('/#/activity');
+  const dialog = page.getByRole('dialog');
+  const toast = page.locator('.toast');
+
+  // "File as" follows the text at once: nothing else is said in between.
+  await button(row(page, 'Hello'), 'File once').click();
+  await expect(dialog).toContainText('File this mail once?Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to the allow-list.File as');
+  await button(dialog, 'File once').click();
+  await expect(toast).toContainText('The message gave no document to file, so it stays held');
+  await button(row(page, 'Hello'), 'File once').click();
+  await button(dialog, 'File once').click();
+  await expect(toast).toContainText('1 document sent for filing');
+
+  await button(row(page, 'Hello'), 'Allow sender…').click();
+  await expect(dialog).toContainText('Allow this sender?Mail from sam@example.net is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.File as');
+  await button(dialog, 'Allow and file').click();
+  await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held; its row says why.');
+});

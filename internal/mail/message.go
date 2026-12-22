@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"math"
 	"mime"
 	netmail "net/mail"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -238,71 +236,9 @@ func aboutAnotherFrom(props []string, domain string) bool {
 	return false
 }
 
-// normalDomain is a domain in the one form two spellings of it share: lower
-// case, no trailing dot, and international labels written out.
+// normalDomain is a domain as written, in lower case and without its trailing dot.
 func normalDomain(d string) string {
-	labels := strings.Split(strings.TrimSuffix(strings.ToLower(d), "."), ".")
-	for i, l := range labels {
-		if rest, ok := strings.CutPrefix(l, "xn--"); ok {
-			if u, ok := punycode(rest); ok {
-				labels[i] = strings.ToLower(u)
-			}
-		}
-	}
-	return strings.Join(labels, ".")
-}
-
-// punycode decodes an international domain label (RFC 3492) without its
-// "xn--". A label that decodes to plain ASCII is refused: it would be a second
-// spelling of another domain.
-func punycode(s string) (string, bool) {
-	var out []rune
-	if i := strings.LastIndexByte(s, '-'); i >= 0 {
-		out, s = []rune(s[:i]), s[i+1:]
-	}
-	n, at, bias, international := 128, 0, 72, false
-	for len(s) > 0 {
-		old, weight := at, 1
-		for k := 36; ; k += 36 {
-			if len(s) == 0 {
-				return "", false
-			}
-			digit := strings.IndexByte("abcdefghijklmnopqrstuvwxyz0123456789", s[0])
-			s = s[1:]
-			if digit < 0 || digit > (math.MaxInt32-at)/weight {
-				return "", false
-			}
-			at += digit * weight
-			t := min(max(k-bias, 1), 26)
-			if digit < t {
-				break
-			}
-			if weight > math.MaxInt32/(36-t) {
-				return "", false
-			}
-			weight *= 36 - t
-		}
-		size := len(out) + 1
-		delta := (at - old) / 2
-		if old == 0 {
-			delta = (at - old) / 700
-		}
-		delta += delta / size
-		k := 0
-		for ; delta > 35*26/2; k += 36 {
-			delta /= 35
-		}
-		bias = k + 36*delta/(delta+38)
-		n += at / size
-		at %= size
-		if n > unicode.MaxRune {
-			return "", false
-		}
-		out = slices.Insert(out, at, rune(n))
-		at++
-		international = true
-	}
-	return string(out), international
+	return strings.TrimSuffix(strings.ToLower(d), ".")
 }
 
 // trustedAuthserv is the authserv-id to insist on. iCloud's is known, so it

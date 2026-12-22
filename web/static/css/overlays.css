@@ -45,6 +45,10 @@
   .panel-foot { flex-direction: column-reverse; bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); margin: var(--space-20) calc(var(--space-20) * -1) calc((var(--safe-bottom) + var(--space-24)) * -1); padding: var(--space-16) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); }
   .panel-foot > * { width: 100%; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
 }
+/* A centred dialog pins its buttons too. Only what is tabbed to: the value finder must not be scrolled for its rows. */
+@media (width >= 700px) {
+  .panel:has(.panel-foot) .panel-body :is(input, select, textarea, .chip) { scroll-margin-bottom: calc(var(--size-control) + var(--space-16) + var(--pad)); }
+}
 /* A short window gives a dialog nearly all of its height. */
 @media (width >= 700px) and (height < 500px) {
   .sheet-layer { padding: var(--space-8); }

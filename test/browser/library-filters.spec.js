@@ -246,4 +246,17 @@ test('the filter sheet opens at its top, and the sender finder is tabbed to abov
   const foot = await filters.locator('.panel-foot').boundingBox();
   const box = await find.boundingBox();
   expect(box.y + box.height).toBeLessThanOrEqual(foot.y);
+
+  // A tablet's centred dialog has its buttons pinned too, over the chips.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await filters.evaluate((el) => { el.scrollTop = 0; el.focus(); });
+  const covered = [];
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(tab);
+    covered.push(...await filters.evaluate((panel) => {
+      const el = document.activeElement;
+      return el.matches('.panel-body .chip') && el.getBoundingClientRect().bottom > panel.querySelector('.panel-foot').getBoundingClientRect().top ? [el.textContent] : [];
+    }));
+  }
+  expect(covered).toEqual([]);
 });

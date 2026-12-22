@@ -51,6 +51,15 @@ test('a touch screen shows no tick box until selecting', async ({ page, hasTouch
   await expect(box).toHaveCSS('opacity', '0');
 });
 
+test('a tap where the hidden tick box sits opens the document', async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, 'with a mouse the box shows on hover');
+  await page.getByRole('button', { name: 'Grid' }).click();
+  const tile = page.locator('#results .cards .entry').first();
+  const { x, y, width, height } = await tile.getByRole('checkbox').boundingBox();
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+  await expect(page).toHaveURL(new RegExp(`#/doc/${await tile.getAttribute('data-id')}$`));
+});
+
 test('the tick box shows when its row has the keyboard focus', async ({ page }) => {
   const [first] = docs;
   await row(page, first.id).focus();

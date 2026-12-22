@@ -26,7 +26,11 @@
 .lib .cards .entry .check { top: -6px; left: -6px; }
 
 /* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
-@media (hover: none) { .lib:not(.selecting) .entry:hover .check:not([aria-checked='true']) { opacity: 0; } }
+@media (hover: none) {
+  .lib:not(.selecting) .entry:hover .check:not([aria-checked='true']) { opacity: 0; }
+  /* A box nobody can see takes no tap, so the tap opens the document. */
+  .lib:not(.selecting) .entry:not(:focus-visible) .check:not([aria-checked='true'], :focus-visible) { pointer-events: none; }
+}
 .lib .entry:focus-visible .check, .lib .entry .check:focus-visible { opacity: 1; transform: none; }
 
 /* The bars float over pages and their captions, which must not read through them. */

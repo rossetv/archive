@@ -35,11 +35,17 @@ const moreToLoad = (page, total) => page.route(/\/api\/documents\?/, async (rout
   await route.fulfill({ json: { ...json, total, next_cursor: 'more' } });
 });
 
-test('a tick that the filters hide is said and not acted on', async ({ page }) => {
+// A touch screen shows the tick boxes only once selecting.
+const selectFirst = async (page, hasTouch) => {
+  if (hasTouch) await page.getByRole('button', { name: 'Select', exact: true }).click();
+};
+
+test('a tick that the filters hide is said and not acted on', async ({ page, hasTouch }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const bill = documents.find((d) => d.type?.name === 'Bill');
   const other = documents.find((d) => d.type && d.type.name !== 'Bill');
   await open(page);
+  await selectFirst(page, hasTouch);
   for (const d of [bill, other]) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
   await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
   if (page.viewportSize().width < 700) await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
@@ -68,8 +74,9 @@ test('Shift ticks a range and the focus stays on the tick', async ({ page }) => 
   await expect(rows.locator('[aria-checked="true"]')).toHaveCount(3);
 });
 
-test('nothing is set until a value is chosen', async ({ page }) => {
+test('nothing is set until a value is chosen', async ({ page, hasTouch }) => {
   await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
 
   await bar(page).getByRole('button', { name: 'Set' }).click();
@@ -86,11 +93,12 @@ test('nothing is set until a value is chosen', async ({ page }) => {
   expect(sent[0]).toMatchObject({ op: 'set_sender', value: { id: expect.any(Number) } });
 });
 
-test('every match can be selected, not only the rows loaded', async ({ page }) => {
+test('every match can be selected, not only the rows loaded', async ({ page, hasTouch }) => {
   await moreToLoad(page, 900);
   const far = Array.from({ length: 500 }, (_, i) => 10_000 + i);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 900 } }));
   await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
   await bar(page).getByRole('button', { name: '1 selected' }).click();
   await page.getByRole('menuitem', { name: 'Select first 500 of 900 matching' }).click();
@@ -100,11 +108,12 @@ test('every match can be selected, not only the rows loaded', async ({ page }) =
   await expect.poll(() => sent[0]?.ids).toEqual(far);
 });
 
-test('a server that cannot list every match offers only what is shown', async ({ page, expectError }) => {
+test('a server that cannot list every match offers only what is shown', async ({ page, hasTouch, expectError }) => {
   expectError(404, '/api/documents/ids');
   await moreToLoad(page, 900);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
   await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
   await bar(page).getByRole('button', { name: '1 selected' }).click();
   await expect(page.getByRole('menuitem', { name: /^Select all \d+ shown/ })).toBeVisible();

@@ -11,6 +11,7 @@ docker run -d --name archive --restart unless-stopped \
 - Runs as uid 65532. `/data` must be writable by it; a bind mount needs `chown 65532:65532`.
 - The image has a health check (`/archive healthcheck`, which asks `/healthz`). It has no shell, so use `docker exec archive /archive ...` for commands.
 - Photos and PDFs briefly use 100 to 450 MB while they are converted or read. Give the container a memory limit that allows it; Archive sets its own Go memory limit to 80% of the container's.
+- Before an upgrade, have free disk space of about twice the size of `archive.db`, for the database's growth and a new snapshot.
 
 ## Settings from the environment
 

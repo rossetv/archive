@@ -12,3 +12,6 @@
 .picker { display: contents; }
 .tag-add .field { width: 170px; border-radius: 999px; }
 .step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }
+.callout > div, .btn.keep { min-width: 0; }
+.btn.keep { flex: 0 1 auto; }
+.btn.keep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

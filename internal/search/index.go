@@ -353,16 +353,17 @@ func fold(s string) string {
 	}, norm.NFD.String(s)))
 }
 
-// printed finds where text holds, written another way, any of fs. The ranges are
-// bytes, in order; of those that overlap, the narrowest is kept.
-func printed(text string, fs []form) [][2]int {
-	for i := range fs {
-		fs[i].text = fold(fs[i].text)
+// printed finds where text holds, written another way, any of fs, or any of
+// whole other than as the end of a longer number. The ranges are bytes, in
+// order; of those that overlap, the narrowest is kept.
+func printed(text string, fs, whole []form) [][2]int {
+	if len(fs)+len(whole) == 0 {
+		return nil
 	}
+	found, fromStart := matcher(fs), matcher(whole)
 	var all [][2]int
 	eachSpelling(splitWords(text), func(s string, run []word) {
-		s = fold(s)
-		if slices.ContainsFunc(fs, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) }) {
+		if found(s) || fromStart(s) && strings.HasPrefix(join(run), s) {
 			last := run[len(run)-1]
 			all = append(all, [2]int{run[0].at, last.at + len(last.text)})
 		}
@@ -376,6 +377,31 @@ func printed(text string, fs []form) [][2]int {
 	}
 	slices.SortFunc(out, func(a, b [2]int) int { return a[0] - b[0] })
 	return out
+}
+
+// matcher reports whether a token is one of those fs look for.
+func matcher(fs []form) func(string) bool {
+	want := make([]form, len(fs))
+	for i, f := range fs {
+		want[i] = form{fold(f.text), f.prefix}
+	}
+	return func(s string) bool {
+		s = fold(s)
+		return slices.ContainsFunc(want, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) })
+	}
+}
+
+// withWords adds to spans, in order, the words outside them that fs look for.
+func withWords(text string, spans [][2]int, fs []form) [][2]int {
+	found := matcher(fs)
+	for _, w := range splitWords(text) {
+		end := w.at + len(w.text)
+		if found(w.text) && !slices.ContainsFunc(spans, func(s [2]int) bool { return w.at < s[1] && s[0] < end }) {
+			spans = append(spans, [2]int{w.at, end})
+		}
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	return spans
 }
 
 // excerpt is text[from:to] between lead and tail, with the spans inside it as
@@ -392,10 +418,10 @@ func excerpt(text, lead, tail string, from, to int, spans [][2]int) (string, [][
 	return lead + text[from:to] + tail, ranges
 }
 
-// around cuts a snippet of text about the first span.
-func around(text string, spans [][2]int) (string, [][2]int) {
+// around cuts a snippet of text about at, one of the spans.
+func around(text string, at [2]int, spans [][2]int) (string, [][2]int) {
 	ws := splitWords(text)
-	i := slices.IndexFunc(ws, func(w word) bool { return w.at >= spans[0][0] })
+	i := slices.IndexFunc(ws, func(w word) bool { return w.at >= at[0] })
 	from, to, lead, tail := 0, len(text), "", ""
 	first := max(0, i-snippetTokens/3)
 	if first > 0 {
@@ -403,7 +429,7 @@ func around(text string, spans [][2]int) (string, [][2]int) {
 	}
 	if end := first + snippetTokens; end < len(ws) {
 		last := ws[end-1]
-		to, tail = max(last.at+len(last.text), spans[0][1]), "…"
+		to, tail = max(last.at+len(last.text), at[1]), "…"
 	}
 	return excerpt(text, lead, tail, from, to, spans)
 }

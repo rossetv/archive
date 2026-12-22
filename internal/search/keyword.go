@@ -39,7 +39,8 @@ type Hit struct {
 type asked struct {
 	words  []string // FTS5 terms, each of which the document must hold
 	joined string   // the term for them written as one, if there is more than one
-	forms  []form   // every token those terms look for
+	forms  []form   // every token the words look for
+	whole  []form   // and those for them written as one
 }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
@@ -70,7 +71,7 @@ func parse(q string) []asked {
 		}
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
-			a.forms = append(a.forms, forms(join(g), true)...)
+			a.whole = forms(join(g), true)
 		}
 		out = append(out, a)
 	}
@@ -131,11 +132,11 @@ func forms(w string, typing bool) []form {
 	return out
 }
 
-// typedDate is the date q spells in numbers, day first, or "".
+// typedDate is the date q spells in numbers, day or year first, or "".
 func typedDate(q string) string {
 	for _, f := range strings.Fields(q) {
 		f = strings.NewReplacer(".", "/", "-", "/").Replace(strings.Trim(f, ".,;:()"))
-		for _, layout := range []string{"2/1/2006", "2/1/06"} {
+		for _, layout := range []string{"2/1/2006", "2/1/06", "2006/1/2"} {
 			if d, err := time.Parse(layout, f); err == nil {
 				return d.Format(time.DateOnly)
 			}
@@ -157,24 +158,50 @@ func anyTerm(q string) string {
 	return strings.Join(all, " OR ")
 }
 
-func allForms(q string) []form {
-	var out []form
+// spelledOn is a page's text and where to mark it for q: each number typed,
+// whole, and otherwise what is printed another way. visible
+// says FTS5 found something to mark itself, which only a whole number betters.
+// at is the span a snippet is cut around; there are no spans if FTS5's will do.
+func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (text string, spans [][2]int, at [2]int, err error) {
+	var numbers, singles, others, all []form
 	for _, a := range parse(q) {
-		out = append(out, a.forms...)
+		all = append(append(all, a.forms...), a.whole...)
+		if slices.ContainsFunc(a.whole, func(f form) bool { return strings.ContainsFunc(f.text, unicode.IsDigit) }) {
+			numbers = append(numbers, a.whole...)
+			continue
+		}
+		others = append(others, a.forms...)
+		// A number typed joined may be printed in groups.
+		if f := a.forms[0]; a.whole == nil && len(f.text) >= minEnding && strings.ContainsFunc(f.text, unicode.IsDigit) {
+			singles = append(singles, f)
+		}
 	}
-	return out
-}
-
-// spelledOn is a page's text and where it prints, written another way, a word of q.
-func spelledOn(ctx context.Context, r DBTX, rid int64, q string) (string, [][2]int, error) {
-	var text string
+	if visible && len(numbers)+len(singles) == 0 {
+		return "", nil, at, nil
+	}
 	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, nil
+			return "", nil, at, nil
 		}
-		return "", nil, fmt.Errorf("search: page text: %w", err)
+		return "", nil, at, fmt.Errorf("search: page text: %w", err)
 	}
-	return text, printed(text, allForms(q)), nil
+	// The index marks a number printed as it was typed.
+	words := splitWords(text)
+	singles = slices.DeleteFunc(singles, func(f form) bool {
+		found := matcher([]form{f})
+		return slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
+	})
+	if spans = printed(text, numbers, singles); len(spans) > 0 {
+		at = spans[0]
+		return text, withWords(text, spans, others), at, nil
+	}
+	if visible {
+		return "", nil, at, nil
+	}
+	if spans = printed(text, all, nil); len(spans) > 0 {
+		at = spans[0]
+	}
+	return text, spans, at, nil
 }
 
 // MatchClause is the filter clause "the document matches q", for the library
@@ -211,7 +238,7 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
-		WITH m AS MATERIALIZED (SELECT rid, SUM(score) AS score FROM (%s) GROUP BY rid),
+		WITH m AS MATERIALIZED (%s),
 		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
@@ -249,7 +276,7 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, SUM(score) FROM (%s) WHERE rid / %d IN (%s) GROUP BY rid`,
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, score FROM (%s) WHERE rid / %d IN (%s)`,
 		matches, pageStride, marks(len(ids))), args...)
 	if err != nil {
 		return nil, fmt.Errorf("search: best row: %w", err)
@@ -311,18 +338,19 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	if err := errors.Join(srows.Err(), srows.Close()); err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
 	}
-	// A page found by another spelling has nothing for FTS5 to mark.
+	// A page found by another spelling has nothing for FTS5 to mark, and a number
+	// typed in groups is marked in parts, or elsewhere on the page.
 	for id, b := range best {
-		if b.rid%pageStride == 0 || len(hits[id].Ranges) > 0 {
+		if b.rid%pageStride == 0 {
 			continue
 		}
-		text, spans, err := spelledOn(ctx, r, b.rid, q)
+		text, spans, at, err := spelledOn(ctx, r, b.rid, q, len(hits[id].Ranges) > 0)
 		if err != nil {
 			return nil, err
 		}
 		if len(spans) > 0 {
 			h := Hit{DocID: id, Page: int(b.rid % pageStride)}
-			h.Text, h.Ranges = around(text, spans)
+			h.Text, h.Ranges = around(text, at, spans)
 			hits[id] = h
 		}
 	}
@@ -359,19 +387,21 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 	rid := docID*pageStride + int64(page)
 	err := r.QueryRowContext(ctx, `SELECT highlight(fts, 4, ?, ?) FROM fts WHERE fts MATCH ? AND rowid = ?`,
 		string(hlOpen), string(hlClose), expr, rid).Scan(&s)
-	if err == nil {
-		if t, rg := splitMarks(s); len(rg) > 0 {
-			return t, rg, nil
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", nil, fmt.Errorf("search: highlight: %w", err)
 	}
-	text, spans, err := spelledOn(ctx, r, rid, q)
-	if err != nil || len(spans) == 0 {
+	marked, ranges := splitMarks(s)
+	text, spans, _, err := spelledOn(ctx, r, rid, q, len(ranges) > 0)
+	switch {
+	case err != nil:
 		return "", nil, err
+	case len(spans) > 0:
+		t, rg := excerpt(text, "", "", 0, len(text), spans)
+		return t, rg, nil
+	case len(ranges) > 0:
+		return marked, ranges, nil
 	}
-	t, rg := excerpt(text, "", "", 0, len(text), spans)
-	return t, rg, nil
+	return "", nil, nil
 }
 
 // splitMarks removes the highlight markers and returns the rune ranges they enclosed.

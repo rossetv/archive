@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,9 +16,9 @@ import (
 )
 
 // intercept puts a server in front of env's own that hands each request for the
-// whole of message 1 to act, with the tag of the command, in place of passing
-// it on.
-func (e *env) intercept(act func(client net.Conn, tag string)) {
+// whole of a message, of a command starting with one of prefixes, to act with
+// the tag of the command, in place of passing it on.
+func (e *env) intercept(act func(client net.Conn, tag string), prefixes ...string) {
 	e.t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -43,7 +44,7 @@ func (e *env) intercept(act func(client net.Conn, tag string)) {
 				defer func() { _ = server.Close() }()
 				for r := bufio.NewReader(client); ; {
 					line, err := r.ReadString('\n')
-					if tag, cmd, _ := strings.Cut(line, " "); strings.HasPrefix(cmd, "UID FETCH 1 ") && strings.Contains(cmd, "BODY.PEEK[]") {
+					if tag, cmd, _ := strings.Cut(line, " "); slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(cmd, p) }) && strings.Contains(cmd, "BODY.PEEK[]") {
 						act(client, tag)
 						continue
 					}
@@ -77,8 +78,8 @@ func stuckFirst(t *testing.T) (*env, *time.Time) {
 	return e, &clock
 }
 
-// readPast polls until the message behind the stuck one is filed, then a day
-// on, and requires the stuck one to be listed and no longer tried.
+// readPast polls until the message behind the stuck one is filed, then over a
+// day on, and requires the stuck one to stay where it is and be tried hourly.
 func (e *env) readPast(clock *time.Time) {
 	e.t.Helper()
 	ctx := context.Background()
@@ -87,28 +88,29 @@ func (e *env) readPast(clock *time.Time) {
 	if e.n(`SELECT count(*) FROM documents WHERE filename = 'later.pdf'`) != 1 {
 		e.t.Fatal("the mail behind was not read")
 	}
-	if len(e.skipped()) != 0 {
-		e.t.Fatal("given up on at once")
+	tries := func() int { return e.n(`SELECT attempts FROM mail_seen WHERE state = 'pending'`) }
+	for range 2 {
+		before := tries()
+		*clock = clock.Add(giveUpAfter + time.Minute)
+		_ = e.svc.Poll(ctx)
+		_ = e.svc.Poll(ctx)
+		if got := tries(); got != before+1 {
+			e.t.Fatalf("tries = %d after %d", got, before)
+		}
 	}
-	*clock = clock.Add(giveUpAfter + time.Minute)
-	_ = e.svc.Poll(ctx)
-	_ = e.svc.Poll(ctx)
-	got := e.skipped()
-	if len(got) != 1 || got[0].Outcome != "Message could not be read" || got[0].From != "alex@example.org" {
-		e.t.Fatalf("listed = %+v", got)
-	}
-	if e.count("INBOX") != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done'`) != 2 {
-		e.t.Fatalf("inbox = %d", e.count("INBOX"))
+	st, err := e.svc.Status(ctx)
+	if err != nil || st.Failing != 1 || len(st.RecentSkipped) != 0 || e.count("INBOX") != 1 {
+		e.t.Fatalf("status = %+v, %v, inbox = %d", st, err, e.count("INBOX"))
 	}
 }
 
-func TestAMailThatDropsTheConnectionBacksOffAndIsListedInTheEnd(t *testing.T) {
+func TestAMailThatDropsTheConnectionBacksOffAndIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
-	e.intercept(func(client net.Conn, _ string) { _ = client.Close() })
+	e.intercept(func(client net.Conn, _ string) { _ = client.Close() }, "UID FETCH 1 ")
 	e.readPast(clock)
 }
 
-func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
+func TestAMailThatOutlastsTheCheckBacksOffAndIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
 	var mu sync.Mutex
 	cancel := context.CancelFunc(func() {})
@@ -123,7 +125,7 @@ func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		cancel()
-	})
+	}, "UID FETCH 1 ")
 	_ = e.svc.Poll(context.Background())
 	if len(e.svc.wakeCh()) != 1 {
 		t.Fatal("the mail behind waits for the next interval")
@@ -131,8 +133,48 @@ func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
 	e.readPast(clock)
 }
 
-func TestAMailTheServerRefusesToSendIsListedInTheEnd(t *testing.T) {
+func TestAMailTheServerRefusesToSendIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
-	e.intercept(func(client net.Conn, tag string) { _, _ = io.WriteString(client, tag+" NO cannot\r\n") })
+	e.intercept(func(client net.Conn, tag string) { _, _ = io.WriteString(client, tag+" NO cannot\r\n") }, "UID FETCH 1 ")
 	e.readPast(clock)
+}
+
+func TestAServerThatDropsEveryFetchIsNotLoggedInToWithoutEnd(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"1", "2", "3", "4", "5"} {
+		e.deliver(msg("alex@example.org", acceptAddr, id+"@example.org", goodAuth, pdfAtt("a.pdf", id)))
+	}
+	e.intercept(func(client net.Conn, _ string) { _ = client.Close() }, "UID FETCH ")
+	checks := 0
+	for more := true; more && checks < 10; {
+		_ = e.svc.Poll(context.Background())
+		checks++
+		select {
+		case <-e.svc.wakeCh():
+		default:
+			more = false
+		}
+	}
+	if checks != 3 {
+		t.Fatalf("checks in a row = %d", checks)
+	}
+}
+
+func TestMailBehindSeveralThatDropTheConnectionIsStillRead(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"1", "2", "3", "later"} {
+		e.deliver(msg("alex@example.org", acceptAddr, id+"@example.org", goodAuth, pdfAtt(id+".pdf", id)))
+	}
+	clock := e.svc.Now()
+	e.svc.Now = func() time.Time { return clock }
+	e.intercept(func(client net.Conn, _ string) { _ = client.Close() }, "UID FETCH 1 ", "UID FETCH 2 ", "UID FETCH 3 ")
+	// Three checks back to back, then one an interval on.
+	for range 3 {
+		_ = e.svc.Poll(context.Background())
+	}
+	clock = clock.Add(10 * time.Minute)
+	_ = e.svc.Poll(context.Background())
+	if e.n(`SELECT count(*) FROM documents WHERE filename = 'later.pdf'`) != 1 {
+		t.Fatal("the mail behind was not read")
+	}
 }

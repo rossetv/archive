@@ -73,7 +73,7 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	}
 	var vecs [][]float32
 	if len(texts) > 0 {
-		err = p.withLimit(ctx, cfg.Embed.Provider, func() (err error) {
+		err = p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() (err error) {
 			vecs, _, err = c.Embed(ctx, model, texts)
 			return err
 		})
@@ -93,7 +93,8 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 }
 
 // finish stores the vectors (when there are any to store) and marks a
-// processing document, or one waiting out a provider outage, ready.
+// processing document, or one waiting out a provider outage, ready. One still
+// waiting for the rules asks for a collection instead.
 func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, vecs [][]float32, model string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if model != "" {
@@ -101,7 +102,8 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', ai_blocked = 0, updated_at = ?
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = iif(awaiting_rules, 'needs_look', 'ready'),
+				step = iif(awaiting_rules, 'collection', ''), reason = iif(awaiting_rules, 'Choose a collection', ''), ai_blocked = 0, updated_at = ?
 			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			p.Now().Unix(), id, reasonProviderDown)
 		return err
@@ -152,7 +154,7 @@ func (p *Pipeline) Reembed(ctx context.Context) error {
 	}
 }
 
-const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND g.text <> '')`
+const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND trim(g.text, char(9, 10, 13, 32)) <> '')`
 const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ?)`
 
 func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int) ([]int64, error) {

@@ -17,6 +17,7 @@ import (
 	"net"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +48,9 @@ const (
 	dialTimeout = 30 * time.Second
 	// giveUpAfter is how long a message may keep failing before it is held.
 	giveUpAfter = 24 * time.Hour
+	// maxLostChecks is how many checks in a row may lose the connection with
+	// nothing read before the next one waits for its interval.
+	maxLostChecks = 3
 	// maxBackoff caps the wait between attempts on a failing message.
 	maxBackoff = time.Hour
 )
@@ -68,7 +72,9 @@ type Service struct {
 	// limit bounds one poll in place of pollTimeout, when set.
 	limit func(context.Context) (context.Context, context.CancelFunc)
 
-	mu      sync.Mutex // one poll at a time
+	mu sync.Mutex // one poll at a time
+	// lost counts the checks in a row that lost the connection with nothing read.
+	lost    int
 	wake    chan struct{}
 	stateMu sync.Mutex
 	checked time.Time
@@ -391,6 +397,9 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	if err := s.pruneGone(ctx, box, uv, uids); err != nil {
 		return err
 	}
+	if err := s.leastFailedFirst(ctx, box, uv, uids); err != nil {
+		return err
+	}
 	total = len(uids)
 	var failed []error
 	for i, uid := range uids {
@@ -425,8 +434,14 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			// A message no check gets past must back off, or nothing behind it is read.
 			// Time running out after other mail got through is only a backlog.
 			if parent.Err() == nil && (!expired || fresh == 0) {
-				s.unreached(context.WithoutCancel(ctx), box, uv, uid, herr)
-				if i < len(uids)-1 {
+				s.attempt(context.WithoutCancel(ctx), box, uv, uid, herr)
+				if fresh > 0 {
+					s.lost = 0
+				} else {
+					s.lost++
+				}
+				// A server that drops every fetch must not be logged in to over and over.
+				if i < len(uids)-1 && s.lost < maxLostChecks {
 					s.Trigger()
 				}
 			}
@@ -440,11 +455,33 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			}
 		}
 	}
+	s.lost = 0
 	_ = c.Logout().Wait()
 	if len(failed) > 0 {
 		return filingError{errors.Join(failed...)}
 	}
 	return nil
+}
+
+// leastFailedFirst puts mail that has failed behind the rest, or a few messages
+// that drop the connection would keep what follows them from being read.
+func (s *Service) leastFailedFirst(ctx context.Context, box string, uv uint32, uids []imap.UID) error {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT uid, attempts FROM mail_seen WHERE mailbox = ? AND uidvalidity = ? AND state = 'pending'`, box, uv)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	attempts := map[imap.UID]int{}
+	for rows.Next() {
+		var uid imap.UID
+		var n int
+		if err := rows.Scan(&uid, &n); err != nil {
+			return err
+		}
+		attempts[uid] = n
+	}
+	slices.SortStableFunc(uids, func(a, b imap.UID) int { return attempts[a] - attempts[b] })
+	return rows.Err()
 }
 
 var errPanic = errors.New("mail: panic")
@@ -513,18 +550,6 @@ func (s *Service) fail(ctx context.Context, c *imapclient.Client, cfg settings.M
 	}
 }
 
-// unreached records an attempt that ended with the connection or the check's
-// time. Past giveUpAfter the message is set aside, as nothing can be asked of
-// the server to hold it.
-func (s *Service) unreached(ctx context.Context, box string, uv uint32, uid imap.UID, cause error) {
-	if !s.attempt(ctx, box, uv, uid, cause) {
-		return
-	}
-	if err := s.setAside(ctx, box, uv, uid, headerOf(cause)); err != nil {
-		slog.Warn("mail message could not be set aside", "uid", uid, "err", err)
-	}
-}
-
 // attempt counts a failure against a message and reports whether it has failed
 // long enough to be given up on.
 func (s *Service) attempt(ctx context.Context, box string, uv uint32, uid imap.UID, cause error) (overdue bool) {
@@ -565,24 +590,17 @@ func headerOf(err error) message.Header {
 }
 
 // giveUp turns a message that keeps failing into held mail and moves it. One
-// that cannot be downloaded or read is set aside instead.
+// that cannot be read is set aside instead. One that cannot be downloaded is
+// left where it is, to be tried again.
 func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings.Mail, uv uint32, uid imap.UID, h message.Header) error {
 	box := mailboxKey(cfg)
 	sec := &imap.FetchItemBodySection{Peek: true}
 	m, err := s.fetch(c, uid, sec)
-	// A connection lost here is the next attempt's to judge.
-	if err != nil && c.Noop().Wait() != nil {
+	if err != nil || m == nil {
 		return err
 	}
-	var raw []byte
-	var e *message.Entity
-	if err == nil {
-		if m == nil {
-			return nil
-		}
-		raw = m.FindBodySection(sec)
-		e, err = readEntity(raw)
-	}
+	raw := m.FindBodySection(sec)
+	e, err := readEntity(raw)
 	if err != nil {
 		if err := s.setAside(ctx, box, uv, uid, h); err != nil {
 			return err
@@ -602,19 +620,28 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 }
 
 // Claim gives the records kept without a mailbox to the one the saved settings
-// name. Call it at start-up, before the settings can be changed.
+// name, or to none when they name no server. Call it at start-up, before the settings can be changed.
 func (s *Service) Claim(ctx context.Context) error {
 	cfg, err := s.Settings.Mail(ctx)
-	if err != nil || cfg.Host == "" {
+	if err != nil {
 		return err
 	}
+	box := mailboxKey(cfg)
+	if cfg.Host == "" {
+		box = "none" // no mailbox's name lacks line breaks, so these are never matched
+	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		// An older version run again leaves such rows beside claimed ones; the claimed one stands.
-		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ''`, mailboxKey(cfg)); err != nil {
-			return err
+		// '' is a record kept before mailboxes had names; the others name a standard port.
+		for _, old := range []string{"", boxName(cfg, 143), boxName(cfg, 993)} {
+			// An older version run again leaves such rows beside claimed ones; the claimed one stands.
+			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ?`, box, old); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ?`, old); err != nil {
+				return err
+			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ''`)
-		return err
+		return nil
 	})
 }
 
@@ -818,13 +845,23 @@ func readFolder(cfg settings.Mail) string {
 	return cfg.ReadFolder
 }
 
-// mailboxKey names the mailbox UIDs belong to: the server, its port, the login and the folder.
+// mailboxKey names the mailbox UIDs belong to: the server, its port, the login
+// and the folder. The standard ports are one mailbox, so changing how the
+// connection is secured does not read it all again.
 func mailboxKey(cfg settings.Mail) string {
+	port := mailPort(cfg)
+	if port == 143 || port == 993 {
+		port = 0
+	}
+	return boxName(cfg, port)
+}
+
+func boxName(cfg settings.Mail, port int) string {
 	folder := readFolder(cfg)
 	if strings.EqualFold(folder, "INBOX") {
 		folder = "INBOX"
 	}
-	return strings.ToLower(cfg.Host) + "\n" + strconv.Itoa(mailPort(cfg)) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
+	return strings.ToLower(cfg.Host) + "\n" + strconv.Itoa(port) + "\n" + strings.ToLower(cfg.Username) + "\n" + folder
 }
 
 // messageRef names a message across mailboxes.

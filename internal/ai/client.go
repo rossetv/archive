@@ -95,6 +95,9 @@ type Client struct {
 	hc       *http.Client
 }
 
+// SameAs reports whether both clients call the same provider with the same key.
+func (c *Client) SameAs(o *Client) bool { return c.provider == o.provider && c.key == o.key }
+
 // Option customises a Client.
 type Option func(*Client)
 

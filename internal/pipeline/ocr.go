@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -15,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/textcheck"
 )
 
 // pageSource renders the pages of a stored file as JPEGs, several for a tall
@@ -23,6 +25,8 @@ type pageSource struct {
 	pages  int
 	render func(ctx context.Context, n int) ([][]byte, error)
 	close  func()
+	// typed is the text a page carries in the file itself, "" when it has none.
+	typed func(ctx context.Context, n int) string
 }
 
 // open returns the pages of the document's file, or a reason it cannot be
@@ -53,7 +57,7 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		case err != nil:
 			return nil, "", fileProblem(err)
 		}
-		return &pageSource{pages: 1, close: func() {}, render: func(context.Context, int) ([][]byte, error) { return data, nil }}, "", nil
+		return &pageSource{pages: 1, close: func() {}, typed: func(context.Context, int) string { return "" }, render: func(context.Context, int) ([][]byte, error) { return data, nil }}, "", nil
 	}
 	doc, err := p.PDF.Open(ctx, path)
 	switch {
@@ -69,6 +73,13 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	return &pageSource{
 		pages: doc.Pages,
 		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
+		typed: func(ctx context.Context, n int) string {
+			// A page whose text cannot be got has none stored either.
+			if text, err := doc.PageText(ctx, n); err == nil && textcheck.Typed(text) {
+				return text
+			}
+			return ""
+		},
 		render: func(ctx context.Context, n int) ([][]byte, error) {
 			data, err := doc.PageJPEGs(ctx, n)
 			if err != nil {
@@ -98,7 +109,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	c, err := p.client(ctx, cfg.OCR)
 	if err != nil {
-		return p.aiFailure(ctx, d.id, KindOCR, err)
+		return p.readingFailed(ctx, d.id, pl.Restore, err)
 	}
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
@@ -122,10 +133,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			todo = append(todo, n)
 		}
 	}
+	// refused counts the calls refused while nothing has been read at all.
+	anyRead, refused := len(have) > 0, 0
 	// newPage is false for the later calls of a tall page: parking between them
 	// would lose what was read of it, to be paid for again.
 	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
-		err = p.withLimit(ctx, cfg.OCR.Provider, func() (err error) {
+		err = p.withLimit(ctx, cfg, cfg.OCR.Provider, c, func() (err error) {
 			// Asked before each page is begun: a long scan can be trashed half way.
 			if newPage {
 				if err := p.putOffTrashed(ctx, d.id); err != nil {
@@ -135,6 +148,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
 			return err
 		})
+		switch {
+		case err == nil:
+			anyRead = true
+		case refusedPage(err):
+			refused++
+		}
 		return texts, err
 	}
 	store := func(nums []int, texts []string) error {
@@ -146,18 +165,52 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		})
 	}
 	// A refused page is left out and the rest are still asked for, unless the
-	// answer says the model takes no request at all.
+	// model turns out to be no use.
 	var failure error
-	noModel := false
+	giveUp, probed := false, false
 	refuse := func(err error) {
 		var e *ai.Error
-		failure, noModel = err, errors.As(err, &e) && e.NoModel
+		failure = err
+		giveUp = giveUp || errors.As(err, &e) && e.NoModel
 	}
-	// readSliced reads one tall page, a few slices a call.
+	// After a few refusals with nothing read, one page further on than after is
+	// tried: if that is refused too, no more is asked.
+	probe := func(after int) error {
+		if anyRead || probed || giveUp || refused < 3 {
+			return nil
+		}
+		for i := len(todo) - 1; i >= 0 && todo[i] > after; i-- {
+			n := todo[i]
+			if n > src.pages {
+				continue
+			}
+			imgs, err := src.render(ctx, n)
+			if err != nil {
+				continue
+			}
+			probed = true
+			texts, err := read(imgs[:1], true)
+			switch {
+			case refusedPage(err):
+				refuse(err)
+				giveUp = true
+			case err != nil:
+				giveUp = true
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
+			case len(imgs) == 1:
+				have[n] = true
+				return store([]int{n}, texts)
+			}
+			return nil
+		}
+		return nil
+	}
+	// readSliced reads one tall page, a few slices a call. What it can read is
+	// kept, and the page stays missed while any slice is left out.
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
-		most, newPage := limits.OCRPagesPerCall, true
-		for len(imgs) > 0 {
+		most, newPage, partly := limits.OCRPagesPerCall, true, false
+		for len(imgs) > 0 && !giveUp {
 			k, size := 0, 0
 			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
 				size += len(imgs[k])
@@ -167,19 +220,31 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			newPage = false
 			if refusedPage(err) {
 				refuse(err)
-				if k == 1 || noModel {
-					return nil
+				if err := probe(n); err != nil {
+					return err
+				}
+				if k == 1 {
+					imgs, partly = imgs[1:], true
 				}
 				// Refused or cut off with several slices: one at a time may get through.
 				most = 1
 				continue
 			}
 			if err != nil {
-				return p.aiFailure(ctx, d.id, KindOCR, err)
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
 			}
 			parts, imgs = append(parts, texts...), imgs[k:]
 		}
-		return store([]int{n}, []string{strings.TrimSpace(strings.Join(parts, "\n"))})
+		text := strings.TrimSpace(strings.Join(parts, "\n"))
+		if !partly && len(imgs) == 0 {
+			return store([]int{n}, []string{text})
+		}
+		// A re-read keeps the old text of a page it could not read whole.
+		if text == "" || pl.Replace {
+			return nil
+		}
+		typed := src.typed(ctx, n)
+		return p.DB.Write(ctx, func(tx *sql.Tx) error { return storePartial(ctx, tx, d.id, n, text, typed) })
 	}
 	var batch [][]byte
 	var nums []int
@@ -195,18 +260,25 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return store(pages, texts)
 		}
 		if !refusedPage(err) {
-			return p.aiFailure(ctx, d.id, KindOCR, err)
+			return p.readingFailed(ctx, d.id, pl.Restore, err)
 		}
 		refuse(err)
+		last := pages[len(pages)-1]
+		if err := probe(last); err != nil {
+			return err
+		}
 		// One page may be what was refused: ask for each on its own.
-		for i := 0; len(imgs) > 1 && !noModel && i < len(imgs); i++ {
+		for i := 0; len(imgs) > 1 && !giveUp && i < len(imgs); i++ {
 			texts, err := read(imgs[i:i+1], true)
 			switch {
 			case refusedPage(err):
 				refuse(err)
+				if err := probe(last); err != nil {
+					return err
+				}
 				continue
 			case err != nil:
-				return p.aiFailure(ctx, d.id, KindOCR, err)
+				return p.readingFailed(ctx, d.id, pl.Restore, err)
 			}
 			if err := store(pages[i:i+1], texts); err != nil {
 				return err
@@ -216,7 +288,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	var renderErr error
 	for _, n := range todo {
-		if noModel {
+		if giveUp {
 			break
 		}
 		if n > src.pages || have[n] {
@@ -243,8 +315,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		if noModel {
+		if giveUp {
 			break
+		}
+		// The page tried ahead of its turn is this one.
+		if have[n] {
+			continue
 		}
 		if len(imgs) == 1 {
 			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
@@ -257,7 +333,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 	}
-	if !noModel {
+	if !giveUp {
 		if err := flush(); err != nil {
 			return err
 		}
@@ -277,7 +353,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	return p.finishOCR(ctx, d.id, pl.Replace)
+	return p.finishOCR(ctx, d.id, pl.Replace, classifyPayload{GaveUp: giveUp}, pl.Restore)
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that
@@ -297,15 +373,48 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 	return n, err
 }
 
-// storeOCR writes the text the model read for the pages in nums.
+// storeOCR writes the text the model read for the pages in nums, which are then
+// no longer missed. A blank reading leaves the text a page already has.
 func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	missed = slices.DeleteFunc(missed, func(n int) bool { return slices.Contains(nums, n) })
+	if err := setMissedPages(ctx, tx, id, missed); err != nil {
+		return err
+	}
 	for i, n := range nums {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
-			ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text, source = 'ai'`, id, n, texts[i]); err != nil {
+			ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
+				WHEN trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
+				ELSE excluded.text END`, id, n, texts[i]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// storePartial writes what was read of a page that stays missed, ahead of the
+// typed text the file has for it.
+func storePartial(ctx context.Context, tx *sql.Tx, id int64, n int, text, typed string) error {
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(missed, n) {
+		missed = append(missed, n)
+		slices.Sort(missed)
+	}
+	if err := setMissedPages(ctx, tx, id, missed); err != nil {
+		return err
+	}
+	if typed != "" {
+		text += "\n" + typed
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
+		ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = excluded.text`, id, n, text)
+	return err
 }
 
 // stopped reports whether a failed AI call already sent the document to
@@ -320,10 +429,11 @@ func (p *Pipeline) stopped(ctx context.Context, id int64) (bool, error) {
 	return status != "processing", nil
 }
 
-// readPages returns the pages already read: those the model stored, or on a
-// re-read those staged so far.
+// readPages returns the pages already read: those the model stored whole, or on
+// a re-read those staged so far.
 func (p *Pipeline) readPages(ctx context.Context, id int64, staged bool) (map[int]bool, error) {
-	q := `SELECT page FROM pages WHERE document_id = ? AND source = 'ai'`
+	q := `SELECT g.page FROM pages g JOIN documents d ON d.id = g.document_id WHERE d.id = ? AND g.source = 'ai'
+		AND g.page NOT IN (SELECT value FROM json_each(d.missed_pages))`
 	if staged {
 		q = `SELECT page FROM reread_pages WHERE document_id = ?`
 	}
@@ -370,7 +480,7 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 // finishOCR swaps in the pages a re-read staged, indexes the stored pages
 // and queues classification, or asks for a look when the model found no text
 // at all. A re-read that found none leaves the old pages as they were.
-func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error {
+func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then classifyPayload, was *filed) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
 			pt, err := stagedPages(ctx, tx, id)
@@ -398,6 +508,9 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error 
 			if err := storeOCR(ctx, tx, id, nums, texts); err != nil {
 				return err
 			}
+			if err := missUnstored(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		pt, err := storedPages(ctx, tx, id)
 		if err != nil {
@@ -410,15 +523,45 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error 
 		if err := search.IndexPages(ctx, tx, id, pt); err != nil {
 			return err
 		}
+		if was != nil {
+			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was); err != nil || restored {
+				return err
+			}
+		}
 		if blank {
 			return p.noText(ctx, tx, id)
 		}
-		return p.next(ctx, tx, id, KindClassify, nil)
+		return p.next(ctx, tx, id, KindClassify, then)
 	})
 	if err == nil {
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// missUnstored counts as missed every page a re-read left with no text at all,
+// and drops any beyond the end of the file.
+func missUnstored(ctx context.Context, tx *sql.Tx, id int64) error {
+	var pages int
+	if err := tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+		return err
+	}
+	missed, err := missedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	stored, err := storedPages(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for n := 1; n <= pages; n++ {
+		if !slices.ContainsFunc(stored, func(t search.PageText) bool { return t.Page == n }) {
+			missed = append(missed, n)
+		}
+	}
+	slices.Sort(missed)
+	missed = slices.DeleteFunc(slices.Compact(missed), func(n int) bool { return n > pages })
+	return setMissedPages(ctx, tx, id, missed)
 }
 
 func (p *Pipeline) noText(ctx context.Context, tx *sql.Tx, id int64) error {

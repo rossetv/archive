@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -218,8 +219,9 @@ func (e *editor) refFor(table string, id sql.NullInt64) (nameRef, error) {
 }
 
 func (e *editor) tags(id int64) ([]nameRef, error) {
+	//nolint:gosec // a fixed collation name
 	rs, err := e.tx.QueryContext(e.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, id)
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +321,7 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Person, &m.Date); err != nil {
 		return err
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name`, id)
+	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id) //nolint:gosec // a fixed collation name
 	if err != nil {
 		return err
 	}
@@ -537,11 +539,12 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			}
 		}
 		if len(after) != len(before) || !slices.EqualFunc(after, before, func(a, b nameRef) bool { return a.ID == b.ID }) {
-			slices.SortFunc(after, func(a, b nameRef) int {
-				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-			})
 			changed = true
 			if err := e.setTags(d, after); err != nil {
+				return false, err
+			}
+			// Read back, so that the entry lists them in the order a reader sees.
+			if after, err = e.tags(id); err != nil {
 				return false, err
 			}
 			if err := e.log(id, "tags", tagsJSON(before), tagsJSON(after)); err != nil {

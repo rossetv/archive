@@ -95,12 +95,18 @@ func TestARereadKeepsTheOldTextOfAPageItCannotRead(t *testing.T) {
 }
 
 func TestRetryReadsPagesThatCameBackBlank(t *testing.T) {
+	for name, answer := range map[string]string{"empty": "", "only spaces": " \n "} {
+		t.Run(name, func(t *testing.T) { retryReadsABlankPage(t, answer) })
+	}
+}
+
+func retryReadsABlankPage(t *testing.T, answer string) {
 	e := newEnv(t, 0)
 	e.onReading(t, func(w http.ResponseWriter, call, _ int) bool {
 		if call > 0 {
 			return false
 		}
-		text, _ := json.Marshal(map[string]any{"pages": []any{map[string]any{"page": 1, "text": ""}}})
+		text, _ := json.Marshal(map[string]any{"pages": []any{map[string]any{"page": 1, "text": answer}}})
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
 			"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
 		return true

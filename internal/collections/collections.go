@@ -116,7 +116,11 @@ func ReleaseWaiting(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		return err
 	}
 	for id, collection := range to {
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET collection_id = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
+		// Filing it answers a document that was only asking for a collection.
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET collection_id = ?, awaiting_rules = 0, updated_at = ?,
+			status = iif(status = 'needs_look' AND step = 'collection', 'ready', status),
+			reason = iif(status = 'needs_look' AND step = 'collection', '', reason),
+			step = iif(status = 'needs_look' AND step = 'collection', '', step) WHERE id = ?`,
 			collection, now.Unix(), id); err != nil {
 			return err
 		}

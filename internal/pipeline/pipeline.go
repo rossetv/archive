@@ -186,6 +186,21 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
 		return
 	}
+	var pl struct {
+		Restore *filed `json:"restore"`
+	}
+	payloadOf(j, &pl)
+	// A file that cannot be read, or stops the process, must say so.
+	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
+		restored := false
+		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore)
+			return werr
+		})
+		if werr == nil && restored {
+			return
+		}
+	}
 	reason, fix := "Processing failed after several tries", fixRetry
 	switch {
 	case errors.Is(err, jobs.ErrInterrupted):
@@ -270,8 +285,8 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 // settings starts again.
 func (p *Pipeline) blocked(ctx context.Context, id int64, reason string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = 1, updated_at = ? WHERE id = ?`,
-			fixRetry, reason, p.Now().Unix(), id)
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ?, updated_at = ? WHERE id = ?`,
+			fixRetry, reason, stoppedByAI, p.Now().Unix(), id)
 		return err
 	})
 }
@@ -285,14 +300,23 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 	return err == nil
 }
 
+// errStale marks a refusal of settings or a key that have since been saved
+// over, so the job runs again with the new ones.
+var errStale = errors.New("the AI settings changed during the call")
+
 // withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result.
-func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() error) error {
+// limiter, and reports the provider's health from the result. cfg and c are
+// what the job began with.
+func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
 	defer p.Limiter.Release()
 	err := call()
+	var e *ai.Error
+	if errors.As(err, &e) && e.Kind != ai.Temporary && p.changed(ctx, cfg, provider, c) {
+		return errStale
+	}
 	if p.Health == nil {
 		return err
 	}
@@ -300,7 +324,6 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
-	var e *ai.Error
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
@@ -310,6 +333,23 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 		p.Health.Set(part, false, e.Message)
 	}
 	return err
+}
+
+// changed reports whether the AI settings, or the provider's key, are no longer
+// the ones c was made from.
+func (p *Pipeline) changed(ctx context.Context, cfg settings.AI, provider string, c *ai.Client) bool {
+	now, err := p.Settings.AI(ctx)
+	if err != nil {
+		return false
+	}
+	if now != cfg {
+		return true
+	}
+	cur, err := p.Client(ctx, provider)
+	if err != nil {
+		return errors.Is(err, ErrNoKey)
+	}
+	return !cur.SameAs(c)
 }
 
 // document is the row a handler works from.
@@ -362,41 +402,52 @@ func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 
 // restartBlocked queues every document the AI stopped from the step that
 // failed, those in the Trash too, whose jobs wait until they are taken out.
-// One a person has accepted with no text is read as well. It is the archive acting, not a person, so no one's scope applies.
+// One a person has accepted with no text is read as well. It is the archive
+// acting, not a person, so no one's scope applies.
 func (p *Pipeline) restartBlocked(ctx context.Context) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready' FROM documents d WHERE d.ai_blocked = 1
+		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready', d.ai_blocked, d.step, d.reason FROM documents d WHERE d.ai_blocked <> 0
 			AND (d.status = 'needs_look' OR d.status = 'ready' AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND TRIM(g.text) <> ''))
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err
 		}
-		var ids []int64
-		accepted := map[int64]bool{}
+		type stopped struct {
+			id       int64
+			accepted bool // by a person, with no text
+			blocked  int
+			was      filed
+		}
+		var docs []stopped
 		for rows.Next() {
-			var id int64
-			var ready bool
-			if err := rows.Scan(&id, &ready); err != nil {
+			var d stopped
+			if err := rows.Scan(&d.id, &d.accepted, &d.blocked, &d.was.Step, &d.was.Reason); err != nil {
 				_ = rows.Close()
 				return err
 			}
-			ids, accepted[id] = append(ids, id), ready
+			docs = append(docs, d)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		for _, id := range ids {
+		for _, d := range docs {
 			// Reading it replaces the acceptance, which must not be undone after.
-			if accepted[id] {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, id, p.Now().Unix()); err != nil {
+			if d.accepted {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, d.id, p.Now().Unix()); err != nil {
 					return err
 				}
 			}
-			kind, step, _, payload, err := p.rerunPlan(ctx, tx, id, "retry")
+			kind, step, _, payload, err := p.rerunPlan(ctx, tx, d.id, "retry")
 			if err != nil {
 				return err
 			}
-			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
+			if d.blocked == pagesLeftByAI && kind == KindExtract && payload == nil {
+				if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
+					return err
+				}
+				payload = extractPayload{Restore: &d.was}
+			}
+			if err := p.requeue(ctx, tx, d.id, kind, step, payload); err != nil {
 				return err
 			}
 		}
@@ -416,7 +467,7 @@ func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step
 	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
 		return err
 	}
-	if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
+	if f, _ := payload.(map[string]bool); f["force_ocr"] { // a forced read stays pending until it finishes
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
 			return err
 		}
@@ -532,19 +583,21 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 	if rereading {
 		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
 	}
-	var hasText, complete, classified bool
-	err = tx.QueryRowContext(ctx, `SELECT `+withText+`,
-			d.pages > 0 AND (SELECT COUNT(*) FROM pages g WHERE g.document_id = d.id) >= d.pages,
+	var hasText, unread, classified, waiting bool
+	err = tx.QueryRowContext(ctx, `SELECT `+withText+`, d.missed_pages <> '[]',
 			EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
-				AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled'))
-		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &complete, &classified)
+				AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled')),
+			d.awaiting_rules
+		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &unread, &classified, &waiting)
 	if err != nil {
 		return
 	}
-	if !hasText || !complete {
+	// Extract finds what is left to read.
+	if !hasText || unread {
 		return KindExtract, stepReading, "reread", nil, nil
 	}
-	if classified {
+	// Embedding alone ends in Ready, which a document still waiting for the rules must not.
+	if classified && !waiting {
 		cfg, err := p.Settings.AI(ctx)
 		if err != nil {
 			return "", "", "", nil, err

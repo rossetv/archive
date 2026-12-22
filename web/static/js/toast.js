@@ -1,18 +1,143 @@
-// The message at the foot of the screen, one at a time.
+// The messages at the foot of the screen: one Undo, one with a button, one plain, and any still running.
 import { h } from './dom.js';
+import { icon } from './icons.js';
 
-let toastTimer;
+const slots = new Map();
+const leaving = new Map();
+let stack, live, failures = 0;
 
-export function dismissToast() {
-  document.getElementById('toast')?.remove();
-  clearTimeout(toastTimer);
+// One region announces every message; the boxes themselves are silent, so a running count is not read out.
+function host() {
+  if (stack) return;
+  stack = h('div', { class: 'toasts' });
+  live = h('div', { class: 'vh', role: 'status' });
+  document.body.prepend(stack, live);
+  addEventListener('keydown', undoKey);
 }
 
-export function toast(text, { undo, kind = '', sticky = false } = {}) {
-  dismissToast();
-  const el = h('div', { id: 'toast', class: ['toast glass solid', kind], role: 'status' },
-    h('span', { class: 'dot' }), h('span', { class: 'msg' }, text),
-    undo && h('button', { type: 'button', class: 'btn small', onclick: () => { el.remove(); undo(); } }, 'Undo'));
-  document.body.appendChild(el);
-  if (!sticky) toastTimer = setTimeout(() => el.remove(), undo ? 7000 : 3500);
+function announce(text, undoable) {
+  const hint = undoable && matchMedia('(pointer: fine)').matches ? '. Control Z undoes it.' : '';
+  live.replaceChildren(h('span', null, text + hint));
+}
+
+function undoKey(e) {
+  const item = slots.get('undo');
+  if (!item || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+  if (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.overlay')) return;
+  e.preventDefault();
+  item.button.click();
+}
+
+function arm(item) {
+  clearTimeout(item.timer);
+  if (item.sticky || item.hover || item.focus || item.busy) return;
+  item.timer = setTimeout(() => close(item), item.button ? 7000 : 3500);
+}
+
+function close(item) {
+  if (slots.get(item.slot) !== item) return;
+  slots.delete(item.slot);
+  clearTimeout(item.timer);
+  const { el } = item;
+  if (el.contains(document.activeElement)) document.getElementById('page')?.focus({ preventScroll: true });
+  el.inert = true;
+  el.classList.add('leaving');
+  const gone = () => { el.remove(); leaving.delete(item.slot); };
+  leaving.set(item.slot, gone);
+  el.addEventListener('animationend', gone);
+  setTimeout(gone, 250);
+}
+
+// The button stays focusable while it works, so focus is not dropped; a failure leaves it to be tried again.
+// Screens report their own failures as a bad message rather than rejecting, so that counts too.
+async function run(item, fn) {
+  if (item.busy) return;
+  const { button, version } = item;
+  const spinner = h('span', { class: 'spinner', 'aria-hidden': 'true' });
+  item.busy = true;
+  arm(item);
+  button.setAttribute('aria-disabled', 'true');
+  button.setAttribute('aria-busy', 'true');
+  button.prepend(spinner);
+  const before = failures;
+  try {
+    await fn();
+  } catch (e) {
+    toast(e.message || 'Something went wrong', { kind: 'bad' });
+  }
+  item.busy = false;
+  spinner.remove();
+  button.removeAttribute('aria-disabled');
+  button.removeAttribute('aria-busy');
+  if (failures === before && item.version === version) close(item);
+  else arm(item);
+}
+
+function setButtons(item, undo, action) {
+  const focused = item.actions.contains(document.activeElement);
+  const main = undo ? { label: 'Undo', fn: undo } : action;
+  item.button = main ? h('button', { type: 'button', class: 'btn small', 'aria-keyshortcuts': undo ? 'Control+Z Meta+Z' : null }, main.label) : null;
+  item.button?.addEventListener('click', () => run(item, main.fn));
+  item.actions.replaceChildren(...[
+    item.button,
+    item.dismiss && h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Dismiss', onclick: () => { item.dismiss(); close(item); } }, icon('close', 's')),
+  ].filter(Boolean));
+  if (focused) (item.button || document.getElementById('page'))?.focus({ preventScroll: true });
+}
+
+function setProgress(item, fraction) {
+  const on = typeof fraction === 'number';
+  item.pct.textContent = on ? ` ${Math.floor(fraction * 100)}%` : '';
+  item.meter.hidden = !on;
+  if (on) item.meter.style.setProperty('scale', `${fraction} 1`);
+}
+
+function create(slot) {
+  leaving.get(slot)?.();
+  const item = { slot, version: 0 };
+  item.text = h('span');
+  item.pct = h('span', { class: 'pct', 'aria-hidden': 'true' });
+  item.actions = h('span', { class: 'acts' });
+  item.meter = h('span', { class: 'meter', 'aria-hidden': 'true' });
+  const el = h('div', null, h('span', { class: 'dot' }), h('span', { class: 'msg' }, item.text, item.pct), item.actions, item.meter);
+  el.addEventListener('pointerenter', () => { item.hover = true; arm(item); });
+  el.addEventListener('pointerleave', () => { item.hover = false; arm(item); });
+  el.addEventListener('focusin', () => { item.focus = true; arm(item); });
+  el.addEventListener('focusout', (e) => { if (!el.contains(e.relatedTarget)) { item.focus = false; arm(item); } });
+  item.el = el;
+  stack.append(el);
+  slots.set(slot, item);
+  return item;
+}
+
+// Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
+// The handle changes or closes this message only, not a later one that took its place.
+export function toast(text, { kind = '', undo, action, sticky = false, progress, dismiss } = {}) {
+  host();
+  if (kind === 'bad') failures++;
+  const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : 'note';
+  const item = slots.get(slot) || create(slot);
+  const version = ++item.version;
+  Object.assign(item, { sticky, dismiss });
+  const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));
+  look(kind);
+  item.text.textContent = text;
+  setButtons(item, undo, action);
+  setProgress(item, progress);
+  announce(text, Boolean(undo));
+  arm(item);
+  const current = () => slots.get(slot) === item && item.version === version;
+  return {
+    update(next) {
+      if (!current()) return;
+      if (next.kind !== undefined) look(next.kind);
+      if (next.action !== undefined) setButtons(item, null, next.action);
+      if (next.progress !== undefined) setProgress(item, next.progress);
+      if (next.text !== undefined && next.text !== item.text.textContent) {
+        item.text.textContent = next.text;
+        announce(next.text, false);
+      }
+    },
+    close() { if (current()) close(item); },
+  };
 }

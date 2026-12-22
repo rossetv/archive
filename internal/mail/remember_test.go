@@ -38,3 +38,40 @@ func TestAMailboxNoLongerReadIsForgottenAfterTheRetention(t *testing.T) {
 		t.Fatalf("left = %d, back soon = %d", e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'left'`), e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = 'back soon'`))
 	}
 }
+
+func TestHeldMailMetAgainUnderAnotherNameIsNotHeldTwice(t *testing.T) {
+	e := newEnv(t)
+	e.folders("INBOX", "")
+	raw := msg("stranger@example.net", acceptAddr, "s1@example.net", goodAuth, pdfAtt("a.pdf", "a"))
+	e.deliver(raw)
+	e.poll()
+	e.pointAt("other", serve(t, "other", nil, raw))
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM held_mail`); n != 1 {
+		t.Fatalf("held = %d", n)
+	}
+	// Nor once an admin has thrown it away.
+	held, err := e.svc.ListHeld(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.DropHeld(context.Background(), held[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	e.pointAt("third", serve(t, "third", nil, raw))
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM held_mail`); n != 0 {
+		t.Fatalf("held after dropping = %d", n)
+	}
+}
+
+func TestAnotherMailUnderAHeldMessageIDIsStillHeld(t *testing.T) {
+	e := newEnv(t)
+	for _, tag := range []string{"a", "b"} {
+		e.deliver(msg("stranger@example.net", acceptAddr, "s1@example.net", goodAuth, pdfAtt("a.pdf", tag)))
+	}
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM held_mail`); n != 2 {
+		t.Fatalf("held = %d", n)
+	}
+}

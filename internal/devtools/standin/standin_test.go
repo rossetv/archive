@@ -169,6 +169,30 @@ func TestDownloadsArriveWholeOverHTTPAndTLS(t *testing.T) {
 	}
 }
 
+func TestMailStillArrivesAfterARestart(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	arrive := func(s *running) {
+		t.Helper()
+		want := s.documents().Total + 1
+		s.send("POST", s.info.Control+"/mail", `{}`, nil)
+		for deadline := time.Now().Add(20 * time.Second); s.documents().Total != want; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("documents = %d, want %d", s.documents().Total, want)
+			}
+		}
+	}
+	s := start(t, data)
+	arrive(s)
+	before := s.documents().Total
+	s.stop()
+	s = start(t, data)
+	if got := s.documents().Total; got != before {
+		t.Fatalf("documents after the restart = %d, want %d", got, before)
+	}
+	arrive(s)
+}
+
 func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {
 	wallOff()
 	get := func(c *http.Client, url string) (int, error) {

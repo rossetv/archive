@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
@@ -27,6 +28,9 @@ func mailbox(password string) *mailServer {
 	m := &mailServer{mode: "ok", user: imapmemserver.NewUser(mailLogin, password)}
 	_ = m.user.Create("INBOX", nil)
 	good.AddUser(m.user)
+	// The inbox is new on every start and its UIDs begin again at 1, so it must not
+	// keep the UIDVALIDITY under which a kept database has marked those handled.
+	validity := uint32(time.Now().Unix())
 	m.is = imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			m.mu.Lock()
@@ -34,7 +38,7 @@ func mailbox(password string) *mailServer {
 			if m.mode == "badpassword" {
 				return bad.NewSession(), nil, nil
 			}
-			return good.NewSession(), nil, nil
+			return session{good.NewSession().(imapserver.SessionIMAP4rev2), validity}, nil, nil
 		},
 		Caps:         imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapMove: {}, imap.CapUIDPlus: {}},
 		InsecureAuth: true,
@@ -44,6 +48,19 @@ func mailbox(password string) *mailServer {
 	m.port = m.ln.Addr().(*net.TCPAddr).Port
 	m.addr = m.ln.Addr().String()
 	return m
+}
+
+type session struct {
+	imapserver.SessionIMAP4rev2
+	validity uint32
+}
+
+func (s session) Select(name string, o *imap.SelectOptions) (*imap.SelectData, error) {
+	d, err := s.SessionIMAP4rev2.Select(name, o)
+	if d != nil {
+		d.UIDValidity = s.validity
+	}
+	return d, err
 }
 
 func (m *mailServer) listen() {

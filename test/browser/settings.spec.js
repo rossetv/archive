@@ -155,3 +155,21 @@ test('a save that succeeds answers the question about leaving', async ({ page })
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
 });
+
+test('the save bar never covers the field being typed in', async ({ page }) => {
+  const rules = { builtin: [], own: Array.from({ length: 20 }, (_, i) => `Rule number ${i + 1}`), max: 30 };
+  await page.route('**/api/rules', (route) => route.fulfill({ json: rules }));
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto('/#/settings/rules');
+  const clearOfBar = () => expect.poll(() => page.evaluate(() => document.querySelector('.savebar').offsetTop - document.activeElement.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+  // Where the bar is about to appear.
+  const atTheBottom = (name) => page.getByRole('textbox', { name, exact: true }).evaluate((el) => {
+    el.scrollIntoView({ block: 'end' });
+    el.focus({ preventScroll: true });
+  });
+  await atTheBottom('Rule 12');
+  await page.keyboard.type('x');
+  await clearOfBar();
+  await atTheBottom('Rule 16');
+  await clearOfBar();
+});

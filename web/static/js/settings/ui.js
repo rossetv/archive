@@ -240,12 +240,25 @@ export function savebar(ctx, onSave, onDiscard, state) {
   const before = now();
   // Where the last change was made: the keyboard goes back there once the bar has gone.
   let changed = null;
+  // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
+  const uncover = () => {
+    const at = document.activeElement;
+    if (!bar || !at?.matches('.spage :is(input, textarea, select)')) return;
+    const under = at.getBoundingClientRect().bottom + 8 - bar.offsetTop;
+    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+  };
+  const watch = (method) => {
+    document[method]('focusin', uncover);
+    document[method]('input', uncover);
+    window[method]('resize', uncover);
+  };
   const remove = () => {
     if (!bar) return;
     animateOut(bar);
     bar = null;
     unsaved = null;
     removeEventListener('beforeunload', warn);
+    watch('removeEventListener');
   };
   cleanup.push(() => { gone = true; remove(); });
   return {
@@ -285,6 +298,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
       ctx.barHost.append(bar);
       unsaved = { ctx, dirty: () => now() !== before };
       addEventListener('beforeunload', warn);
+      watch('addEventListener');
+      uncover();
     },
   };
 }

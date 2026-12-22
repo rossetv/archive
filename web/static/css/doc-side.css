@@ -1,0 +1,6 @@
+/* The document's details column. */
+.doc-title.readonly { cursor: default; }
+.count-note { font-weight: var(--font-weight-regular); }
+.field.auto { width: auto; }
+.picker { display: contents; }
+.tag-add .field { width: 170px; border-radius: 999px; }

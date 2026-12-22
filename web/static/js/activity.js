@@ -1,7 +1,7 @@
 // What is arriving, what needs a person, mail held for an admin, and what came in lately.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, fmtDate, stepLabel, steps, thumb, viaText, when } from './document.js';
+import { addStylesheet, fmtDate, stepLabel, steps, thumb, viaText, when } from './common.js';
 
 let st = null;
 

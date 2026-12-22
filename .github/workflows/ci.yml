@@ -41,6 +41,41 @@ jobs:
 
       - run: go test -tags nodynamic,wasm2go -p 4 ./...
 
+  browser:
+    name: browser
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      # The test job's tags leave out the stand-in, so its own tests run here.
+      - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+
+      # The runner's own Node: the Actions allow-list does not cover a setup action.
+      - name: Browser tests
+        working-directory: test/browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+          npx playwright test
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: browser-report
+          path: |
+            test/browser/playwright-report
+            test/browser/test-results
+          retention-days: 7
+
   lint:
     name: lint
     runs-on: ubuntu-latest
@@ -236,7 +271,7 @@ jobs:
   # attach the human tags. Cheap (no build): a registry-side manifest op.
   merge:
     name: merge
-    needs: [build, test, lint, secrets, vuln]
+    needs: [build, test, browser, lint, secrets, vuln]
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
           && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')

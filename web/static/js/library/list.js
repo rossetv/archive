@@ -1,0 +1,93 @@
+// One document as a row or card, and the rows grouped by month.
+import { h, svg, mark } from '../dom.js';
+import { icon } from '../icons.js';
+import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
+import { drawMain } from './main-view.js';
+import { drawPreview } from './preview.js';
+import { pick } from './select.js';
+
+function thumb(d, cls = '') {
+  const kind = d.status === 'processing' ? 'processing'
+    : d.photo ? 't-photo'
+      : ['Bill', 'Statement', 'Payslip'].includes(d.type && d.type.name) ? 't-bill'
+        : ['ID', 'Certificate'].includes(d.type && d.type.name) ? 't-cert' : '';
+  const colour = PAPER[(d.sender ? d.sender.id : d.id) % PAPER.length];
+  return h('span', { class: ['thumb', kind, cls], style: `--tc:${colour}`, 'aria-hidden': 'true' });
+}
+
+function checkBox(on, label, fn) {
+  return h('button', {
+    type: 'button', class: 'check', role: 'checkbox', 'aria-checked': String(on), 'aria-label': label,
+    onclick: (e) => { e.stopPropagation(); fn(); },
+  }, svg('svg', { class: 'i s', viewBox: '0 0 24 24' }, svg('path', { d: 'M5.5 12.5l4.2 4.2L18.5 7.5' })));
+}
+
+export function entry(d) {
+  const picked = T.picked.has(d.id);
+  const canEdit = M.ctx.can('edit');
+  const m = d.match;
+  const bits = d.status === 'processing'
+    ? [h('span', null, viaText(d.via))]
+    : [
+      d.sender && h('span', null, d.sender.name),
+      d.person && d.person.name !== 'Household' && h('span', null, d.person.name),
+      M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && h('span', null, d.collection.name),
+    ].filter(Boolean).flatMap((x, i) => (i ? [h('span', { class: 'sep' }, '·'), x] : [x]));
+  const side = d.status === 'processing'
+    ? h('span', { class: 'state' }, h('span', { class: 'dot busy' }), h('span', { class: 'st-l' }, stepLabel(d)))
+    : d.status === 'needs'
+      ? h('span', { class: 'state bad', title: d.reason || 'Needs a look' }, icon('warning', 's'), h('span', { class: 'st-l' }, 'Needs a look'))
+      : [h('span', { class: 'date' }, d.date ? fmtDate(d.date) : h('span', { class: 't3' }, 'No date')), h('span', { class: 'kind' }, d.type ? d.type.name : '')];
+  const el = h('div', {
+    class: ['entry', T.current === d.id && 'current', picked && 'picked'], role: 'link', tabindex: '0',
+    'data-id': String(d.id), 'aria-label': title(d),
+    onclick: (e) => rowClick(d, e),
+    onkeydown: (e) => { if (e.key === 'Enter' && e.target === el && !selectionOn()) { e.preventDefault(); open(d); } },
+  },
+  h('span', { class: 'thumbwrap' }, thumb(d), canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
+  h('span', { class: 'text' },
+    h('span', { class: ['ttl', !d.title && 'untitled'] }, title(d)),
+    h('span', { class: 'meta' }, bits),
+    m && h('p', { class: 'match' }, h('b', null, m.page ? `text, page ${m.page}` : 'details'), mark(m.text, m.ranges))),
+  h('span', { class: 'side' }, side));
+  return el;
+}
+
+// Opening a search result carries the search words, so the document opens with the match marked.
+export function docQuery(d) {
+  const p = new URLSearchParams();
+  if (d.match && d.match.page > 1) p.set('page', String(d.match.page));
+  if (S.q) p.set('q', S.q);
+  const text = p.toString();
+  return text ? '?' + text : '';
+}
+
+function open(d) {
+  M.ctx.navigate(`#/doc/${d.id}${docQuery(d)}`);
+}
+
+function rowClick(d, e) {
+  if (selectionOn()) return pick(d.id);
+  if (innerWidth >= WIDE && e.detail !== 2 && !e.metaKey) { T.current = d.id; drawMain(); drawPreview(); return; }
+  open(d);
+}
+
+export function groups(shown) {
+  const sort = effectiveSort();
+  if (S.q || sort === 'title' || sort === 'added') {
+    const label = S.q ? 'Best matches' : sort === 'title' ? 'By title' : 'Recently added';
+    return h('div', { class: 'group' }, h('div', { class: 'group-h' }, label, h('span', { class: 't3' }, fmtN(T.matches))), shown.map((d) => entry(d)));
+  }
+  const out = [];
+  for (const d of shown) {
+    const k = d.date ? d.date.slice(0, 7) : 'none';
+    let g = out[out.length - 1];
+    if (!g || g.k !== k) out.push((g = { k, items: [] }));
+    g.items.push(d);
+  }
+  return out.map((g, i) => h('section', { class: 'group' },
+    h('h2', { class: 'group-h' }, g.k === 'none' ? 'No date' : `${MONTHS[+g.k.slice(5) - 1]} ${g.k.slice(0, 4)}`,
+      // The last month may continue on the next page, so its count would mislead.
+      !(T.next && i === out.length - 1) && h('span', { class: 't3' }, g.items.length)),
+    g.items.map((d) => entry(d))));
+}

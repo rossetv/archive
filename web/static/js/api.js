@@ -8,19 +8,64 @@ export class ApiError extends Error {
 }
 
 // A wrong password or code answers 401 too; those screens show the message themselves.
-const OWN_401 = /^\/api\/(login|stepup|setup|invites)\b/;
+const OWN_401 = /^\/api\/(login|setup|invites)\b/;
+// The pages a signed-out visitor may be on.
+export const ENTRY = /^#\/(login|setup|invite|recover)/;
+// What the server, or the proxy in front of it, answers while it can't be reached.
+const DOWN = new Set([0, 502, 503, 504]);
+const UNREACHABLE = 'Can’t reach the archive. Check your connection and try again.';
+// An Access-style gateway answers 401 to a request marked like this, not a redirect to another site.
+const MARK = ['X-Requested-With', 'XMLHttpRequest'];
+
+// sessionStorage, which some private modes refuse.
+export const session = {
+  get(key) { try { return sessionStorage.getItem(key) || ''; } catch { return ''; } },
+  set(key, value) { try { sessionStorage.setItem(key, value); } catch { /* kept until reload only */ } },
+  drop(key) { try { sessionStorage.removeItem(key); } catch { /* nothing kept */ } },
+};
 
 // "own" (Archive signs people in) or "sso" (a gateway does); the shell sets it from /api/me.
 let mode = 'own';
 export const setMode = (m) => { mode = m === 'sso' ? 'sso' : 'own'; };
 
-// Direct mode: go to sign-in. Behind a gateway there is no sign-in page, so the message says what to do.
-function unauthorized(path) {
-  if (OWN_401.test(path)) return null;
-  if (mode === 'sso') return 'Your sign-in has ended. Reload the page to sign in again.';
-  if (!/^#\/(login|setup|invite|recover)/.test(location.hash)) location.hash = '#/login';
-  return null;
+// Goes to sign-in, remembering the page (and whose it was) to come back to.
+export function toSignIn(user) {
+  if (ENTRY.test(location.hash)) return;
+  session.set('archive-return', JSON.stringify({ hash: location.hash, user }));
+  location.hash = '#/login';
 }
+
+// The remembered page, unless it was someone else's.
+export function takeReturn(userId) {
+  const kept = session.get('archive-return');
+  session.drop('archive-return');
+  const { hash, user } = kept ? JSON.parse(kept) : {};
+  return user && user !== userId ? '' : hash || '';
+}
+
+// Set by the app: asks whoever is signed in to sign in again, resolving true when held requests may be sent.
+// Returns null when nobody is signed in.
+let askAgain = () => null;
+export const onSignedOut = (fn) => { askAgain = fn; };
+let asking = null;
+let signIns = 0;
+
+// Whether a request refused with 401 should be sent again. Every request refused meanwhile waits on the one question.
+async function resend(sentAt) {
+  if (sentAt !== signIns) return true;
+  asking ||= askAgain()?.then((ok) => { if (ok) signIns++; return ok; }).finally(() => { asking = null; });
+  if (asking) return asking;
+  if (mode === 'own') toSignIn();
+  return false;
+}
+
+const signedOutMessage = () => (mode === 'sso'
+  ? 'Your sign-in has ended. Reload the page to sign in again.'
+  : 'You’re signed out. Sign in to carry on.');
+
+// How often a read has found the server unreachable.
+let losses = 0;
+export const lost = () => losses;
 
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
@@ -31,23 +76,33 @@ async function failure(res) {
   return new ApiError(res.status, message);
 }
 
-async function request(method, path, body, opts) {
-  const headers = { Accept: 'application/json', ...(opts && opts.headers) };
+async function request(method, path, body, opts, again) {
+  const headers = { Accept: 'application/json', [MARK[0]]: MARK[1], ...(opts && opts.headers) };
   const init = { method, credentials: 'same-origin', headers };
   if (method !== 'GET') headers['X-Archive'] = '1';
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  const sentAt = signIns;
   let res;
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, 'Can’t reach the archive. Check your connection and try again.');
+    if (method === 'GET') losses++;
+    throw new ApiError(0, UNREACHABLE);
   }
   if (!res.ok) {
     const err = await failure(res);
-    if (res.status === 401) err.message = unauthorized(path) || err.message;
+    if (DOWN.has(res.status)) {
+      if (method === 'GET') losses++;
+      err.message = UNREACHABLE;
+    }
+    if (res.status === 401 && !OWN_401.test(path)) {
+      // A 401 means nothing was done, so sending it again is safe.
+      if (!again && opts?.ask !== false && await resend(sentAt)) return request(method, path, body, opts, true);
+      err.message = signedOutMessage();
+    }
     throw err;
   }
   if (res.status === 204) return null;
@@ -56,34 +111,52 @@ async function request(method, path, body, opts) {
 }
 
 export const api = {
-  // The last argument may carry {headers}, e.g. the step-up token.
+  // The last argument may carry {headers}, e.g. the step-up token, or {ask: false} to leave a 401 alone.
   get: (path, opts) => request('GET', path, undefined, opts),
   post: (path, body, opts) => request('POST', path, body ?? {}, opts),
   patch: (path, body, opts) => request('PATCH', path, body ?? {}, opts),
   put: (path, body, opts) => request('PUT', path, body ?? {}, opts),
   del: (path, body, opts) => request('DELETE', path, body, opts),
 
-  // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1.
-  upload(path, files, onProgress) {
+  // Resolves with the parsed reply; onProgress gets a fraction from 0 to 1, and aborting signal rejects
+  // with an AbortError. The last argument may also be onProgress itself.
+  upload(path, files, opts, again) {
+    const { signal, onProgress } = typeof opts === 'function' ? { onProgress: opts } : opts || {};
     return new Promise((resolve, reject) => {
+      const stopped = () => reject(new DOMException('Upload cancelled', 'AbortError'));
+      if (signal?.aborted) return stopped();
       const form = new FormData();
       for (const f of files) form.append('files', f, f.name);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', path);
       xhr.withCredentials = true;
       xhr.setRequestHeader('X-Archive', '1');
+      xhr.setRequestHeader(...MARK);
       xhr.setRequestHeader('Accept', 'application/json');
       if (onProgress && xhr.upload) {
         xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
       }
       xhr.onerror = () => reject(new ApiError(0, 'The upload didn’t reach the archive. Try again.'));
-      xhr.onload = () => {
+      const sentAt = signIns;
+      xhr.onload = async () => {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch { /* empty or not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        const gone = xhr.status === 401 ? unauthorized(path) : null;
-        reject(new ApiError(xhr.status, gone || (data && data.error) || xhr.statusText || 'Upload failed'));
+        let message = (data && data.error) || xhr.statusText || 'Upload failed';
+        if (xhr.status === 401) {
+          try {
+            if (!again && await resend(sentAt)) return resolve(this.upload(path, files, { signal, onProgress }, true));
+          } catch (e) {
+            return reject(e);
+          }
+          message = signedOutMessage();
+        }
+        reject(new ApiError(xhr.status, message));
       };
+      const abort = () => xhr.abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      xhr.onabort = stopped;
+      xhr.onloadend = () => signal?.removeEventListener('abort', abort);
       xhr.send(form);
     });
   },

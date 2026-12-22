@@ -7,3 +7,6 @@ coverage*
 *.out
 .DS_Store
 /archive
+node_modules/
+test/browser/playwright-report/
+test/browser/test-results/

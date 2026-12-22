@@ -1,0 +1,7 @@
+/* The date range in the rail and the labels of the filter sheet. */
+.facet .range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); padding: var(--space-8) var(--space-8) 0; }
+.facet .range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.facet .range-f .field { height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
+.sheet-label { display: flex; justify-content: space-between; }
+.sheet-label button { color: var(--colour-accent); }
+.facet .range .field { width: 100%; min-width: 0; }

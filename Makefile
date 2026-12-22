@@ -1,4 +1,4 @@
-.PHONY: check test build lint fmt hooks
+.PHONY: check test browser build lint fmt hooks
 
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
@@ -10,6 +10,10 @@ check:
 
 test:
 	go test -tags nodynamic,wasm2go -p 4 ./...
+
+# The browser tests (needs Node). Not part of check.
+browser:
+	cd test/browser && npm ci && npx playwright install chromium webkit && npx playwright test
 
 build:
 	CGO_ENABLED=0 go build -trimpath -tags nodynamic,wasm2go -ldflags="-s -w" -o bin/archive ./cmd/archive

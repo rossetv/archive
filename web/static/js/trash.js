@@ -1,7 +1,8 @@
 // Documents moved to the Trash: restore one, delete one for good, or empty the lot (both need a passkey).
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, confirmStepUp, fmtDate, sendStepup, thumb } from './document.js';
+import { addStylesheet, fmtDate, thumb } from './common.js';
+import { confirmStepUp, sendStepup } from './stepup.js';
 
 let st = null;
 

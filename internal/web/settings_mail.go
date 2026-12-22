@@ -67,6 +67,12 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 			}
 		}
 	}
+	// Read first: a sender added while the list is read then refuses the next save.
+	owners, err := senderOwners(ctx, s.DB.R)
+	if err != nil {
+		return out, err
+	}
+	out.Version = versionOf(owners)
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT m.address, u.id, u.name FROM mail_senders m JOIN users u ON u.id = m.user_id ORDER BY m.address`)
 	if err != nil {
 		return out, err
@@ -193,17 +199,26 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	}
 	me, _ := PrincipalFrom(ctx)
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if !me.AllCollections {
-			owners := map[string]int64{}
-			for _, sd := range senders {
-				owners[sd.addr] = sd.user
-			}
-			stored, err := senderOwners(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if !maps.Equal(owners, stored) {
-				return errNeedsAllCollections
+		stored, err := senderOwners(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if req.Version != "" && req.Version != versionOf(stored) {
+			return errStale
+		}
+		owners := map[string]int64{}
+		for _, sd := range senders {
+			owners[sd.addr] = sd.user
+		}
+		if !me.AllCollections && !maps.Equal(owners, stored) {
+			return errNeedsAllCollections
+		}
+		// Without a version every stored sender must still be sent, filed as before.
+		if req.Version == "" {
+			for addr, user := range stored {
+				if owners[addr] != user {
+					return errStale
+				}
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_senders`); err != nil {
@@ -243,8 +258,8 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	s.getMail(w, r)
 }
 
-func senderOwners(ctx context.Context, tx *sql.Tx) (map[string]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT address, user_id FROM mail_senders`)
+func senderOwners(ctx context.Context, q querier) (map[string]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT address, user_id FROM mail_senders`)
 	if err != nil {
 		return nil, err
 	}

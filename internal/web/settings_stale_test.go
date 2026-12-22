@@ -2,6 +2,8 @@ package web
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -116,4 +118,44 @@ func TestASaveFromAnEarlierReadOfAGroupTakesAwayNoCollectionGivenSince(t *testin
 	patch(409, "", "Aides", alex)
 	patch(200, "", "Aides", alex+","+sam)
 	patch(200, groupVersionNow(t, e, g), "Aides", alex)
+}
+
+func TestASaveFromAnEarlierReadDropsNoFilingRuleAddedSince(t *testing.T) {
+	e := newSettingsEnv(t)
+	version := func() string { return readAs[struct{ Version string }](t, e, "/api/rules").Version }
+	body := func(version, own string) string {
+		return `{"version":"` + version + `","builtin":[],"own":[` + own + `]}`
+	}
+	opened := version()
+	e.ok(t, 200, "PUT", "/api/rules", body(opened, `"First"`))
+
+	e.ok(t, 409, "PUT", "/api/rules", body(opened, `"Mine"`))
+	e.ok(t, 409, "PUT", "/api/rules", body("", `"Mine"`))
+	if own := readAs[api.RulesResponse](t, e, "/api/rules").Own; !slices.Equal(own, []string{"First"}) {
+		t.Fatalf("rules = %q", own)
+	}
+	// Without a version a client may still add, and with the current one remove.
+	e.ok(t, 200, "PUT", "/api/rules", body("", `"First","Second"`))
+	e.ok(t, 200, "PUT", "/api/rules", body(version(), `"Second"`))
+}
+
+func TestASaveFromAnEarlierReadDropsNoSenderAddedSince(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.seeAll(t)
+	version := func() string { return readAs[struct{ Version string }](t, e, "/api/settings/mail").Version }
+	sender := func(address string) string { return `{"address":"` + address + `","user_id":` + itoa(e.f.Alex) + `}` }
+	body := func(version string, senders ...string) string {
+		return `{"version":"` + version + `","server":"mail.example.com","port":993,"login":"a@example.com","accept_for":"docs@example.com","senders":[` + strings.Join(senders, ",") + `]}`
+	}
+	first, second := sender("first@example.com"), sender("second@example.com")
+	opened := version()
+	e.ok(t, 200, "PUT", "/api/settings/mail", body(opened, first))
+
+	e.ok(t, 409, "PUT", "/api/settings/mail", body(opened, second))
+	e.ok(t, 409, "PUT", "/api/settings/mail", body("", second))
+	if got := readAs[api.MailSettingsResponse](t, e, "/api/settings/mail").Senders; len(got) != 1 || got[0].Address != "first@example.com" {
+		t.Fatalf("senders = %+v", got)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/mail", body("", first, second))
+	e.ok(t, 200, "PUT", "/api/settings/mail", body(version(), second))
 }

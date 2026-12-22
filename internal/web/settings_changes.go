@@ -77,9 +77,14 @@ func quoted(text string) string {
 	return "“" + text + "”"
 }
 
+// querier is the database or a transaction on it.
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
 // column reads the single text column a query gives.
-func column(ctx context.Context, tx *sql.Tx, query string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, query)
+func column(ctx context.Context, q querier, query string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

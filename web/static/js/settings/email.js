@@ -18,7 +18,7 @@ export async function email(c, ctx) {
   let secret; // undefined keeps the saved password, null removes it, a string replaces it
   const senders = m.senders.map((x) => ({ address: x.address, user_id: x.user.id, name: x.user.name }));
   const values = () => {
-    const body = { ...f, port: Number(f.port) || PORTS[f.security], interval_minutes: Number(f.interval_minutes) || 10, senders: senders.filter((x) => x.address.trim()).map((x) => ({ address: x.address.trim(), user_id: x.user_id })) };
+    const body = { ...f, version: m.version, port: Number(f.port) || PORTS[f.security], interval_minutes: Number(f.interval_minutes) || 10, senders: senders.filter((x) => x.address.trim()).map((x) => ({ address: x.address.trim(), user_id: x.user_id })) };
     if (secret !== undefined) body.password = secret;
     return body;
   };

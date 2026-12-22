@@ -125,7 +125,8 @@ func TestMailSendersMayBeAnAddressOrAWholeDomain(t *testing.T) {
 		"alex@example.com": 200, "*@example.com": 200,
 		"*": 400, "*@": 400, "*@*": 400, "*@*.example.com": 400, "a*@example.com": 400, "*@a@example.com": 400,
 	} {
-		mail := `{"server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
+		version := readAs[api.MailSettingsResponse](t, e, "/api/settings/mail").Version
+		mail := `{"version":"` + version + `","server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
 		if c := e.do(e.f.Alex, "PUT", "/api/settings/mail", mail).Code; c != want {
 			t.Errorf("%s: %d, want %d", addr, c, want)
 		}

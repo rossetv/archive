@@ -161,7 +161,7 @@ func TestSecurityLogSaysWhichRuleChangedToThoseWhoSeeItsCollection(t *testing.T)
 	}
 
 	e.ok(t, 200, "PUT", "/api/rules", `{"own":["File boiler papers under Home"]}`)
-	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"builtin":[{"id":%q,"enabled":false}],"own":[]}`, classify.Builtins()[0].ID))
+	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"version":%q,"builtin":[{"id":%q,"enabled":false}],"own":[]}`, readAs[api.RulesResponse](t, e, "/api/rules").Version, classify.Builtins()[0].ID))
 	want := "removed rule “File boiler papers under Home”; switched off “" + classify.Builtins()[0].Title + "”"
 	if got := e.latest(t, 1)[0].Subject; got != want {
 		t.Errorf("filing rules: %q, want %q", got, want)

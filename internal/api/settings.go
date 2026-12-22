@@ -203,6 +203,8 @@ type RulesResponse struct {
 	Builtin []BuiltinRule `json:"builtin"`
 	Own     []string      `json:"own"`
 	Max     int           `json:"max"`
+	// Version stands for the rules as read; see RulesRequest.
+	Version string `json:"version"`
 }
 
 // BuiltinToggle switches one built-in rule.
@@ -215,6 +217,9 @@ type BuiltinToggle struct {
 type RulesRequest struct {
 	Builtin []BuiltinToggle `json:"builtin"`
 	Own     []string        `json:"own"`
+	// Version is the one the rules were read with: a PUT naming another is
+	// refused. Without it every rule in Own must still be there.
+	Version string `json:"version,omitempty"`
 }
 
 // Collection is a collection and who sees it (group names).
@@ -344,6 +349,8 @@ type MailSettingsResponse struct {
 	RecentSkipped []SkippedMail `json:"recent_skipped"`
 	// RecentSkippedMore counts the entries RecentSkipped leaves out.
 	RecentSkippedMore int `json:"recent_skipped_more,omitempty"`
+	// Version stands for Senders as read; see MailSettingsRequest.
+	Version string `json:"version"`
 }
 
 // AllowedSenderInput is one allow-list entry in a PUT.
@@ -375,6 +382,9 @@ type MailSettingsRequest struct {
 	// IntervalMinutes is how often the mailbox is checked, 5 to 1440; 0 keeps
 	// the saved value.
 	IntervalMinutes int `json:"interval_minutes"`
+	// Version is the one the senders were read with: a PUT naming another is
+	// refused. Without it every saved sender must still be in Senders.
+	Version string `json:"version,omitempty"`
 }
 
 // TaxonomyResponse answers GET /api/taxonomy/{kind} (kind sender, type, tag
@@ -457,7 +467,8 @@ type ConnectorRecent struct {
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
 // upload_links, trash or claude. Subject is who or what was acted on, followed
-// by what changed where the change is to what someone or something may reach.
+// by what changed where the change is to what someone or something may reach,
+// or to the rules that file documents.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`

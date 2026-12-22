@@ -173,3 +173,35 @@ test('the save bar never covers the field being typed in', async ({ page }) => {
   await atTheBottom('Rule 16');
   await clearOfBar();
 });
+
+test.describe('removing what a page read', () => {
+  test.use({ ownStandin: true });
+  const save = async (page) => {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  };
+
+  test('a filing rule and an email sender deleted on their pages are gone', async ({ page }) => {
+    await page.goto('/#/settings/rules');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await save(page);
+    await page.getByRole('button', { name: 'Delete rule 1' }).click();
+    await save(page);
+    await page.reload();
+    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+
+    await page.goto('/#/settings/email');
+    const senders = page.getByRole('textbox', { name: 'Sender address' });
+    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
+    const before = await senders.count();
+    await page.getByRole('button', { name: 'Add sender' }).click();
+    await senders.last().fill('robin@example.com');
+    await save(page);
+    await page.getByRole('button', { name: 'Remove robin@example.com' }).click();
+    await save(page);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
+    await expect(senders).toHaveCount(before);
+  });
+});

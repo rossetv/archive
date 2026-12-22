@@ -9,7 +9,7 @@ export async function rules(c, ctx) {
   const builtin = r.builtin.map((b) => ({ ...b }));
   const own = [...r.own];
   const bar = savebar(ctx, async () => {
-    await api.put('/api/rules', { builtin: builtin.map(({ id, enabled }) => ({ id, enabled })), own: own.map((x) => x.trim()).filter(Boolean) });
+    await api.put('/api/rules', { version: r.version, builtin: builtin.map(({ id, enabled }) => ({ id, enabled })), own: own.map((x) => x.trim()).filter(Boolean) });
   }, () => reload(ctx), () => [builtin, own.map((x) => x.trim()).filter(Boolean)]);
   // As tall as its words, so that none are cut off on a narrow screen.
   const fit = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };

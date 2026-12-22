@@ -4,5 +4,6 @@
     {"id": "tag-year", "text": "Tag the year the document is about", "enabled": false}
   ],
   "own": ["Bills are titled \"<Supplier> bill — <Month YYYY>\".", "Write in British English."],
-  "max": 30
+  "max": 30,
+  "version": "5c1d9a7e02b4f836"
 }

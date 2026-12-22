@@ -46,7 +46,12 @@ func (s *settingsAPI) rulesResponse(ctx context.Context) (api.RulesResponse, err
 	if err := rows.Close(); err != nil {
 		return api.RulesResponse{}, err
 	}
-	out := api.RulesResponse{Builtin: []api.BuiltinRule{}, Own: []string{}, Max: maxOwnRules}
+	// Read first: a change made while the rest is read then refuses the next save.
+	version, err := rulesVersion(ctx, s.DB.R)
+	if err != nil {
+		return api.RulesResponse{}, err
+	}
+	out := api.RulesResponse{Builtin: []api.BuiltinRule{}, Own: []string{}, Max: maxOwnRules, Version: version}
 	for _, b := range classify.Builtins() {
 		out.Builtin = append(out.Builtin, api.BuiltinRule{ID: b.ID, Text: b.Title, Detail: b.Text, Enabled: !off[b.ID]})
 	}
@@ -107,6 +112,9 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := map[string]any{"setting": "rules"}
 	err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
+		if err := rulesUnchanged(r.Context(), tx, req.Version, own); err != nil {
+			return err
+		}
 		if err := filingChanges(r.Context(), tx, detail, req.Builtin, own); err != nil {
 			return err
 		}
@@ -132,6 +140,43 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, detail)
 	s.getRules(w, r)
+}
+
+// rulesVersion stands for one's own filing rules and the built-in ones switched off.
+func rulesVersion(ctx context.Context, q querier) (string, error) {
+	own, err := column(ctx, q, `SELECT text FROM classification_rules ORDER BY position, id`)
+	if err != nil {
+		return "", err
+	}
+	off, err := column(ctx, q, `SELECT id FROM builtin_rules WHERE enabled = 0 ORDER BY id`)
+	return versionOf([][]string{own, off}), err
+}
+
+// rulesUnchanged refuses a save of the filing rules made from an older read
+// than version, or one without a version that drops a rule of one's own.
+func rulesUnchanged(ctx context.Context, tx *sql.Tx, version string, next []string) error {
+	if version != "" {
+		now, err := rulesVersion(ctx, tx)
+		if err == nil && now != version {
+			err = errStale
+		}
+		return err
+	}
+	stored, err := column(ctx, tx, `SELECT text FROM classification_rules`)
+	if err != nil {
+		return err
+	}
+	sent := map[string]int{}
+	for _, t := range next {
+		sent[t]++
+	}
+	for _, t := range stored {
+		if sent[t] == 0 {
+			return errStale
+		}
+		sent[t]--
+	}
+	return nil
 }
 
 // seesEverything reports whether no document can be hidden from p.

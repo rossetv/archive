@@ -6,7 +6,8 @@ package main
 // goes through a proxy of its own, trusted through a made-up certificate, where
 // only the fakes answer. A request that goes round the proxy is refused at the
 // dial or at the name lookup, and said in the log. The mail client dials by itself,
-// so a mail server elsewhere is refused when it is set or tried. macOS's sandbox
+// so a mail server elsewhere is refused when set or tried, and taken out of the
+// settings before the program starts. macOS's sandbox
 // also denies every connection that is not to localhost.
 
 import (
@@ -174,6 +175,14 @@ func fakeAccess() (sign func(email string) string, keys func(http.ResponseWriter
 	return sign, keys
 }
 
+// onThisMachine reports whether dialling a mail server of this name stays here;
+// an empty one is no server at all.
+func onThisMachine(server string) bool {
+	server = strings.TrimSpace(server)
+	ip := net.ParseIP(server)
+	return server == "" || server == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
 // guardMail keeps the mail client, which dials by itself, on this machine: the
 // program is never given, or asked to try, a server elsewhere.
 func guardMail(next http.Handler, saved func(context.Context) (settings.Mail, error)) http.Handler {
@@ -203,8 +212,7 @@ func guardMail(next http.Handler, saved func(context.Context) (settings.Mail, er
 				status, answer = http.StatusOK, map[string]any{"ok": false, "message": message}
 			}
 		}
-		server = strings.TrimSpace(server)
-		if ip := net.ParseIP(server); server == "" || server == "localhost" || (ip != nil && ip.IsLoopback()) {
+		if onThisMachine(server) {
 			next.ServeHTTP(w, r)
 			return
 		}

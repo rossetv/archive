@@ -160,6 +160,16 @@ func run(o options) {
 		must(a.Secrets.Set(ctx, secrets.OpenAIKey, secrets.OpenAIHost, creds.AIKey))
 		must(a.Settings.Put(ctx, settings.KeyAI, settings.AI{OCR: ch, Classify: ch, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}))
 	}
+	// Before Run, whose poller dials the saved server by itself: a copy of a real
+	// install's folder must not have its mailbox read. The other saved addresses
+	// are safe without this: AI goes to the fake, Access only through the proxy.
+	m, err := a.Settings.Mail(ctx)
+	must(err)
+	if !onThisMachine(m.Host) {
+		log.Printf("outgoing REFUSED the saved mail server %q: taken out of the settings", m.Host)
+		m.Host = ""
+		must(a.Settings.Put(ctx, settings.KeyMail, m))
+	}
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
 		lib.fill(ctx, o.docs, ids["alex"])

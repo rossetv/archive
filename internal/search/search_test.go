@@ -104,10 +104,19 @@ func TestOutOfScopeNeverAppearsInHitsOrCounts(t *testing.T) {
 		t.Fatalf("count = %d, want 2", n)
 	}
 	// Facet filters agree with search.
-	f.Collections = []int64{2}
+	f.Collections = []int64{1}
 	hits, _ = find(ctx, d.R, alex, f, 10, 0)
-	if got := ids(hits); !slices.Equal(got, []int64{3}) {
-		t.Fatalf("filtered hits = %v, want [3]", got)
+	if got := ids(hits); !slices.Equal(got, []int64{1}) {
+		t.Fatalf("filtered hits = %v, want [1]", got)
+	}
+	// A collection Alex is not given matches nothing, his own document in it included.
+	f.Collections = []int64{2}
+	hits, err = find(ctx, d.R, alex, f, 10, 0)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("hits in a collection not given = %v, %v", ids(hits), err)
+	}
+	if n, err := search.Count(ctx, d.R, alex, f); err != nil || n != 0 {
+		t.Fatalf("count in a collection not given = %d, %v", n, err)
 	}
 }
 

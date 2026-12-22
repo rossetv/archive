@@ -140,6 +140,25 @@ test('a delete says how many of the documents are in Trash', async ({ page }) =>
   await expect(dialog).not.toContainText('false');
 });
 
+test('finding a value does not need its accents', async ({ page }) => {
+  const values = ['Müller', 'Crèche', 'Søren', 'Acme'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
+  await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 4, name: 'Acme', documents: 1, samples: [] } }));
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  const find = page.getByRole('searchbox', { name: 'Find', exact: true });
+  await find.fill('creche');
+  await expect(page.getByRole('cell', { name: 'Crèche', exact: true })).toBeVisible();
+  await find.fill('');
+  await page.getByRole('button', { name: 'Actions for Acme' }).click();
+  await page.getByRole('menuitem', { name: 'Merge into…' }).click();
+  const picker = page.getByRole('dialog').getByRole('radiogroup');
+  for (const [typed, found] of [['muller', 'Müller'], ['soren', 'Søren']]) {
+    await page.getByRole('searchbox', { name: 'Find the one to keep' }).fill(typed);
+    await expect(picker.getByRole('radio')).toHaveCount(1);
+    await expect(picker.getByRole('radio', { name: new RegExp(found) })).toBeVisible();
+  }
+});
+
 test('delete and merge wait until what they will do is shown, and merge picks nothing by itself', async ({ page }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

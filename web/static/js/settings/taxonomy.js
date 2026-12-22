@@ -7,6 +7,10 @@ import { plural, head, notice, failed, dialog, submitter } from './ui.js';
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
 
+// Neither case nor accents have to be typed to find a name.
+const PLAIN = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', đ: 'd', œ: 'oe', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };
+const fold = (s) => s.normalize('NFD').replace(/\p{Mn}/gu, '').toLowerCase().replace(/[øłßæđœðþħı]/g, (c) => PLAIN[c]);
+
 export async function taxonomy(c, ctx) {
   // The touch sizes of the buttons in the table live with the rules' styles.
   await loadStyles('settings/rules');
@@ -32,7 +36,7 @@ export async function taxonomy(c, ctx) {
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
       const empty = ctx.me().all_collections ? 'Nothing here yet.' : 'Nothing you can see here. What is used on files you cannot see is not listed.';
-      const shown = values.filter((v) => v.name.toLowerCase().includes(find.toLowerCase()));
+      const shown = values.filter((v) => fold(v.name).includes(fold(find)));
       table.replaceChildren(h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
         h('tbody', null, shown.length ? shown.map((v) => h('tr', { 'data-row': v.id },
@@ -113,9 +117,9 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
       const search = h('input', {
         class: 'field', type: 'search', placeholder: 'Type to find the one to keep', 'aria-label': 'Find the one to keep',
         oninput: () => {
-          const q = search.value.trim().toLowerCase();
+          const q = fold(search.value.trim());
           others.forEach((x, i) => {
-            choices[i].hidden = !x.name.toLowerCase().includes(q);
+            choices[i].hidden = !fold(x.name).includes(q);
             // What cannot be seen is not chosen.
             if (choices[i].hidden && into === x) { choices[i].querySelector('input').checked = false; into = null; ready(); }
           });

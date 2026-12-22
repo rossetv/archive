@@ -7,6 +7,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestDocumentsSentWhileTheProviderIsDownAreKeptAndFinishWhenItReturns(t *testing.T) {
@@ -78,8 +79,13 @@ func TestWrongAudienceLocksOutTheAdminAndTheRecoveryLinkFixesIt(t *testing.T) {
 	alex := r.person("Alex", "alex@example.com", admin, true)
 	web := r.signedIn(alex)
 
-	web.send("PUT", "/api/settings/signin", api.SigninSettings{Mode: "sso", Passkeys: true, PasswordCode: true,
-		Gateway: api.Gateway{TeamName: "example.cloudflareaccess.com", Audiences: []string{"a-wrong-audience-tag"}}}).want(t, 200)
+	wrong := api.SigninSettings{Mode: "sso", Passkeys: true, PasswordCode: true,
+		Gateway: api.Gateway{TeamName: "example.cloudflareaccess.com", Audiences: []string{"a-wrong-audience-tag"}}}
+	// The screen saves no value the request itself cannot prove, so a wrong one is what a
+	// change on the gateway's side leaves behind.
+	web.send("PUT", "/api/settings/signin", wrong).want(t, 400)
+	must(t, r.app.Settings.Put(context.Background(), settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare,
+		CFTeamDomain: wrong.Gateway.TeamName, WebAudience: wrong.Gateway.Audiences[0], Passkeys: true, PasswordCode: true, SessionDays: 30}))
 	web.get("/api/me").want(t, 401)
 
 	// The recovery command, run in the container while the server runs.
@@ -102,7 +108,11 @@ func TestWrongAudienceLocksOutTheAdminAndTheRecoveryLinkFixesIt(t *testing.T) {
 	if cur.Mode != "sso" {
 		t.Fatalf("settings show mode %q", cur.Mode)
 	}
+	// The gateway's own values are put right through the gateway. Without it, the way out is to
+	// leave it, which takes a way to sign in first.
 	cur.Mode = "own"
+	rescue.send("PUT", "/api/settings/signin", cur).want(t, 400)
+	enrolPasskey(t, rescue)
 	rescue.send("PUT", "/api/settings/signin", cur).want(t, 200)
 
 	web.get("/api/me").want(t, 200)

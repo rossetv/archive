@@ -312,3 +312,21 @@ func TestTheRefusalForAPasskeyOfUnknownHostSaysHowToShowItWorks(t *testing.T) {
 		t.Errorf("turning passkeys on: %s", out)
 	}
 }
+
+func TestARecoverySessionThroughTheGatewayPutsAWrongAudienceRight(t *testing.T) {
+	e, token := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "stale-aud", SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &http.Cookie{Name: SessionCookie, Value: tok}
+	code, out := e.call(rc, token("alex@example.com", "web-aud"), "PUT", "/api/settings/signin", ssoBody(lockTeam, "web-aud", ""))
+	if cfg, _ := e.f.Settings.SignIn(ctx); code != 200 || cfg.WebAudience != "web-aud" {
+		t.Errorf("%d %s, saved %q", code, out, cfg.WebAudience)
+	}
+}

@@ -40,11 +40,15 @@ type ActivityResponse struct {
 	Processing []DocumentRow `json:"processing"`
 	NeedsLook  []DocumentRow `json:"needs_look"`
 	// The totals count every such document, beyond the rows listed.
-	ProcessingTotal int           `json:"processing_total"`
-	NeedsLookTotal  int           `json:"needs_look_total"`
-	Recent          []DocumentRow `json:"recent"`
-	Held            []HeldMail    `json:"held"`
-	Warnings        []HealthPart  `json:"warnings"`
+	ProcessingTotal int `json:"processing_total"`
+	NeedsLookTotal  int `json:"needs_look_total"`
+	// NeedsLookCauses counts those by DocumentRow's cause.
+	NeedsLookCauses map[string]int `json:"needs_look_causes,omitempty"`
+	// RetryIDs are those Retry all reads again, listed or not, as many as one bulk change takes.
+	RetryIDs []int64       `json:"retry_ids,omitempty"`
+	Recent   []DocumentRow `json:"recent"`
+	Held     []HeldMail    `json:"held"`
+	Warnings []HealthPart  `json:"warnings"`
 }
 
 // AcceptHeldRequest is the body of POST /api/held/{id}/accept (perm

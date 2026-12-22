@@ -10,6 +10,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -94,7 +95,12 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	p := docsPrincipal(r)
 	out, err := d.Store.Arrivals(r.Context(), p)
 	if err == nil {
-		out.ProcessingTotal, out.NeedsLookTotal, err = d.Store.ArrivalCounts(r.Context(), p)
+		out.ProcessingTotal, _, err = d.Store.ArrivalCounts(r.Context(), p)
+	}
+	if err == nil {
+		var waiting store.Waiting
+		waiting, err = d.Store.Waiting(r.Context(), p)
+		out.NeedsLookTotal, out.NeedsLookCauses = waiting.Total, waiting.Causes
 	}
 	held := 0
 	if err == nil {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
 )
 
@@ -40,4 +41,44 @@ func (s *Store) ArrivalCounts(ctx context.Context, p authz.Principal) (processin
 		}
 	}
 	return processing, needsLook, nil
+}
+
+// Waiting is what needs a person among the live documents p may see, listed or not.
+type Waiting struct {
+	Total  int
+	Causes map[string]int // by DocumentRow's cause
+	// Retry are those reading again may help, newest first, as many as one
+	// bulk change takes. A doubted one is left out: it would only be asked about again.
+	Retry []int64
+}
+
+// Waiting counts the documents p may see that need a look.
+func (s *Store) Waiting(ctx context.Context, p authz.Principal) (Waiting, error) {
+	out := Waiting{Causes: map[string]int{}}
+	if !p.Has(authz.View) {
+		return out, ErrForbidden
+	}
+	where, args := query.Where(p, query.Filter{Which: authz.Live, Statuses: []string{"needs_look"}}, "d", query.FacetNone)
+	rows, err := s.db.R.QueryContext(ctx, "SELECT d.id, d.step, d.reason, d.ai_blocked, d.doubt, d.missed_pages <> '[]'"+
+		rowFrom+" WHERE "+where+" ORDER BY d.created_at DESC, d.id DESC", args...)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		var step, reason string
+		var blocked int
+		var doubt, unread bool
+		if err := rows.Scan(&id, &step, &reason, &blocked, &doubt, &unread); err != nil {
+			return out, err
+		}
+		name, again := cause(step, reason, blocked, doubt, unread)
+		out.Total++
+		out.Causes[name]++
+		if again && name != "doubt" && len(out.Retry) < limits.WebBulkCap {
+			out.Retry = append(out.Retry, id)
+		}
+	}
+	return out, rows.Err()
 }

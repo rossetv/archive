@@ -40,7 +40,7 @@ test.describe('someone who may only view', () => {
     await page.route('**/api/activity', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
-      await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed', can_retry: true }], needs_look_total: 1 } });
+      await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed', can_retry: true }], needs_look_total: 1, retry_ids: [1] } });
     });
     await page.goto('/#/activity');
     await expect(page.getByRole('button', { name: 'Show in the Library' })).toBeVisible();

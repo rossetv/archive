@@ -4,12 +4,13 @@
 const KEY = new Set(['no_key', 'key_refused']);
 export const needsKey = (d) => KEY.has(d.cause);
 
-export const retryable = (d) => d.can_retry && d.cause !== 'doubt';
+// Of all the waiting documents, listed or not: causes counts them by cause.
+export const keyless = (causes) => [...KEY].reduce((n, c) => n + (causes?.[c] || 0), 0);
 
-// How many of the waiting documents this person can go through; rows are those listed, total counts all.
-export function reviewable(rows, total, can) {
+// How many of the waiting documents this person can go through.
+export function reviewable(causes, total, can) {
   if (!can('edit')) return 0;
-  return can('manage_settings') ? total : total - rows.filter(needsKey).length;
+  return can('manage_settings') ? total : total - keyless(causes);
 }
 
 let from = '';

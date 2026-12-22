@@ -26,7 +26,12 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	processing, needsLook, err := d.Store.ArrivalCounts(ctx, p)
+	processing, _, err := d.Store.ArrivalCounts(ctx, p)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	waiting, err := d.Store.Waiting(ctx, p)
 	if err != nil {
 		docsFail(w, err)
 		return
@@ -36,7 +41,7 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: needsLook, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
+	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
 	if d.Mail != nil && p.Admin() {
 		held, err := d.Mail.ListHeld(ctx)
 		if err != nil {

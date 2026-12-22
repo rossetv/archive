@@ -19,7 +19,7 @@ export function arrivalsCard() {
   const n = a.needs_look_total;
   const words = [arriving && `${fmtN(a.processing_total)} arriving`, n > 0 && `${fmtN(n)} ${n === 1 ? 'needs' : 'need'} a look`]
     .filter(Boolean).join(' · ');
-  const review = n > 0 ? reviewable(a.needs_look, n, can) : 0;
+  const review = n > 0 ? reviewable(a.needs_look_causes, n, can) : 0;
   return h('section', { class: 'card arrivals', 'aria-label': 'Arriving and needing a look' },
     h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : 'warn'] }),
       h('span', null, words),

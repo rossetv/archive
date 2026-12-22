@@ -137,8 +137,27 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect(review(page, 3)).toBeVisible();
 });
 
+// The newest fifty rows, none of which says anything about the rest.
+const fifty = (more) => Array.from({ length: 50 }, (_, i) => doc(100 + i, more));
+
+test('Retry all is offered for documents older than the rows listed, and sends them', async ({ page }) => {
+  await activity(page, { needs_look: fifty({ cause: 'doubt' }), needs_look_total: 60, needs_look_causes: { doubt: 50, failed: 10 }, retry_ids: [1, 2] });
+  let sent;
+  await page.route('**/api/bulk', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { batch: 'b', count: 2 } }); });
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Retry all' }).click();
+  await expect(page.locator('.toasts')).toContainText('Trying 2 documents again');
+  expect(sent).toEqual({ op: 'rerun', what: 'retry', ids: [1, 2] });
+});
+
+test('the pile counts every document waiting for a key, listed or not', async ({ page }) => {
+  await activity(page, { needs_look: fifty({ cause: 'no_key' }), needs_look_total: 60, needs_look_causes: { no_key: 55, key_refused: 5 } });
+  await page.goto('/#/activity');
+  await expect(page.getByText('60 documents are waiting for an AI key')).toBeVisible();
+});
+
 test('leaving while an action is still running breaks nothing', async ({ page }) => {
-  await activity(page, { needs_look: [doc(1, { cause: 'failed', can_retry: true })] });
+  await activity(page, { needs_look: [doc(1, { cause: 'failed', can_retry: true })], retry_ids: [1] });
   let answer;
   const sent = new Promise((resolve) => page.route('**/api/bulk', (route) => {
     answer = () => route.fulfill({ json: { batch: 'b', count: 1 } });

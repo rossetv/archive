@@ -172,10 +172,22 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 	})
 }
 
-// RevokeOtherSessions ends every session of the user but keep.
-func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keep int64) error {
+// ChangePassword stores a new password and ends everything else that could get
+// into the account: every session but keep, and the unused passkey links.
+func (s *Service) ChangePassword(ctx context.Context, userID int64, password string, keep int64) error {
+	h, err := HashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep)
+		if err := setHashTx(ctx, tx, userID, h); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
+			s.now().Unix(), userID, LinkPasskey)
 		return err
 	})
 }

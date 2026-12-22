@@ -321,7 +321,7 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 // passwordChange needs the same proof as a code reset, so a stolen session
-// cannot set a password of its own. It ends the person's other sessions.
+// cannot set a password of its own. It ends the person's other sessions and links.
 func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	var req api.PasswordChangeRequest
 	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
@@ -333,23 +333,13 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	if !id.Recovery && !d.methodOn(w, r, false) {
 		return
 	}
-	link, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword)
-	if !ok {
+	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {
 		return
 	}
 	uid := id.Principal.UserID
-	if err := d.Auth.SetPassword(ctx, uid, req.Password); err != nil {
+	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID); err != nil {
 		Fail(w, err)
 		return
-	}
-	if err := d.Auth.RevokeOtherSessions(ctx, uid, id.SessionID); err != nil {
-		Fail(w, err)
-		return
-	}
-	if link != "" {
-		if _, err := d.Auth.ConsumeLink(ctx, auth.LinkPasskey, link); err != nil && !errors.Is(err, auth.ErrInvalidLink) {
-			slog.Error("web: spend passkey link", "err", err)
-		}
 	}
 	d.log(ctx, seclog.PasswordChanged, uid, nil)
 	w.WriteHeader(http.StatusNoContent)

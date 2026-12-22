@@ -90,7 +90,7 @@ function methodForm({ submitLabel, back, onSubmit, withFields, kept = {}, on = {
   const options = on.passkeys && on.passwordCode && choices([
     { title: 'A passkey', badge: 'Recommended', sub: 'Fingerprint, face or security key. Needed to empty the Trash.' },
     { title: 'Password + 6-digit code', sub: 'You’ll add an authenticator app next.' },
-  ], method === 'passkey' ? 0 : 1, (i) => { method = i === 0 ? 'passkey' : 'password'; show(); });
+  ], method === 'passkey' ? 0 : 1, (i) => { method = i === 0 ? 'passkey' : 'password'; note.replaceChildren(); show(); });
   const form = h('form', { class: 'entry-form' },
     withFields,
     h('div', { class: 'entry-group' }, h('h3', null, 'Secure it with'), options, secretRow),
@@ -265,7 +265,18 @@ async function setup(root, token, ctx) {
         h('p', { class: 'hint' }, 'The address everyone will type to reach Archive, also used by Claude. Passkeys are tied to it: change it later and they stop working.')),
       async onSubmit(method, password, note) {
         const url = address.value.trim();
-        if (temporary(url) && accepted !== url) {
+        const there = method === 'passkey' && new URL(url).origin;
+        if (there && there !== window.location.origin) {
+          // A passkey is made for the address of the page that makes it, so it has to be made there.
+          const link = h('a', { class: 'btn primary', href: `${there}/#/setup/${token}` }, `Open setup at ${there}`);
+          const instead = h('button', { type: 'button', class: 'btn ghost', onclick: () => form.querySelectorAll('[role=radio]')[1].click() }, 'Use a password');
+          note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
+            h('p', null, `A passkey only works at the address it is made at, and this page is not at ${there}. Open setup there and carry on. If nothing answers there yet, use a password for now and add a passkey later.`),
+            h('div', { class: 'row-flex' }, link, instead)));
+          link.focus();
+          return;
+        }
+        if (there && temporary(url) && accepted !== url) {
           const go = h('button', { type: 'button', class: 'btn', onclick: () => { accepted = url; form.requestSubmit(); } }, 'Use it anyway');
           note.append(h('div', { class: 'entry-group address-ask', role: 'alert' },
             h('p', null, `${url} looks temporary. If Archive will live at another address, enter that one: a passkey made now would not work there.`),

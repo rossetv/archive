@@ -16,8 +16,6 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await noSidewaysScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
-  // The stand-in's own address is localhost, which will not last.
-  await page.getByRole('button', { name: 'Use it anyway' }).click();
 
   const key = await page.locator('.setup-key').innerText();
   await page.getByLabel('Code', { exact: true }).fill(totp(key));
@@ -39,7 +37,6 @@ async function createAdmin(page, standin) {
   await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Use it anyway' }).click();
   await expect(page.locator('.setup-key')).toBeVisible();
 }
 
@@ -79,7 +76,9 @@ test('going back keeps what was typed, and a temporary address is asked about fi
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Alex');
   await expect(page.getByLabel('Email')).toHaveValue('alex@example.com');
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(standin.info.password);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  // The stand-in's own address is localhost, which will not last.
+  await page.getByRole('radio', { name: /A passkey/ }).click();
+  await page.getByRole('button', { name: 'Create passkey' }).click();
   await page.getByRole('button', { name: 'Change it' }).click();
   await expect(page.getByLabel('Public address')).toBeFocused();
   await expect(page.locator('.setup-key')).toHaveCount(0);
@@ -117,6 +116,22 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   await expect(page.getByRole('link', { name: /email inbox/ })).toHaveAttribute('href', '#/settings/email');
   await expect(page.getByRole('link', { name: 'Connect Claude' })).toHaveAttribute('href', '#/settings/claude');
   await expect(page.getByRole('link', { name: /Invite/ })).toHaveAttribute('href', '#/settings/users');
+});
+
+test('a passkey for another address is made there, or a password is set for now', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByLabel('Public address').fill('https://archive.example.com');
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  const token = new URL(standin.info.setup_link).hash;
+  await expect(page.getByRole('link', { name: 'Open setup at https://archive.example.com' })).toHaveAttribute('href', `https://archive.example.com/${token}`);
+  await page.getByRole('button', { name: 'Use a password' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.setup-key')).toBeVisible();
 });
 
 test('on plain http from another machine the link is left unused and the way there is shown', async ({ page, standin, expectError }) => {

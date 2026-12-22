@@ -82,6 +82,7 @@ type docState struct {
 	bits       classify.Field
 	status     string
 	step       string
+	awaiting   bool // not yet shared through its collection
 }
 
 // editor does the writes of one transaction.
@@ -123,9 +124,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t, pe sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -493,6 +494,13 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 		if err := e.log(id, "collection", old.json(), nv.json()); err != nil {
+			return false, err
+		}
+	}
+	// Naming the collection a waiting document is already in is a choice too.
+	if r.Collection != nil && *r.Collection == d.collection && d.awaiting && e.canSeeCollection(d.collection) {
+		changed = true
+		if err := e.setColumn(d, "collection", d.collection); err != nil {
 			return false, err
 		}
 	}

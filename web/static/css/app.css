@@ -555,7 +555,7 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
   .snav { position: sticky; top: calc(var(--safe-top) + var(--space-96)); align-self: start; display: flex; flex-direction: column; gap: var(--space-20); padding-top: var(--space-6); max-height: calc(100dvh - var(--space-96) - var(--space-28)); overflow-y: auto; }
   .s-back { display: none !important; }
 }
-@media (width >= 700px) and (width < 900px) { .sframe { grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-28); } }
+@media (width >= 700px) and (width < 900px) { .sframe { grid-template-columns: 224px minmax(0, 1fr); gap: var(--space-28); } }
 .snav .grp { display: flex; flex-direction: column; gap: var(--space-2); }
 .snav .cap { padding: 0 var(--space-12) var(--space-4); font-size: var(--font-size-caption); font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); }
 .snav a { display: flex; align-items: center; gap: var(--space-8); height: var(--size-control); padding: 0 var(--space-12); border-radius: var(--radius-field); font-size: var(--font-size-body); color: var(--colour-text-secondary); white-space: nowrap; transition: background-color var(--duration-quick) var(--easing-out), color var(--duration-quick) var(--easing-out); }

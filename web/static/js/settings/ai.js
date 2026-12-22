@@ -19,6 +19,8 @@ function startedAgain(restarts) {
 
 export async function ai(c, ctx) {
   let s = await api.get('/api/settings/ai');
+  // The steps as they were when the page opened, which a save of them names.
+  const { version } = s;
   const steps = JSON.parse(JSON.stringify({ read: s.read, classify: s.classify, embed: s.embed }));
   const models = {};
   const failedLists = new Set();
@@ -37,7 +39,7 @@ export async function ai(c, ctx) {
   const bar = savebar(ctx, async () => {
     if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for reading and for classifying.');
     if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
-    s = await api.put('/api/settings/ai', { read: steps.read, classify: steps.classify, embed: steps.embed });
+    s = await api.put('/api/settings/ai', { version, read: steps.read, classify: steps.classify, embed: steps.embed });
     await refresh();
   }, () => reload(ctx), () => steps);
 
@@ -61,6 +63,9 @@ export async function ai(c, ctx) {
       const st = k();
       const line = !st.set ? 'No key saved' : st.needs_reentry ? 'Saved, but it needs to be entered again' : `Saved ${date(st.set_at)}`;
       result = h('span', { role: 'status' }, st.last_status && status('bad', st.last_status));
+      // A step's model is what there is to ask; with none, only the key is checked.
+      const cost = ['read', 'classify', 'embed'].some((step) => s[step].provider === provider)
+        ? `Test sends one very small paid request to ${label}.` : `No saved step uses ${label}, so Test only checks the key, at no cost.`;
       row.replaceChildren(
         h('div', { class: 'head' }, h('span', { class: 'with-mark' }, h('span', { class: 'avatar small' }, label[0]), label)),
         h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, line)),
@@ -69,7 +74,7 @@ export async function ai(c, ctx) {
           st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
             title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
           }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); await refresh(); }) }, 'Remove')),
-        h('p', { class: 'hint' }, result));
+        h('p', { class: 'hint' }, st.set && h('span', { class: 'key-cost' }, cost), result));
     };
     draw();
     keyRows[provider] = { draw, test };
@@ -110,7 +115,7 @@ export async function ai(c, ctx) {
     const offer = () => {
       const p = steps[k].provider;
       tryBtn.hidden = cost.hidden = !(usable(p) && steps[k].model);
-      cost.textContent = `Try it sends one small request to ${Object.fromEntries(PROVIDERS)[p]}, which may cost a little.`;
+      cost.textContent = `Try it sends one very small paid request to ${Object.fromEntries(PROVIDERS)[p]}.`;
       tried.replaceChildren();
     };
     tryBtn.addEventListener('click', () => busy(tryBtn, async () => {
@@ -122,7 +127,7 @@ export async function ai(c, ctx) {
       // The call also tells how the key is doing.
       try {
         const now = await api.get('/api/settings/ai');
-        s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key };
+        s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key, read: now.read, classify: now.classify, embed: now.embed };
         redrawKeys();
       } catch { /* the rows keep what they showed */ }
       if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message + (res.restarted ? startedAgain([res.restarted]) : '')));

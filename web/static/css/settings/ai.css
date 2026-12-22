@@ -1,4 +1,5 @@
 .with-mark { display: flex; align-items: center; gap: var(--space-10); }
+.key-cost { display: block; }
 .keyword-note:not(:empty) { padding: 0 var(--space-16) var(--space-16); }
 .reindex:not(:empty) { margin-top: var(--space-16); }
 .step-notes { display: flex; flex-direction: column; align-items: flex-start; }

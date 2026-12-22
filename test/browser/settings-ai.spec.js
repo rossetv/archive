@@ -18,7 +18,7 @@ test('each step offers usable models and can try the chosen one', async ({ page,
   await expect(embed.getByRole('option', { name: /ada-002/ })).toHaveCount(0);
 
   for (const step of ['Reading scans', 'Classifying', 'Search by meaning']) {
-    await expect(row(page, step).getByText('sends one small request to OpenAI')).toBeVisible();
+    await expect(row(page, step).getByText('sends one very small paid request to OpenAI')).toBeVisible();
     await page.getByRole('button', { name: `Try it: ${step}` }).click();
     await expect(row(page, step).getByRole('status')).toHaveText('It works.');
   }
@@ -112,7 +112,10 @@ test('the warning at the top goes once a test shows the key works again', async 
   await key.getByRole('button', { name: 'Test' }).click();
   const banner = page.locator('.health');
   await expect(banner).toContainText('refused the key');
+  const mark = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI providers' }).getByRole('img', { name: 'needs attention' });
+  await expect(mark).toBeVisible();
   await standin.control('/ai', { mode: 'ok' });
   await key.getByRole('button', { name: 'Test' }).click();
   await expect(banner).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
 });

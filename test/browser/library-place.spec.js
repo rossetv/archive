@@ -361,6 +361,7 @@ for (const [view, where] of [['list', 'just below'], ['grid', 'above']]) {
     const id = view === 'list' ? all[at].id : Number(await rows(page).nth(at).getAttribute('data-id'));
     const read = page.locator(`#results .entry[data-id="${id}"]`);
     await read.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY + 1));
+    await read.evaluate((el) => el.focus({ preventScroll: true }));
     const top = () => read.evaluate((el) => Math.round(el.getBoundingClientRect().top));
     const before = await top();
     all.splice(view === 'list' ? 31 : 5, 0, { ...all[30], id: 1999, title: 'Just in' });

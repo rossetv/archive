@@ -128,11 +128,13 @@ export function redrawMain(keep) {
   const main = T.main;
   const at = main.contains(document.activeElement) ? document.activeElement : null;
   const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
-  // The first row in view that is the same as it was: one that was moved or refiled would take the page with it.
-  const read = scrollY > 0 && listRows(main).find((r) => {
+  // The row the keyboard is on, else the first in view; only one that is the same as it was, or a moved or refiled
+  // document would take the page with it.
+  const seen = scrollY > 0 ? listRows(main).filter((r) => {
     const box = r.getBoundingClientRect();
     return keep.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
-  });
+  }) : [];
+  const read = seen.find((r) => r.contains(at)) || seen[0];
   const top = read && read.getBoundingClientRect().top;
   drawMain();
   for (const fresh of main.querySelectorAll('.entry')) {

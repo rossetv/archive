@@ -23,14 +23,14 @@ const fieldTrash = "trash"
 // and one whose value can no longer be restored.
 func (e *editor) undoRow(hid int64) (int64, error) {
 	var (
-		doc         int64
+		doc, at     int64
 		field       string
 		oldV, newV  sql.NullString
 		undone      sql.NullInt64
 		which, perm = authz.Live, authz.Edit
 	)
-	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field, old, new, undone_at FROM history WHERE id = ?", hid).
-		Scan(&doc, &field, &oldV, &newV, &undone)
+	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, at, field, old, new, undone_at FROM history WHERE id = ?", hid).
+		Scan(&doc, &at, &field, &oldV, &newV, &undone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
@@ -54,6 +54,16 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	}
 	if undone.Valid {
 		return 0, invalid("already undone")
+	}
+	// A trashing before the latest one has nothing left to take back.
+	if field == fieldTrash {
+		var trashed int64
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at FROM documents WHERE id = ?", doc).Scan(&trashed); err != nil {
+			return 0, err
+		}
+		if at < trashed {
+			return 0, invalid("a later change replaced this one")
+		}
 	}
 	var later int
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = ? AND id > ? AND undone_at IS NULL`,

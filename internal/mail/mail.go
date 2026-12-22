@@ -602,17 +602,21 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 }
 
 // Claim gives the records kept without a mailbox to the one the saved settings
-// name. Call it at start-up, before the settings can be changed.
+// name, or to none when they name no server. Call it at start-up, before the settings can be changed.
 func (s *Service) Claim(ctx context.Context) error {
 	cfg, err := s.Settings.Mail(ctx)
-	if err != nil || cfg.Host == "" {
+	if err != nil {
 		return err
+	}
+	box := mailboxKey(cfg)
+	if cfg.Host == "" {
+		box = "none" // no mailbox's name lacks line breaks, so these are never matched
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
 		// '' is a record kept before mailboxes had names; the others name a standard port.
 		for _, old := range []string{"", boxName(cfg, 143), boxName(cfg, 993)} {
 			// An older version run again leaves such rows beside claimed ones; the claimed one stands.
-			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ?`, mailboxKey(cfg), old); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE mail_seen SET mailbox = ? WHERE mailbox = ?`, box, old); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ?`, old); err != nil {

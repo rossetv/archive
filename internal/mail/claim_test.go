@@ -1,6 +1,11 @@
 package mail
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/rossetv/archive/internal/settings"
+)
 
 // oldRecord writes a record of a filed message as a version that kept no
 // mailbox does.
@@ -40,5 +45,29 @@ func TestAMailboxSetUpAfterStartingDoesNotInheritOldRecords(t *testing.T) {
 	e.poll()
 	if n := e.n(`SELECT count(*) FROM documents`); n != 1 {
 		t.Fatalf("documents = %d", n)
+	}
+}
+
+func TestRecordsFoundWithNoServerSetGoToNoLaterMailbox(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.Mail(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := cfg
+	off.Host = ""
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, off); err != nil {
+		t.Fatal(err)
+	}
+	e.oldRecord()
+	e.claim()
+	// A server is set up, and Archive is started again.
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.claim()
+	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ?`, mailboxKey(cfg)); n != 0 {
+		t.Fatalf("records inherited = %d", n)
 	}
 }

@@ -280,3 +280,26 @@ func TestTheSenderCheckReadsAHeldMessageOncePerSetting(t *testing.T) {
 		t.Errorf("with another trusted server: %+v, %v", other, err)
 	}
 }
+
+func TestHeldMailDoesNotSayATrashedDocumentIsInTheArchive(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g13@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
+	e.refuse("b.pdf")
+	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+		t.Fatal("filing did not fail")
+	}
+	if _, err := e.d.W.Exec(`UPDATE documents SET trashed_at = 1`); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.svc.ListHeld(ctx)
+	if err != nil || len(list) != 1 || list[0].Filed != 0 {
+		t.Fatalf("held = %+v, %v", list, err)
+	}
+	if err := e.svc.DropHeld(ctx, held[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.skipped(); len(got) != 1 || strings.Contains(got[0].Outcome, "Partly filed") {
+		t.Fatalf("listed = %+v", got)
+	}
+}

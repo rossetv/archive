@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { failed, reload } from './settings/ui.js';
+import { addCleanup, failed, reload } from './settings/ui.js';
 
 export { canLeave, destroy } from './settings/ui.js';
 
@@ -33,6 +33,15 @@ const PAGES = {
   log: () => import('./settings/log.js'),
 };
 
+// Puts the warning dot on the pages whose part is failing, and takes it off the others.
+function markFailing(nav, ctx) {
+  const bad = new Set((ctx.me()?.warnings || []).filter((w) => w.state === 'bad').map((w) => w.key));
+  for (const a of nav.querySelectorAll('a[data-page]')) {
+    a.querySelector('.dot')?.remove();
+    if (bad.has(a.dataset.page)) a.append(h('span', { class: 'dot bad', role: 'img', 'aria-label': 'needs attention' }));
+  }
+}
+
 // The pages with a stylesheet of their own.
 const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'taxonomy', 'claude', 'log'];
 
@@ -57,11 +66,14 @@ export async function render(root, params, ctx) {
   if (!waiting.isConnected) return;
   waiting.remove();
 
-  const bad = new Set((ctx.me().warnings || []).filter((w) => w.state === 'bad').map((w) => w.key));
   const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, listing && h('h1', { class: 'title-1 list-title' }, 'Settings'), groups.map(([cap, items]) => h('div', { class: 'grp' },
     h('div', { class: 'cap' }, cap),
-    items.map(([k, label, ic]) => h('a', { href: '#/settings/' + k, class: page === k && 'on', 'aria-current': page === k ? 'page' : null },
-      icon(ic, 's'), label, bad.has(k) && h('span', { class: 'dot bad', role: 'img', 'aria-label': 'needs attention' }))))));
+    items.map(([k, label, ic]) => h('a', { href: '#/settings/' + k, 'data-page': k, class: page === k && 'on', 'aria-current': page === k ? 'page' : null },
+      icon(ic, 's'), label)))));
+  markFailing(nav, ctx);
+  const marked = () => markFailing(nav, ctx);
+  addEventListener('archive:me', marked);
+  addCleanup(() => removeEventListener('archive:me', marked));
   const content = h('div', { class: 'spage' });
   root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
     !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: 's-back', href: home }, icon('chevron-left', 's'), 'Settings'),

@@ -200,6 +200,8 @@ export function setMe(me) {
     setMode(me.mode);
   }
   renderChrome();
+  // A page that marks what is failing marks it again.
+  dispatchEvent(new Event('archive:me'));
 }
 
 const TITLES = {

@@ -264,7 +264,7 @@ type Client struct {
 // Clients lists connected clients that hold a live refresh token.
 func (s *Server) Clients(ctx context.Context) ([]Client, error) {
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT c.id, c.name, t.user_id, c.created_at,
-			COALESCE(MAX(t.last_used), 0)
+			COALESCE((SELECT MAX(u.last_used) FROM oauth_tokens u WHERE u.client_id = c.client_id AND u.user_id = t.user_id), 0)
 		FROM oauth_clients c JOIN oauth_tokens t ON t.client_id = c.client_id
 		WHERE t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?
 		GROUP BY c.id, t.user_id ORDER BY c.id`, s.now().Unix())

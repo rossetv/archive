@@ -167,6 +167,7 @@ var userOwnedRows = []string{
 	`DELETE FROM passkey_ceremonies WHERE user_id = ?`, `DELETE FROM upload_links WHERE user_id = ?`,
 	`DELETE FROM oauth_codes WHERE user_id = ?`, `DELETE FROM oauth_tokens WHERE user_id = ?`,
 	`DELETE FROM mail_senders WHERE user_id = ?`, `DELETE FROM group_members WHERE user_id = ?`,
+	`DELETE FROM claude_use WHERE user_id = ?`,
 }
 
 // DeleteUser removes a user, refusing to remove the last admin. A user who

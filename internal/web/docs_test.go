@@ -685,7 +685,7 @@ func TestDocsActivity(t *testing.T) {
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	if held := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held; len(held) != 1 || held[0].From != "bills@example.com" {
 		t.Errorf("held mail: %+v", held)
 	}

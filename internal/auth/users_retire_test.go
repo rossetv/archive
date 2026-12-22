@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,5 +60,37 @@ func TestRetiringTheOnlyAdminWhoOwnsDocumentsIsRefused(t *testing.T) {
 	}
 	if u, err := s.GetUser(ctx, admin); err != nil || u.Disabled {
 		t.Fatalf("the refusal was not rolled back: %+v %v", u, err)
+	}
+}
+
+func TestAnAccountAndTheRulesAboutItAreRemovedTogether(t *testing.T) {
+	s, _ := newSvc(t)
+	adminSetup(t, s)
+	sam, err := s.CreateUser(ctx, "sam@example.com", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.W.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO collections (name) VALUES ('Household')`)
+	exec(`INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (1, 'brought_by', ?, (SELECT max(id) FROM collections))`, strconv.FormatInt(sam, 10))
+	exec(`CREATE TRIGGER keep_rules BEFORE DELETE ON collection_rules BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	if err := s.DeleteUser(ctx, sam); err == nil {
+		t.Fatal("removed although its rules could not be")
+	}
+	if _, err := s.GetUser(ctx, sam); err != nil {
+		t.Fatalf("the account went without its rules: %v", err)
+	}
+	exec(`DROP TRIGGER keep_rules`)
+	if err := s.DeleteUser(ctx, sam); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.DB.R.QueryRow(`SELECT count(*) FROM collection_rules`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("rules left behind: %d %v", n, err)
 	}
 }

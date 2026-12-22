@@ -41,6 +41,14 @@ type Value struct {
 type TestResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
+	// Restarted is set by an AI key test that lets reading resume.
+	Restarted *Restarted `json:"restarted,omitempty"`
+}
+
+// Restarted says that documents the AI had stopped were started again. Documents
+// is how many, left out when some of them are ones the asker may not see.
+type Restarted struct {
+	Documents *int `json:"documents,omitempty"`
 }
 
 // SecretStatus is all a response ever says about a saved secret.

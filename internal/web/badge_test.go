@@ -22,7 +22,7 @@ func TestTheActivityCountIncludesHeldMailForThoseWhoSeeIt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	seesEverything(t, f, f.Alex)
+	grantEverything(t, f, f.Alex)
 	d, _, _, _ := newTestDocs(f, t.TempDir())
 	areas := d.Areas()
 	areas.Session = SessionArea(SessionDeps{AuthDeps: AuthDeps{Auth: f.Auth, Settings: f.Settings},

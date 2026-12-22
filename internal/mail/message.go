@@ -393,3 +393,13 @@ func (c *cutReader) Read(p []byte) (int, error) {
 type errReader struct{ err error }
 
 func (r errReader) Read([]byte) (int, error) { return 0, r.err }
+
+// provenSender is the From address collection rules may act on: the header
+// names one mailbox and the receiving server vouches for its domain.
+func provenSender(h message.Header, trusted string) string {
+	from := fromAddress(h)
+	if len(addresses(h, "From")) != 1 || !authenticated(h, trusted, from) {
+		return ""
+	}
+	return from
+}

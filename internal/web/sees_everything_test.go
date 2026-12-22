@@ -8,8 +8,8 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 )
 
-// seesEverything adds user to a group holding every permission and collection.
-func seesEverything(t *testing.T, f *sweepFixture, user int64) {
+// grantEverything adds user to a group holding every permission and collection.
+func grantEverything(t *testing.T, f *sweepFixture, user int64) {
 	t.Helper()
 	ctx := context.Background()
 	g, err := f.Auth.CreateGroup(ctx, auth.Group{Name: "Everything " + itoa(user), Perms: everyPerm, AllCollections: true})

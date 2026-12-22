@@ -2,6 +2,12 @@ package api
 
 // All settings endpoints need manage_settings unless said otherwise; users
 // and groups need manage_users.
+//
+// Some answers carry a "version" of what was read, to send back with the
+// change: it is then refused, 409 with "stale": true, if that has changed
+// since. The field is optional. Without it a change that would drop a stored
+// collection, rule, email sender or group membership is refused the same way;
+// other settings are simply replaced.
 
 // Gateway is the single sign-on gateway's details.
 type Gateway struct {
@@ -11,8 +17,9 @@ type Gateway struct {
 
 // SigninSettings is the body of GET and PUT /api/settings/signin (the PUT
 // response is the saved value). Mode is "own" or "sso". Changing the mode
-// signs everyone else out. POST /api/settings/signin/test (no body)
-// checks the gateway and answers TestResult. PublicURL is the address people
+// signs everyone else out. POST /api/settings/signin/test checks the
+// saved gateway (no body), or the values in a SigninSettings body before they
+// are saved, and answers TestResult. PublicURL is the address people
 // reach Archive at (an origin such as https://archive.example.com); passkeys
 // and the Claude connector need it. On PUT, leaving it out keeps the saved one.
 type SigninSettings struct {
@@ -25,6 +32,9 @@ type SigninSettings struct {
 	// AllowLoopbackRedirects lets Claude clients that listen on this machine
 	// (Claude Code) connect; off by default.
 	AllowLoopbackRedirects bool `json:"allow_loopback_redirects"`
+	// Version stands for the settings as read: a PUT or a check naming another is
+	// refused. Without it the values are saved as sent.
+	Version string `json:"version,omitempty"`
 }
 
 // Group is a set of permissions and collections. Perms are authz names.
@@ -35,6 +45,11 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// ForInvite marks a group made for an invite, which is removed once nobody
+	// is in it and no invite names it, unless someone has changed it since.
+	ForInvite bool `json:"for_invite,omitempty"`
+	// Version stands for the group as read; see GroupRequest.
+	Version string `json:"version"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
 }
@@ -44,6 +59,9 @@ type Group struct {
 // DELETE /api/groups/{id} answers 204, or InvitesEndedResponse.
 type GroupsResponse struct {
 	Groups []Group `json:"groups"`
+	// Collections are those the caller may give a group, for people who
+	// cannot read the collection list.
+	Collections []Ref `json:"collections,omitempty"`
 }
 
 // GroupRequest is the body of POST and PATCH /api/groups.
@@ -52,11 +70,16 @@ type GroupRequest struct {
 	Perms          []string `json:"perms"`
 	AllCollections bool     `json:"all_collections"`
 	CollectionIDs  []int64  `json:"collection_ids"`
+	// ForInvite, on a new group, has it go with its invite if nobody joins it.
+	ForInvite bool `json:"for_invite,omitempty"`
+	// Version is the one the group was read with: a PATCH naming another is
+	// refused. Without it a PATCH may not take a collection away.
+	Version string `json:"version,omitempty"`
 }
 
 // ManagedUser is a person on the users page. Signin is "passkey",
 // "password", "needs_setup" (a password whose authenticator code can no longer
-// be read and must be set up again) or "none" (invited, not yet joined).
+// be read and must be set up again) or "none" (invited, or signed in by a gateway).
 type ManagedUser struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
@@ -66,8 +89,16 @@ type ManagedUser struct {
 	Signin     string `json:"signin"`
 	Invited    bool   `json:"invited"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
+	// Senders are the addresses whose mail is filed as this person, told to
+	// someone who may also manage settings.
+	Senders []string `json:"senders,omitempty"`
 	// InvitesEnded is set on the answer to a change that ended pending invites.
 	InvitesEnded int `json:"invites_ended,omitempty"`
+	// GroupsDeleted names the groups made for an invite that the change left
+	// empty and removed.
+	GroupsDeleted []string `json:"groups_deleted,omitempty"`
+	// Version stands for the name and groups as read; see UserRequest.
+	Version string `json:"version"`
 }
 
 // InvitesEndedResponse says how many pending invites a removal ended; they stay
@@ -91,6 +122,9 @@ type UserRequest struct {
 	Name     string  `json:"name"`
 	Email    string  `json:"email"`
 	GroupIDs []int64 `json:"group_ids"`
+	// Version is the one the person was read with: a PATCH naming another is
+	// refused. Without it a PATCH may not take a group away.
+	Version string `json:"version,omitempty"`
 }
 
 // InviteRequest is the body of POST /api/invites.
@@ -127,6 +161,10 @@ type AISettingsResponse struct {
 	Classify     AIStep       `json:"classify"`
 	Embed        AIStep       `json:"embed"`
 	Reindex      Reindex      `json:"reindex"`
+	// Restarted is set when this save started stopped documents again.
+	Restarted *Restarted `json:"restarted,omitempty"`
+	// Version stands for the steps as read; see AISettingsRequest.
+	Version string `json:"version"`
 }
 
 // AISettingsRequest is the body of PUT /api/settings/ai. Keys use omitzero.
@@ -136,6 +174,9 @@ type AISettingsRequest struct {
 	Read         AIStep       `json:"read"`
 	Classify     AIStep       `json:"classify"`
 	Embed        AIStep       `json:"embed"`
+	// Version is the one the steps were read with: a PUT of steps naming
+	// another is refused.
+	Version string `json:"version,omitempty"`
 }
 
 // AITestRequest is the body of POST /api/settings/ai/test; the answer is a
@@ -149,6 +190,17 @@ type Model struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Purposes []string `json:"purposes"`
+	// Recommended marks the models to suggest first.
+	Recommended bool `json:"recommended,omitempty"`
+}
+
+// AITryRequest is the body of POST /api/settings/ai/try, which sends one small
+// request with the saved key and answers TestResult. Step is "read",
+// "classify" or "embed".
+type AITryRequest struct {
+	Step     string `json:"step"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
 }
 
 // ModelsResponse answers GET /api/ai/models?provider.
@@ -159,8 +211,11 @@ type ModelsResponse struct {
 
 // BuiltinRule is a built-in classification rule.
 type BuiltinRule struct {
-	ID      string `json:"id"`
-	Text    string `json:"text"`
+	ID string `json:"id"`
+	// Text is the rule's short title.
+	Text string `json:"text"`
+	// Detail is what the rule tells the AI to do.
+	Detail  string `json:"detail,omitempty"`
 	Enabled bool   `json:"enabled"`
 }
 
@@ -170,6 +225,8 @@ type RulesResponse struct {
 	Builtin []BuiltinRule `json:"builtin"`
 	Own     []string      `json:"own"`
 	Max     int           `json:"max"`
+	// Version stands for the rules as read; see RulesRequest.
+	Version string `json:"version"`
 }
 
 // BuiltinToggle switches one built-in rule.
@@ -182,6 +239,9 @@ type BuiltinToggle struct {
 type RulesRequest struct {
 	Builtin []BuiltinToggle `json:"builtin"`
 	Own     []string        `json:"own"`
+	// Version is the one the rules were read with: a PUT naming another is
+	// refused. Without it every rule in Own must still be there.
+	Version string `json:"version,omitempty"`
 }
 
 // Collection is a collection and who sees it (group names).
@@ -198,10 +258,13 @@ type Collection struct {
 type CollectionsResponse struct {
 	Collections []Collection `json:"collections"`
 	DefaultID   int64        `json:"default_id"`
+	// Version stands for the collections, their rules and who sees them, as
+	// read; see CollectionsRequest and CollectionRulesRequest.
+	Version string `json:"version"`
 }
 
 // CollectionInput is one collection in a PUT. A missing ID creates it;
-// collections left out are deleted only when empty.
+// collections left out are deleted only when empty, and only with Version.
 type CollectionInput struct {
 	ID   int64  `json:"id,omitempty"`
 	Name string `json:"name"`
@@ -212,22 +275,30 @@ type CollectionInput struct {
 type CollectionsRequest struct {
 	Collections []CollectionInput `json:"collections"`
 	DefaultID   int64             `json:"default_id"`
+	// Version is the one the collections were read with: a PUT naming another
+	// is refused. Without it a PUT may add and rename, but removes nothing.
+	Version string `json:"version,omitempty"`
 }
 
 // CollectionRule sends documents to a collection. Kind is "recipient" (Value
-// is the address received at), "uploader" (User set) or "ai" (Value is the
-// plain-language rule). Rules are checked in order; the first match wins.
+// is the address received at), "uploader" (User set), "ai" (Value is the
+// plain-language rule) or "sender" (Value is the mail's From address, or
+// "*@domain"). Rules are checked in order; the first match wins.
 type CollectionRule struct {
 	Kind       string `json:"kind"`
 	Value      string `json:"value,omitempty"`
 	User       *Ref   `json:"user,omitempty"`
 	Collection Ref    `json:"collection"`
+	// UserRemoved means User can no longer be chosen in a saved rule.
+	UserRemoved bool `json:"user_removed,omitempty"`
 }
 
 // CollectionRulesResponse answers GET /api/collection-rules and
 // PUT /api/collection-rules.
 type CollectionRulesResponse struct {
 	Rules []CollectionRule `json:"rules"`
+	// Version is the one CollectionsResponse carries.
+	Version string `json:"version"`
 }
 
 // CollectionRuleInput is one rule in a PUT.
@@ -241,6 +312,9 @@ type CollectionRuleInput struct {
 // CollectionRulesRequest is the body of PUT /api/collection-rules, in order.
 type CollectionRulesRequest struct {
 	Rules []CollectionRuleInput `json:"rules"`
+	// Version is the one the rules were read with: a PUT naming another is
+	// refused. Without it every stored rule must still be in Rules.
+	Version string `json:"version,omitempty"`
 }
 
 // MailStatus is the mailbox connection state. State is "ok", "error" or
@@ -250,6 +324,11 @@ type MailStatus struct {
 	Message       string `json:"message"`
 	CheckedAt     string `json:"checked_at,omitempty"`
 	MessagesToday int    `json:"messages_today"`
+	// ChecksBegun and ChecksDone number the latest check to begin and to finish,
+	// so that the end of one asked for can be told; Read counts what it handled.
+	ChecksBegun int `json:"checks_begun,omitempty"`
+	ChecksDone  int `json:"checks_done,omitempty"`
+	Read        int `json:"read,omitempty"`
 }
 
 // SkippedMail is mail the inbox saw and did not file: too large, an
@@ -292,6 +371,8 @@ type MailSettingsResponse struct {
 	RecentSkipped []SkippedMail `json:"recent_skipped"`
 	// RecentSkippedMore counts the entries RecentSkipped leaves out.
 	RecentSkippedMore int `json:"recent_skipped_more,omitempty"`
+	// Version stands for the settings and Senders as read; see MailSettingsRequest.
+	Version string `json:"version"`
 }
 
 // AllowedSenderInput is one allow-list entry in a PUT.
@@ -301,8 +382,9 @@ type AllowedSenderInput struct {
 }
 
 // MailSettingsRequest is the body of PUT /api/settings/mail. The sender list
-// replaces the saved one. POST /api/settings/mail/test (no body) answers
-// TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
+// replaces the saved one. POST /api/settings/mail/test tries the saved
+// mailbox (no body), or the values in a MailSettingsRequest body before they
+// are saved, and answers TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
 // mailbox now and answers 204 without waiting for it.
 type MailSettingsRequest struct {
 	Server                     string               `json:"server"`
@@ -322,6 +404,9 @@ type MailSettingsRequest struct {
 	// IntervalMinutes is how often the mailbox is checked, 5 to 1440; 0 keeps
 	// the saved value.
 	IntervalMinutes int `json:"interval_minutes"`
+	// Version is the one the page was read with: a PUT naming another is
+	// refused. Without it every saved sender must still be in Senders.
+	Version string `json:"version,omitempty"`
 }
 
 // TaxonomyResponse answers GET /api/taxonomy/{kind} (kind sender, type, tag
@@ -338,6 +423,8 @@ type ImpactResponse struct {
 	Name      string   `json:"name"`
 	Documents int      `json:"documents"`
 	Samples   []string `json:"samples"`
+	// InTrash counts affected documents in the Trash, which Documents leaves out.
+	InTrash int `json:"in_trash,omitempty"`
 }
 
 // RenameRequest is the body of POST /api/taxonomy/{kind}/{id}/rename. It
@@ -388,6 +475,10 @@ type MyClaudeResponse struct {
 	// Mode is "sso" when a gateway signs Claude in; Archive then holds no connections.
 	Mode    string            `json:"mode,omitempty"`
 	Clients []ConnectorClient `json:"clients"`
+	// SetUp is true when a Claude can be connected. URL is then the address it is
+	// given, empty until a public address is saved, as in ConnectorResponse.
+	SetUp bool   `json:"set_up,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 // ConnectorRecent is a person Claude recently acted for.
@@ -398,7 +489,8 @@ type ConnectorRecent struct {
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
 // upload_links, trash or claude. Subject is who or what was acted on, followed
-// by what changed where the change is to what someone or something may reach.
+// by what changed where the change is to what someone or something may reach,
+// or to the rules that file documents.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`
@@ -431,6 +523,11 @@ type ProxySettings struct {
 	Peer      string            `json:"peer,omitempty"`
 	ClientIP  string            `json:"client_ip,omitempty"`
 	Forwarded map[string]string `json:"forwarded,omitempty"`
+	// Version stands for CIDRs and Header as read: a PUT naming another is
+	// refused. Without it the values are saved as sent.
+	Version string `json:"version,omitempty"`
+	// Warning says, in words for a person, that the setting does not fit this request.
+	Warning string `json:"warning,omitempty"`
 }
 
 // MaintenanceStep is one step of a nightly maintenance run.
@@ -454,4 +551,13 @@ type MaintenanceResponse struct {
 // each part for the settings overview.
 type HealthResponse struct {
 	Parts []HealthPart `json:"parts"`
+	// Todo is what is left to set up, in the order to do it.
+	Todo []Todo `json:"todo,omitempty"`
+}
+
+// Todo is one thing left to set up. Link is the web route that does it.
+type Todo struct {
+	Key  string `json:"key"`
+	Text string `json:"text"`
+	Link string `json:"link"`
 }

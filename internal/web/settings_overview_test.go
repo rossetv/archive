@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +127,8 @@ func TestClaudeRecentListsWhoClaudeActedForLately(t *testing.T) {
 
 func TestAICardSaysKeySavedUntilATestPasses(t *testing.T) {
 	e := newSettingsEnv(t)
-	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one"}`)
+	step := `{"provider":"openai","model":"m"}`
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one","read":`+step+`,"classify":`+step+`}`)
 	card := func() api.HealthPart {
 		t.Helper()
 		var h api.HealthResponse
@@ -148,8 +151,46 @@ func TestAICardSaysKeySavedUntilATestPasses(t *testing.T) {
 		t.Fatalf("after a pass: %+v", c)
 	}
 	e.health.Set(health.AIOpenAI, false, "401")
-	if c := card(); c.State != "bad" || c.Summary != "Needs attention" {
+	if c := card(); c.State != "bad" || !strings.Contains(c.Summary, "OpenAI") {
 		t.Fatalf("after a failure: %+v", c)
+	}
+}
+
+func TestAICardNeverSaysWorkingWhileAStepCannotRun(t *testing.T) {
+	e := newSettingsEnv(t)
+	overview := func() (api.HealthPart, []api.Todo) {
+		t.Helper()
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range h.Parts {
+			if p.Key == "ai" {
+				return p, h.Todo
+			}
+		}
+		t.Fatal("no ai card")
+		return api.HealthPart{}, nil
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-one"}`)
+	e.health.Set(health.AIOpenAI, true, "")
+	if c, _ := overview(); c.State == "ok" {
+		t.Errorf("no models chosen: %+v", c)
+	}
+
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-two","read":{"provider":"openai","model":"m"},"classify":{"provider":"anthropic","model":"m"}}`)
+	e.health.Set(health.AIOpenAI, true, "")
+	if c, _ := overview(); c.State != "info" || !strings.Contains(c.Summary, "not tested yet") {
+		t.Errorf("classifying's provider never tested: %+v", c)
+	}
+
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":null}`)
+	c, todo := overview()
+	if c.State != "bad" || !strings.Contains(c.Summary, "Anthropic key") || !strings.Contains(c.Summary, "classifying") {
+		t.Errorf("classifying's key removed: %+v", c)
+	}
+	if !slices.ContainsFunc(todo, func(x api.Todo) bool { return x.Link == "#/settings/ai" && strings.Contains(x.Text, "Anthropic key") }) {
+		t.Errorf("nothing left to do says so: %+v", todo)
 	}
 }
 
@@ -209,4 +250,18 @@ func (e *settingsEnv) mailCard(t *testing.T) api.HealthPart {
 	}
 	t.Fatal("no email card")
 	return api.HealthPart{}
+}
+
+func TestOverviewSaysNoZeros(t *testing.T) {
+	e := newSettingsEnv(t)
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+		t.Fatal(err)
+	}
+	zero := regexp.MustCompile(`\b0 `)
+	for _, p := range h.Parts {
+		if p.Key != "users" && zero.MatchString(p.Summary) {
+			t.Errorf("%s card says %q", p.Key, p.Summary)
+		}
+	}
 }

@@ -163,3 +163,26 @@ func TestProtectedResourceMetadataIsServedAtTheMCPSuffixedAddress(t *testing.T) 
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 }
+
+func TestCloudflareModeCountsConnectingClaudeAsAVisitNotedAtMostHourly(t *testing.T) {
+	e := newCFEnv(t)
+	seen := func() (at int64) {
+		if err := e.f.app.DB.W.QueryRow(`SELECT last_seen_at FROM users WHERE email = 'alex@example.com'`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	tok := e.token(t, cfMCP, "alex@example.com")
+	e.mcp(tok)
+	if seen() == 0 {
+		t.Fatal("the connection was not noted")
+	}
+	recent := time.Now().Add(-time.Minute).Unix()
+	if _, err := e.f.app.DB.W.Exec(`UPDATE users SET last_seen_at = ?`, recent); err != nil {
+		t.Fatal(err)
+	}
+	e.mcp(tok)
+	if got := seen(); got != recent {
+		t.Errorf("written again within the hour: %d, want %d", got, recent)
+	}
+}

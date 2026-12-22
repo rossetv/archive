@@ -1,0 +1,191 @@
+import { h } from '../dom.js';
+import { api, busy } from '../api.js';
+import { date, plural, sgroup, head, status, select, dialog, submitter, confirmDialog, addCleanup, savebar, reload } from './ui.js';
+
+const PROVIDERS = [['anthropic', 'Anthropic'], ['openai', 'OpenAI']];
+const STEPS = [
+  ['read', 'Reading scans', 'Turns photos and scanned PDFs into text.'],
+  ['classify', 'Classifying', 'Writes the title, date, sender, type, tags, person and collection.'],
+  ['embed', 'Search by meaning', 'Changing this rebuilds the search index in the background. Keyword search keeps working.'],
+];
+
+// The save of a new key and the test after it can each start stopped documents again. No
+// number is given when the server withholds one: some are documents the person may not see.
+function startedAgain(restarts) {
+  if (restarts.some((r) => r && r.documents === undefined)) return ' Waiting documents were started again.';
+  const n = restarts.reduce((sum, r) => sum + (r?.documents || 0), 0);
+  return n ? ` ${plural(n, 'document', 'documents')} started again.` : '';
+}
+
+export async function ai(c, ctx) {
+  let s = await api.get('/api/settings/ai');
+  // The steps as they were when the page opened, which a save of them names.
+  const { version } = s;
+  const steps = JSON.parse(JSON.stringify({ read: s.read, classify: s.classify, embed: s.embed }));
+  const models = {};
+  const failedLists = new Set();
+  // Only a provider with a working key is asked, so a fresh install makes no model calls.
+  const usable = (provider) => Boolean(provider) && s[provider + '_key'].set && !s[provider + '_key'].needs_reentry;
+  const modelsFor = async (provider) => {
+    if (!usable(provider)) return [];
+    // The promise is kept, so two steps asking at once share one request.
+    if (!models[provider]) {
+      models[provider] = api.get('/api/ai/models?provider=' + provider).then((r) => r.models, () => { failedLists.add(provider); return []; });
+    }
+    return models[provider];
+  };
+  // The banner and the health pill say how the keys are doing, which most calls here change.
+  const refresh = () => ctx.refreshMe().catch(() => {});
+  const bar = savebar(ctx, async () => {
+    if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for reading and for classifying.');
+    if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
+    s = await api.put('/api/settings/ai', { version, read: steps.read, classify: steps.classify, embed: steps.embed });
+    await refresh();
+  }, () => reload(ctx), () => steps);
+
+  const keyRows = {};
+  const redrawKeys = () => Object.values(keyRows).forEach((r) => r.draw());
+  // A replaced or removed key may offer other models.
+  const forgetModels = (provider) => { delete models[provider]; failedLists.delete(provider); };
+
+  const keyRow = (provider, label) => {
+    const k = () => s[provider + '_key'];
+    const row = h('div', { class: 'srow' });
+    let result;
+    // One line says how the key is doing: the newest test, or the last failure until there is one.
+    const test = async (saved) => {
+      result.replaceChildren();
+      // The test says nothing of a restart while reading cannot resume, and then neither does the save's.
+      try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message + (r.restarted ? startedAgain([saved, r.restarted]) : ''))); } catch (err) { result.replaceChildren(status('bad', err.message)); }
+      await refresh();
+    };
+    const draw = () => {
+      const st = k();
+      const line = !st.set ? 'No key saved' : st.needs_reentry ? 'Saved, but it needs to be entered again' : `Saved ${date(st.set_at)}`;
+      result = h('span', { role: 'status' }, st.last_status && status('bad', st.last_status));
+      // A step's model is what there is to ask; with none, only the key is checked.
+      const cost = ['read', 'classify', 'embed'].some((step) => s[step].provider === provider)
+        ? `Test sends one very small paid request to ${label}.` : `No saved step uses ${label}, so Test only checks the key, at no cost.`;
+      row.replaceChildren(
+        h('div', { class: 'head' }, h('span', { class: 'with-mark' }, h('span', { class: 'avatar small' }, label[0]), label)),
+        h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, line)),
+          h('button', { type: 'button', class: 'btn small', onclick: () => keyDialog(provider, label) }, st.set ? 'Replace' : 'Add key'),
+          st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => test()) }, 'Test'),
+          st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
+            title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
+          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); await refresh(); }) }, 'Remove')),
+        h('p', { class: 'hint' }, st.set && h('span', { class: 'key-cost' }, cost), result));
+    };
+    draw();
+    keyRows[provider] = { draw, test };
+    return row;
+  };
+
+  // A key saves at once, on its own; step choices stay on the page until you save them.
+  const keyDialog = (provider, label) => dialog(ctx, { title: `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`, desc: 'The new key is stored encrypted and never shown again. The old one stops working as soon as you save.' }, (close) => {
+    const key = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'API key' });
+    const { note, btn } = submitter('Save and test', async () => {
+      if (!key.value.trim()) throw new Error('Paste the key first.');
+      s = await api.put('/api/settings/ai', { [provider + '_key']: key.value.trim() });
+      const { restarted } = s;
+      key.value = '';
+      close();
+      forgetModels(provider);
+      keyRows[provider].draw();
+      if (!steps.read.provider) { // first key: suggest it for the steps
+        steps.read.provider = steps.classify.provider = provider;
+        if (provider === 'openai' && !steps.embed.provider) steps.embed.provider = 'openai';
+        bar.mark();
+      }
+      drawSteps();
+      await keyRows[provider].test(restarted);
+    });
+    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+  });
+
+  const stepRow = ([k, label, hint]) => {
+    const optional = k === 'embed';
+    const choices = optional ? [['', 'Off: keyword search only'], ['openai', 'OpenAI']] : [['', 'Choose a provider'], ...PROVIDERS];
+    const providerSel = select(choices, steps[k].provider, { 'aria-label': `${label}: provider` });
+    const modelSel = h('select', { class: 'field compact auto', 'aria-label': `${label}: model` });
+    const tried = h('span', { role: 'status' });
+    const cost = h('span');
+    const tryBtn = h('button', { type: 'button', class: 'btn small', 'aria-label': `Try it: ${label}` }, 'Try it');
+    // Offered only for a model that can be asked; an old answer is not about a new choice.
+    const offer = () => {
+      const p = steps[k].provider;
+      tryBtn.hidden = cost.hidden = !(usable(p) && steps[k].model);
+      cost.textContent = `Try it sends one very small paid request to ${Object.fromEntries(PROVIDERS)[p]}.`;
+      tried.replaceChildren();
+    };
+    tryBtn.addEventListener('click', () => busy(tryBtn, async () => {
+      const asked = { step: k, provider: steps[k].provider, model: steps[k].model };
+      tried.replaceChildren(status('busy', `Asking ${asked.model}…`));
+      let res;
+      try { res = await api.post('/api/settings/ai/try', asked); } catch (e) { res = { ok: false, message: e.message }; }
+      await refresh();
+      // The call also tells how the key is doing.
+      try {
+        const now = await api.get('/api/settings/ai');
+        s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key, read: now.read, classify: now.classify, embed: now.embed };
+        redrawKeys();
+      } catch { /* the rows keep what they showed */ }
+      if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message + (res.restarted ? startedAgain([res.restarted]) : '')));
+    }));
+    const fill = async () => {
+      const p = steps[k].provider;
+      const list = (await modelsFor(p)).filter((m) => m.purposes.includes(k));
+      // Another provider may have been chosen while this list was on its way.
+      if (p !== steps[k].provider) return;
+      if (!steps[k].model && list[0]) steps[k].model = list[0].id;
+      const options = list.map((m) => [m.id, m.recommended ? `${m.name} (recommended)` : m.name]);
+      if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);
+      if (!options.length) options.push(['', p ? (failedLists.has(p) ? 'Couldn’t list models: check the key' : 'Add a key to choose a model') : optional ? 'No model needed' : 'Choose a provider first']);
+      modelSel.replaceChildren(...options.map(([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name)));
+      modelSel.value = steps[k].model;
+      modelSel.disabled = !usable(p);
+      offer();
+    };
+    providerSel.addEventListener('change', async () => {
+      steps[k].provider = providerSel.value;
+      steps[k].model = '';
+      await fill();
+      drawNote();
+      bar.mark();
+    });
+    modelSel.addEventListener('change', () => { steps[k].model = modelSel.value; offer(); bar.mark(); });
+    offer();
+    fill();
+    return h('div', { class: 'srow' }, h('div', { class: 'head' }, h('span', null, label)), h('div', { class: 'control' }, providerSel, modelSel, tryBtn),
+      h('div', { class: 'hint step-notes' }, h('span', null, hint), cost, tried));
+  };
+
+  const stepsBox = h('div');
+  const keyword = h('p', { class: 'hint keyword-note', role: 'status' });
+  const drawNote = () => {
+    const turnOn = usable('openai') ? 'Choose OpenAI for it above' : s.openai_key.set ? 'Enter the OpenAI key again' : 'Add an OpenAI key';
+    keyword.textContent = steps.embed.provider === 'openai' ? '' : `Search by meaning is off, so search matches keywords only. ${turnOn} to turn it on.`;
+  };
+  const drawSteps = () => { stepsBox.replaceChildren(...STEPS.map(stepRow)); drawNote(); };
+  drawSteps();
+
+  c.append(head('AI providers', 'Keys are stored encrypted and never shown again. You can replace or remove them.'),
+    sgroup('Keys', '', PROVIDERS.map(([p, l]) => keyRow(p, l))),
+    sgroup('Which model does each step', '', [stepsBox, keyword]));
+  const progress = h('div', { class: 'reindex', role: 'status' });
+  c.append(progress);
+  const paint = () => {
+    progress.replaceChildren(...(s.reindex.running ? [status('busy', `Rebuilding the search index: ${s.reindex.percent}%`)] : []));
+  };
+  paint();
+  let timer = null;
+  const poll = () => {
+    if (!s.reindex.running) return;
+    timer = setTimeout(async () => {
+      try { s = { ...s, reindex: (await api.get('/api/settings/ai')).reindex }; paint(); } catch { /* try again next time */ }
+      poll();
+    }, 5000);
+  };
+  poll();
+  addCleanup(() => clearTimeout(timer));
+}

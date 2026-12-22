@@ -34,6 +34,7 @@ func SessionArea(d SessionDeps) Area {
 		r.HandleRecovery("POST", "/api/logout", authz.Perm(0), d.logout)
 		r.HandleRecovery("GET", "/api/sessions", authz.Perm(0), d.sessions)
 		r.HandleRecovery("DELETE", "/api/sessions/{id}", authz.Perm(0), d.endSession)
+		r.HandleRecovery("POST", "/api/sessions/revoke-others", authz.Perm(0), d.revokeOtherSessions)
 	}
 }
 
@@ -167,7 +168,7 @@ func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, er
 
 // collections lists the collections the principal's groups grant.
 func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {
-	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE NOCASE`)
+	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE `+db.Natural)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +226,20 @@ func (d *SessionDeps) endSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": sid == id.SessionID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// revokeOtherSessions ends the caller's other browser sessions, and nothing else.
+func (d *SessionDeps) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	ended, err := d.Auth.RevokeOtherSessions(r.Context(), id.Principal.UserID, id.SessionID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	if ended > 0 {
+		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": false})
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -440,7 +440,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if allow && (!mayAllow(reason, from) || !s.heldVerified(cfg, sha)) {
 		return a, ErrCannotAllow
 	}
-	n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+sha, held)
+	n, err := s.file(ctx, p, raw, cfg, "held/"+sha, held)
 	if err != nil {
 		return a, err
 	}
@@ -572,7 +572,7 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 				a.Unverified++
 				return
 			}
-			n, err = s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+sha, held)
+			n, err = s.file(ctx, p, raw, cfg, "held/"+sha, held)
 		}
 	}
 	a.Documents += n
@@ -643,13 +643,6 @@ func (s *Service) UndropHeld(ctx context.Context, id int64) error {
 	}
 	_, err = s.DB.W.ExecContext(ctx, `DELETE FROM mail_skipped WHERE ref = ?`, droppedRef(id, received))
 	return err
-}
-
-// WithoutFiled is a note without its count of documents, for someone who may
-// not see them all.
-func WithoutFiled(outcome string) string {
-	plain, _, _ := strings.Cut(outcome, partlyMark)
-	return plain
 }
 
 // droppedRef names a drop in the skipped list; the time tells apart two

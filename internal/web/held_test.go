@@ -30,7 +30,7 @@ func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed,
 
 func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	e := newDocsEnv(t)
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"mails_filed":2,"documents_filed":3,"held_unverified":1,"held_kept":1}` {
 		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
@@ -57,7 +57,7 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 
 func TestAllowingASenderIsLoggedWhenTheirMailStaysHeld(t *testing.T) {
 	e := newDocsEnv(t)
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
 	e.Held.givesNothing = true
 	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 {
@@ -86,7 +86,7 @@ func TestAManagerWhoSeesSomeCollectionsGetsNoHeldListOrCount(t *testing.T) {
 	if listed, counted := held(); listed != 0 || counted != 0 {
 		t.Errorf("some collections: listed %d, counted %d", listed, counted)
 	}
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	if listed, counted := held(); listed != 1 || counted != 1 {
 		t.Errorf("every collection: listed %d, counted %d", listed, counted)
 	}
@@ -94,7 +94,7 @@ func TestAManagerWhoSeesSomeCollectionsGetsNoHeldListOrCount(t *testing.T) {
 
 func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
 	e := newDocsEnv(t)
-	seesEverything(t, e.sweepFixture, e.Alex)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	var photo bytes.Buffer
 	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
 		t.Fatal(err)

@@ -1,1 +1,1 @@
-{"id": 5, "name": "Mia Moreno", "email": "mia@example.com", "initials": "MM", "groups": [{"id": 4, "name": "Household helpers"}], "signin": "none", "invited": true}
+{"id": 5, "name": "Mia Moreno", "email": "mia@example.com", "initials": "MM", "groups": [{"id": 4, "name": "Household helpers"}], "signin": "none", "invited": true, "version": "d41a7c0e9b52f386"}

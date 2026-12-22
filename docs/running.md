@@ -48,18 +48,18 @@ Then start the older image with the `docker run` command above.
 
 ## HTTPS and the public address
 
-Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and in direct mode Claude's connector signs in through it.
+Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and with Archive's own sign-in Claude's connector signs in through it.
 
 At first-run setup the public address is required for passkey sign-in and optional for password sign-in. Setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain HTTP at any other address, so Archive refuses setup there. Reach it at `http://localhost:8080` through an ssh tunnel (`ssh -L 8080:localhost:8080 <host>`) or a port published on localhost, finish setup, then set the HTTPS address in Settings, Sign-in.
 
 ### Behind a proxy or tunnel
 
-Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in trusted proxies in Settings:
+Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in Trusted proxies in Settings, Sign-in:
 
 | Field | Fill in |
 |---|---|
-| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
-| Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+| Proxy addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
+| Address header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
 
 Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
 
@@ -67,8 +67,8 @@ Do not name a header the proxy passes through untouched: anyone could forge it.
 
 ## Sign-in modes
 
-- Direct: Archive signs people in with passkeys, or password plus authenticator code, and is its own OAuth server for Claude. Needs nothing else.
-- Cloudflare: see [cloudflare.md](cloudflare.md).
+- Archive's own sign-in: passkeys, or password plus authenticator code, and Archive is its own OAuth server for Claude. Needs nothing else.
+- Single sign-on through a gateway (Cloudflare Access): see [cloudflare.md](cloudflare.md).
 
 An admin can change the mode later in Settings, Sign-in.
 
@@ -76,7 +76,7 @@ An admin can change the mode later in Settings, Sign-in.
 
 On first start, with no users, Archive logs a one-time setup link. Open it, create the first admin, pick the mode. If you lose the link, restart Archive: while there are no users, each start logs a new one.
 
-Once an admin exists, `recover` prints a fresh one-time admin sign-in link (before that, it refuses with "no admin exists yet"):
+Once an admin exists, `recover` prints a fresh one-time admin sign-in link (before that, it refuses with "no admin exists yet"). Use it for a wrong gateway value, a lost passkey or authenticator, or a forgotten password, which you then set again under Your account:
 
 ```sh
 docker exec archive /archive recover
@@ -84,10 +84,12 @@ docker exec archive /archive recover
 
 At least one person always keeps every permission and every collection. If an older install has nobody like that, `recover` gives its administrator full access and says so.
 
-If the hostname changed, give the new address with `--base`. It changes only the printed link:
+If the address changed (name or port), give the new one with `--base`. It changes only the printed link:
 
 ```sh
 docker exec archive /archive recover --base https://new.example.com
 ```
 
-The saved public address, which passkeys and Claude's connector use, stays as it was until you change it: choose Sign-in in the account menu, and do that before adding a passkey. The recovery link lands on your Account page, where you fix your own passkey or code, or behind a gateway on Sign-in.
+The link lands on your Account page, where you fix your own passkey or code, or behind a gateway on Sign-in.
+
+The saved public address, which passkeys and Claude's connector use, stays as it was until you change it. After a move, open the link at the new address, choose Sign-in in the account menu, change the address and save, then add a passkey under Your account. Passkeys made for another hostname no longer work, so send a recovery link (Users and groups, their name) to whoever has no other way in.

@@ -1,0 +1,16 @@
+.field.narrow { max-width: 120px; }
+.mail-status .status, .mail-skipped .body { min-width: 0; overflow-wrap: anywhere; }
+.senders select.field { max-width: 14rem; }
+@media (width < 900px) {
+  .senders, .senders tbody { display: block; }
+  .senders thead { display: none; }
+  .senders tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-8); padding: var(--space-12); }
+  .senders tr + tr { border-top: 1px solid var(--colour-line); }
+  .senders td { min-width: 0; padding: 0; border: 0; }
+  .senders td:first-child .field { width: 100%; }
+  .senders td[colspan] { grid-column: 1 / -1; }
+  .senders td.num { grid-area: 1 / 2; }
+  .senders td.as { display: flex; grid-area: 2 / 1 / 3 / -1; align-items: center; gap: var(--space-8); overflow-wrap: anywhere; }
+  .senders td.as::before { content: 'Files as'; flex: none; color: var(--colour-text-tertiary); }
+  .senders select.field { max-width: 100%; }
+}

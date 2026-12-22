@@ -4,23 +4,24 @@ Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts a
 
 ## Add the connector
 
-In Claude, add a custom connector with the address above, then sign in when asked.
+In Claude, open Customize, then Connectors, choose **+ Add**, then **Add custom connector**, and give it the address above. Then choose **Connect** and sign in when asked. Settings, Claude connector in Archive lists every step.
 
-- Direct mode: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Sign-in › "Claude Code on this computer". Approve the consent screen.
-- Cloudflare mode: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
+- Archive's own sign-in: Archive is its own OAuth server. It accepts only Claude's own callback addresses by default (`https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`), and nothing else. A `http://localhost` or `http://127.0.0.1` callback (Claude Code on the same computer) is refused until you turn on Settings › Sign-in › "Claude Code on this computer". Approve the consent screen.
+- Single sign-on through a gateway: Claude signs in through Access's OAuth for the MCP application. See [cloudflare.md](cloudflare.md).
 
 ## Uploading from Claude
 
 When you attach a file and ask Claude to add it, Claude asks Archive for a one-time upload link and sends the file from its code sandbox to `https://archive.example.com/drop/<token>`. The document is filed as you. The link works once, for one file, for about 15 minutes. Filing carries on after the upload, so the title and status can still change for a little while.
 
-The sandbox can only reach hosts on an allow list, so add your Archive host:
+The sandbox can only reach hosts on an allow list. In Claude, open Settings, then Capabilities:
 
-1. In claude.ai, open the settings for code execution and file creation.
-2. Add `archive.example.com` to the allowed domains.
+1. Turn on **Code execution and file creation** (also called **Create and edit files**).
+2. Turn on **Allow network egress**.
+3. Add `archive.example.com` under **Additional allowed domains**.
 
-(Where this setting sits in claude.ai's menus changes; look for "allowed domains" under capabilities.)
+On a Team or Enterprise plan an owner does this under Organization settings, Capabilities. Claude's menus change now and then: search its settings for "allowed domains".
 
-In Cloudflare mode `/drop/*` also needs its own Access Bypass application.
+Behind Cloudflare Access `/drop/*` also needs its own Access Bypass application.
 
 ## Other ways in
 

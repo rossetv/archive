@@ -139,15 +139,21 @@ type Passkey struct {
 	Name       string `json:"name"`
 	AddedAt    string `json:"added_at"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
+	// OtherAddress marks a passkey made for another address than the public one, which cannot be used.
+	OtherAddress bool `json:"other_address,omitempty"`
+	// OnlyWay marks the passkey without which its owner could not sign in again.
+	OnlyWay bool `json:"only_way,omitempty"`
 }
 
 // PasskeysResponse answers GET /api/passkeys (any signed-in user).
 // DELETE /api/passkeys/{id} removes one (204). HasPassword and HasCode say
-// whether the caller has a password and an authenticator code.
+// whether the caller has a password and an authenticator code. NoWayIn says
+// they have no way to sign in again and this sign-in is too old to add one.
 type PasskeysResponse struct {
 	Passkeys    []Passkey `json:"passkeys"`
 	HasPassword bool      `json:"has_password,omitempty"`
 	HasCode     bool      `json:"has_code,omitempty"`
+	NoWayIn     bool      `json:"no_way_in,omitempty"`
 }
 
 // TOTPBeginResponse answers POST /api/totp/begin (signed in): the one-time

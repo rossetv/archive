@@ -41,16 +41,13 @@ var failMessages = map[string]string{
 // FaultPassword marks a mailbox that needs its password entered.
 const FaultPassword = "needs_password"
 
-// FaultBilling marks an AI provider whose account is out of credit.
-const FaultBilling = "billing"
-
-var outOfCredit = map[string]string{
-	AIAnthropic: "Anthropic is out of credit",
-	AIOpenAI:    "OpenAI is out of credit",
-}
-
-// OutOfCredit returns the sentence for an AI provider that has run out of credit.
-func OutOfCredit(part string) string { return outOfCredit[part] }
+// The faults of an AI provider whose fix is known: an account out of credit, a
+// refused key, and a model that will not take the request.
+const (
+	FaultBilling = "billing"
+	FaultKey     = "key"
+	FaultModel   = "model"
+)
 
 // Message returns the fixed sentence for a failing part.
 func Message(part string) string {
@@ -62,21 +59,22 @@ func Message(part string) string {
 
 var explanations = map[string]string{
 	Mail:        "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.",
-	AIAnthropic: "Anthropic refused the key or can't be reached. Documents wait; once it is fixed, press Test in the AI settings to start them again.",
-	AIOpenAI:    "OpenAI refused the key or can't be reached. Documents wait; once it is fixed, press Test in the AI settings to start them again.",
+	AIAnthropic: "Nothing is lost; documents waiting for Anthropic are tried again.",
+	AIOpenAI:    "Nothing is lost; documents waiting for OpenAI are tried again.",
 	Connector:   "Claude could not use the connection. Nothing is lost; ask the person to connect Claude again.",
 	SignIn:      "Something about signing in is not working. People already signed in are not affected.",
 }
 
-var creditExplanations = map[string]string{
-	AIAnthropic: "The Anthropic account has no credit left. Documents wait; once it is topped up, press Test in the AI settings to start them again.",
-	AIOpenAI:    "The OpenAI account has no credit left. Documents wait; once it is topped up, press Test in the AI settings to start them again.",
+var faultExplanations = map[string]string{
+	FaultBilling: "Documents wait, and start again once Test finds credit.",
+	FaultKey:     "Documents wait, and start again once a new key is saved.",
+	FaultModel:   "Documents wait, and start again once another model is saved.",
 }
 
 // Explanation returns the second fixed sentence for a failing part: what it
 // means and what happens meanwhile. fault is the part's Status.Fault.
 func Explanation(part, fault string) string {
-	if m, ok := creditExplanations[part]; ok && fault == FaultBilling {
+	if m, ok := faultExplanations[fault]; ok && (part == AIAnthropic || part == AIOpenAI) {
 		return m
 	}
 	if m, ok := explanations[part]; ok {
@@ -89,11 +87,34 @@ func Explanation(part, fault string) string {
 type Registry struct {
 	mu    sync.Mutex
 	state map[string]Status
-	now   func() time.Time
+	// refused holds, by part, the documents refused since a call last worked.
+	refused map[string]map[int64]bool
+	now     func() time.Time
 }
 
 // New returns an empty registry.
-func New() *Registry { return &Registry{state: map[string]Status{}, now: time.Now} }
+func New() *Registry {
+	return &Registry{state: map[string]Status{}, refused: map[string]map[int64]bool{}, now: time.Now}
+}
+
+// Refused records that part refused a document and says how many different ones
+// it has refused since a call last worked.
+func (r *Registry) Refused(part string, document int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refused[part] == nil {
+		r.refused[part] = map[int64]bool{}
+	}
+	r.refused[part][document] = true
+	return len(r.refused[part])
+}
+
+// Proved records that a call to part worked, which ends a run of refusals.
+func (r *Registry) Proved(part string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.refused, part)
+}
 
 // Set records the state of a part. detail is kept for the part's own page; the
 // message everyone sees is the fixed sentence for the part.
@@ -101,10 +122,20 @@ func (r *Registry) Set(part string, ok bool, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := Status{Part: part, OK: ok, At: r.now()}
-	if !ok {
+	if ok {
+		delete(r.refused, part)
+	} else {
 		st.Message, st.Detail = Message(part), detail
 	}
 	r.state[part] = st
+}
+
+// Forget drops what was reported about a part, which is then unknown again.
+func (r *Registry) Forget(part string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.state, part)
+	delete(r.refused, part)
 }
 
 // SetFailed records a failing part with its own sentence instead of the part's
@@ -113,13 +144,6 @@ func (r *Registry) SetFailed(part, fault, message, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.state[part] = Status{Part: part, Fault: fault, Message: message, Detail: detail, At: r.now()}
-}
-
-// Forget drops what was last reported of a part, once it no longer describes it.
-func (r *Registry) Forget(part string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.state, part)
 }
 
 // Snapshot returns every reported part, sorted by name.

@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { api, setMode } from './api.js';
-import { navigate } from './router.js';
+import { navigate, canLeave } from './router.js';
 import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
@@ -90,6 +90,8 @@ export async function signOut(then = '#/login') {
   const going = uploading();
   const lost = unsent();
   if ((going || lost) && !await askToStop(going, lost)) return;
+  // Asked before the session ends: afterwards nothing could be saved, and staying would mean signed out.
+  if (!await canLeave()) return;
   // A session already over is signed out: no reason to ask to sign in again.
   try {
     await api.post('/api/logout', {}, { ask: false });
@@ -103,7 +105,7 @@ export async function signOut(then = '#/login') {
   // The next person to sign in here does not carry on someone else's setup.
   try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
   const gateway = state.me?.mode === 'sso';
-  // Stops uploads, and with them their leave-page question.
+  // Stops uploads and drops unsaved changes, and with them their leave-page questions.
   dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();
@@ -147,6 +149,14 @@ function healthPill() {
     h('span', { class: 'dot' }), h('span', { class: 'lbl health-lbl' }, text), h('span', { class: 'vh' }, text));
 }
 
+// One button for the life of the page: an open menu hangs from it across redraws.
+function accountButton(u) {
+  parts.account ||= h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: accountMenu });
+  parts.account.setAttribute('aria-label', 'Account: ' + (u.name || ''));
+  parts.account.textContent = initials(u);
+  return parts.account;
+}
+
 function renderChrome() {
   const { chrome, nav, entry } = parts;
   const route = state.route.name;
@@ -165,7 +175,7 @@ function renderChrome() {
   topbar.append(h('div', { class: 'top-end' },
     !recovering && healthPill(),
     !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
-    h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Account: ' + (u.name || ''), onclick: accountMenu }, initials(u))));
+    accountButton(u)));
 
   // A recovery session may fix sign-in and nothing else.
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library'], ['activity', 'Activity']];
@@ -191,6 +201,8 @@ export function setMe(me) {
     setMode(me.mode);
   }
   renderChrome();
+  // A page that marks what is failing marks it again.
+  dispatchEvent(new Event('archive:me'));
 }
 
 const TITLES = {
@@ -199,14 +211,16 @@ const TITLES = {
 };
 
 export function routeChanged(r) {
+  // The same page drawn again, as after a save, leaves the account menu to whoever opened it.
+  const keep = r.hash === state.route.hash && parts.account?.getAttribute('aria-expanded') === 'true';
   state.route = r;
   // The document screen replaces its title once it has the document.
   document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
   if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
-  closeMenu();
+  if (!keep) closeMenu();
   closeSheetOnMove();
   renderChrome();
-  if (!document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
+  if (!keep && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 

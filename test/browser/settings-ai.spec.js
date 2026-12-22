@@ -1,0 +1,132 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+// These tests turn the made-up provider against the app, so this file gets a stand-in nothing else uses.
+test.use({ standinFlags: ['-docs', '4'] });
+
+test.afterEach(async ({ standin }) => {
+  await standin.control('/ai', { mode: 'ok' });
+});
+
+const row = (page, name) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
+const keyRow = (page, name) => page.locator('.srow', { has: page.locator('.with-mark', { hasText: name }) });
+
+test('each step offers usable models and can try the chosen one', async ({ page, standin }) => {
+  await page.goto('/#/settings/ai');
+  const embed = page.getByRole('combobox', { name: 'Search by meaning: model' });
+  await expect(embed.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await expect(embed.getByRole('option', { name: /ada-002/ })).toHaveCount(0);
+
+  for (const step of ['Reading scans', 'Classifying', 'Search by meaning']) {
+    await expect(row(page, step).getByText('sends one very small paid request to OpenAI')).toBeVisible();
+    await page.getByRole('button', { name: `Try it: ${step}` }).click();
+    await expect(row(page, step).getByRole('status')).toHaveText('It works.');
+  }
+  await noSidewaysScroll(page);
+
+  // An answer is about the model that was asked, and goes when another is chosen.
+  await page.getByRole('combobox', { name: 'Classifying: model' }).selectOption('gpt-4.1');
+  await expect(row(page, 'Classifying').getByRole('status')).toHaveText('');
+  await standin.control('/ai', { mode: 'error400' });
+  await page.getByRole('button', { name: 'Try it: Classifying' }).click();
+  await expect(row(page, 'Classifying').getByRole('status')).toContainText('this request is refused on purpose');
+});
+
+test('a key has one status line, and search off says what to do with the saved key', async ({ page, standin, expectError }) => {
+  await page.goto('/#/settings/ai');
+  const key = keyRow(page, 'OpenAI');
+  // The model lists are in before the provider starts refusing.
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await standin.control('/ai', { mode: 'badkey' });
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(key.getByRole('status')).toContainText('refused the key');
+  // A refused key cannot list models either.
+  expectError(502, '/api/ai/models');
+  await page.reload();
+  await expect(key.getByRole('status')).toContainText('refused the key');
+
+  await standin.control('/ai', { mode: 'ok' });
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(key.getByRole('status')).toHaveText('The key works.');
+  await expect(key).not.toContainText('refused');
+
+  await page.getByRole('combobox', { name: 'Search by meaning: provider' }).selectOption('');
+  await expect(page.getByText('Choose OpenAI for it above to turn it on.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try it: Search by meaning' })).toBeHidden();
+});
+
+test('a model list that arrives after the provider changed again is dropped', async ({ page }) => {
+  // Each provider offers one model, and the lists are answered only when the test says so.
+  const held = {};
+  await page.route('**/api/ai/models?provider=*', (route) => {
+    const provider = new URL(route.request().url()).searchParams.get('provider');
+    held[provider] = () => route.fulfill({ json: { models: [{ id: `${provider}-only`, name: `${provider}-only`, purposes: ['read', 'classify'] }] } });
+  });
+  await page.route('**/api/settings/ai', async (route) => {
+    const res = await route.fetch();
+    const s = await res.json();
+    await route.fulfill({ response: res, json: { ...s, anthropic_key: { set: true }, openai_key: { set: true }, read: { provider: '', model: '' }, classify: { provider: '', model: '' }, embed: { provider: '', model: '' } } });
+  });
+  await page.goto('/#/settings/ai');
+  const provider = page.getByRole('combobox', { name: 'Classifying: provider' });
+  const model = page.getByRole('combobox', { name: 'Classifying: model' });
+  await provider.selectOption('anthropic');
+  await provider.selectOption('openai');
+  await expect.poll(() => Object.keys(held).sort().join()).toBe('anthropic,openai');
+  await held.openai();
+  await expect(model).toHaveValue('openai-only');
+  const late = page.waitForResponse((r) => r.url().endsWith('provider=anthropic'));
+  await held.anthropic();
+  await (await late).finished();
+  // One more turn of the page's event loop, for the answer to be acted on.
+  await page.evaluate(() => new Promise((r) => setTimeout(r)));
+  await expect(model).toHaveValue('openai-only');
+  await expect(model.getByRole('option')).toHaveText(['openai-only']);
+});
+
+test('a key test says how many stopped documents were started again, counting those the save of the key started', async ({ page }) => {
+  let after = { documents: 1 };
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const settings = await (await route.fetch({ method: 'GET', postData: '' })).json();
+    return route.fulfill({ json: { ...settings, restarted: { documents: 2 } } });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.', restarted: after } }));
+  await page.goto('/#/settings/ai');
+  const key = keyRow(page, 'OpenAI');
+  await key.getByRole('button', { name: 'Replace' }).click();
+  await page.getByRole('dialog').getByLabel('API key').fill('made-up');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save and test' }).click();
+  await expect(key.getByRole('status')).toHaveText('The key works. 3 documents started again.');
+
+  after = {};
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(key.getByRole('status')).toHaveText('The key works. Waiting documents were started again.');
+});
+
+test('the warning at the top goes once a test shows the key works again', async ({ page, standin }) => {
+  await page.goto('/#/settings/ai');
+  const key = keyRow(page, 'OpenAI');
+  await expect(page.getByRole('option', { name: 'text-embedding-3-small (recommended)' })).toBeAttached();
+  await standin.control('/ai', { mode: 'badkey' });
+  await key.getByRole('button', { name: 'Test' }).click();
+  const banner = page.locator('.health');
+  await expect(banner).toContainText('refused the key');
+  // A phone has no list of pages beside this one: there the overview's card says it.
+  const phone = page.viewportSize().width < 700;
+  const sidebar = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI providers' }).getByRole('img', { name: 'needs attention' });
+  const card = page.locator('.overview').getByRole('link', { name: /AI providers/ });
+  if (phone) {
+    await page.goto('/#/settings/overview');
+    await expect(card.getByRole('img', { name: 'Needs attention' })).toBeVisible();
+  } else await expect(sidebar).toBeVisible();
+  await standin.control('/ai', { mode: 'ok' });
+  if (phone) await page.goto('/#/settings/ai');
+  await key.getByRole('button', { name: 'Test' }).click();
+  await expect(banner).toHaveCount(0);
+  if (phone) {
+    await page.goto('/#/settings/overview');
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('img', { name: 'Needs attention' })).toHaveCount(0);
+  } else await expect(sidebar).toHaveCount(0);
+});

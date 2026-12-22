@@ -149,11 +149,16 @@ func (s *Service) endIssuedLinks(ctx context.Context, tx *sql.Tx, by int64) erro
 // endUserLinks ends a person's unused passkey and password links and the
 // sessions such links started. The recover command's link is another kind.
 func (s *Service) endUserLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
-		s.now().Unix(), userID, LinkPasskey); err != nil {
+	if err := s.endPasskeyLinks(ctx, tx, userID); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND link = 1`, userID)
+	return err
+}
+
+func (s *Service) endPasskeyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
+		s.now().Unix(), userID, LinkPasskey)
 	return err
 }
 
@@ -225,12 +230,18 @@ func (s *Service) IssueNamedInvite(ctx context.Context, name, email string, grou
 	}
 	var plain string
 	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) (err error) {
+		replaced, err := scanInvites(ctx, tx, pendingInvites+` AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email)
+		if err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = 'invite' AND used_at IS NULL
 			AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email); err != nil {
 			return err
 		}
-		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl)
-		return err
+		if plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, replaced)
 	})
 	return plain, err
 }
@@ -295,7 +306,40 @@ func (s *Service) PendingInvite(ctx context.Context, id int64) (Invite, error) {
 
 // CancelInvite stops a pending invite's link from working.
 func (s *Service) CancelInvite(ctx context.Context, id int64, guards ...Guard) error {
-	return s.write(ctx, guards, func(tx *sql.Tx) error { return s.cancelInviteTx(ctx, tx, id) })
+	return s.write(ctx, guards, func(tx *sql.Tx) error {
+		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		if err := s.cancelInviteTx(ctx, tx, id); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, in)
+	})
+}
+
+// dropInviteGroups removes the groups made for the gone invites that have no
+// member and that no waiting invite names.
+func (s *Service) dropInviteGroups(ctx context.Context, tx *sql.Tx, gone []Invite) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	waiting, err := scanInvites(ctx, tx, pendingInvites, s.now().Unix())
+	if err != nil {
+		return err
+	}
+	for _, in := range gone {
+		for _, g := range in.GroupIDs {
+			if slices.ContainsFunc(waiting, func(w Invite) bool { return slices.Contains(w.GroupIDs, g) }) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id = ? AND for_invite = 1
+				AND NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = groups.id)`, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -530,8 +574,8 @@ func recoveryUser(ctx context.Context, q reader) (int64, error) {
 // whether it did. It is for whoever holds the machine Archive runs on.
 func (s *Service) RestoreFullAccess(ctx context.Context) (restored bool, err error) {
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		held, err := someoneHoldsEverything(ctx, tx)
-		if err != nil || held {
+		held, err := owners(ctx, tx)
+		if err != nil || len(held) > 0 {
 			return err
 		}
 		id, err := recoveryUser(ctx, tx)
@@ -601,7 +645,12 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 			n, _ := res.RowsAffected()
 			total += n
 		}
-		return nil
+		// Whatever left them unused: an invite that ran out, or one never sent.
+		made, err := int64s(ctx, tx, `SELECT id FROM groups WHERE for_invite = 1`)
+		if err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: made}})
 	})
 	return total, err
 }

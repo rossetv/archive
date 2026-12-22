@@ -43,6 +43,7 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/settings/ai", "GET", "/api/settings/ai"),
 	settingsRow("PUT /api/settings/ai", "PUT", "/api/settings/ai"),
 	settingsRow("POST /api/settings/ai/test", "POST", "/api/settings/ai/test"),
+	settingsRow("POST /api/settings/ai/try", "POST", "/api/settings/ai/try"),
 	settingsRow("GET /api/ai/models", "GET", "/api/ai/models?provider=anthropic"),
 	settingsRow("GET /api/rules", "GET", "/api/rules"),
 	settingsRow("PUT /api/rules", "PUT", "/api/rules"),
@@ -99,7 +100,7 @@ func TestConnectorActivityListsOnlyDocumentsTheAdminCanSee(t *testing.T) {
 
 func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	e.seeAll(t)
 	ctx := context.Background()
 	if _, err := e.f.DB.W.ExecContext(ctx, `UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
 		t.Fatal(err)
@@ -119,12 +120,13 @@ func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 
 func TestMailSendersMayBeAnAddressOrAWholeDomain(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	grantEverything(t, e.f, e.f.Alex)
 	for addr, want := range map[string]int{
 		"alex@example.com": 200, "*@example.com": 200,
 		"*": 400, "*@": 400, "*@*": 400, "*@*.example.com": 400, "a*@example.com": 400, "*@a@example.com": 400,
 	} {
-		mail := `{"server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
+		version := readAs[api.MailSettingsResponse](t, e, "/api/settings/mail").Version
+		mail := `{"version":"` + version + `","server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
 		if c := e.do(e.f.Alex, "PUT", "/api/settings/mail", mail).Code; c != want {
 			t.Errorf("%s: %d, want %d", addr, c, want)
 		}
@@ -160,7 +162,7 @@ func TestTheOnlyOwnerIsToldWhyTheyCannotGiveUpFullAccess(t *testing.T) {
 	}
 	owners := itoa(u.GroupIDs[len(u.GroupIDs)-1])
 	rec := e.do(e.f.Alex, "PATCH", "/api/groups/"+owners, `{"name":"Owners","perms":["view","manage_users"],"all_collections":true,"collection_ids":[]}`)
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "At least one person must keep full access") {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Make somebody else an owner first") {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }

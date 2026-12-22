@@ -17,6 +17,11 @@ func TestSigninMethodsAndSessionDaysAreSavedAndReturned(t *testing.T) {
 	if !strings.Contains(out, `"passkeys":true`) || !strings.Contains(out, `"password_code":true`) || !strings.Contains(out, `"session_days":30`) {
 		t.Fatalf("defaults: %s", out)
 	}
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://archive.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	makeOwner(t, e)
+	givePasskey(t, e, e.f.Alex)
 	out = e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"session_days":7}`)
 	if !strings.Contains(out, `"password_code":false`) || !strings.Contains(out, `"session_days":7`) {
 		t.Errorf("saved: %s", out)
@@ -116,10 +121,10 @@ func TestSwitchingToTheGatewayNeedsItsTokenToNameAFullAccount(t *testing.T) {
 			t.Errorf("%v: %d %s", bad, code, body)
 		}
 	}
-	// A stranger, a limited account and a disabled one are told the same.
+	// A stranger, a limited account and a disabled one are told the same, each with its own address.
 	_, stranger := put("nobody@example.com", team, "aud-web")
 	for _, email := range []string{"nobody@example.com", "sam@example.com", "gone@example.com"} {
-		if code, body := put(email, team, "aud-web"); code != 400 || body != stranger {
+		if code, body := put(email, team, "aud-web"); code != 400 || body != strings.Replace(stranger, "nobody@example.com", email, 1) {
 			t.Errorf("%s: %d %s", email, code, body)
 		}
 	}

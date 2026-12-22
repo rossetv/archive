@@ -66,23 +66,15 @@ func ClientIP(ctx context.Context) string {
 	return s
 }
 
-// resolveIP gives the remote address, or, when the peer is a trusted proxy,
-// the nearest address in the proxy header that is not itself a trusted proxy.
-func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
-	remote := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(remote); err == nil {
-		remote = h
-	}
-	if len(tp.CIDRs) == 0 || tp.Header == "" {
-		return remote
-	}
+// trusts says whether an address is in one of the prefixes.
+func trusts(cidrs []string) func(string) bool {
 	var nets []netip.Prefix
-	for _, c := range tp.CIDRs {
+	for _, c := range cidrs {
 		if p, err := netip.ParsePrefix(c); err == nil {
 			nets = append(nets, p)
 		}
 	}
-	trusted := func(s string) bool {
+	return func(s string) bool {
 		a, err := netip.ParseAddr(strings.TrimSpace(s))
 		if err != nil {
 			return false
@@ -94,6 +86,19 @@ func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
 		}
 		return false
 	}
+}
+
+// resolveIP gives the remote address, or, when the peer is a trusted proxy,
+// the nearest address in the proxy header that is not itself a trusted proxy.
+func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
+	remote := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		remote = h
+	}
+	if len(tp.CIDRs) == 0 || tp.Header == "" {
+		return remote
+	}
+	trusted := trusts(tp.CIDRs)
 	if !trusted(remote) {
 		return remote
 	}
@@ -305,6 +310,7 @@ type accessSeen struct {
 	mu      sync.Mutex
 	tokens  map[string]time.Time // sub|iat -> token expiry
 	refused map[string]time.Time // email -> last logged
+	seen    map[string]time.Time // user id -> last noted on the account
 }
 
 // first reports whether key is new in m (or older than keep), and notes it.
@@ -331,12 +337,19 @@ func (a *accessSeen) first(m *map[string]time.Time, key string, now, until time.
 	return true
 }
 
-// accessSignedIn logs a person's first request with an Access token, once per token.
+// accessSignedIn notes on the account that the person came, at most once an hour
+// so that reading pages does not write, and logs their first request with an
+// Access token, once per token.
 func (s *Server) accessSignedIn(ctx context.Context, uid int64, c cfaccess.Claims) {
+	now := s.now()
+	if s.access.first(&s.access.seen, strconv.FormatInt(uid, 10), now, now.Add(time.Hour)) {
+		if err := s.auth.Seen(ctx, uid, now); err != nil {
+			slog.Error("web: note last seen", "err", err)
+		}
+	}
 	if s.seclog == nil {
 		return
 	}
-	now := s.now()
 	until := c.ExpiresAt
 	if !until.After(now) {
 		until = now.Add(time.Hour)

@@ -58,7 +58,7 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 		if len(texts) == 0 {
 			return nil
 		}
-		err := p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() error {
+		err := p.withLimit(ctx, id, cfg, cfg.Embed.Provider, c, func() error {
 			got, _, err := c.Embed(ctx, model, texts)
 			vecs = append(vecs, got...)
 			return err
@@ -116,17 +116,29 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 // call again at any time: a document already queued is not queued twice, and
 // one that is done or in the middle of a rerun chain is not picked.
 func (p *Pipeline) Reembed(ctx context.Context) error {
+	return p.reembed(ctx, "")
+}
+
+// reembedFinished embeds the finished documents provider left without vectors,
+// if it is the one that embeds. Those the AI stopped are restarted or left alone.
+func (p *Pipeline) reembedFinished(ctx context.Context, provider ai.Provider) error {
+	return p.reembed(ctx, provider)
+}
+
+// reembed queues the documents with text and no vectors from the current model;
+// when only names a provider, just the finished ones it did not stop.
+func (p *Pipeline) reembed(ctx context.Context, only ai.Provider) error {
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
 		return err
 	}
 	model := embedModel(cfg)
-	if model == "" {
+	if model == "" || only != "" && cfg.Embed.Provider != string(only) {
 		return nil
 	}
 	after := int64(0)
 	for {
-		ids, err := p.pending(ctx, model, after, reembedBatch)
+		ids, err := p.pending(ctx, model, only != "", after, reembedBatch)
 		if err != nil || len(ids) == 0 {
 			return err
 		}
@@ -158,9 +170,9 @@ func (p *Pipeline) Reembed(ctx context.Context) error {
 const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND trim(g.text, char(9, 10, 13, 32)) <> '')`
 const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ?)`
 
-func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int) ([]int64, error) {
+func (p *Pipeline) pending(ctx context.Context, model string, finished bool, after int64, n int) ([]int64, error) {
 	rows, err := p.DB.R.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.id > ? AND `+withText+` AND NOT `+withVectors+`
-		ORDER BY d.id LIMIT ?`, after, model, n)
+		AND (NOT ? OR d.status = 'ready' AND d.ai_blocked = 0) ORDER BY d.id LIMIT ?`, after, model, finished, n)
 	if err != nil {
 		return nil, err
 	}

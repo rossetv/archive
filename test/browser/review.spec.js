@@ -3,6 +3,7 @@ const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
+const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -413,6 +414,33 @@ test.describe('with something typed and not sent', () => {
     await expect(button(bar(page), 'Cancel')).toBeFocused();
     await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
   });
+});
+
+// A typed answer on the screen, and the session gone from under it.
+async function typedAsSessionEnds(page, standin, expectError) {
+  await answerFirstPages(page);
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${id}`);
+  await typeTitle(page, 'Typed, not filed');
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  return page.locator('dialog.reauth');
+}
+
+test('the sign-in question over a typed answer says what leaving would lose', async ({ page, standin, expectError }) => {
+  const reauth = await typedAsSessionEnds(page, standin, expectError);
+  await expect(reauth).toContainText('what you have not saved is lost');
+});
+
+test('someone else signing in over a typed answer is not asked to keep it', async ({ page, standin, expectError }) => {
+  const asked = dialogs(page, () => false);
+  const reauth = await typedAsSessionEnds(page, standin, expectError);
+  await signIn(reauth, standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  expect(asked).toEqual([]);
 });
 
 test('the field is read-only while its save runs', async ({ page, standin }) => {

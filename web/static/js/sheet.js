@@ -29,7 +29,12 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
     waiting.splice(i, 1);
     if (onClose) onClose();
   }
-  panel.addEventListener('input', (e) => { if (e.target.type !== 'search') typed = true; });
+  panel.addEventListener('input', (e) => {
+    // Files chosen are kept, and a search is no work to lose.
+    if (e.target.type === 'search' || e.target.type === 'file') return;
+    typed = true;
+    panel.dataset.typed = '';
+  });
   panel.addEventListener('keydown', (e) => { onEnter(e, panel); trapTab(e, panel); });
   // WebKit leaves what is tabbed to behind the sticky foot. Not for a pressed button: it would move from under the press.
   panel.addEventListener('focusin', (e) => {

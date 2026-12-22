@@ -201,9 +201,6 @@ func TestMailFiledHalfwayIsSaidToBePartlyFiled(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Partly filed: 1 document") {
 		t.Fatalf("listed = %+v", got)
 	}
-	if plain := WithoutFiled(got[0].Outcome); !strings.HasPrefix(plain, "Dropped") || strings.Contains(plain, "1") {
-		t.Errorf("without the count: %q", plain)
-	}
 }
 
 func TestFilingHeldMailAgainFilesOnlyWhatIsMissing(t *testing.T) {

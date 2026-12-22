@@ -238,6 +238,22 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID int64) error {
 	})
 }
 
+// RevokeOtherSessions ends every session of the user but keep (zero keeps none)
+// and the unused passkey links, and says how many sessions it ended.
+func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keep int64) (ended int64, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND id != ?`, userID, keep)
+		if err != nil {
+			return err
+		}
+		if ended, err = res.RowsAffected(); err != nil {
+			return err
+		}
+		return s.endPasskeyLinks(ctx, tx, userID)
+	})
+	return ended, err
+}
+
 // ChangePassword stores a new password and ends every session but keep and the
 // unused passkey links. Claude stays connected: most new passwords replace a
 // forgotten one, and cutting it off would surprise the person. linkToken is as
@@ -258,9 +274,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, password str
 		if err := s.spendOwnLink(ctx, tx, userID, keep, linkToken); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
-			s.now().Unix(), userID, LinkPasskey)
-		return err
+		return s.endPasskeyLinks(ctx, tx, userID)
 	})
 }
 

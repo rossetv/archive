@@ -2,7 +2,7 @@ import { h } from './dom.js';
 import { api, ENTRY, onSignedOut, session, setMode, toSignIn } from './api.js';
 import { register, start, navigate, current, waiting } from './router.js';
 import * as shell from './shell.js';
-import { forgetPerson } from './upload.js';
+import { forget, nowFor } from './library/context.js';
 
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
@@ -24,14 +24,19 @@ let person = null;
 
 function setMe(me) {
   if (me && person && me.user.id !== person) {
-    // Stops an upload and empties the page: a leave-page question from either would keep the old page up.
-    forgetPerson();
+    // Stops uploads, drops unsaved changes and empties the page: a leave-page question from any of them would
+    // keep the old page up.
+    dispatchEvent(new Event('archive:signout'));
     document.body.replaceChildren();
     if (!location.hash.startsWith('#/login')) history.replaceState(null, '', '#/library');
     location.reload();
     return new Promise(() => {});
   }
-  if (me) person = me.user.id;
+  if (me) {
+    person = me.user.id;
+    // A page left by one person is opened plain for the next.
+    if (nowFor(person) && !ENTRY.test(location.hash)) history.replaceState(null, '', '#/library');
+  }
   shell.setMe(me);
   return undefined;
 }
@@ -64,6 +69,8 @@ onSignedOut(() => {
     if (!await signin.signInAgain(was, on)) {
       toSignIn(was.user.id);
       shell.setMe(null);
+      // Last: changing the address has the Library keep its place while someone is still signed in.
+      forget();
       return false;
     }
     await setMe(await api.get('/api/me', { ask: false }));

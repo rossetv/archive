@@ -51,6 +51,8 @@ export async function render(root, params, ctx) {
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
   addEventListener('beforeunload', beforeUnload);
+  // Asked before a session that has ended is left.
+  addEventListener('archive:unsaved', beforeUnload);
   window.visualViewport?.addEventListener('resize', onKeyboard);
   gestures($('.rv-stage'), {
     active: () => R && !R.ended && R.pos >= 0 && !R.saving,
@@ -72,6 +74,7 @@ export function destroy() {
   removeEventListener('keydown', onKey, true);
   removeEventListener('resize', onResize);
   removeEventListener('beforeunload', beforeUnload);
+  removeEventListener('archive:unsaved', beforeUnload);
   window.visualViewport?.removeEventListener('resize', onKeyboard);
   R?.bg?.classList.add('dim');
   document.body.style.removeProperty('--rv-bar');
@@ -97,9 +100,10 @@ export function canLeave() {
   return !typed() || confirm(LOSE);
 }
 
-// A reload or closing the tab goes past canLeave.
+// A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
-  if (!R.ctx.me() || !typed()) return;
+  // Not once the page has been emptied for someone else.
+  if (!R.ctx.me() || !R.root.isConnected || !typed()) return;
   e.preventDefault();
   e.returnValue = '';
 }

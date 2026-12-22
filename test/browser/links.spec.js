@@ -36,3 +36,56 @@ test('a passkey link offers a new authenticator code', async ({ page, standin, e
   await page.goto(await link(standin, 'passkey'));
   await expect(page.getByRole('button', { name: /authenticator/i })).toBeVisible();
 });
+
+test('a code pasted with a space keeps all six digits while setting up an authenticator', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(await link(standin, 'passkey'));
+  await page.getByRole('button', { name: /authenticator/i }).click();
+  const code = page.getByLabel('Code', { exact: true });
+  await code.fill('896 748');
+  await expect(code).toHaveValue('896748');
+});
+
+test.describe('at another address than the public one', () => {
+  test.use({ ownStandin: true });
+
+  test('a passkey link names the right one and is not used up', async ({ page, standin, playwright, expectError }) => {
+    const url = await link(standin, 'passkey');
+    const here = new URL(standin.url).origin;
+    const api = await playwright.request.newContext({
+      baseURL: standin.url,
+      ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: here },
+    });
+    const saved = await (await api.get('/api/settings/signin')).json();
+    expect((await api.put('/api/settings/signin', { data: { ...saved, public_url: 'https://old.example.com' } })).status()).toBe(200);
+    await api.dispose();
+    // Nobody is signed in, before the reload or after it.
+    expectError(401, '/api/me');
+    expectError(401, '/api/me');
+    expectError(409, `/api/passkey-link/${url.split('/').pop()}`);
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(page.getByRole('alert')).toContainText('https://old.example.com');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+  });
+});
+
+test.describe('an old sign-in with no password', () => {
+  test.use({ user: 'sam' });
+
+  test('is told what is missing after setting up only a code', async ({ page, standin }) => {
+    const url = await link(standin, 'passkey');
+    await page.route('**/api/totp/begin*', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+    await page.route('**/api/totp/confirm', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], has_code: true, no_way_in: true } }));
+    await page.goto(url);
+    await page.getByRole('button', { name: /authenticator/i }).click();
+    await page.getByLabel('Code', { exact: true }).fill('896748');
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('heading', { name: 'You still need a password' })).toBeVisible();
+    await expect(page.getByText('recovery link')).toContainText(`archive recover --base ${new URL(standin.url).origin}`);
+    await expect(page.getByText('Sign-in updated')).toHaveCount(0);
+  });
+});

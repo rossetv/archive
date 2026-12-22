@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -14,7 +15,13 @@ import (
 // taxonomyValues lists the kind's values, or fails with the reason.
 func (s *settingsAPI) taxonomyValues(r *http.Request) ([]taxonomy.Value, error) {
 	p, _ := PrincipalFrom(r.Context())
-	return s.Taxonomy.List(r.Context(), p, r.PathValue("kind"))
+	vs, err := s.Taxonomy.List(r.Context(), p, r.PathValue("kind"))
+	if !p.Has(authz.View) {
+		for i := range vs {
+			vs[i].Count = 0
+		}
+	}
+	return vs, err
 }
 
 func (s *settingsAPI) listTaxonomy(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +39,10 @@ func (s *settingsAPI) listTaxonomy(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !p.Has(authz.View) {
+		settingsFail(w, sightRefusal(p, errPartialSight))
+		return
+	}
 	id, err := settingsID(r, "id")
 	var im taxonomy.Impact
 	if err == nil {
@@ -44,7 +55,7 @@ func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
 	if im.Samples == nil {
 		im.Samples = []string{}
 	}
-	JSON(w, http.StatusOK, api.ImpactResponse{ID: im.ID, Name: im.Name, Documents: im.Documents, Samples: im.Samples})
+	JSON(w, http.StatusOK, api.ImpactResponse{ID: im.ID, Name: im.Name, Documents: im.Documents, InTrash: im.InTrash, Samples: im.Samples})
 }
 
 // valueName is the name the value with this id has in vs, or "".
@@ -112,6 +123,10 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		settingsFail(w, sightRefusal(p, errPartialSight))
+		return
+	}
 	id, err := settingsID(r, "id")
 	var req api.MergeRequest
 	if err == nil && !settingsDecode(w, r, &req) {
@@ -141,6 +156,10 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		settingsFail(w, sightRefusal(p, errPartialSight))
+		return
+	}
 	id, err := settingsID(r, "id")
 	var vs []taxonomy.Value
 	if err == nil {

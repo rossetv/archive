@@ -18,7 +18,7 @@ async function halfTyped(page) {
 }
 
 // A document with a note whose save has failed, so that leaving it would be questioned.
-async function unsaved(page, standin, expectError) {
+async function unsaved(page, standin, expectError, answer = (d) => d.dismiss()) {
   const { id } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
@@ -28,7 +28,7 @@ async function unsaved(page, standin, expectError) {
   await note.blur();
   await expect(page.getByText('Not saved', { exact: true }).last()).toBeVisible();
   const questions = [];
-  page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
+  page.on('dialog', (d) => { questions.push(d.type()); answer(d); });
   return questions;
 }
 
@@ -43,13 +43,21 @@ test('someone else signing in over an unsaved document is not asked to keep it',
   expect(questions).toEqual([]);
 });
 
-test('signing out from a document with an unsaved change asks nothing once signed out', async ({ page, standin, expectError }) => {
-  const questions = await unsaved(page, standin, expectError);
+test('signing out from a document with an unsaved change asks once', async ({ page, standin, expectError }) => {
+  const questions = await unsaved(page, standin, expectError, (d) => d.accept());
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);
   await expect(signInHeading(page)).toBeVisible();
-  expect(questions).toEqual([]);
+  expect(questions).toEqual(['confirm']);
+});
+
+test('the sign-in question over an unsaved document says what leaving would lose', async ({ page, standin, expectError }) => {
+  await unsaved(page, standin, expectError);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await expect(reauth(page)).toContainText('what you have not saved is lost');
 });
 
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
@@ -92,14 +100,19 @@ test('someone else signing in over the page gets a fresh one, with no leave ques
   expect(questions).toEqual([]);
 });
 
-test('leaving the question goes to sign-in, which comes back to the same page', async ({ page, standin, expectError }) => {
+test('leaving the question goes to sign-in, which forgets the last search and comes back to the same page', async ({ page, standin, expectError }) => {
+  const stored = () => page.evaluate(() => ['archive-list', 'archive-place'].filter((k) => sessionStorage.getItem(k) !== null));
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
   await halfTyped(page);
+  expect(await stored()).toEqual(['archive-list', 'archive-place']);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
   await reauth(page).getByRole('button', { name: 'Leave this page' }).click();
   await expect(signInHeading(page)).toBeVisible();
+  expect(await stored()).toEqual([]);
   await ask(page, '/api/activity');
   await expect.poll(() => page.evaluate(() => window.got?.length)).toBe(2);
   await expect(reauth(page)).toHaveCount(0);
@@ -290,16 +303,38 @@ test('switching to the gateway in Settings makes signing out end its session too
   await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
   await page.goto('/#/settings/signin');
   await page.getByRole('radio', { name: /gateway/ }).click();
-  await page.getByLabel('Team name').fill('house.cloudflareaccess.com');
-  await page.getByLabel('Audience codes').fill('aud-web');
+  await page.getByLabel('Team domain').fill('house.cloudflareaccess.com');
+  await page.getByLabel('Web app AUD tag').fill('aud-web');
   // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
   await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: '' } }));
   await behindAGateway(page);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Change it' }).click();
-  await expect(page.getByText('Saved.').first()).toBeVisible();
+  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+});
+
+test('the account menu stays open when a save draws the page again under it', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await held;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/settings/rules');
+  await page.getByRole('switch').first().click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await account(page).click();
+  const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
+  answer();
+  await drawn;
+  await expect(account(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(account(page)).toBeFocused();
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {
@@ -309,4 +344,105 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
   await page.getByRole('link', { name: 'Use email and password' }).click();
   await signIn(page, standin, 'sam');
   await expect(page).toHaveURL(/#\/trash$/);
+});
+
+// A settings page with something typed and not saved.
+async function unsavedRule(page) {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('textbox', { name: 'Rule 1' }).fill('Not saved yet');
+}
+
+const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+
+test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError }) => {
+  await endsSession(page);
+  expectError(401, '/api/me');
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/logout')) sent.push(r.url()); });
+  const native = [];
+  page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
+  await unsavedRule(page);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(leaveQuestion(page)).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Not saved yet');
+  expect(sent).toEqual([]);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  expect(native).toEqual([]);
+});
+
+test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page }) => {
+  await behindAGateway(page);
+  let ended = false;
+  await page.route('**/api/logout', (route) => { ended = true; return route.fulfill({ status: 204 }); });
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
+  await unsavedRule(page);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  expect(ended).toBe(false);
+  await signOutFromMenu(page);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+  expect(ended).toBe(true);
+});
+
+test('someone else signing in over unsaved settings never sees them, and is not asked about them', async ({ page, standin, expectError }) => {
+  const native = [];
+  page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
+  await unsavedRule(page);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(reauth(page), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  expect(native).toEqual([]);
+});
+
+test.describe('leaving a page whose session has ended', () => {
+  const lost = (page) => reauth(page).getByText('what you have not saved is lost');
+
+  test('says nothing is lost when nothing would be', async ({ page, expectError }) => {
+    await halfTyped(page);
+    await page.context().clearCookies();
+    expectError(401, '/api/activity');
+    await ask(page, '/api/activity');
+    await expect(reauth(page).getByRole('button', { name: 'Leave this page' })).toBeVisible();
+    await expect(lost(page)).toHaveCount(0);
+    await expect(reauth(page)).not.toContainText('false');
+  });
+
+  const unsaved = {
+    'a change on a settings page': async (page) => {
+      await page.goto('/#/settings/signin');
+      await page.getByLabel('Sessions last').selectOption('7');
+    },
+    'text typed into a dialog': async (page) => {
+      await page.goto('/#/settings/users');
+      await page.getByRole('button', { name: 'Invite', exact: true }).click();
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill('Nora');
+    },
+    'a save waiting for the sign-in': async (page) => {
+      await halfTyped(page);
+      await page.context().clearCookies();
+      await page.evaluate(() => { window.appModule('api.js').then((m) => m.api.patch('/api/documents/1', { note: 'x' }).catch(() => {})); });
+    },
+  };
+  for (const [name, type] of Object.entries(unsaved)) {
+    test(`says so for ${name}`, async ({ page, expectError }) => {
+      await type(page);
+      if (name === 'a save waiting for the sign-in') expectError(401, '/api/documents/1');
+      else {
+        await page.context().clearCookies();
+        expectError(401, '/api/activity');
+        await ask(page, '/api/activity');
+      }
+      await expect(lost(page)).toBeVisible();
+    });
+  }
 });

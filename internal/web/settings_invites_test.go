@@ -77,8 +77,8 @@ func TestInvitesAreListedRenewedAndCancelled(t *testing.T) {
 
 func TestASecondInviteForAnAddressVoidsTheFirst(t *testing.T) {
 	e := newSettingsEnv(t)
-	first := inviteToken(t, e, "/api/invites", `{"email":"robin@example.com"}`)
-	second := inviteToken(t, e, "/api/invites", `{"email":"Robin@Example.com"}`)
+	first := inviteToken(t, e, "/api/invites", `{"name":"Robin","email":"robin@example.com"}`)
+	second := inviteToken(t, e, "/api/invites", `{"name":"Robin","email":"Robin@Example.com"}`)
 	if _, err := e.f.Auth.InviteEmail(context.Background(), first); err == nil {
 		t.Error("the first link still works")
 	}
@@ -114,7 +114,7 @@ func TestPeopleLogEntriesNameWhoAndWhatAtTheTime(t *testing.T) {
 	e.ok(t, 204, "DELETE", "/api/users/"+itoa(u.ID), "")
 	e.ok(t, 201, "POST", "/api/invites", `{"name":"Sasha","email":"sasha@example.com"}`)
 	e.ok(t, 204, "DELETE", "/api/invites/"+itoa(pendingInvites(t, e)[0].ID), "")
-	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Aides","perms":["view"],"collection_ids":[]}`)
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"version":"`+groupVersionNow(t, e, g)+`","name":"Aides","perms":["view"],"collection_ids":[]}`)
 	e.ok(t, 204, "DELETE", "/api/groups/"+itoa(g), "")
 
 	entries, _, err := e.deps.Log.List(context.Background(), 0, 50)
@@ -167,7 +167,7 @@ func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
 	if _, err := e.f.Auth.IssueInvite(ctx, "robin@example.com", []int64{g}, inviteTTL); err != nil {
 		t.Fatal(err)
 	}
-	got := e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
+	got := e.ok(t, 200, "PATCH", "/api/groups/"+itoa(g), `{"version":"`+groupVersionNow(t, e, g)+`","name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
 	if !strings.Contains(got, `"invites_ended":1`) {
 		t.Errorf("growing the group: %s", got)
 	}
@@ -185,5 +185,146 @@ func TestAChangeSaysHowManyInvitesItEnded(t *testing.T) {
 	got = e.ok(t, 200, "DELETE", "/api/users/"+itoa(e.f.Sam), "")
 	if !strings.Contains(got, `"invites_ended":1`) {
 		t.Errorf("removing the maker: %s", got)
+	}
+}
+
+// Nobody can change an email later, and one with no ending reaches nobody.
+func TestAnInviteOrNewPersonWithAMistypedEmailIsRefused(t *testing.T) {
+	e := newSettingsEnv(t)
+	for _, email := range []string{"robin@mailserver", "robin@example.", "robin@.com", "nope", "Robin <robin@example.com>", "<robin@example.com>"} {
+		for _, path := range []string{"/api/invites", "/api/users"} {
+			e.ok(t, 400, "POST", path, `{"name":"Robin","email":"`+email+`","group_ids":[]}`)
+		}
+	}
+	e.ok(t, 201, "POST", "/api/invites", `{"name":"Robin","email":"robin@example.com","group_ids":[]}`)
+}
+
+func TestAPersonWithAnOddEmailCanStillBeEdited(t *testing.T) {
+	e := newSettingsEnv(t)
+	id, err := e.f.Auth.AddUser(context.Background(), "robin@mailserver", "Robin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(id), `{"name":"Robin Hale","email":"robin@mailserver","group_ids":[]}`)
+}
+
+func TestAGroupMadeForAnInviteGoesOnlyWhileItIsNothingElse(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	made := func(name string) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"`+name+`","perms":["view"],"collection_ids":[],"for_invite":true}`))
+	}
+	invite := func(who string, g int64) string {
+		return inviteToken(t, e, "/api/invites", `{"name":"`+who+`","email":"`+who+`@example.com","group_ids":[`+itoa(g)+`]}`)
+	}
+	person := func(who string, g int64) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/users", `{"name":"`+who+`","email":"`+who+`@example.com","group_ids":[`+itoa(g)+`]}`))
+	}
+	cancelAll := func() {
+		for _, in := range pendingInvites(t, e) {
+			e.ok(t, 204, "DELETE", "/api/invites/"+itoa(in.ID), "")
+		}
+	}
+	there := func(id int64) bool {
+		gs, err := e.f.Auth.ListGroups(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(gs, func(g auth.Group) bool { return g.ID == id })
+	}
+	edited, given, joined, again := made("Edited"), made("Given"), made("Joined"), made("Again")
+	invite("robin", edited)
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(edited), `{"version":"`+groupVersionNow(t, e, edited)+`","name":"Helpers","perms":["view","edit"],"collection_ids":[]}`)
+	invite("noor", given)
+	e.ok(t, 204, "DELETE", "/api/users/"+itoa(person("casey", given)), "")
+	invite("max", again)
+	invite("max", again)
+	tok := invite("jo", joined)
+	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "PATCH", "/api/users/"+itoa(jo), `{"name":"Joanna","group_ids":[`+itoa(joined)+`]}`)
+	cancelAll()
+	for name, id := range map[string]int64{"edited by an admin": edited, "given to another person": given, "joined": joined} {
+		if !there(id) {
+			t.Errorf("the group %s is gone", name)
+		}
+	}
+	if there(again) {
+		t.Error("the group of a cancelled invite that was sent twice is still there")
+	}
+	e.do(e.f.Alex, "DELETE", "/api/users/"+itoa(jo), "")
+	if there(joined) {
+		t.Error("the group made for Jo's invite is still there after Jo was removed")
+	}
+}
+
+func TestAnUnusedGroupMadeForAnInviteIsRemovedByItself(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	group := func(name, forInvite string) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"`+name+`","perms":["view"],"collection_ids":[],"for_invite":`+forInvite+`}`))
+	}
+	there := func(id int64) bool {
+		gs, err := e.f.Auth.ListGroups(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(gs, func(g auth.Group) bool { return g.ID == id })
+	}
+	moved, other := group("Moved on", "true"), group("Elsewhere", "false")
+	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(moved)+`]}`)
+	jo, err := e.f.Auth.AcceptInvite(ctx, tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.f.Auth.EditUser(ctx, jo, "Jo", []int64{other}); err != nil {
+		t.Fatal(err)
+	}
+	if there(moved) {
+		t.Error("the group made for Jo's invite stayed after Jo was moved to another")
+	}
+
+	unsent, byHand, renamed, waiting := group("Never sent", "true"), group("Made by hand", "false"), group("Renamed since", "true"), group("Waiting", "true")
+	e.ok(t, 200, "PATCH", "/api/groups/"+itoa(renamed), `{"version":"`+groupVersionNow(t, e, renamed)+`","name":"Kept","perms":["view"],"collection_ids":[]}`)
+	inviteToken(t, e, "/api/invites", `{"name":"Kim","email":"kim@example.com","group_ids":[`+itoa(waiting)+`]}`)
+	if _, err := e.f.Auth.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if there(unsent) {
+		t.Error("the group whose invite was never sent stayed")
+	}
+	for name, id := range map[string]int64{"made by hand": byHand, "renamed since": renamed, "with an invite waiting": waiting, "with a person in it": other} {
+		if !there(id) {
+			t.Errorf("the group %s is gone", name)
+		}
+	}
+}
+
+func TestAnInviteNamingAGroupThatHasGoneSendsNothing(t *testing.T) {
+	e := newSettingsEnv(t)
+	said := e.ok(t, 400, "POST", "/api/invites", `{"name":"Robin","email":"robin@example.com","group_ids":[999]}`)
+	if !strings.Contains(said, "Nothing was sent. Press Create invite link again.") {
+		t.Errorf("said %s", said)
+	}
+	if got := pendingInvites(t, e); len(got) != 0 {
+		t.Errorf("pending: %+v", got)
+	}
+}
+
+func TestAMoveSaysWhichInviteGroupWentWithIt(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	made := idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"Shared with Jo","perms":["view"],"collection_ids":[],"for_invite":true}`))
+	tok := inviteToken(t, e, "/api/invites", `{"name":"Jo","email":"jo@example.com","group_ids":[`+itoa(made)+`]}`)
+	jo, err := e.f.Auth.AcceptInvite(context.Background(), tok, "Jo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.ok(t, 200, "PATCH", "/api/users/"+itoa(jo), `{"version":"`+personVersionNow(t, e, jo)+`","name":"Jo","group_ids":[]}`)
+	if !strings.Contains(got, `"groups_deleted":["Shared with Jo"]`) {
+		t.Errorf("the answer: %s", got)
 	}
 }

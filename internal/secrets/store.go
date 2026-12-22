@@ -41,6 +41,8 @@ type Status struct {
 	SetAt        time.Time
 	NeedsReentry bool
 	Host         string
+	// Untried says no call has worked with it since it was saved.
+	Untried bool
 }
 
 // Store keeps encrypted secrets in the database.
@@ -119,9 +121,26 @@ func (s *Store) Set(ctx context.Context, name, host, plaintext string) error {
 	ct := s.seal(name, host, []byte(plaintext))
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO secrets(name, ciphertext, host, set_at) VALUES(?, ?, ?, ?)
-			 ON CONFLICT(name) DO UPDATE SET ciphertext = excluded.ciphertext, host = excluded.host, set_at = excluded.set_at`,
+			`INSERT INTO secrets(name, ciphertext, host, set_at, untried) VALUES(?, ?, ?, ?, 1)
+			 ON CONFLICT(name) DO UPDATE SET ciphertext = excluded.ciphertext, host = excluded.host, set_at = excluded.set_at, untried = 1`,
 			name, ct, host, time.Now().Unix())
+		return err
+	})
+}
+
+// MarkUsed records that a call with the secret has worked since it was saved.
+func MarkUsed(ctx context.Context, d *db.DB, name string) error {
+	var untried bool
+	err := d.R.QueryRowContext(ctx, `SELECT untried FROM secrets WHERE name = ?`, name).Scan(&untried)
+	// Asked first: nearly every call finds it already so.
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !untried {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return d.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE secrets SET untried = 0 WHERE name = ?`, name)
 		return err
 	})
 }
@@ -134,29 +153,29 @@ func (s *Store) Remove(ctx context.Context, name string) error {
 	})
 }
 
-func (s *Store) load(ctx context.Context, name string) (ct []byte, host string, setAt int64, found bool, err error) {
-	err = s.db.R.QueryRowContext(ctx, `SELECT ciphertext, host, set_at FROM secrets WHERE name = ?`, name).
-		Scan(&ct, &host, &setAt)
+func (s *Store) load(ctx context.Context, name string) (ct []byte, host string, setAt int64, untried, found bool, err error) {
+	err = s.db.R.QueryRowContext(ctx, `SELECT ciphertext, host, set_at, untried FROM secrets WHERE name = ?`, name).
+		Scan(&ct, &host, &setAt, &untried)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, "", 0, false, nil
+		return nil, "", 0, false, false, nil
 	}
-	return ct, host, setAt, err == nil, err
+	return ct, host, setAt, untried, err == nil, err
 }
 
 // Status reports whether name is set. It never returns the value.
 func (s *Store) Status(ctx context.Context, name string) (Status, error) {
-	ct, host, setAt, found, err := s.load(ctx, name)
+	ct, host, setAt, untried, found, err := s.load(ctx, name)
 	if err != nil || !found {
 		return Status{}, err
 	}
 	_, ok := s.openRaw(name, host, ct)
-	return Status{Set: true, SetAt: time.Unix(setAt, 0).UTC(), NeedsReentry: !ok, Host: host}, nil
+	return Status{Set: true, SetAt: time.Unix(setAt, 0).UTC(), Untried: untried, NeedsReentry: !ok, Host: host}, nil
 }
 
 // Use returns the plaintext of name for internal use, only if host is the host
 // it was stored for. Callers pass the host they are about to send it to.
 func (s *Store) Use(ctx context.Context, name, host string) (string, error) {
-	ct, stored, _, found, err := s.load(ctx, name)
+	ct, stored, _, _, found, err := s.load(ctx, name)
 	if err != nil {
 		return "", err
 	}

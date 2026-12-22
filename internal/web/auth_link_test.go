@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
 	webstatic "github.com/rossetv/archive/web"
 )
 
@@ -126,7 +127,7 @@ func TestADefaultPasskeyNameNamesBrowserAndSystem(t *testing.T) {
 	}
 }
 
-// The Account page (web/static/js/settings.js, account) reads these when it opens
+// The Account page (web/static/js/settings/account.js) reads these when it opens
 // in a passkey-link session; each must answer, or the page shows "didn't load".
 func TestTheAccountPageLoadsInALinkSession(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
@@ -273,18 +274,18 @@ func TestTheSignInLogSaysARecoveryLinkSignIn(t *testing.T) {
 	}
 }
 
-// accountReads reads settings.js: the declared reads of the Account page, by session kind,
+// accountReads reads settings/account.js: the declared reads of the Account page, by session kind,
 // and the body of the account function, which must reach the API only through them.
 func accountReads(t *testing.T) (link, full []string, body string) {
 	t.Helper()
-	src, err := fs.ReadFile(webstatic.Static, "static/js/settings.js")
+	src, err := fs.ReadFile(webstatic.Static, "static/js/settings/account.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	js := string(src)
 	decl := regexp.MustCompile(`(?s)const ACCOUNT_READS = \{\s*link: \[(.*?)\],\s*full: \[(.*?)\],\s*\};`).FindStringSubmatch(js)
 	if decl == nil {
-		t.Fatal("settings.js declares no ACCOUNT_READS")
+		t.Fatal("settings/account.js declares no ACCOUNT_READS")
 	}
 	pick := func(list string) (out []string) {
 		for _, m := range regexp.MustCompile(`'(/api/[^']+)'`).FindAllStringSubmatch(list, -1) {
@@ -293,11 +294,10 @@ func accountReads(t *testing.T) (link, full []string, body string) {
 		return out
 	}
 	start := strings.Index(js, "async function account(")
-	end := strings.Index(js, "/* ---------- sign-in")
-	if start < 0 || end < start {
-		t.Fatal("settings.js has no account function")
+	if start < 0 {
+		t.Fatal("settings/account.js has no account function")
 	}
-	return pick(decl[1]), pick(decl[2]), js[start:end]
+	return pick(decl[1]), pick(decl[2]), js[start:]
 }
 
 // A link session may only reach what its routes allow, so the Account page must read
@@ -367,5 +367,235 @@ func TestRemovingAPasskeyWithYourOwnLinkSpendsIt(t *testing.T) {
 	authWantStatus(t, e.do("DELETE", fmt.Sprintf("/api/passkeys/%d?link=%s", kid, link), "", stale), http.StatusNoContent)
 	if _, err := e.Auth.PeekLink(ctx, auth.LinkPasskey, link); err == nil {
 		t.Error("the link is still live after it removed a passkey")
+	}
+}
+
+// A browser refuses a passkey for another address than its page's, and says only that it failed.
+func TestAPasskeyAskedForAtAnotherAddressSaysWhereItWorks(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	at := func(c *http.Cookie, path, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{"action":"add_passkey"}`))
+		r.Header.Set(CSRFHeader, "1")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Origin", origin)
+		r.AddCookie(c)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		return rec
+	}
+	admin := e.session(t, e.Alex, auth.KindRecovery, true)
+	link, _ := e.linkSession(t, e.Sam)
+	// Who can change the address is sent to where it is changed; anyone else is not.
+	for who, c := range map[string]struct {
+		cookie *http.Cookie
+		path   string
+		says   string
+	}{
+		"admin": {admin, "/api/passkeys/begin", "Settings, Sign-in"},
+		"link":  {link, "/api/passkeys/begin", "ask an admin"},
+		// The check made before adding another passkey fails the same way.
+		"signed in": {e.session(t, e.Sam, auth.KindNormal, true), "/api/stepup/begin", "ask an admin"},
+	} {
+		rec := at(c.cookie, c.path, "https://new.example.com")
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) || !strings.Contains(body, c.says) {
+			t.Errorf("%s at another address: %d %s", who, rec.Code, body)
+		}
+	}
+	authWantStatus(t, at(admin, "/api/passkeys/begin", authTestURL), http.StatusOK)
+}
+
+// postFrom posts as a page at origin would.
+func (e *fixEnv) postFrom(origin, path, body string, c ...*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	r.Header.Set(CSRFHeader, "1")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Origin", origin)
+	for _, k := range c {
+		r.AddCookie(k)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	return rec
+}
+
+func TestSigningInOrJoiningWithAPasskeyAtAnotherAddressSaysWhereItWorks(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	const elsewhere = "https://new.example.com"
+	refused := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) {
+			t.Errorf("at another address: %d %s", rec.Code, body)
+		}
+	}
+	refused(e.postFrom(elsewhere, "/api/login/passkey/begin", ""))
+	authWantStatus(t, e.postFrom(authTestURL, "/api/login/passkey/begin", ""), http.StatusOK)
+
+	invite, err := e.Auth.IssueInvite(context.Background(), "robin@example.com", nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(e.postFrom(elsewhere, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`))
+	// The refusal costs nothing: the same link still makes the account at the right address.
+	authWantStatus(t, e.postFrom(authTestURL, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`), http.StatusOK)
+
+	link, err := e.Auth.IssueLink(context.Background(), auth.LinkPasskey, &e.Sam, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(e.postFrom(elsewhere, "/api/passkey-link/"+link+"?for=passkey", ""))
+	// A password or a code can be set from there, so without a passkey in mind the link opens.
+	authWantStatus(t, e.postFrom(elsewhere, "/api/passkey-link/"+link, ""), http.StatusOK)
+}
+
+// Someone with no way to sign in cannot go and sign in at the other address.
+func TestAPasskeyAtAnotherAddressDoesNotSendSomeoneWithNoWayInToSignInThere(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", e.session(t, e.Sam, auth.KindNormal, true))
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || strings.Contains(body, "Open Archive there") || !strings.Contains(body, "recovery link") {
+		t.Errorf("at another address: %d %s", rec.Code, body)
+	}
+}
+
+func TestAPasskeyAtAnotherPortIsRefusedByName(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	rec := e.postFrom(authTestURL+":9443", "/api/login/passkey/begin", "")
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) || !strings.Contains(body, "archive recover") {
+		t.Errorf("another port: %d %s", rec.Code, body)
+	}
+	// A browser never writes the default port.
+	if err := e.Settings.Put(ctx, "public_url", authTestURL+":443"); err != nil {
+		t.Fatal(err)
+	}
+	authWantStatus(t, e.postFrom(authTestURL, "/api/login/passkey/begin", ""), http.StatusOK)
+}
+
+// Changing the address is refused to an owner with passkeys only, so sending them there alone goes in circles.
+func TestAnOwnerWithPasskeysOnlyIsToldHowToChangeTheAddress(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	makeOwner(t, &settingsEnv{f: e.sweepFixture})
+	if err := e.Settings.Put(context.Background(), "signin", map[string]any{"mode": "direct", "passkeys": true, "password_code": false, "session_days": 30}); err != nil {
+		t.Fatal(err)
+	}
+	says := func(c *http.Cookie, want bool) {
+		t.Helper()
+		rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", c)
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on Password + 6-digit code") != want {
+			t.Errorf("want the steps %v, got %d %s", want, rec.Code, body[strings.Index(body, "Settings"):])
+		}
+	}
+	says(e.session(t, e.Alex, auth.KindNormal, true), true)
+	// The recover command's session changes the address without them.
+	says(e.session(t, e.Alex, auth.KindRecovery, true), false)
+}
+
+func TestAPasskeyThatIsTheOnlyWayInIsNotTakenFromTheOneWhoLetsOthersIn(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	ctx := context.Background()
+	makeOwner(t, &settingsEnv{f: e.sweepFixture})
+	passkey := func(uid int64, cred byte) string {
+		res, err := e.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at, host) VALUES (?, ?, x'01', 1, 'archive.example.com')`, uid, []byte{byte(uid), cred})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "/api/passkeys/" + itoa(id)
+	}
+	owner, sam := e.session(t, e.Alex, auth.KindNormal, true), e.session(t, e.Sam, auth.KindNormal, true)
+	listed := func(c *http.Cookie) []api.Passkey {
+		var out api.PasskeysResponse
+		authDecodeInto(t, e.do("GET", "/api/passkeys", "", c), &out)
+		return out.Passkeys
+	}
+
+	first := passkey(e.Alex, 1)
+	rec := e.do("DELETE", first, "", owner)
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "only way") {
+		t.Errorf("the only owner's last passkey: %d %s", rec.Code, body)
+	}
+	// Someone else can be let back in by the owner, so it is theirs to remove, once warned.
+	theirs := passkey(e.Sam, 1)
+	if got := listed(sam); len(got) != 1 || !got[0].OnlyWay {
+		t.Errorf("sam's list: %+v", got)
+	}
+	authWantStatus(t, e.do("DELETE", theirs, "", sam), http.StatusNoContent)
+
+	passkey(e.Alex, 2)
+	if got := listed(owner); len(got) != 2 || got[0].OnlyWay || got[1].OnlyWay {
+		t.Errorf("with two: %+v", got)
+	}
+	authWantStatus(t, e.do("DELETE", first, "", owner), http.StatusNoContent)
+	if err := e.Auth.SetPassword(ctx, e.Alex, "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, err := e.Auth.BeginTOTP(ctx, e.Alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.ConfirmTOTP(ctx, e.Alex, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(owner); len(got) != 1 || got[0].OnlyWay {
+		t.Errorf("with a password and code: %+v", got)
+	}
+}
+
+// With no address a passkey can be made for, the link must survive the choice of one.
+func TestAPasskeyThatCannotBeMadeUsesNoLinkUp(t *testing.T) {
+	ctx := context.Background()
+	for name, address := range map[string]string{"no address": "", "a bare IP": "https://192.0.2.7"} {
+		e := newFixEnv(t, nil, nil)
+		if err := e.Settings.Put(ctx, settings.KeyPublicURL, address); err != nil {
+			t.Fatal(err)
+		}
+		refused := func(rec *httptest.ResponseRecorder) {
+			t.Helper()
+			if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "aren’t set up") || strings.Contains(body, "settings") {
+				t.Errorf("%s: %d %s", name, rec.Code, body)
+			}
+		}
+		here := "https://archive.example.com"
+		refused(e.postFrom(here, "/api/login/passkey/begin", ""))
+		invite, err := e.Auth.IssueInvite(ctx, "robin@example.com", nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(e.postFrom(here, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`))
+		authWantStatus(t, e.postFrom(here, "/api/invites/"+invite+"/accept", `{"method":"password","password":"correct horse battery"}`), http.StatusOK)
+		link, err := e.Auth.IssueLink(ctx, auth.LinkPasskey, &e.Sam, nil, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(e.postFrom(here, "/api/passkey-link/"+link+"?for=passkey", ""))
+		authWantStatus(t, e.postFrom(here, "/api/passkey-link/"+link, ""), http.StatusOK)
+	}
+}
+
+func TestSetupAtABareIPKeepsItsLinkWhenAPasskeyIsChosen(t *testing.T) {
+	e := newAuthEnv(t)
+	token, _, err := e.auth.EnsureSetupLink(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"token":"` + token + `","name":"Alex","email":"alex@example.com","method":"passkey","public_url":"https://192.0.2.7"}`
+	authWantStatus(t, e.do("POST", "/api/setup", body), http.StatusBadRequest)
+	authWantStatus(t, e.do("POST", "/api/setup", strings.Replace(body, "192.0.2.7", "archive.example.com", 1)), http.StatusOK)
+}
+
+// Without --base the recover command prints a link to the address Archive has left.
+func TestTheRefusalAfterAMoveNamesTheCommandWithThisAddress(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	for origin, says := range map[string]string{
+		"https://new.example.com:8443": "archive recover --base https://new.example.com:8443”",
+		// What could run as more than an address in a shell is not put on the command line.
+		"https://$(id).example.com": "archive recover --base https://YOUR-ADDRESS”",
+	} {
+		rec := e.postFrom(origin, "/api/login/passkey/begin", "")
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, says) || strings.Contains(body, "$(") {
+			t.Errorf("%s: %d %s", origin, rec.Code, body)
+		}
 	}
 }

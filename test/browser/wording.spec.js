@@ -25,7 +25,7 @@ test('counts leave out what is zero and say one in the singular', async ({ page 
 test('a time of day reads the same way everywhere', async ({ page }) => {
   await page.goto('/');
   const said = await page.evaluate(async () => {
-    const settings = await import('/js/settings.js');
+    const settings = await import('/js/settings/ui.js');
     const common = await import('/js/common.js');
     const earlier = new Date();
     earlier.setHours(0, 0, 0, 0);

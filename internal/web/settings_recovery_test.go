@@ -28,7 +28,7 @@ func TestRecoverySessionCanFixTheSigninModeButNotOtherSettings(t *testing.T) {
 	if got := call("GET", "/api/settings/signin", ""); got != 200 {
 		t.Errorf("GET signin: %d, want 200", got)
 	}
-	if got := call("PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"session_days":7}`); got != 200 {
+	if got := call("PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"session_days":7}`); got != 200 {
 		t.Errorf("PUT signin: %d, want 200", got)
 	}
 	if got := call("PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true,"public_url":"https://archive.example.com"}`); got != 200 {

@@ -87,6 +87,7 @@ test('going back keeps what was typed, and a temporary address is asked about fi
 test('a refused AI key is not kept, and the last step lists what is left', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   expectError(400, '/api/settings/ai');
+  expectError(400, '/api/settings/ai');
   await createAdmin(page, standin);
   await confirmCode(page);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -97,6 +98,12 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(page.locator('#app').getByRole('status')).not.toBeEmpty();
   await expect.poll(stored).toEqual([false, false]);
+  await standin.control('/ai', { mode: 'error500' });
+  await key.fill('made-up-key');
+  await page.getByRole('button', { name: 'Save and test' }).click();
+  await expect(page.locator('#app').getByRole('status')).toContainText('was not saved');
+  await expect.poll(stored).toEqual([false, false]);
+  await standin.control('/ai', { mode: 'ok' });
   await key.fill('made-up-key');
   await page.getByRole('button', { name: 'Save and test' }).click();
   await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
@@ -189,6 +196,19 @@ seeded.describe('links for someone who has an account already', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome/ })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  seeded('the list of what is left ticks what has been done', async ({ page, standin, context }) => {
+    await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    const card = (key, state, summary) => ({ key, title: key, state, summary, link: `#/settings/${key}` });
+    let health = { parts: [card('email', 'bad', 'Email inbox can’t connect'), card('claude', 'info', 'Nobody has connected yet'), card('users', 'info', '1 person')], todo: [{ key: 'claude', text: 'Connect Claude', link: '#/settings/claude' }] };
+    await page.route('**/api/health', (route) => route.fulfill({ json: health }));
+    await page.goto('/#/setup/an-old-link');
+    await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+    for (const row of [/email inbox/, /Connect Claude/, /Invite the rest/]) await expect(page.getByRole('link', { name: row })).not.toHaveAccessibleName(/^Done:/);
+    health = { parts: [card('email', 'ok', 'Connected'), card('claude', 'ok', 'Connected for Alex'), card('users', 'info', '1 person, 1 invite waiting')] };
+    await page.reload();
+    for (const row of [/email inbox/, /Connect Claude/, /Invite the rest/]) await expect(page.getByRole('link', { name: row })).toHaveAccessibleName(/^Done:/);
   });
 
   seeded('a recovery link lets the person set a new password', async ({ page, standin, expectError }) => {

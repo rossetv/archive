@@ -28,7 +28,7 @@ Changing a dependency needs `go mod tidy`, with `go.mod` and `go.sum` committed.
 
 ## Browser tests
 
-`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size, against a stand-in Archive: made-up documents and people, with fake AI, mail and Access, and nothing leaving the machine. It needs Node, and CI runs it on every pull request.
+`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size, against a stand-in Archive: made-up documents and people, with fake AI, mail and Access, and nothing leaving the machine. It needs Node, and CI runs it on every pull request, inside Playwright's container image. A change of the `@playwright/test` version needs the image's tag and digest in `.github/workflows/ci.yml` changed with it.
 
 ```bash
 make browser                                   # the stand-in's own tests, then every browser test

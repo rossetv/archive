@@ -40,9 +40,10 @@ export async function sendDelete(token, send) {
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
   st = { root, ctx, rows: [], total: 0, seen: '', query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
-  if (!ctx.can('restore')) {
+  if (!ctx.can('view') || !ctx.can('restore')) {
+    const why = ctx.can('view') ? 'Ask an admin if a document needs removing.' : 'Your groups don’t let you view documents. Ask an admin if you need to.';
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
-      h('h2', null, 'Trash isn’t available to you'), h('p', null, 'Ask an admin if a document needs removing.'))));
+      h('h2', null, 'Trash isn’t available to you'), h('p', null, why))));
     return;
   }
   await load();

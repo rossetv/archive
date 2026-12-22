@@ -72,3 +72,14 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   await expect(page).toHaveURL(/#\/trash$/);
   await expect(page.locator('.li', { hasText: title })).toBeVisible();
 });
+
+test('somebody who may not view documents is offered no Trash, and its address says why', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
+  });
+  await page.goto('/#/trash');
+  await expect(page.getByText('Your groups don’t let you view documents.')).toBeVisible();
+  await expect(page.locator('a[data-tab="trash"]')).toHaveCount(0);
+});

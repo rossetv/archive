@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
@@ -559,6 +560,8 @@ var logKinds = map[string][2]string{
 
 const logPageMax, logPagesMax = 100, 20
 
+const unknownFilesGuide = "https://github.com/rossetv/archive/blob/main/docs/backup.md#files-no-document-knows"
+
 func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 50
@@ -787,6 +790,18 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		claudeCard = card("claude", "Claude connector", "bad", msg)
 	}
 
+	// The count is of the whole archive's files, so only for someone who holds all of it.
+	if id, _ := IdentityFrom(ctx); s.Maintenance != nil && coversEverything(&id.Principal) {
+		last, ran, err := s.Maintenance.Last(ctx)
+		if err == nil && ran && last.Unknown > 0 {
+			todo = append(todo, api.Todo{Key: "unknown_files", Link: unknownFilesGuide,
+				Text: plural(last.Unknown, "stored file belongs", "stored files belong") + " to no document. Look at unknown-files.txt in the data folder first, then upload what you want again, or remove what was deleted long ago with the command in the backup guide"})
+		}
+		if err == nil && ran && slices.ContainsFunc(last.Steps, func(st maintenance.Step) bool { return st.Name == "orphans" && st.Error != "" }) {
+			todo = append(todo, api.Todo{Key: "clean_up", Link: unknownFilesGuide,
+				Text: "The nightly clean-up could not go through every stored file. The log says why"})
+		}
+	}
 	switch {
 	case len(keyed) == 0:
 		add("ai_key", "Add an AI key, so that documents can be read and filed", "ai")
@@ -1075,6 +1090,10 @@ func (s *settingsAPI) getMaintenance(w http.ResponseWriter, r *http.Request) {
 			me, _ := PrincipalFrom(r.Context())
 			for _, st := range res.Steps {
 				detail := st.Detail
+				// The count of unknown files is of the whole archive, as on the overview.
+				if !coversEverything(&me) {
+					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "left ") }), ", ")
+				}
 				if !seesEverything(me) {
 					detail = strings.Join(slices.DeleteFunc(strings.Split(detail, ", "), func(part string) bool { return strings.HasPrefix(part, "held mail ") }), ", ")
 				}

@@ -74,6 +74,9 @@ type Service struct {
 	Now      func() time.Time
 
 	mu sync.Mutex
+	// What the run under mu found: files no document knows, and whether it could look.
+	unknown []string
+	unsure  bool
 }
 
 // Step is the outcome of one step.
@@ -88,6 +91,8 @@ type Result struct {
 	At    time.Time `json:"at"`
 	OK    bool      `json:"ok"`
 	Steps []Step    `json:"steps"`
+	// Unknown counts the stored files no document or held message was ever recorded for.
+	Unknown int `json:"unknown,omitempty"`
 }
 
 func (s *Service) now() time.Time {
@@ -138,6 +143,7 @@ func (s *Service) run(ctx context.Context, startUp bool) (Result, error) {
 		{"prune", s.prune},
 	}
 	res := Result{At: s.now().UTC(), OK: true}
+	s.unknown, s.unsure = nil, false
 	for _, st := range steps {
 		detail, err := st.run(ctx)
 		out := Step{Name: st.name, Detail: detail}
@@ -150,6 +156,7 @@ func (s *Service) run(ctx context.Context, startUp bool) (Result, error) {
 		}
 		res.Steps = append(res.Steps, out)
 	}
+	res.Unknown = len(s.unknown)
 	if s.Settings != nil {
 		// A cancelled run still records itself, so the next start does not repeat it at once.
 		if err := s.Settings.Put(context.WithoutCancel(ctx), KeyLast, res); err != nil {
@@ -174,29 +181,29 @@ func (s *Service) snapshot(ctx context.Context, keep bool) (string, error) {
 		_ = os.Remove(p)
 	}
 	dest := filepath.Join(dir, name)
+	held, err := s.pinned(dir)
+	if err != nil {
+		return "", err
+	}
 	done := "wrote " + name
-	_, err := os.Stat(dest)
+	_, err = os.Stat(dest)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if keep && err == nil {
+	if (keep || held[name]) && err == nil {
 		done = "kept " + name
 	} else if err := s.DB.Snapshot(ctx, dest); err != nil {
 		return "", err
 	}
-	entries, err := os.ReadDir(dir)
+	snaps, err := snapshotsIn(dir)
 	if err != nil {
 		return name, err
 	}
-	var snaps []string
-	for _, e := range entries {
-		if snapshotRe.MatchString(e.Name()) {
-			snaps = append(snaps, e.Name())
-		}
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(snaps)))
 	removed := 0
 	for i := limits.SnapshotsKept; i < len(snaps); i++ {
+		if held[snaps[i]] {
+			continue
+		}
 		if err := os.Remove(filepath.Join(dir, snaps[i])); err != nil {
 			return name, err
 		}
@@ -254,22 +261,60 @@ func (s *Service) purgeTrash(ctx context.Context) (string, error) {
 	return fmt.Sprintf("purged %d", total), nil
 }
 
-// sweepOrphans moves stored originals no document or held message refers to
-// into <data>/orphans/<ab>/<sha>, the layout of the blob folder, and deletes
-// what has sat there for OrphanRetention. After a restore the files of newer
-// documents are unreferenced, so they are kept for a while instead of deleted.
+var blobRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// unknownList names, under the data folder, the files the last clean-up could not account for.
+const unknownList = "unknown-files.txt"
+
+// sweepOrphans moves stored originals that were a document's or a held
+// message's, and no longer are, into <data>/orphans/<ab>/<sha>, the layout of
+// the blob folder, and deletes what has sat there for OrphanRetention. A file
+// the database never knew, or one written since it was deleted, is left where it
+// is and listed: after a restore of an older snapshot, or beside the wrong
+// database, it may be a document's.
 func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 	referenced := func(sha string) (bool, error) {
 		var one int
-		err := s.DB.R.QueryRowContext(ctx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM documents WHERE sha256 = ?)
-			OR EXISTS (SELECT 1 FROM held_mail WHERE blob_sha256 = ?)`, sha, sha).Scan(&one)
+		err := s.DB.R.QueryRowContext(ctx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM documents WHERE sha256 = ?1)
+			OR EXISTS (SELECT 1 FROM held_mail WHERE blob_sha256 = ?1)`, sha).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		return err == nil, err
 	}
-	moved, qerr := s.Files.Quarantine(ctx, filepath.Join(s.DataDir, orphansDir), referenced, s.now().Add(-limits.OrphanMinAge))
-	deleted, derr := s.expireOrphans(ctx)
+	// cleanableAt is when sha was last written or deleted here, and false if it never was.
+	cleanableAt := func(sha string) (int64, bool, error) {
+		var at int64
+		err := s.DB.R.QueryRowContext(ctx, `SELECT at FROM cleanable_files WHERE sha256 = ?`, sha).Scan(&at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, false, nil
+		}
+		return at, err == nil, err
+	}
+	keep := func(sha string) (bool, error) {
+		if in, err := referenced(sha); err != nil || in {
+			return in, err
+		}
+		at, recorded, err := cleanableAt(sha)
+		if err != nil {
+			return false, err
+		}
+		if recorded {
+			path, err := s.Files.Path(sha)
+			if err != nil {
+				return false, err
+			}
+			info, err := os.Lstat(path)
+			if err != nil || info.ModTime().Unix() <= at {
+				return false, err
+			}
+		}
+		s.unknown = append(s.unknown, "files/files/"+sha[:2]+"/"+sha)
+		return true, nil
+	}
+	// The set-aside files go first, so that what a document needs is back whatever else fails.
+	back, deleted, derr := s.tendOrphans(ctx, referenced, cleanableAt)
+	moved, qerr := s.Files.Quarantine(ctx, filepath.Join(s.DataDir, orphansDir), keep, s.now().Add(-limits.OrphanMinAge))
 	// Derived files and stale temporary files can be rebuilt or are junk: they are deleted outright.
 	var lookupErr error
 	n, err := s.Files.Sweep(ctx, func(sha string) bool {
@@ -280,24 +325,62 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 		}
 		return in
 	}, limits.OrphanMinAge)
-	return fmt.Sprintf("moved %d files to orphans, deleted %d from orphans, removed %d derived or temporary files", moved, deleted, n),
-		errors.Join(qerr, derr, err, lookupErr)
+	s.unsure = errors.Join(qerr, lookupErr) != nil
+	lerr := s.listUnknown()
+	return fmt.Sprintf("moved %d files to orphans, brought %d back, deleted %d from orphans, removed %d derived or temporary files, left %d that no document knows", moved, back, deleted, n, len(s.unknown)),
+		errors.Join(qerr, derr, err, lookupErr, lerr)
 }
 
-func (s *Service) expireOrphans(ctx context.Context) (int, error) {
-	cutoff := s.now().Add(-OrphanRetention)
-	deleted := 0
-	err := filepath.WalkDir(filepath.Join(s.DataDir, orphansDir), func(p string, d fs.DirEntry, err error) error {
-		if cerr := ctx.Err(); cerr != nil {
-			return cerr
+// listUnknown writes down the files left alone, for whoever has to decide about them.
+func (s *Service) listUnknown() error {
+	path := filepath.Join(s.DataDir, unknownList)
+	if len(s.unknown) == 0 {
+		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
+		return nil
+	}
+	s.log().Warn("stored files that no document knows were left alone", "count", len(s.unknown), "list", unknownList)
+	sort.Strings(s.unknown)
+	return os.WriteFile(path, []byte(strings.Join(s.unknown, "\n")+"\n"), 0o600)
+}
+
+// tendOrphans brings back each set-aside file that is referenced again, as after
+// putting the right database back, deletes those that are due and were this
+// database's, and lists the rest. What it cannot handle does not stop the others.
+func (s *Service) tendOrphans(ctx context.Context, referenced func(string) (bool, error), cleanableAt func(string) (int64, bool, error)) (back, deleted int, err error) {
+	cutoff := s.now().Add(-OrphanRetention)
+	failed := 0
+	var first error
+	fail := func(err error) {
+		if failed++; first == nil {
+			first = err
+		}
+	}
+	tend := func(p string, d fs.DirEntry) error {
+		sha := d.Name()
+		if !blobRe.MatchString(sha) {
+			return nil
+		}
+		rel := strings.TrimPrefix(p, s.DataDir+string(filepath.Separator))
+		in, err := referenced(sha)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
+			return err
+		}
+		if in {
+			moved, err := s.Files.Reinstate(p, sha)
+			if moved {
+				s.log().Info("set-aside file brought back", "path", rel)
+				back++
 			}
 			return err
 		}
-		if !d.Type().IsRegular() {
+		_, recorded, err := cleanableAt(sha)
+		if err != nil {
+			return err
+		}
+		if !recorded {
+			s.unknown = append(s.unknown, filepath.ToSlash(rel))
 			return nil
 		}
 		info, err := d.Info()
@@ -307,11 +390,85 @@ func (s *Service) expireOrphans(ctx context.Context) (int, error) {
 		if err := os.Remove(p); err != nil { //nolint:gosec // a regular file this walk found; Remove never follows a final symlink
 			return err
 		}
-		s.log().Info("orphan file deleted after retention", "path", strings.TrimPrefix(p, s.DataDir+string(filepath.Separator)))
+		s.log().Info("orphan file deleted after retention", "path", rel)
 		deleted++
 		return nil
+	}
+	err = filepath.WalkDir(filepath.Join(s.DataDir, orphansDir), func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			fail(err)
+		case d.Type().IsRegular():
+			if err := tend(p, d); err != nil {
+				fail(err)
+			}
+		}
+		return nil
 	})
-	return deleted, err
+	if failed > 0 {
+		err = errors.Join(err, fmt.Errorf("%d set-aside entries could not be handled, the first: %w", failed, first))
+	}
+	return back, deleted, err
+}
+
+// heldList names, beside the snapshots, those that were there when a hold began.
+const heldList = "held-snapshots.txt"
+
+// pinned returns the snapshots that must stay. While files are unaccounted for,
+// the database may not be the one they belong to, so the snapshots from before
+// are kept beside the newest. It is noted on disk, which outlasts the database.
+func (s *Service) pinned(dir string) (map[string]bool, error) {
+	path := filepath.Join(dir, heldList)
+	if len(s.unknown) == 0 && !s.unsure {
+		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		snaps, err := snapshotsIn(dir)
+		if err != nil {
+			return nil, err
+		}
+		b = []byte(strings.Join(snaps[:min(len(snaps), limits.SnapshotsKept)], "\n"))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, name := range strings.Fields(string(b)) {
+		held[name] = true
+	}
+	return held, nil
+}
+
+// snapshotsIn lists the snapshots in dir, newest first.
+func snapshotsIn(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var snaps []string
+	for _, e := range entries {
+		if snapshotRe.MatchString(e.Name()) {
+			snaps = append(snaps, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(snaps)))
+	return snaps, nil
 }
 
 // rereadRetention is how long a re-read left unfinished on a document that is no

@@ -222,8 +222,6 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   const doc = documents.find((d) => d.pages > 1 && d.status === 'ready');
   await page.route(`**/api/documents/${doc.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
   expectError(500, `/api/documents/${doc.id}`);
-  let asked = 0;
-  page.on('dialog', (dialog) => { asked++; dialog.dismiss(); });
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, doc.id);
@@ -234,11 +232,12 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   await page.keyboard.press('ArrowRight');
   await expect(page).toHaveURL(/\?page=2$/);
   await page.goBack();
-  await expect.poll(() => asked).toBeGreaterThan(0);
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await question.getByRole('button', { name: 'Keep editing' }).click();
   await expect(page).toHaveURL(/\?page=2$/);
   // A second question would follow the way back at once.
   await page.waitForTimeout(500);
-  expect(asked).toBe(1);
+  await expect(question).toHaveCount(0);
 });
 
 // The widths of the page pictures asked for, by page. 480 wide is what the strip asks for too, so it is

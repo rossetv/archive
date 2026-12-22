@@ -7,6 +7,7 @@ import { reader, strip } from './document/reader.js';
 import { callout } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
+import { dialog } from './settings/ui.js';
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -56,7 +57,23 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
   const left = Object.values(mine.drafts);
   if (st !== mine || !left.length) return true;
-  return confirm(left.some((d) => d.failed) ? 'A change was not saved. Leave and lose it?' : 'A change is still being saved. Leave without waiting for it?');
+  return askLeave(mine);
+}
+
+function askLeave(mine) {
+  const left = Object.entries(mine.drafts);
+  const failed = left.filter(([, d]) => d.failed);
+  const names = [...new Set((failed.length ? failed : left).map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
+  const what = `Your change to the ${new Intl.ListFormat('en-GB').format(names)}`;
+  const desc = failed.length ? `${what} was not saved. If you leave, it is lost.` : `${what} is still being saved. If that fails, it is lost.`;
+  return new Promise((resolve) => {
+    let leave = false;
+    dialog(mine.ctx, { title: 'Leave without saving?', desc, onClose: () => resolve(leave) }, (close) => ({
+      body: [],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { leave = true; close(); } }, 'Leave')],
+    }));
+  });
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.

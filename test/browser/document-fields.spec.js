@@ -11,6 +11,12 @@ async function open(page, standin) {
   return { ...doc, field: page.getByRole('textbox', { name: 'Title' }), note: page.getByRole('textbox', { name: 'Note' }) };
 }
 
+const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+async function keepEditing(page) {
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(leaveQuestion(page)).toHaveCount(0);
+}
+
 // Holds every request of one method back until release() is called.
 async function hold(page, method, url) {
   let release;
@@ -59,9 +65,8 @@ test('a failed save keeps the typed text, to retry or discard; Escape sends noth
   await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
   await expect(note).toHaveValue('Keep me');
 
-  const asked = page.waitForEvent('dialog');
   await page.evaluate(() => { location.hash = '#/library'; });
-  await (await asked).dismiss();
+  await keepEditing(page);
   await expect(note).toHaveValue('Keep me');
 
   broken = false;
@@ -316,9 +321,8 @@ test('every tag that could not be saved or removed stays with its own Retry', as
   expectError(500, `/api/documents/${id}`);
   await page.getByRole('button', { name: 'Remove tag alpha' }).click();
   await expect(page.getByRole('alert').filter({ hasText: '“alpha” not removed' })).toBeVisible();
-  const asked = page.waitForEvent('dialog', { timeout: 5000 });
-  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
-  await (await asked).dismiss();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await keepEditing(page);
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
@@ -382,11 +386,11 @@ test('a save that never answers neither traps the reader nor loses the text', as
   await note.blur();
   await expect(page.getByText('Saving', { exact: true })).toBeVisible();
 
-  const asked = [];
-  page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
   await page.locator('.bar.doc a[href="#/library"]').click();
   await page.clock.runFor(5000);
-  await expect.poll(() => asked).toEqual([expect.stringContaining('still being saved')]);
+  await expect(leaveQuestion(page)).toContainText('still being saved');
+  await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
+  await page.clock.runFor(1000);
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
   await expect(note).toHaveValue('Stuck');
 
@@ -483,9 +487,8 @@ test('a day that does not exist stays in its box, said and asked about until dis
   await page.waitForTimeout(400);
   expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
   expect(await asks(page)).toBe(true);
-  const asked = page.waitForEvent('dialog', { timeout: 5000 });
-  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
-  await (await asked).dismiss();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await keepEditing(page);
   await expect(problem).toBeVisible();
   await page.getByRole('button', { name: 'Discard' }).click();
   await expect(problem).toHaveCount(0);
@@ -663,10 +666,8 @@ test('a year half typed is said and kept, never finished for the person', async 
   await discard.click();
   for (const half of ['0019-12-20', '0020-12-20']) {
     await type(half);
-    const asked = page.waitForEvent('dialog', { timeout: 5000 });
-    const left = page.locator('.bar.doc a[href="#/library"]').click();
-    await (await asked).dismiss();
-    await left;
+    await page.locator('.bar.doc a[href="#/library"]').click();
+    await keepEditing(page);
     await expect(problem).toBeVisible();
     await discard.click();
   }

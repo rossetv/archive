@@ -32,16 +32,15 @@ test('a change that was not saved is asked about once before stepping', async ({
   await note.blur();
   await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
 
-  const answers = ['dismiss', 'accept'];
-  let asked = 0;
-  page.on('dialog', (dialog) => dialog[answers[asked++] || 'dismiss']());
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
   await next(page).click();
-  await expect.poll(() => asked).toBe(1);
+  await expect(question).toContainText('Your change to the note was not saved');
+  await question.getByRole('button', { name: 'Keep editing' }).click();
   await onDocument(page, first);
   await expect(note).toHaveValue('Keep me');
   await next(page).click();
+  await question.getByRole('button', { name: 'Leave' }).click();
   await onDocument(page, second);
-  expect(asked).toBe(2);
 });
 
 // A list of the seeded documents, stored as the Library stores one, with the first of them opened.

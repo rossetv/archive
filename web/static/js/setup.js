@@ -62,9 +62,26 @@ const reached = {
   set(step) { try { localStorage.setItem('archive-setup', step); } catch { /* starts over after a reload */ } },
 };
 
+// A step drawn over the one before leaves the focus on nothing, and a screen reader silent. Where the step
+// has no control of its own to start on, its heading takes it.
+function arrive(root) {
+  if (root.contains(document.activeElement)) return;
+  const title = root.querySelector('h1');
+  title.tabIndex = -1;
+  title.focus({ focusVisible: false });
+}
+
+// busy() disables the button, which drops its focus: it goes back unless the action moved it on.
+async function press(button, fn) {
+  const had = document.activeElement === button;
+  await busy(button, fn);
+  if (had && button.isConnected && document.activeElement === document.body) button.focus();
+}
+
 function notice(root, title, text, action) {
   root.append(h('h1', { class: 'entry-title' }, title), h('p', { class: 'lede' }, text),
     h('div', { class: 'entry-form' }, h('div', { class: 'actions' }, action || h('a', { class: 'btn primary', href: '#/login' }, 'Go to sign-in'))));
+  arrive(root);
 }
 
 /* ---------- choosing and finishing a sign-in method ---------- */
@@ -98,7 +115,7 @@ function methodForm({ submitLabel, back, onSubmit, withFields, kept = {}, on = {
     h('div', { class: 'actions' }, back, submit));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    busy(submit, async () => {
+    press(submit, async () => {
       note.replaceChildren();
       try {
         await onSubmit(method, secret.value, note);
@@ -118,7 +135,7 @@ function enrol(root, reply, { n, done, other, email }) {
   if (reply.passkey) {
     const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
     const go = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Create passkey');
-    go.addEventListener('click', () => busy(go, async () => {
+    go.addEventListener('click', () => press(go, async () => {
       note.replaceChildren();
       try {
         const credential = await passkey(reply.passkey.options);
@@ -131,6 +148,7 @@ function enrol(root, reply, { n, done, other, email }) {
     root.append(n ? stepper(n) : [], h('p', { class: 'eyebrow' }, 'Your passkey'), h('h1', { class: 'entry-title' }, 'Create your passkey'),
       h('p', { class: 'lede' }, 'Your device will ask for your fingerprint, face or screen lock. Archive never sees it.'),
       h('div', { class: 'entry-form' }, h('div', { class: 'entry-group' }, h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name)), note, go, another && h('div', { class: 'actions' }, another)));
+    arrive(root);
     return;
   }
   const { secret, uri } = reply.totp;
@@ -148,13 +166,15 @@ function enrol(root, reply, { n, done, other, email }) {
     h('div', { class: 'actions' }, another, submit));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    busy(submit, async () => {
+    press(submit, async () => {
       note.replaceChildren();
       try {
         await api.post('/api/totp/confirm', { code: code.value });
         await done();
       } catch (err) {
         code.setAttribute('aria-invalid', 'true');
+        code.focus();
+        code.select();
         note.append(alertBox(err.message));
       }
     });
@@ -201,6 +221,7 @@ async function secureIt(root, ctx, { n, done }) {
     });
     root.append(n ? stepper(n) : [], h('p', { class: 'eyebrow' }, 'One more thing'), h('h1', { class: 'entry-title' }, 'Set up how you sign in'),
       h('p', { class: 'lede' }, `Your account (${email}) is ready, but you can’t sign in to it again yet.`), form);
+    arrive(root);
   };
   draw();
 }
@@ -223,7 +244,7 @@ async function setup(root, token, ctx) {
   } catch (e) {
     return notice(root, 'This link isn’t working', e.message);
   }
-  const view = (render) => { clear(root); render(); };
+  const view = (render) => { clear(root); render(); arrive(root); };
 
   // What was typed on the way, for going back and forth.
   const kept = { name: '', email: '', address: window.location.origin };
@@ -338,7 +359,7 @@ async function setup(root, token, ctx) {
         { title: 'Archive’s own sign-in', sub: 'Each person uses a passkey, or a password with a code. Best for a home server.' },
         { title: 'Single sign-on through a gateway', sub: 'If a gateway already sits in front of Archive. You’ll need its team domain and audience tag.' },
       ], pick, (i) => { pick = i; gateway.hidden = i !== 1; });
-      next.addEventListener('click', () => busy(next, async () => {
+      next.addEventListener('click', () => press(next, async () => {
         note.replaceChildren();
         const want = pick === 1 ? 'sso' : 'own';
         const [first, second] = [web.value.trim(), mcp.value.trim()];
@@ -412,7 +433,7 @@ async function setup(root, token, ctx) {
           },
         }, label)));
       const say = (ok, message) => status.replaceChildren(h('span', { class: ['status', !ok && 'err'] }, h('span', { class: ['dot', ok ? 'ok' : 'bad'] }), h('span', null, message)));
-      save.addEventListener('click', () => busy(save, async () => {
+      save.addEventListener('click', () => press(save, async () => {
         if (tested) return done();
         status.replaceChildren();
         if (!key.value.trim()) return say(false, 'Paste a key first, or skip for now.');
@@ -503,7 +524,7 @@ const goOn = async (ctx) => { await ctx.refreshMe(); await onward(ctx); };
 // A link that is someone else's: signing out stays on its address, which then draws it again.
 function signOutFirst(root, title, text) {
   const leave = h('button', { type: 'button', class: 'btn primary' }, 'Sign out');
-  leave.addEventListener('click', () => busy(leave, () => signOut(location.hash)));
+  leave.addEventListener('click', () => press(leave, () => signOut(location.hash)));
   notice(root, title, text, leave);
 }
 
@@ -529,12 +550,15 @@ async function invite(root, token, ctx) {
   }
   const on = await methods();
   const first = (info.name || '').split(/\s+/)[0];
-  const greet = (lede, content) => root.append(h('p', { class: 'eyebrow' }, 'You’re invited'), h('h1', { class: 'entry-title' }, first ? `Welcome, ${first}` : 'Welcome'),
-    h('p', { class: 'lede' }, lede), content);
+  const greet = (lede, content) => {
+    root.append(h('p', { class: 'eyebrow' }, 'You’re invited'), h('h1', { class: 'entry-title' }, first ? `Welcome, ${first}` : 'Welcome'),
+      h('p', { class: 'lede' }, lede), content);
+    arrive(root);
+  };
   if (on.mode === 'sso') {
     const note = h('div', { class: 'form-note' });
     const join = h('button', { type: 'button', class: 'btn primary large wide' }, 'Join');
-    join.addEventListener('click', () => busy(join, async () => {
+    join.addEventListener('click', () => press(join, async () => {
       note.replaceChildren();
       try {
         await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, {});
@@ -616,7 +640,7 @@ async function passkeyLink(root, link, ctx) {
   // Someone with no way in must not be told to sign in again.
   const why = async (e) => (e.status === 403 && (await api.get('/api/passkeys')).no_way_in ? TOO_LATE : e.message);
   const goPasskey = h('button', { type: 'button', class: 'btn primary large wide' }, icon('passkey'), 'Add a passkey');
-  goPasskey.addEventListener('click', () => busy(goPasskey, async () => {
+  goPasskey.addEventListener('click', () => press(goPasskey, async () => {
     note.replaceChildren();
     try {
       await start('?for=passkey');
@@ -631,7 +655,7 @@ async function passkeyLink(root, link, ctx) {
     }
   }));
   const goCode = h('button', { type: 'button', class: [allowed.passkeys ? 'btn' : 'btn primary', 'large wide'] }, 'Set up a new authenticator code');
-  goCode.addEventListener('click', () => busy(goCode, async () => {
+  goCode.addEventListener('click', () => press(goCode, async () => {
     note.replaceChildren();
     await newCode(note);
   }));
@@ -649,8 +673,8 @@ async function passkeyLink(root, link, ctx) {
   const saved = (connections) => {
     clear(root);
     const after = h('div', { class: 'form-note' });
-    const keep = h('button', { type: 'button', class: 'btn primary large wide', onclick: (e) => busy(e.currentTarget, finished) }, 'I still have my code');
-    const code = h('button', { type: 'button', class: 'btn large wide', onclick: (e) => busy(e.currentTarget, async () => { after.replaceChildren(); await newCode(after); }) }, 'Set up a new authenticator code');
+    const keep = h('button', { type: 'button', class: 'btn primary large wide', onclick: (e) => press(e.currentTarget, finished) }, 'I still have my code');
+    const code = h('button', { type: 'button', class: 'btn large wide', onclick: (e) => press(e.currentTarget, async () => { after.replaceChildren(); await newCode(after); }) }, 'Set up a new authenticator code');
     root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Password saved'),
       h('p', { class: 'lede' }, 'You’ll sign in with it and the 6-digit code from your authenticator app. Other browsers were signed out.'),
       h('div', { class: 'entry-form' },
@@ -671,7 +695,7 @@ async function passkeyLink(root, link, ctx) {
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { clear(root); passkeyLink(root, link, ctx); } }, 'Back'), submit));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      busy(submit, async () => {
+      press(submit, async () => {
         after.replaceChildren();
         try {
           await start();
@@ -697,6 +721,7 @@ async function passkeyLink(root, link, ctx) {
         h('label', null, h('span', { class: 'label' }, 'Name this passkey'), name),
         h('p', { class: 't2 cl' }, 'Your device will ask for your fingerprint, face or screen lock. Archive never sees it.')),
       note, allowed.passkeys && goPasskey, allowed.passkeys && allowed.passwordCode && h('div', { class: 'or' }, 'or'), goPassword, allowed.passwordCode && goCode));
+  arrive(root);
 }
 
 /* ---------- recovery link ---------- */

@@ -62,7 +62,7 @@ export async function methods() {
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
-const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link.');
+const lostHint = () => h('p', { class: 'hint centred' }, `Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link; if you are the only admin, run “${recoverCommand()}” on the server.`);
 
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });
@@ -189,7 +189,7 @@ function start(root, ctx, on) {
     h('div', { class: 'entry-form' },
       ...options,
       h('p', { class: 'hint centred' }, 'New here? Use the invite link an admin sent you.'), lostHint()));
-  if (on.passkeys) options[0].focus();
+  options[0]?.focus();
 }
 
 function password(root, ctx) {
@@ -271,7 +271,8 @@ function overlay(title, text, build) {
     build(body, answer);
     document.body.append(box);
     box.showModal();
-    body.querySelector('.btn.primary, input')?.focus();
+    // A form's own button is passed over: its password comes first, the email being filled in already.
+    body.querySelector('.btn.primary:not([type=submit]), [name=password]')?.focus();
   });
 }
 

@@ -12,6 +12,13 @@ test('a signed-out visitor lands on sign-in', async ({ page, expectError }) => {
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
+test('with passkeys off, sign-in starts on the way in that is left', async ({ page, expectError }) => {
+  expectError(401, '/api/me');
+  await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'own', passkeys: false, password_code: true } }));
+  await page.goto('/#/login');
+  await expect(page.getByRole('link', { name: 'Use email and password' })).toBeFocused();
+});
+
 test('the password then the code sign in, and a wrong code is refused', async ({ page, standin, expectError }) => {
   const { email, password, totp_secret: secret } = standin.info.sam;
   expectError(401, '/api/me');

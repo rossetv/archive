@@ -156,6 +156,20 @@ test('the pile counts every document waiting for a key, listed or not', async ({
   await expect(page.getByText('60 documents are waiting for an AI key')).toBeVisible();
 });
 
+test('the pile says why each document needs a look when the AI was not unsure of all', async ({ page }) => {
+  await activity(page, { needs_look: [doc(1, { cause: 'doubt' })], needs_look_total: 9, needs_look_causes: { doubt: 3, no_date: 1, no_key: 2, no_collection: 1, failed: 2 } });
+  await page.goto('/#/activity');
+  await expect(page.getByText('9 need a look')).toBeVisible();
+  await expect(page.getByText('4 the AI wasn’t sure about · 2 waiting for an AI key · 1 waiting for a collection · 2 couldn’t be filed')).toBeVisible();
+  await expect(page.getByText(/^The AI wasn’t sure/)).toHaveCount(0);
+});
+
+test('one document the AI was not asked about needs a look', async ({ page }) => {
+  await activity(page, { needs_look: [doc(1, { cause: 'locked' })], needs_look_causes: { locked: 1 } });
+  await page.goto('/#/activity');
+  await expect(page.getByText('1 needs a look')).toBeVisible();
+});
+
 test('leaving while an action is still running breaks nothing', async ({ page }) => {
   await activity(page, { needs_look: [doc(1, { cause: 'failed', can_retry: true })], retry_ids: [1] });
   let answer;

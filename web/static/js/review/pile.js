@@ -1,7 +1,7 @@
 // Which documents a person can go through, and the way into going through them.
 
 // Causes only someone who may change the settings can put right.
-const KEY = new Set(['no_key', 'key_refused']);
+export const KEY = new Set(['no_key', 'key_refused']);
 export const needsKey = (d) => KEY.has(d.cause);
 
 // Of all the waiting documents, listed or not: causes counts them by cause.

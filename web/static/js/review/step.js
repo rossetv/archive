@@ -13,6 +13,9 @@ const ids = (doc) => new Set(doc.history.map((e) => e.id));
 // Whether there is nothing left here for this person: settled, trashed, out of reach or no longer theirs to change.
 const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
 
+// Some stored reasons tell the reader to open the document they are already reading.
+export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');
+
 // The document and its doubts as they are now; null when there is nothing left to settle, false when it is
 // gone or out of this person's sight.
 export async function read(id) {
@@ -25,9 +28,9 @@ export async function read(id) {
   }
   if (settled(doc)) return null;
   // A document a collection rule may still claim takes no other answer until it has one.
-  const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: doc.reason }] : [];
+  const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));
-  if (!doubts.length) doubts.push({ field: 'none', why: review.reason });
+  if (!doubts.length) doubts.push({ field: 'none', why: reasonText(review.reason) });
   return { doc, review, doubts };
 }
 

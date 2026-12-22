@@ -260,6 +260,73 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   expect(await read(page, third)).toMatchObject({ status: 'ready', title: 'Summer fair helpers' });
 });
 
+test('the bar names the document, and leaves out the sender while that is the question', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Water bill', date: '2025-06-12', sender: { name: 'Hill Water' } } });
+  await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12'), doubt('sender', 'Someone else signed it', 'Hill Water')]);
+  await page.goto(`/#/review/${id}`);
+  const name = bar(page).locator('.rv-name');
+  await expect(name).toHaveText('Water bill · Hill Water');
+  await read_it(page);
+  await button(bar(page), 'Looks right').click();
+  await expect(bar(page)).toContainText('Someone else signed it');
+  await expect(name).toHaveText('Water bill');
+});
+
+test('a reason stored with advice to open the document is shown without it', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const reason = 'OpenAI refused this document; open it to press Retry or fill in its details. OpenAI said: nope';
+  await doubts(page, id, [], { cause: 'ai_refused', can_retry: true, reason });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('OpenAI refused this document. OpenAI said: nope');
+});
+
+test('another sender keeps the other candidates until something is typed', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
+  await page.goto(`/#/review/${id}`);
+  await button(bar(page), 'Another sender').click();
+  const field = bar(page).getByRole('textbox', { name: 'Sender' });
+  await expect(field).toHaveAttribute('placeholder', 'Type a name');
+  const other = button(bar(page), 'Oakridge School');
+  await expect(other).toBeVisible();
+  await field.fill('Zzz');
+  await expect(other).toBeHidden();
+  await field.fill('');
+  await expect(other).toBeVisible();
+});
+
+test('choosing a type marks the present one', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { type: { name: 'Invoice' } } });
+  expect(patched.ok()).toBe(true);
+  await doubts(page, id, [doubt('type', 'It could be either', 'Invoice')]);
+  await page.goto(`/#/review/${id}`);
+  await button(bar(page), 'Another type').click();
+  await expect(button(bar(page), 'Invoice')).toHaveAttribute('aria-current', 'true');
+  await expect(bar(page).locator('.chip[aria-current]')).toHaveCount(1);
+});
+
+test('the count goes once the end is shown, and comes back to look again', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await rows(page, (docs) => docs.filter((d) => d.id === id));
+  await page.goto(`/#/review/${id}`);
+  await expect(page.getByText('1 left')).toBeVisible();
+  await button(bar(page), 'Skip').click();
+  await expect(page.getByRole('heading', { name: 'That’s all for now' })).toBeVisible();
+  await expect(page.getByText('1 left')).toBeHidden();
+  await button(page, 'Look again').click();
+  await expect(page.getByText('1 left')).toBeVisible();
+});
+
+test('the details name the collection', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const { collection } = await read(page, id);
+  await page.goto(`/#/review/${id}`);
+  await button(page, 'Details of this document').click();
+  await expect(page.getByRole('dialog').locator('.drow', { hasText: 'Collection' })).toContainText(collection.name);
+});
+
 test('a failed save keeps what was typed and stays on the document', async ({ page, standin, expectError }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('title', 'The top is cut off', null)]);

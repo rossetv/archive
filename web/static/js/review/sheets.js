@@ -77,13 +77,16 @@ export function details(ctx, doc, field) {
     value || h('span', { class: 'none t3' }, 'None'),
     key === field && h('span', { class: 'rv-flag', title: 'Needs a look' }, icon('warning', 's'), h('span', { class: 'vh' }, 'Needs a look'))));
   const title = doc.title || doc.file;
+  // Named only from the collections this person sees.
+  const collection = ctx.me().collections.find((c) => c.id === doc.collection.id);
   let box;
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(title, () => box.close()),
     h('div', { class: 'panel-body' }, h('div', null,
       row('date', 'Date', doc.date && longDate(doc.date)), row('sender', 'Sender', doc.sender?.name), row('type', 'Type', doc.type?.name),
-      row('person', 'Person', doc.person?.name), row('tags', 'Tags', doc.tags.map((t) => t.name).join(', ')),
+      row('person', 'Person', doc.person?.name), collection && row('collection', 'Collection', collection.name),
+      row('tags', 'Tags', doc.tags.map((t) => t.name).join(', ')),
       row('', 'File', `${doc.file} · ${plural(doc.pages, 'page')}`), row('', 'Came in', `${viaText(doc.via)}, ${fmtDate(doc.added_at)}`))),
     h('div', { class: 'panel-foot' }, h('a', { class: 'btn', href: '#/doc/' + doc.id }, 'Open the document')));
   box = ctx.sheet(content, { label: title });

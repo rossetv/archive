@@ -15,7 +15,8 @@ const HEADLINE = {
   ai_down: 'The AI didn’t answer', ai_refused: 'The AI wouldn’t read it', no_credit: 'The AI account has no credit', failed: 'Filing it failed',
 };
 
-const chip = (text, onclick, more) => h('button', { type: 'button', class: ['chip', more?.outline && 'outline'], onclick, 'aria-label': more?.label, 'data-value': more?.value }, text);
+const chip = (text, onclick, more) => h('button', { type: 'button', class: ['chip', more?.outline && 'outline', more?.now && 'on'], onclick, 'aria-label': more?.label, 'aria-current': more?.now && 'true', 'data-value': more?.value },
+  h('span', { class: 't' }, text));
 const button = (text, onclick, kind, more) => h('button', { type: 'button', class: ['btn', kind], onclick, ...more }, text);
 const primary = (text, onclick) => button(text, onclick, 'primary', { 'data-main': true });
 const why = (label, text) => [label && h('b', null, label + ' '), text];
@@ -31,10 +32,22 @@ export function endScreen({ rest, did, where, again, leave }) {
       button(`Back to ${where}`, leave, 'primary large')));
 }
 
-export const chips = (values, pick) => values.map((v) => chip(v, (e) => pick(v, e), { value: v }));
+export const chips = (values, pick, now) => values.map((v) => chip(v, (e) => pick(v, e), { value: v, now: v === now }));
 
-// The parts of the bar: why, value, chips, actions. on holds what each answer does.
-export function barParts({ step, data, edit, previous, on, me }) {
+// The other values the document itself suggests for the field in doubt.
+export const others = (q, pick) => q.others.map((c) => chip(shown(q.field, c.value), (e) => pick(c.value, e), { value: c.value }));
+
+// Which document is being asked about, with what has been answered for it.
+function nameLine({ step, data }) {
+  if (step.key || !data) return null;
+  const sender = data.doubts[step.at].field !== 'sender' || step.done ? step.picks.sender ?? data.doc.sender?.name : '';
+  return h('p', { class: 'rv-name' }, h('span', null, step.picks.title || data.doc.title || data.doc.file), sender && ` · ${sender}`);
+}
+
+// The parts of the bar: name, why, value, chips, actions. on holds what each answer does.
+export const barParts = (args) => ({ name: nameLine(args), ...answers(args) });
+
+function answers({ step, data, edit, previous, on, me }) {
   const back = previous && h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous document', onclick: on.back }, icon('chevron-left'));
   const skip = button('Skip', on.skip, 'ghost');
   if (step.done) {
@@ -79,19 +92,21 @@ export function barParts({ step, data, edit, previous, on, me }) {
     };
   }
   if (edit) {
+    const named = field === 'sender' || field === 'person';
     let value = '';
     if (field !== 'type') {
       value = h('input', {
         class: 'field', id: 'rv-input', 'aria-label': LABEL[field],
         ...(field === 'date' ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done' }),
-        value: field === 'sender' || field === 'person' ? '' : step.picks[field] ?? current(doc, field) ?? '',
-        oninput: field === 'sender' || field === 'person' ? on.suggest : null,
+        value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
+        placeholder: named ? 'Type a name' : null,
+        oninput: named ? on.suggest : null,
       });
     }
     return {
       why: why(LABEL[field], ASK[field]),
       value: step.kept[field] === undefined ? value : [value, h('div', { class: 'rv-why' }, `Saved now: ${shown(field, current(doc, field))}`)],
-      chips: [],
+      chips: named && step.kept[field] === undefined ? others(q, on.pick) : [],
       actions: [button('Cancel', on.cancel, 'ghost'), field !== 'type' && primary('File it', on.save)],
     };
   }
@@ -112,7 +127,7 @@ export function barParts({ step, data, edit, previous, on, me }) {
     why: why(LABEL[field], q.why),
     value: shown(field, value),
     chips: [
-      ...q.others.map((c) => chip(shown(field, c.value), (e) => on.pick(c.value, e), { value: c.value })),
+      ...others(q, on.pick),
       chip(field === 'date' && !value ? 'Add a date…' : 'Another…', on.edit, { outline: true, label: `Another ${LABEL[field].toLowerCase()}` }),
       field === 'date' && value && chip('No date', (e) => on.pick(null, e), { outline: true }),
     ],

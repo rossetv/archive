@@ -3,7 +3,7 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { replace, waiting } from './router.js';
 import { settles } from './document/callout.js';
-import { barParts, chips, endScreen } from './review/bar.js';
+import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey } from './review/pile.js';
@@ -406,7 +406,9 @@ async function offer(field, typed) {
   }
   if (R !== mine || mine.asked !== seq || !mine.edit) return;
   const names = values.map((v) => v.name);
-  $('.rv-chips').replaceChildren(...chips(field === 'type' ? names : names.slice(0, 3), (v, e) => once(() => answer(v))(e)));
+  const pick = (v, e) => once(() => answer(v))(e);
+  $('.rv-chips').replaceChildren(...(field === 'type' ? chips(names, pick, current(cur().data.doc, field))
+    : typed ? chips(names.slice(0, 3), pick) : others(doubt(), pick)));
   measure();
 }
 
@@ -421,6 +423,8 @@ function progress() {
   const n = docsIn(open());
   const here = R.ended ? null : cur();
   const box = $('.rv-prog');
+  // The end says how many still wait.
+  box.hidden = R.ended;
   const total = docsIn(R.steps);
   // Too many for a mark each to be seen: one bar fills instead.
   const one = total > 40;
@@ -506,7 +510,7 @@ function drawBar() {
   });
   bar.classList.toggle('editing', R.edit);
   const q = h('div', { class: 'rv-q rv-swap', tabindex: '-1', 'aria-live': 'polite' },
-    h('p', { class: 'rv-why' }, parts.why), parts.value && h('div', { class: 'rv-val' }, parts.value));
+    parts.name, h('p', { class: 'rv-why' }, parts.why), parts.value && h('div', { class: 'rv-val' }, parts.value));
   clear(bar).append(q, h('div', { class: 'rv-chips rv-swap' }, parts.chips), h('div', { class: 'rv-acts' }, parts.actions.filter(Boolean)));
   measure();
   const input = $('#rv-input');
@@ -514,7 +518,8 @@ function drawBar() {
   if (kept !== undefined) input.value = kept;
   input.focus();
   if (input.type === 'text') input.select();
-  else try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
+  // With a mouse the calendar would open over the question; the field takes typing and has its own icon.
+  else if (matchMedia('(pointer: coarse)').matches) try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
 }
 
 function save() {

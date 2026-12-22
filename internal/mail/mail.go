@@ -315,10 +315,18 @@ func (s *Service) Test(ctx context.Context) error {
 	return nil
 }
 
-// Poll fetches the new messages once.
+// Poll fetches the new messages once. A panic ends this check, not the program.
 func (s *Service) Poll(ctx context.Context) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Deferred first so that it runs last, over what the others recorded on the way out.
+	defer func() {
+		if v := recover(); v != nil {
+			logPanic("mail check caused a panic", v)
+			err = errPanic
+			s.record(err)
+		}
+	}()
 	parent := ctx
 	limit := s.limit
 	if limit == nil {
@@ -427,24 +435,27 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	return nil
 }
 
-var errPanic = errors.New("mail: panic over a message")
+var errPanic = errors.New("mail: panic")
 
-// guard keeps a panic over one message from ending the program. A panic's value
-// may quote the message, so only a runtime error is logged in full.
+// guard keeps a panic over one message from ending the check.
 func guard(uid imap.UID, fn func() error) (err error) {
 	defer func() {
-		v := recover()
-		if v == nil {
-			return
+		if v := recover(); v != nil {
+			logPanic("mail message caused a panic", v, "uid", uid)
+			err = errPanic
 		}
-		what := fmt.Sprintf("%T", v)
-		if re, ok := v.(runtime.Error); ok {
-			what = re.Error()
-		}
-		slog.Error("mail message caused a panic", "uid", uid, "panic", what, "stack", string(debug.Stack()))
-		err = errPanic
 	}()
 	return fn()
+}
+
+// logPanic logs a recovered panic. Its value may quote a message, so only a
+// runtime error is logged in full.
+func logPanic(msg string, v any, args ...any) {
+	what := fmt.Sprintf("%T", v)
+	if re, ok := v.(runtime.Error); ok {
+		what = re.Error()
+	}
+	slog.Error(msg, append(args, "panic", what, "stack", string(debug.Stack()))...)
 }
 
 // setAside gives a message the outcome of mail that cannot be read, so it is
@@ -595,6 +606,10 @@ func (s *Service) search(c *imapclient.Client, accepted []string) ([]imap.UID, e
 	data, err := c.UIDSearch(crit, nil).Wait()
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
+	}
+	// AllUIDs panics on an answer holding "*".
+	if set, ok := data.All.(imap.UIDSet); ok && set.Dynamic() {
+		return nil, errors.New(`search: the server answered with "*"`)
 	}
 	return data.AllUIDs(), nil
 }

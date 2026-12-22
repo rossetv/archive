@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 // fieldTrash is the history field of a bulk move to the Trash.
@@ -114,15 +116,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 			return err
 		}
 	case "date":
-		var arg any
-		if old.Valid {
-			var v string
-			if err := json.Unmarshal([]byte(old.String), &v); err != nil {
-				return invalid("bad history entry")
-			}
-			arg = v
-		}
-		if err := e.setColumn(d, field, arg); err != nil {
+		if err := e.restoreDate(d, old); err != nil {
 			return err
 		}
 	default:
@@ -154,6 +148,29 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		}
 	}
 	return e.finish(d)
+}
+
+// restoreDate puts an earlier date back. One that cannot be true stays out:
+// the document is flagged instead, as a new reading would.
+func (e *editor) restoreDate(d *docState, old sql.NullString) error {
+	if !old.Valid {
+		return e.setColumn(d, "date", nil)
+	}
+	var v string
+	if err := json.Unmarshal([]byte(old.String), &v); err != nil {
+		return invalid("bad history entry")
+	}
+	if classify.PlausibleDate(v, time.Unix(e.now, 0)) {
+		return e.setColumn(d, "date", v)
+	}
+	if err := e.setColumn(d, "date", nil); err != nil {
+		return err
+	}
+	d.bits &^= classify.FieldDate
+	// Unread pages outrank a bad date, and a running job sets its own status.
+	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date on this document could not be used'
+		WHERE id = ? AND status IN ('ready', 'needs_look') AND step <> 'retry'`, d.id)
+	return err
 }
 
 // again finds a value by its stored id when that id still carries the recorded

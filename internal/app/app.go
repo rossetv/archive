@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -114,6 +115,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}
 	d, err := db.Open(ctx, filepath.Join(cfg.Data, "archive.db"))
 	if err != nil {
+		return nil, err
+	}
+	if err := classify.FileUnread(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
 		return nil, err
 	}
 	a, err := wire(ctx, d, cfg, key)

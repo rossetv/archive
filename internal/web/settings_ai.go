@@ -150,7 +150,7 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 	if !keysOnly {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
 	}
-	// Saved even when unchanged: saving is what restarts the documents the AI stopped.
+	// Saved even when unchanged: only a save tells of a new key.
 	if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
 		settingsFail(w, err)
 		return
@@ -213,9 +213,9 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if s.Health != nil && p.part != "" && !(res.OK && s.outOfCredit(p.part)) {
 		s.Health.Set(p.part, res.OK, res.Message)
 	}
-	// As saving does, so that topping up an account needs no change to save.
-	if res.OK && s.Store.OnChange != nil {
-		s.Store.OnChange(r.Context(), settings.KeyAI)
+	// So that topping up an account needs no change to save.
+	if res.OK && s.Restart != nil {
+		s.Restart(r.Context())
 	}
 	JSON(w, http.StatusOK, res)
 }

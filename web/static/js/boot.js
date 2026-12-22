@@ -10,6 +10,7 @@
     root.dataset.theme = chosen === 'system' ? (lightSystem.matches ? 'light' : 'dark') : chosen === 'light' ? 'light' : 'dark';
     // The browser's own bars, and the standalone app's, take the page colour.
     document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--colour-bg').trim();
+    dispatchEvent(new Event('archive-theme'));
   }
 
   lightSystem.addEventListener('change', apply);

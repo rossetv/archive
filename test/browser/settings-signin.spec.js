@@ -83,14 +83,14 @@ test('behind a gateway a settings manager can set up their own sign-in, and nobo
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
   // The gateway's session is not Archive's to end.
   await expect(page.locator('div.after').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.getByRole('button', { name: 'Change password' }).click();
   await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign out of the gateway' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   stale = false;
-  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.getByRole('button', { name: 'Change password' }).click();
   await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Password saved' })).toBeVisible();

@@ -1,0 +1,102 @@
+const { test, expect } = require('./support/fixtures');
+const { account } = require('./support/session');
+const { noSidewaysScroll } = require('./support/helpers');
+const { startStandin } = require('./support/standin');
+
+const open = async (page) => {
+  await page.goto('/#/settings/account');
+  await expect(page.getByText('Where you’re signed in')).toBeVisible();
+};
+const toast = (page, text) => page.getByRole('status').filter({ hasText: text });
+
+test.describe('a limited person', () => {
+  test.use({ user: 'sam', ownStandin: true });
+
+  test('loads the page without a refused request and changes the password there', async ({ page }) => {
+    await open(page);
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await expect(toast(page, 'connected Claude stays connected')).toBeVisible();
+    await noSidewaysScroll(page);
+  });
+});
+
+test('signing out everywhere else asks first, says what stays, and leaves this browser in', async ({ page }) => {
+  await page.route('**/api/sessions', async (route) => {
+    const { sessions } = await (await route.fetch()).json();
+    await route.fulfill({ json: { sessions: [...sessions, { ...sessions[0], id: 9999, current: false }] } });
+  });
+  let sent = 0;
+  await page.route('**/api/sessions/revoke-others', (route) => { sent += 1; return route.fulfill({ status: 204 }); });
+  await open(page);
+  await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+  await expect(page.getByRole('dialog')).toContainText('does not disconnect Claude');
+  expect(sent).toBe(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere else' }).click();
+  await expect(toast(page, 'Signed out everywhere else')).toBeVisible();
+  expect(sent).toBe(1);
+});
+
+test('the theme control shows a choice made in the account menu', async ({ page }) => {
+  await open(page);
+  const themes = page.getByRole('group', { name: 'Theme' });
+  await expect(themes.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+  await account(page).click();
+  await page.getByRole('menuitemradio', { name: 'System' }).or(page.getByRole('menuitem', { name: 'System' })).click();
+  await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+  await themes.getByRole('button', { name: 'Light' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('a sign-in code pasted with a space keeps all six digits', async ({ page }) => {
+  await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Set up' }).click();
+  const code = page.getByRole('dialog').getByLabel('Code', { exact: true });
+  await code.pressSequentially('123 456');
+  await expect(code).toHaveValue('123456');
+});
+
+test('a passkey made for another address says so and needs no check before adding one', async ({ page }) => {
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old laptop', added_at: '2026-01-05T12:00:00Z', other_address: true }] } }));
+  const asked = [];
+  await page.route(/\/api\/(stepup|passkeys)\/begin$/, (route) => {
+    asked.push(new URL(route.request().url()).pathname.replace(/^.*\/api/, '/api'));
+    return route.fulfill({ json: { ceremony: 'c', options: {} } });
+  });
+  await open(page);
+  await expect(page.getByText('Made for another address')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect.poll(() => asked).toEqual(['/api/passkeys/begin']);
+});
+
+// Its own stand-in behind a made-up gateway: the flags cannot be chosen for one test only.
+test('behind a gateway someone who can delete for ever adds a passkey, and adding it again is no error', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium offers a virtual authenticator');
+  const standin = await startStandin(['-docs', '2', '-mode', 'access']);
+  const context = await browser.newContext({ baseURL: standin.url, ignoreHTTPSErrors: true, extraHTTPHeaders: { 'Cf-Access-Jwt-Assertion': standin.info.alex.access_jwt } });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(e.message));
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    // Not a manager: only the right to delete for ever.
+    await page.route('**/api/me', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), perms: ['view', 'empty_trash'] } }));
+    await page.goto('/#/settings/account');
+    await expect(page.getByText('before documents are deleted for ever')).toBeVisible();
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(toast(page, 'Passkey added')).toBeVisible();
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(toast(page, 'This device already has a passkey for Archive')).toBeVisible();
+    await expect(toast(page, 'own sign-in')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+    await standin.stop();
+  }
+});

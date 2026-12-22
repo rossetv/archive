@@ -27,3 +27,26 @@ body:has(#barhost .sel-note:not([hidden])) .toasts { bottom: calc(var(--safe-bot
   body:has(#barhost .bar.selection) .toasts { bottom: calc(var(--safe-bottom) + 150px + var(--size-bar-phone) + var(--space-8)); }
   body:has(#barhost .sel-note:not([hidden])) .toasts { bottom: calc(var(--safe-bottom) + 150px + var(--size-bar-phone) + var(--space-8) + var(--size-touch)); }
 }
+
+/* Small screens: the tag menu and the value finder take the height there is, and fade where a list goes on. */
+@media (width < 700px), (height < 500px) {
+  .drop.more-below::after, .value-results.more-below::after { content: ''; flex: none; position: sticky; display: block; bottom: 0; height: var(--space-56); margin-top: calc(var(--space-56) * -1); background: linear-gradient(transparent, var(--glass-tint-solid)); pointer-events: none; }
+  .drop.more-below:has(> .tag-list)::after { bottom: calc(var(--space-6) * -1); }
+  .panel:has(> .finder) { overflow: hidden; }
+  .finder, .finder > .panel-body { display: flex; flex-direction: column; min-height: 0; }
+  .finder .field { flex: none; }
+  .value-results { display: flex; flex-direction: column; min-height: 0; max-height: none; }
+}
+@media (width < 700px) {
+  .drop.sheetable.more-below:has(> .tag-list)::after { bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); }
+}
+@media (height < 500px) {
+  .drop:has(> .tag-list) { max-height: calc(100dvh - var(--space-24)); }
+}
+@media (width >= 700px) and (height < 500px) {
+  .sheet-layer:has(.finder) { padding: var(--space-12); }
+  .panel:has(> .finder) { max-height: calc(100dvh - var(--space-24)); padding-block: var(--space-16) 0; }
+  .finder > .panel-body { gap: var(--space-8); margin-top: var(--space-8); }
+  .finder .value-results { margin-top: 0; }
+  .finder > .panel-foot { position: static; margin-block: var(--space-8) 0; padding-block: 0 var(--space-12); }
+}

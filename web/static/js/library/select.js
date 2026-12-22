@@ -226,11 +226,19 @@ async function bulk(body, message, undo = true) {
   }
 }
 
+// Marks a list that goes on below what shows of it.
+function markMore(el) {
+  const check = () => el.classList.toggle('more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+  el.onscroll = check;
+  check();
+}
+
 function tagMenu(e) {
   const tags = list('tag').slice(0, 14);
   const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
   const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
+  const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
     { title: `Add a tag to ${docs(n)}` },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
@@ -238,7 +246,8 @@ function tagMenu(e) {
     { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },
     { sep: true },
     { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
-  ]);
+  ], marker);
+  markMore(marker.parentElement);
 }
 
 // A search box over every value of a kind, not only the ones the current view shows.
@@ -265,9 +274,10 @@ function finder(kind, heading, choose, create) {
     put(results, values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
+    markMore(results);
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
-  s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, heading)),
+  s = M.ctx.sheet(h('div', { class: 'finder' }, h('div', { class: 'panel-head' }, h('h2', null, heading)),
     h('div', { class: 'panel-body' }, input, results),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'))), { label: heading });
   fill();

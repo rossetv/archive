@@ -3,6 +3,9 @@ import { h } from './dom.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// A date box writes a year typed with two digits as 00xx: it is this century's.
+export const thisCentury = (date) => (date.startsWith('00') ? '20' + date.slice(2) : date);
+
 export function fmtDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';

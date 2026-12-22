@@ -82,7 +82,7 @@ test('a typed date is saved on Enter, and only with a full year', async ({ page,
     await input.dispatchEvent('keydown', { key: '2' });
     await input.fill(date);
   };
-  await type('0002-04-01');
+  await type('0202-04-01');
   await input.press('Enter');
   await expect(page.getByText('Not saved: type the full year')).toBeVisible();
   await page.getByRole('button', { name: 'Discard' }).click();
@@ -623,4 +623,23 @@ test('"Set date" with the date already saved leaves nothing to ask about', async
   await page.getByRole('button', { name: 'Set date' }).click();
   expect(await asks(page)).toBe(false);
   expect(sent).toEqual([]);
+});
+
+test('a year typed with two digits is this century\'s, as in the filters', async ({ page, standin }) => {
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await input.dispatchEvent('keydown', { key: '2' });
+  await input.fill('0026-04-01');
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: 'Date: 1 Apr 2026. Change' })).toBeVisible();
+  await expect.poll(async () => (await saved(page, id)).date).toBe('2026-04-01');
+
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.reload();
+  await page.getByLabel('Date of the document').fill('0025-05-02');
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
+  await page.getByRole('button', { name: 'Set date' }).click();
+  expect((await sent).postDataJSON()).toEqual({ date: '2025-05-02' });
 });

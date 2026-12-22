@@ -1,7 +1,7 @@
 // Title, details, tags, note and history.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtDate, fmtSize, when, viaText } from '../common.js';
+import { fmtDate, fmtSize, when, viaText, thisCentury } from '../common.js';
 import { draw } from '../document.js';
 import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo } from './actions.js';
@@ -153,7 +153,13 @@ export function takeDate(input, inRow) {
   }
   delete input.dataset.held;
   input.dataset.done = 'true';
-  return setDate(input.value);
+  const v = thisCentury(input.value);
+  if (v !== input.value) {
+    input.value = v;
+    // The box that asks for a date is drawn again from this.
+    if (!inRow) st.needsDate = v;
+  }
+  return setDate(v);
 }
 
 function dateEditor() {

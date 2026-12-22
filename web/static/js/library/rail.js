@@ -1,6 +1,7 @@
 // The filters: the rail on wide screens, a sheet on phones.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
+import { thisCentury } from '../common.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { BACKWARDS } from './data.js';
@@ -52,9 +53,8 @@ function dateRange() {
     const commit = () => {
       if (!T.lib) return;
       if (input.validity.badInput) return say('There is no such date.');
-      let v = input.value;
-      // A year typed with two digits is this century's.
-      if (v.startsWith('00')) input.value = v = '20' + v.slice(2);
+      const v = thisCentury(input.value);
+      if (v !== input.value) input.value = v;
       if (v && v < '1000') return say('Type the year in full.');
       say('');
       if (v === S[key]) return;

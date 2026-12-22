@@ -274,18 +274,18 @@ func TestTheSignInLogSaysARecoveryLinkSignIn(t *testing.T) {
 	}
 }
 
-// accountReads reads settings.js: the declared reads of the Account page, by session kind,
+// accountReads reads settings/account.js: the declared reads of the Account page, by session kind,
 // and the body of the account function, which must reach the API only through them.
 func accountReads(t *testing.T) (link, full []string, body string) {
 	t.Helper()
-	src, err := fs.ReadFile(webstatic.Static, "static/js/settings.js")
+	src, err := fs.ReadFile(webstatic.Static, "static/js/settings/account.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	js := string(src)
 	decl := regexp.MustCompile(`(?s)const ACCOUNT_READS = \{\s*link: \[(.*?)\],\s*full: \[(.*?)\],\s*\};`).FindStringSubmatch(js)
 	if decl == nil {
-		t.Fatal("settings.js declares no ACCOUNT_READS")
+		t.Fatal("settings/account.js declares no ACCOUNT_READS")
 	}
 	pick := func(list string) (out []string) {
 		for _, m := range regexp.MustCompile(`'(/api/[^']+)'`).FindAllStringSubmatch(list, -1) {
@@ -294,11 +294,10 @@ func accountReads(t *testing.T) (link, full []string, body string) {
 		return out
 	}
 	start := strings.Index(js, "async function account(")
-	end := strings.Index(js, "/* ---------- sign-in")
-	if start < 0 || end < start {
-		t.Fatal("settings.js has no account function")
+	if start < 0 {
+		t.Fatal("settings/account.js has no account function")
 	}
-	return pick(decl[1]), pick(decl[2]), js[start:end]
+	return pick(decl[1]), pick(decl[2]), js[start:]
 }
 
 // A link session may only reach what its routes allow, so the Account page must read

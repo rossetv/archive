@@ -1,0 +1,148 @@
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { api, busy, passkey } from '../api.js';
+import { qrSvg } from '../qr.js';
+import { dateTime, when, srow, sgroup, head, seg, dialog, submitter, confirmDialog, PERM_LABELS } from './ui.js';
+
+// qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
+const qrBox = (uri) => {
+  try { return h('div', { class: 'qr-box' }, qrSvg(uri, 'QR code for your authenticator app')); }
+  catch { return h('p', { class: 't2 cl' }, 'Too long for a QR code; type the key into your app.'); }
+};
+
+function sessionRows(ctx, list, redraw) {
+  return list.map((s) => h('div', { class: 'rule' },
+    h('span', { class: 'avatar small' }, icon('document', 's')),
+    h('div', { class: 'body' }, s.device || 'Unknown device', s.current && [' ', h('span', { class: 'badge tiny accent' }, 'This device')],
+      h('div', { class: 's' }, [s.ip, `signed in ${when(s.created_at)}`, `last seen ${when(s.last_seen_at)}`].filter(Boolean).join(' · '))),
+    h('div', { class: 'acts' }, !s.current && h('button', {
+      type: 'button', class: 'btn ghost small',
+      onclick: (e) => busy(e.currentTarget, async () => {
+        try { await api.del('/api/sessions/' + s.id); await redraw(); } catch (err) { ctx.toast(err.message, { kind: 'bad' }); }
+      }),
+    }, 'Sign out'))));
+}
+
+// Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
+// stands in for it; someone with no passkey has to sign in again.
+async function recently(action, call) {
+  try {
+    return await call();
+  } catch (e) {
+    if (e.status !== 403) throw e;
+    if (!(await api.get('/api/passkeys')).passkeys.length) throw new Error('For your safety this needs a recent sign-in. Sign out below, sign in again, then try again.');
+    const check = await api.post('/api/stepup/begin', { action });
+    const credential = await passkey(check.options);
+    const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
+    return call({ headers: { 'X-Archive-Stepup': grant.token } });
+  }
+}
+
+function totpDialog(ctx, redraw) {
+  recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts)).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
+    const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '••••••', 'aria-label': 'Code' });
+    const { note, btn } = submitter('Confirm', async () => {
+      await api.post('/api/totp/confirm', { code: code.value.trim() });
+      close();
+      ctx.toast('Authenticator code saved', { kind: 'ok' });
+      await redraw();
+    });
+    return {
+      body: [
+        h('p', { class: 't2 cl' }, 'Scan the code with your app, or choose “enter a setup key” and type this key.'),
+        qrBox(t.uri),
+        h('code', { class: 'setup-key mono' }, t.secret.match(/.{1,4}/g).join(' ')),
+        h('a', { class: 'btn small self-start', href: t.uri }, 'Open in authenticator app'),
+        h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+    };
+  })).catch((e) => ctx.toast(e.message, { kind: 'bad' }));
+}
+
+// A second passkey needs a passkey check first; the first one rides on a fresh sign-in,
+// and a recovery session is how someone who lost every passkey gets back in.
+async function addPasskey(ctx, redraw) {
+  try {
+    let opts;
+    if (!ctx.me().recovery && (await api.get('/api/passkeys')).passkeys.length) {
+      const check = await api.post('/api/stepup/begin', { action: 'add_passkey' });
+      const credential = await passkey(check.options);
+      const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
+      opts = { headers: { 'X-Archive-Stepup': grant.token } };
+    }
+    const begin = await api.post('/api/passkeys/begin', undefined, opts);
+    const credential = await passkey(begin.options);
+    await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: '' });
+    ctx.toast('Passkey added', { kind: 'ok' });
+    await redraw();
+  } catch (e) {
+    ctx.toast(e.message, { kind: 'bad' });
+  }
+}
+
+// Every read the Account page makes. A passkey-link session reaches only the first list, and a
+// test calls each of them in such a session, so a read added anywhere else cannot slip in.
+const ACCOUNT_READS = {
+  link: ['/api/login/next', '/api/passkeys'],
+  full: ['/api/sessions'],
+};
+
+export async function account(c, ctx) {
+  const me = ctx.me();
+  const read = (path) => {
+    // A link session is refused the rest: draw nothing for it rather than fail the page.
+    if (me.link_session && !ACCOUNT_READS.link.includes(path)) return Promise.resolve({});
+    return api.get(path);
+  };
+  const own = me.mode !== 'sso' || Boolean(me.recovery);
+  const passkeysOn = await read('/api/login/next').then((n) => n.passkeys, () => true);
+  const u = me.user;
+  const names = me.all_collections ? ['Everything'] : me.collections.map((x) => x.name);
+  const perms = me.perms.map((p) => PERM_LABELS[p] || p);
+  c.append(head('Your account'),
+    sgroup('Profile', '', [
+      srow('Name', h('span', null, u.name)),
+      srow('Email', h('span', { class: 't2' }, u.email), 'Ask an admin to change either.'),
+      srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
+      srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
+      srow('Can do', h('div', { class: 'row-flex' }, perms.map((p) => h('span', { class: 'badge accent' }, p)))),
+    ]));
+  const keys = h('div');
+  const sessions = h('div');
+  const code = h('div');
+  let keysGroup;
+  const drawKeys = async () => {
+    const { passkeys = [] } = await read('/api/passkeys');
+    // With passkeys off and none saved the section has nothing to offer.
+    keysGroup.hidden = !passkeysOn && !passkeys.length;
+    keys.replaceChildren(...(passkeys.length ? passkeys.map((k) => h('div', { class: 'rule' },
+      h('span', { class: 'avatar small' }, icon('passkey', 's')),
+      h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
+      !me.link_session && h('div', { class: 'acts' }, h('button', {
+        type: 'button', class: 'btn ghost small',
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts)); await drawKeys(); }),
+      }, 'Remove')))) : [h('div', { class: 'rule t2' }, 'No passkeys yet.')]));
+  };
+  const drawSessions = async () => {
+    const { sessions: list = [] } = await read('/api/sessions');
+    sessions.replaceChildren(...sessionRows(ctx, list, drawSessions));
+  };
+  if (own) {
+    keysGroup = sgroup('Passkeys', 'Sign in with your fingerprint, face or a security key. No password to remember.', keys,
+      passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: () => addPasskey(ctx, drawKeys) }, icon('plus', 's'), 'Add a passkey'));
+    c.append(keysGroup,
+      sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
+        h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
+        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, async () => {}) }, 'Set up'))), code));
+  }
+  if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions));
+  const t = ctx.theme();
+  c.append(sgroup('Appearance', '', srow('Theme', seg([['dark', 'Dark'], ['light', 'Light']], t, 'Theme', (v) => ctx.setTheme(v)))));
+  if (own) {
+    c.append(h('div', { class: 'after' }, h('button', {
+      type: 'button', class: 'btn',
+      onclick: async () => { try { await api.post('/api/logout'); } catch { /* the session may already be gone */ } await ctx.refreshMe(); ctx.navigate('#/login'); },
+    }, icon('sign-out', 's'), 'Sign out')));
+  }
+  await Promise.all([own && drawKeys(), !me.link_session && drawSessions()]);
+}

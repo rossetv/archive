@@ -1,0 +1,8 @@
+.row-flex.nowrap { flex-wrap: nowrap; }
+.grow { min-width: 0; flex: 1; }
+.push { margin-right: auto; }
+.perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
+.badge.off { opacity: 0.55; text-decoration: line-through; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); column-gap: var(--space-12); }
+.perm-grid[hidden] { display: none; }
+.perm-grid .checkline { min-height: 36px; padding: var(--space-6) 0; }

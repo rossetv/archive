@@ -1,0 +1,182 @@
+// What the settings pages share: small helpers, dialogs, the unsaved-changes bar and what a page must undo.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { busy } from '../api.js';
+
+/* ---------- small helpers ---------- */
+
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const DAY_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+function parse(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+}
+export const date = (iso) => { const d = parse(iso); return d ? DAY_YEAR.format(d) : ''; };
+export const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)} ${CLOCK.format(d)}` : ''; };
+export function when(iso) {
+  const d = parse(iso);
+  if (!d) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return `${CLOCK.format(d)} today`;
+  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)} ${CLOCK.format(d)}`;
+}
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+export const srow = (label, control, hint, cls) => h('div', { class: ['srow', cls] },
+  h('div', { class: 'head' }, h('span', null, label)),
+  h('div', { class: 'control' }, control),
+  hint && h('p', { class: 'hint' }, hint));
+
+export const sgroup = (title, sub, inner, extra) => h('section', { class: 'sgroup' },
+  h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, title), sub && h('div', { class: 'subt' }, sub)), extra),
+  h('div', { class: 'card' }, inner));
+
+export const head = (title, sub, action) => h('div', { class: 'page-head' }, h('div', null, h('h1', { class: 'title-1' }, title), sub && h('p', { class: 'sub' }, sub)), action);
+
+export const status = (kind, text) => h('span', { class: ['status', kind === 'bad' && 'err'] }, h('span', { class: ['dot', kind] }), h('span', null, text));
+
+export const input = (attrs) => h('input', { class: 'field compact', ...attrs });
+
+export function select(options, value, attrs) {
+  const el = h('select', { class: 'field compact auto', ...attrs },
+    options.map(([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label)));
+  el.value = String(value);
+  return el;
+}
+
+export function toggle(on, label, onchange) {
+  const b = h('button', { type: 'button', class: 'toggle', role: 'switch', 'aria-checked': String(on), 'aria-label': label });
+  b.addEventListener('click', () => {
+    const next = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(next));
+    onchange(next);
+  });
+  return b;
+}
+
+export function seg(options, value, label, onpick) {
+  const g = h('div', { class: 'seg', role: 'group', 'aria-label': label });
+  const paint = (v) => [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === v)));
+  options.forEach(([v, text]) => g.append(h('button', { type: 'button', onclick: () => { paint(v); onpick(v); } }, text)));
+  paint(value);
+  return g;
+}
+
+// A labelled tick box; get() says whether it is ticked.
+export function checkbox(label, sub, on, onchange) {
+  const box = h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-checked': String(on) }, icon('check', 's'));
+  box.addEventListener('click', () => {
+    box.setAttribute('aria-checked', String(box.getAttribute('aria-checked') !== 'true'));
+    if (onchange) onchange();
+  });
+  return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
+}
+
+export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, text);
+
+export function failed(e) {
+  return h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'This page didn’t load'), h('p', null, e.message || 'Something went wrong.'));
+}
+
+async function copy(ctx, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ctx.toast('Copied');
+  } catch {
+    ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
+  }
+}
+
+export const copyline = (ctx, text) => h('div', { class: 'copyline' }, h('code', null, text),
+  h('button', { type: 'button', class: 'btn small', onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
+
+/* ---------- dialogs ---------- */
+
+// build(close) returns {body, foot}; the dialog is a sheet over the page.
+export function dialog(ctx, { title, desc, wide }, build) {
+  let handle;
+  const close = () => handle.close();
+  const { body, foot } = build(close);
+  const content = document.createDocumentFragment();
+  content.append(
+    h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+    desc ? h('p', { class: 'desc' }, desc) : '',
+    h('div', { class: 'panel-body' }, body),
+    foot ? h('div', { class: 'panel-foot' }, foot) : '');
+  handle = ctx.sheet(content, { label: title, wide });
+  return handle;
+}
+
+// A save button that runs fn, shows its error in the dialog and closes on success.
+export function submitter(label, fn, { danger } = {}) {
+  const note = h('div', { class: 'dlg-note' });
+  const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
+  btn.addEventListener('click', () => busy(btn, async () => {
+    note.replaceChildren();
+    try { await fn(); } catch (e) { note.append(notice(e.message)); }
+  }));
+  return { note, btn };
+}
+
+export function confirmDialog(ctx, { title, desc, label, danger = true, extra }, fn) {
+  dialog(ctx, { title, desc }, (close) => {
+    const { note, btn } = submitter(label, async () => { await fn(); close(); }, { danger });
+    return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+  });
+}
+
+export function showLink(ctx, title, desc, link) {
+  dialog(ctx, { title, desc }, (close) => ({
+    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${when(link.expires_at)}.`)],
+    foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
+  }));
+}
+
+/* ---------- unsaved changes ---------- */
+
+let cleanup = [];
+
+export function destroy() {
+  const fns = cleanup;
+  cleanup = [];
+  fns.forEach((fn) => fn());
+}
+
+export const addCleanup = (fn) => cleanup.push(fn);
+
+// A floating bar that appears when something changes. onSave resolves when saved.
+export function savebar(ctx, onSave, onDiscard) {
+  let bar = null;
+  const remove = () => { if (bar) bar.remove(); bar = null; };
+  cleanup.push(remove);
+  return {
+    remove,
+    mark() {
+      if (bar) return;
+      const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
+      save.addEventListener('click', () => busy(save, async () => {
+        try {
+          await onSave();
+          remove();
+          ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
+        } catch (e) {
+          ctx.toast(e.message, { kind: 'bad' });
+        }
+      }));
+      bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
+        h('span', { class: 'msg' }, 'Unsaved changes'),
+        h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard'),
+        save);
+      ctx.barHost.append(bar);
+    },
+  };
+}
+
+export const reload = (ctx) => ctx.navigate(location.hash);
+
+export const PERM_LABELS = {
+  view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
+  restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
+};

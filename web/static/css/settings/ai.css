@@ -1,0 +1,2 @@
+.with-mark { display: flex; align-items: center; gap: var(--space-10); }
+.reindex:not(:empty) { margin-top: var(--space-16); }

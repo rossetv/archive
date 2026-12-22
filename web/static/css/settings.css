@@ -1,33 +1,11 @@
 /* Settings only: what the shared settings styles in app.css do not cover. */
 .field.auto { width: auto; min-width: 0; max-width: 100%; }
-.field.narrow { max-width: 120px; }
 .field.mono { font-family: var(--font-mono); }
-textarea.field.mono { min-height: 72px; }
 .srow .control > .field:not(.auto) { flex: 1; }
-.choices.pad { display: grid; gap: var(--space-10); padding: var(--space-16); }
-.choice .s { display: block; }
-.with-mark { display: flex; align-items: center; gap: var(--space-10); }
-.row-flex.nowrap { flex-wrap: nowrap; }
-.grow { min-width: 0; flex: 1; }
 .nowrap { white-space: nowrap; }
-.push { margin-right: auto; }
-.self-start { align-self: flex-start; }
 .after { margin-top: var(--space-28); }
-.toolbar { margin-bottom: var(--space-12); }
 .find { max-width: 280px; }
 .more { display: flex; justify-content: center; margin-top: var(--space-16); }
-.perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
-.badge.off { opacity: 0.55; text-decoration: line-through; }
-.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); column-gap: var(--space-12); }
-.perm-grid[hidden] { display: none; }
-.perm-grid .checkline { min-height: 36px; padding: var(--space-6) 0; }
 .dlg-note:empty { display: none; }
-.setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
-.impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); }
-.samples { margin: 0; padding-left: var(--space-20); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
-.badge.client { gap: var(--space-4); padding-right: var(--space-4); }
-.badge.client .x { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: inherit; }
-.badge.client .x:hover { background-color: var(--colour-fill-pressed); }
-.reindex:not(:empty) { margin-top: var(--space-16); }
 .tbl input.field { min-width: 120px; }
 .srow .control > .secret + .btn, .srow .control > .btn { flex: none; }

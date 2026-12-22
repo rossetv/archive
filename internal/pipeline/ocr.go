@@ -56,6 +56,9 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return nil, "This kind of image is not supported", nil
 		case errors.Is(err, imaging.ErrHEIC):
 			return nil, "This picture could not be read. Save it as a JPEG and add it again.", nil
+		case errors.Is(err, imaging.ErrTooSlow):
+			// Once more, in case the machine was busy.
+			return nil, "", jobs.Limited(err, 2)
 		case err != nil:
 			return nil, "", fileProblem(err)
 		}

@@ -87,12 +87,16 @@ const (
 	// PdfiumGoneTime is how much longer a page is worked on once nobody waits for
 	// it: enough to finish an ordinary one, which is then kept.
 	PdfiumGoneTime = 2 * time.Second
-	// PdfiumSlowRest is how long a page that ran out of time is refused at once:
-	// the machine may only have been busy, so it ends before a failed job's first
-	// retry, 30 s on. PdfiumSlowAgainRest is for a page that is slow again within
+	// PhotoDecodeTime is how long one photo may hold the heavy slot. The slowest
+	// measured, a 24 megapixel HEIC, takes 2 s on a fast machine: a small server
+	// gets ten times that, and three times over for being busy.
+	PhotoDecodeTime = 60 * time.Second
+	// SlowRest is how long a page or photo that ran out of time is refused at
+	// once: the machine may only have been busy, so it ends before a failed job's
+	// first retry, 30 s on. SlowAgainRest is for one that is slow again within
 	// that long.
-	PdfiumSlowRest      = 20 * time.Second
-	PdfiumSlowAgainRest = time.Hour
+	SlowRest      = 20 * time.Second
+	SlowAgainRest = time.Hour
 	// PdfiumSlowPages is how many slow pages rest their whole file.
 	PdfiumSlowPages = 3
 

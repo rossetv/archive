@@ -48,8 +48,8 @@ type Engine struct {
 
 	// Fields below are guarded by holding sem.
 	child  *child
-	rests  map[task]rest // of work that ran too long
-	closed int           // times Close has run; a document from before the last is closed
+	rests  map[task]imaging.Rest // of work that ran too long
+	closed int                   // times Close has run; a document from before the last is closed
 	timer  *time.Timer
 }
 
@@ -70,25 +70,6 @@ func (w task) ofFile() task {
 		w.op = opCount
 	}
 	return task{w.path, wholeFile, w.op}
-}
-
-// rest is when work that ran too long is refused.
-type rest struct {
-	slow  int // times it ran too long
-	until time.Time
-}
-
-// after is r once the work was slow again, resting at every nth time.
-func (r rest) after(n int) rest {
-	r.slow++
-	r.until = time.Now()
-	switch {
-	case r.slow == n:
-		r.until = r.until.Add(limits.PdfiumSlowRest)
-	case r.slow%n == 0:
-		r.until = r.until.Add(limits.PdfiumSlowAgainRest)
-	}
-	return r
 }
 
 // Option configures an Engine.
@@ -115,7 +96,7 @@ func WithHeavy(h imaging.Heavy) Option {
 
 // New returns an engine that has not started pdfium yet.
 func New(opts ...Option) *Engine {
-	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, rests: map[task]rest{}}
+	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, rests: map[task]imaging.Rest{}}
 	if dir, err := os.UserCacheDir(); err == nil {
 		e.cacheDir = filepath.Join(dir, "archive-pdfium")
 	}
@@ -175,8 +156,6 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	for {
 		fresh := e.child == nil
 		if fresh {
-			// A photo decoded just before may not be collected yet.
-			imaging.FreeMemory()
 			c, err := e.start(e.cacheDir)
 			if err != nil {
 				return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)
@@ -190,8 +169,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 		}
 		long := time.Since(began) > limits.PdfiumCallTime/2
 		if c.broken && long {
-			e.rests[w] = e.rests[w].after(1)
-			e.rests[w.ofFile()] = e.rests[w.ofFile()].after(limits.PdfiumSlowPages)
+			e.rests[w] = e.rests[w].After(1)
+			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
 		}
 		// Something else may have ended the process, while it was idle even.
 		if c.lost && !fresh && !long && ctx.Err() == nil {
@@ -204,13 +183,12 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 // refused reports whether w rests, by itself or with its file. The caller holds
 // sem.
 func (e *Engine) refused(w task) bool {
-	now := time.Now()
 	for k, r := range e.rests {
-		if now.Sub(r.until) > limits.PdfiumSlowAgainRest {
+		if r.Stale() {
 			delete(e.rests, k)
 		}
 	}
-	return now.Before(e.rests[w].until) || now.Before(e.rests[w.ofFile()].until)
+	return e.rests[w].Resting() || e.rests[w.ofFile()].Resting()
 }
 
 // Close unloads pdfium now. The engine can be used again afterwards.

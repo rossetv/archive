@@ -216,6 +216,8 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 		reason, fix = "This file stopped Archive while processing; it was set aside", ""
 	case errors.Is(err, errFile):
 		reason = "This file could not be read"
+	case errors.Is(err, imaging.ErrTooSlow):
+		reason, fix = "This picture took too long to read. Save it as a JPEG and add it again.", ""
 	}
 	if werr := p.needsLook(ctx, j.DocumentID, reason, fix); werr != nil {
 		slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)

@@ -204,8 +204,10 @@ export function openFilters() {
   const fill = () => keepFocus(content, () => {
     draw();
     put(foot,
+      // The page's own message is behind the sheet.
+      T.error && h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
   });
   const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
   T.onFilters = fill;

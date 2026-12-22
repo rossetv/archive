@@ -107,3 +107,13 @@ test('a filter taken off after its search failed no longer looks pressed', async
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
   await expect(bill).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('the filter sheet says a filter failed, and counts nothing', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  expectError(500, '/api/documents');
+  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(filters.getByRole('alert')).toContainText('The disk is full');
+  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
+});

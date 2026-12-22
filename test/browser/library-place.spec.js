@@ -188,7 +188,7 @@ test('a document that a later page repeats is listed once', async ({ page }) => 
   expect(await listIds(page)).toEqual(all.slice(0, 119).map((d) => d.id));
 });
 
-test('a failed or unfinished search counts nothing for the old rows', async ({ page, expectError }) => {
+test('a failed or unfinished search counts nothing for the old rows, and says so where the reader is', async ({ page, expectError }) => {
   await longList(page);
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
@@ -207,6 +207,7 @@ test('a failed or unfinished search counts nothing for the old rows', async ({ p
   answer();
   const alert = page.locator('#results').getByRole('alert');
   await expect(alert).toContainText('The search broke.');
+  await expect(alert).toBeInViewport();
   await expect(page.locator('#results .page-head .sub')).toBeHidden();
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
 });

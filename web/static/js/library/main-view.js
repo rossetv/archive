@@ -109,7 +109,7 @@ function setView(view) {
 }
 
 function failure() {
-  return h('div', { class: 'callout bad', role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
+  return h('div', { class: ['callout bad', T.stale && 'stale'], role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
     h('div', null, h('p', null, T.error, T.stale && ' What’s below is from before.'),
       T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
 }

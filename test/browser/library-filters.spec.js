@@ -230,3 +230,19 @@ test('dates the wrong way round are said beside them in the sheet', async ({ pag
   await expect(message).toBeInViewport();
   await expect(filters.getByRole('alert')).toHaveCount(1);
 });
+
+test('the filter sheet opens at its top, and the sender finder is tabbed to above its buttons', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await expect(filters.getByRole('button', { name: /^Show \d+/ })).toBeFocused();
+  expect(await filters.evaluate((el) => el.scrollTop)).toBe(0);
+  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
+  await filters.getByLabel('From date').focus();
+  // WebKit tabs past buttons unless Option is held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  for (let i = 0; i < 60 && !(await find.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(tab);
+  await expect(find).toBeFocused();
+  const foot = await filters.locator('.panel-foot').boundingBox();
+  const box = await find.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(foot.y);
+});

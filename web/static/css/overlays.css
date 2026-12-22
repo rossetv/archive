@@ -34,7 +34,8 @@
 @media (width < 700px) {
   .sheet-layer { place-items: end stretch; padding: 0; }
   .panel, .panel.wide { max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--space-24)); padding: var(--space-8) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; animation: sheet-in var(--duration-sheet) var(--easing-spring) both; }
-  .panel:has(.panel-foot) { scroll-padding-bottom: calc(var(--size-control-sheet) * 2 + var(--safe-bottom) + var(--space-56)); }
+  /* On the fields, not the panel: as the panel's padding it would have WebKit scroll far down to clear the foot's own buttons. */
+  .panel:has(.panel-foot) .panel-body * { scroll-margin-bottom: calc(var(--size-control-sheet) * 2 + var(--safe-bottom) + var(--space-56)); }
   .panel .grabber { display: block; flex: none; width: var(--size-grabber-width); height: var(--size-grabber-height); margin: 0 auto var(--space-16); border-radius: var(--radius-pill); background-color: var(--colour-line-strong); }
   .panel-foot { flex-direction: column-reverse; bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); margin: var(--space-20) calc(var(--space-20) * -1) calc((var(--safe-bottom) + var(--space-24)) * -1); padding: var(--space-16) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); }
   .panel-foot > * { width: 100%; height: var(--size-control-sheet); font-size: var(--font-size-headline); }

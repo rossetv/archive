@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
@@ -156,7 +158,10 @@ const (
 )
 
 // word is a run of letters and digits, with what stood before it.
-type word struct{ text, sep string }
+type word struct {
+	text, sep string
+	at        int // byte offset
+}
 
 func splitWords(s string) []word {
 	var out []word
@@ -167,12 +172,12 @@ func splitWords(s string) []word {
 		case in && start < 0:
 			start = i
 		case !in && start >= 0:
-			out = append(out, word{s[start:i], s[end:start]})
+			out = append(out, word{s[start:i], s[end:start], start})
 			start, end = -1, i
 		}
 	}
 	if start >= 0 {
-		out = append(out, word{s[start:], s[end:start]})
+		out = append(out, word{s[start:], s[end:start], start})
 	}
 	return out
 }
@@ -256,19 +261,24 @@ func dayOf(w string) string {
 	return n
 }
 
-// spellings lists the other ways text may be typed: punctuated words and the
-// groups of a number written as one, and the endings of long numbers.
+// spellings lists the other ways text may be typed.
 func spellings(text string) string {
-	ws := splitWords(text)
 	var out []string
 	seen := map[string]bool{}
-	add := func(s string) {
+	eachSpelling(splitWords(text), func(s string, _ []word) {
 		if !seen[s] {
 			seen[s] = true
 			out = append(out, s)
 		}
-	}
-	endings := func(s string) {
+	})
+	return strings.Join(out, " ")
+}
+
+// eachSpelling yields every other way the words may be typed, with the words it
+// stands for: punctuated words and the groups of a number written as one, and
+// the endings of long numbers.
+func eachSpelling(ws []word, yield func(string, []word)) {
+	endings := func(s string, run []word) {
 		start := -1
 		for i := 0; i <= len(s); i++ {
 			if i < len(s) && s[i] >= '0' && s[i] <= '9' {
@@ -280,7 +290,7 @@ func spellings(text string) string {
 			if n := i - start; start >= 0 && n >= minNumber && n <= maxNumber {
 				// A word is already found by how it starts.
 				for j := max(start, 1); j <= i-minEnding; j++ {
-					add(s[j:i])
+					yield(s[j:i], run)
 				}
 			}
 			start = -1
@@ -289,16 +299,16 @@ func spellings(text string) string {
 	joined := func(run []word) {
 		if len(run) > 1 {
 			s := join(run)
-			add(s)
+			yield(s, run)
 			if reference(run) {
-				endings(s)
+				endings(s, run)
 			}
 		}
 	}
-	for _, w := range ws {
-		endings(w.text)
+	for i, w := range ws {
+		endings(w.text, ws[i:i+1])
 		if day := dayOf(w.text); day != "" {
-			add(day)
+			yield(day, ws[i:i+1])
 		}
 	}
 	for _, c := range chains(ws, punctuated) {
@@ -322,5 +332,69 @@ func spellings(text string) string {
 			}
 		}
 	}
-	return strings.Join(out, " ")
+}
+
+// fold drops case and accents, as the index does.
+func fold(s string) string {
+	return strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(s)))
+}
+
+// printed finds where text holds, written another way, any of fs. The ranges are
+// bytes, in order; of those that overlap, the narrowest is kept.
+func printed(text string, fs []form) [][2]int {
+	for i := range fs {
+		fs[i].text = fold(fs[i].text)
+	}
+	var all [][2]int
+	eachSpelling(splitWords(text), func(s string, run []word) {
+		s = fold(s)
+		if slices.ContainsFunc(fs, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) }) {
+			last := run[len(run)-1]
+			all = append(all, [2]int{run[0].at, last.at + len(last.text)})
+		}
+	})
+	slices.SortFunc(all, func(a, b [2]int) int { return (a[1] - a[0]) - (b[1] - b[0]) })
+	var out [][2]int
+	for _, r := range all {
+		if !slices.ContainsFunc(out, func(o [2]int) bool { return r[0] < o[1] && o[0] < r[1] }) {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b [2]int) int { return a[0] - b[0] })
+	return out
+}
+
+// excerpt is text[from:to] between lead and tail, with the spans inside it as
+// rune ranges.
+func excerpt(text, lead, tail string, from, to int, spans [][2]int) (string, [][2]int) {
+	ranges := [][2]int{}
+	before := utf8.RuneCountInString(lead)
+	for _, s := range spans {
+		if s[0] >= from && s[1] <= to {
+			start := before + utf8.RuneCountInString(text[from:s[0]])
+			ranges = append(ranges, [2]int{start, start + utf8.RuneCountInString(text[s[0]:s[1]])})
+		}
+	}
+	return lead + text[from:to] + tail, ranges
+}
+
+// around cuts a snippet of text about the first span.
+func around(text string, spans [][2]int) (string, [][2]int) {
+	ws := splitWords(text)
+	i := slices.IndexFunc(ws, func(w word) bool { return w.at >= spans[0][0] })
+	from, to, lead, tail := 0, len(text), "", ""
+	first := max(0, i-snippetTokens/3)
+	if first > 0 {
+		from, lead = ws[first].at, "…"
+	}
+	if end := first + snippetTokens; end < len(ws) {
+		last := ws[end-1]
+		to, tail = max(last.at+len(last.text), spans[0][1]), "…"
+	}
+	return excerpt(text, lead, tail, from, to, spans)
 }

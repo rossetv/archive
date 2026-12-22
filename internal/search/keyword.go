@@ -39,6 +39,7 @@ type Hit struct {
 type asked struct {
 	words  []string // FTS5 terms, each of which the document must hold
 	joined string   // the term for them written as one, if there is more than one
+	forms  []form   // every token those terms look for
 }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
@@ -65,9 +66,11 @@ func parse(q string) []asked {
 		for _, w := range g {
 			n++
 			a.words = append(a.words, term(w.text, n == len(ws)))
+			a.forms = append(a.forms, forms(w.text, n == len(ws))...)
 		}
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
+			a.forms = append(a.forms, forms(join(g), true)...)
 		}
 		out = append(out, a)
 	}
@@ -152,6 +155,26 @@ func anyTerm(q string) string {
 		}
 	}
 	return strings.Join(all, " OR ")
+}
+
+func allForms(q string) []form {
+	var out []form
+	for _, a := range parse(q) {
+		out = append(out, a.forms...)
+	}
+	return out
+}
+
+// spelledOn is a page's text and where it prints, written another way, a word of q.
+func spelledOn(ctx context.Context, r DBTX, rid int64, q string) (string, [][2]int, error) {
+	var text string
+	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, nil
+		}
+		return "", nil, fmt.Errorf("search: page text: %w", err)
+	}
+	return text, printed(text, allForms(q)), nil
 }
 
 // MatchClause is the filter clause "the document matches q", for the library
@@ -288,8 +311,23 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 		}
 		hits[h.DocID] = h
 	}
-	if err := srows.Err(); err != nil {
+	if err := errors.Join(srows.Err(), srows.Close()); err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
+	}
+	// A page found by another spelling has nothing for FTS5 to mark.
+	for id, b := range best {
+		if b.rid%pageStride == 0 || len(hits[id].Ranges) > 0 {
+			continue
+		}
+		text, spans, err := spelledOn(ctx, r, b.rid, q)
+		if err != nil {
+			return nil, err
+		}
+		if len(spans) > 0 {
+			h := Hit{DocID: id, Page: int(b.rid % pageStride)}
+			h.Text, h.Ranges = around(text, spans)
+			hits[id] = h
+		}
 	}
 	return hits, nil
 }
@@ -321,15 +359,21 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 		return "", nil, nil
 	}
 	var s string
+	rid := docID*pageStride + int64(page)
 	err := r.QueryRowContext(ctx, `SELECT highlight(fts, 4, ?, ?) FROM fts WHERE fts MATCH ? AND rowid = ?`,
-		string(hlOpen), string(hlClose), expr, docID*pageStride+int64(page)).Scan(&s)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, nil
+		string(hlOpen), string(hlClose), expr, rid).Scan(&s)
+	if err == nil {
+		if t, rg := splitMarks(s); len(rg) > 0 {
+			return t, rg, nil
 		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", nil, fmt.Errorf("search: highlight: %w", err)
 	}
-	t, rg := splitMarks(s)
+	text, spans, err := spelledOn(ctx, r, rid, q)
+	if err != nil || len(spans) == 0 {
+		return "", nil, err
+	}
+	t, rg := excerpt(text, "", "", 0, len(text), spans)
 	return t, rg, nil
 }
 

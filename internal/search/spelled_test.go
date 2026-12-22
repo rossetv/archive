@@ -3,6 +3,7 @@ package search_test
 import (
 	"database/sql"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/db"
@@ -93,4 +94,45 @@ func TestADateTypedInNumbersPutsTheDocumentOfThatDateFirst(t *testing.T) {
 	})
 	finds(t, d, map[string][]int64{"12/03/2024": {2, 1}, "12/03/24": {2, 1}, "12.3.2024": {2}})
 	finds(t, d, map[string][]int64{"12th March 2024 boiler": {2}, "12 March 2024 letter": {1}})
+}
+
+func TestAMatchByAnotherSpellingShowsAndMarksWhatIsPrinted(t *testing.T) {
+	d := open(t)
+	long := strings.Repeat("padding before it all. ", 40)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter",
+			long+"Pay to IBAN GB29 NWBK 6016 1331 9268 19 by Friday. "+long)
+		addDoc(t, tx, 2, 1, 1, false, "Other", "Write to our e-mail desk about São-Paulo, total 2,314.77")
+	})
+	for q, want := range map[string]struct {
+		doc    int64
+		marked string
+	}{
+		"GB29NWBK60161331926819": {1, "GB29 NWBK 6016 1331 9268 19"},
+		"926819":                 {1, "GB29 NWBK 6016 1331 9268 19"},
+		"email":                  {2, "e-mail"},
+		"saopaulo":               {2, "São-Paulo"},
+		"2314":                   {2, "2,314"},
+	} {
+		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
+		if err != nil || len(hits) != 1 || hits[0].DocID != want.doc || hits[0].Page != 1 {
+			t.Errorf("%q: hits=%+v err=%v", q, hits, err)
+			continue
+		}
+		if got := marked(hits[0].Text, hits[0].Ranges); !slices.Equal(got, []string{want.marked}) || len(hits[0].Text) > 300 {
+			t.Errorf("%q marks %q in %q", q, got, hits[0].Text)
+		}
+		text, ranges, err := search.PageRanges(ctx, d.R, want.doc, 1, q)
+		if got := marked(text, ranges); err != nil || !slices.Equal(got, []string{want.marked}) {
+			t.Errorf("%q: PageRanges marks %q, %v", q, got, err)
+		}
+	}
+}
+
+func marked(text string, ranges [][2]int) []string {
+	var out []string
+	for _, r := range ranges {
+		out = append(out, string([]rune(text)[r[0]:r[1]]))
+	}
+	return out
 }

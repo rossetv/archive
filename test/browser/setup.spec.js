@@ -87,6 +87,7 @@ test('going back keeps what was typed, and a temporary address is asked about fi
 test('a refused AI key is not kept, and the last step lists what is left', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   expectError(400, '/api/settings/ai');
+  expectError(400, '/api/settings/ai');
   await createAdmin(page, standin);
   await confirmCode(page);
   await page.getByRole('button', { name: 'Continue' }).click();

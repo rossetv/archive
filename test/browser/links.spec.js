@@ -45,3 +45,29 @@ test('a code pasted with a space keeps all six digits while setting up an authen
   await code.fill('896 748');
   await expect(code).toHaveValue('896748');
 });
+
+test.describe('at another address than the public one', () => {
+  test.use({ ownStandin: true });
+
+  test('a passkey link names the right one and is not used up', async ({ page, standin, playwright, expectError }) => {
+    const url = await link(standin, 'passkey');
+    const here = new URL(standin.url).origin;
+    const api = await playwright.request.newContext({
+      baseURL: standin.url,
+      ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: here },
+    });
+    const saved = await (await api.get('/api/settings/signin')).json();
+    expect((await api.put('/api/settings/signin', { data: { ...saved, public_url: 'https://old.example.com' } })).status()).toBe(200);
+    await api.dispose();
+    // Nobody is signed in, before the reload or after it.
+    expectError(401, '/api/me');
+    expectError(401, '/api/me');
+    expectError(409, `/api/passkey-link/${url.split('/').pop()}`);
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    await expect(page.getByRole('alert')).toContainText('https://old.example.com');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+  });
+});

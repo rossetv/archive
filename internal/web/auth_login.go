@@ -125,6 +125,10 @@ func (d *AuthDeps) loginPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	if !d.methodOn(w, r, true) {
 		return
 	}
+	if at := d.otherAddress(r); at != "" {
+		refuseAddress(w, at, "Open Archive there to sign in with one.")
+		return
+	}
 	opts, ceremony, err := d.Passkeys.BeginLogin(r.Context())
 	if err != nil {
 		passkeyFail(w, err)
@@ -273,7 +277,18 @@ func (d *AuthDeps) linkFail(w http.ResponseWriter, err error) {
 // usePasskeyLink lets someone who is not signed in add a passkey from the link
 // an admin made for them: it starts a short session like a recovery one, and
 // the link is used up as the session starts, and the session can do nothing else.
+// ?for=passkey says the page means to make a passkey.
 func (d *AuthDeps) usePasskeyLink(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("for") == "passkey" {
+		cfg, err := d.Settings.SignIn(r.Context())
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		if d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
+			return
+		}
+	}
 	if err := d.startLinkSession(w, r, r.PathValue("token")); err != nil {
 		d.linkFail(w, err)
 		return

@@ -214,6 +214,9 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
+	if !gateway && req.Method == "passkey" && d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
+		return
+	}
 	uid, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
 	if errors.Is(err, auth.ErrInvalidLink) {
 		Error(w, http.StatusNotFound, "this link is invalid or has expired")

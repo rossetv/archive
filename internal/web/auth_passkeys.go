@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -97,23 +98,76 @@ func (d *AuthDeps) passkeyFinish(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// atOtherAddress refuses a page at another host than the public address, where the
-// browser would turn a passkey down and say only that it failed.
-func (d *AuthDeps) atOtherAddress(w http.ResponseWriter, r *http.Request, id Identity) bool {
+// otherAddress returns the public address when the page asking is at another host
+// than it, where the browser turns a passkey down and says only that it failed.
+func (d *AuthDeps) otherAddress(r *http.Request) string {
 	raw, err := d.Settings.PublicURL(r.Context())
 	if err != nil {
-		return false // passkeyFail answers for it
+		return "" // passkeyFail answers for it
 	}
 	pub, perr := url.Parse(raw)
 	origin, oerr := url.Parse(r.Header.Get("Origin"))
 	if perr != nil || oerr != nil || pub.Hostname() == "" || origin.Hostname() == "" || strings.EqualFold(pub.Hostname(), origin.Hostname()) {
+		return ""
+	}
+	return pub.Scheme + "://" + pub.Host
+}
+
+// refuseAddress names the address passkeys work at and what this person can do about it.
+func refuseAddress(w http.ResponseWriter, at, next string) {
+	Error(w, http.StatusConflict, "Passkeys only work at Archive’s public address, "+at+", and this page is at another one. "+next)
+}
+
+// atOtherAddress refuses a signed-in person a passkey at another address.
+func (d *AuthDeps) atOtherAddress(w http.ResponseWriter, r *http.Request, id Identity) bool {
+	at := d.otherAddress(r)
+	if at == "" {
 		return false
 	}
-	what := "Open Archive there to use one, or ask an admin to change the address."
-	if id.Principal.Has(authz.ManageSettings) && !id.Link {
-		what = "Change the public address under Settings, Sign-in, then try again."
+	next, err := d.wayFromOtherAddress(r.Context(), id)
+	if err != nil {
+		Fail(w, err)
+		return true
 	}
-	Error(w, http.StatusConflict, "Passkeys only work at Archive’s public address, "+pub.Scheme+"://"+pub.Host+", and this page is at another one. "+what)
+	refuseAddress(w, at, next)
+	return true
+}
+
+func (d *AuthDeps) wayFromOtherAddress(ctx context.Context, id Identity) (string, error) {
+	if id.Principal.Has(authz.ManageSettings) && !id.Link {
+		return "Change the public address under Settings, Sign-in, then try again.", nil
+	}
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		return "", err
+	}
+	link := "new link"
+	if !id.Link {
+		needs, err := d.needsMethod(ctx, id.Principal.UserID, cfg)
+		if err != nil || !needs {
+			return "Open Archive there to use one, or ask an admin to change the address.", err
+		}
+		// With no way in they cannot sign in there, so they need a link.
+		link = "recovery link"
+	}
+	if cfg.PasswordCode {
+		return "Choose a password here instead, or ask an admin for a " + link + " and open it there.", nil
+	}
+	return "To add one, ask an admin for a " + link + " and open it there.", nil
+}
+
+// linkAtOtherAddress refuses a passkey to someone holding a one-time link at another
+// address. It goes before the link is used up, so that it still works there.
+func (d *AuthDeps) linkAtOtherAddress(w http.ResponseWriter, r *http.Request, passwords bool) bool {
+	at := d.otherAddress(r)
+	if at == "" {
+		return false
+	}
+	next := "To make one, open this link there: replace everything before /#/ in the address bar with that address."
+	if passwords {
+		next += " Or choose another way here."
+	}
+	refuseAddress(w, at, next)
 	return true
 }
 

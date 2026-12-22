@@ -402,3 +402,55 @@ func TestAPasskeyAskedForAtAnotherAddressSaysWhereItWorks(t *testing.T) {
 	}
 	authWantStatus(t, at(admin, "/api/passkeys/begin", authTestURL), http.StatusOK)
 }
+
+// postFrom posts as a page at origin would.
+func (e *fixEnv) postFrom(origin, path, body string, c ...*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	r.Header.Set(CSRFHeader, "1")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Origin", origin)
+	for _, k := range c {
+		r.AddCookie(k)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	return rec
+}
+
+func TestSigningInOrJoiningWithAPasskeyAtAnotherAddressSaysWhereItWorks(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	const elsewhere = "https://new.example.com"
+	refused := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, authTestURL) {
+			t.Errorf("at another address: %d %s", rec.Code, body)
+		}
+	}
+	refused(e.postFrom(elsewhere, "/api/login/passkey/begin", ""))
+	authWantStatus(t, e.postFrom(authTestURL, "/api/login/passkey/begin", ""), http.StatusOK)
+
+	invite, err := e.Auth.IssueInvite(context.Background(), "robin@example.com", nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(e.postFrom(elsewhere, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`))
+	// The refusal costs nothing: the same link still makes the account at the right address.
+	authWantStatus(t, e.postFrom(authTestURL, "/api/invites/"+invite+"/accept", `{"method":"passkey"}`), http.StatusOK)
+
+	link, err := e.Auth.IssueLink(context.Background(), auth.LinkPasskey, &e.Sam, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(e.postFrom(elsewhere, "/api/passkey-link/"+link+"?for=passkey", ""))
+	// A password or a code can be set from there, so without a passkey in mind the link opens.
+	authWantStatus(t, e.postFrom(elsewhere, "/api/passkey-link/"+link, ""), http.StatusOK)
+}
+
+// Someone with no way to sign in cannot go and sign in at the other address.
+func TestAPasskeyAtAnotherAddressDoesNotSendSomeoneWithNoWayInToSignInThere(t *testing.T) {
+	e := newFixEnv(t, nil, nil)
+	rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", e.session(t, e.Sam, auth.KindNormal, true))
+	if body := rec.Body.String(); rec.Code != http.StatusConflict || strings.Contains(body, "Open Archive there") || !strings.Contains(body, "recovery link") {
+		t.Errorf("at another address: %d %s", rec.Code, body)
+	}
+}

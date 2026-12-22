@@ -577,9 +577,10 @@ async function passkeyLink(root, link, ctx) {
   const note = h('div', { class: 'form-note' });
   const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
   // The link is used up as the session starts, so the session is started once, by whichever choice comes first.
-  const start = async () => {
+  const start = async (query = '') => {
     if (ctx.me()) return;
-    await api.post('/api/passkey-link/' + encodeURIComponent(link));
+    // Said first, so that the server can refuse a passkey at the wrong address before the link is used up.
+    await api.post('/api/passkey-link/' + encodeURIComponent(link) + query);
     await ctx.refreshMe();
   };
   const finished = async () => {
@@ -593,7 +594,7 @@ async function passkeyLink(root, link, ctx) {
   goPasskey.addEventListener('click', () => busy(goPasskey, async () => {
     note.replaceChildren();
     try {
-      await start();
+      await start('?for=passkey');
       const begin = await api.post('/api/passkeys/begin?link=' + encodeURIComponent(link));
       const credential = await passkey(begin.options);
       // The other way in was chosen while the passkey was being checked.

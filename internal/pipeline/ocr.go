@@ -197,13 +197,15 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		failure = err
 		giveUp = giveUp || errors.As(err, &e) && e.NoModel
 	}
-	// After a few refusals with nothing read, one page further on than after is
-	// tried: if that is refused too, no more is asked.
+	// After a few refusals with nothing read, the last page further on than after
+	// is tried, then one midway: if both are refused too, no more is asked.
 	probe := func(after int) error {
 		if anyRead || probed || giveUp || refused < 3 {
 			return nil
 		}
-		for i := len(todo) - 1; i >= 0 && todo[i] > after; i-- {
+		first := slices.IndexFunc(todo, func(n int) bool { return n > after })
+		refusals := 0
+		for i := len(todo) - 1; first >= 0 && i >= first; i-- {
 			n := todo[i]
 			if n > src.pages {
 				continue
@@ -217,6 +219,10 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			switch {
 			case refusedPage(err):
 				refuse(err)
+				if refusals++; refusals == 1 && i > first && !giveUp {
+					i = (first+i)/2 + 1
+					continue
+				}
 				giveUp = true
 			case err != nil:
 				giveUp = true
@@ -227,6 +233,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			}
 			return nil
 		}
+		// No page was left to try midway.
+		giveUp = giveUp || refusals > 0
 		return nil
 	}
 	// readSliced reads one tall page, a few slices a call. What it can read is

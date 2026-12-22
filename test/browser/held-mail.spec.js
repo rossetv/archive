@@ -30,14 +30,14 @@ test('a stranger’s mail is shown as plain text and Drop is sent once', async (
   const mail = row(page, subject);
   await expect(mail).toContainText('robin@example.net');
   await expect(mail.locator('img')).toHaveCount(0);
-  await expect(button(mail, 'Preview')).toHaveCount(0);
+  await expect(button(mail, 'Preview')).toBeVisible();
   await button(mail, 'Drop').click();
   await expect(button(mail, 'Drop')).toBeDisabled();
   await expect(button(mail, 'File once')).toBeDisabled();
   release();
   await expect(mail).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Message dropped');
-  await expect(button(page.locator('.toast'), 'Undo')).toHaveCount(0);
+  await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
   expect(drops).toBe(1);
 });
 

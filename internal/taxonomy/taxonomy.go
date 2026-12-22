@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,10 +124,6 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	return id, err
 }
 
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 // Values lists values attached to live documents p can see, most used first,
 // whose name contains q (when not empty). limit <= 0 means no limit.
 func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string, limit int) ([]Value, error) {
@@ -139,16 +136,18 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 	}
 	scope, args := authz.Visible(p, "d", authz.Live)
 	query := "SELECT v.id, v.name, COUNT(*) FROM (" + usage(k, scope) + ") u JOIN " + k.table + " v ON v.id = u.vid"
-	if q = strings.TrimSpace(q); q != "" {
-		query += ` WHERE v.name LIKE ? ESCAPE '\'`
-		args = append(args, "%"+escapeLike(q)+"%")
+	query += " GROUP BY v.id ORDER BY COUNT(*) DESC, v.name COLLATE " + db.Natural
+	all, err := s.scanValues(ctx, query, args)
+	if err != nil {
+		return nil, err
 	}
-	query += " GROUP BY v.id ORDER BY COUNT(*) DESC, v.name COLLATE NOCASE"
-	if limit > 0 {
-		query += " LIMIT ?"
-		args = append(args, limit)
+	// Matched here because SQL's LIKE cannot ignore accents.
+	want := db.Fold(strings.TrimSpace(q))
+	out := slices.DeleteFunc(all, func(v Value) bool { return !strings.Contains(db.Fold(v.Name), want) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
-	return s.scanValues(ctx, query, args)
+	return out, nil
 }
 
 // hiddenScope is a condition on documents p can see neither live nor in the
@@ -194,7 +193,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, kind string) ([]V
 	hidden, hargs := hiddenScope(p, "d")
 	args = append(args, hargs...)
 	query := "SELECT v.id, v.name, COUNT(u.did) FROM " + k.table + " v LEFT JOIN (" + usage(k, scope) +
-		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + ")) GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE NOCASE"
+		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + ")) GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE " + db.Natural
 	return s.scanValues(ctx, query, args)
 }
 
@@ -279,14 +278,15 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 	}
 	newID = id
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := valueName(ctx, tx, k, id); err != nil {
+		old, err := valueName(ctx, tx, k, id)
+		if err != nil {
 			return err
 		}
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
 		var other int64
-		err := tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
+		err = tx.QueryRowContext(ctx, "SELECT id FROM "+k.table+" WHERE name = ? AND id <> ?", name, id).Scan(&other)
 		switch {
 		case err == nil:
 			if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
@@ -300,6 +300,9 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", name, id); err != nil { //nolint:gosec // table names come from a fixed map
+			return err
+		}
+		if err := renameInHistory(ctx, tx, kind, ref{id, old}, ref{id, name}); err != nil {
 			return err
 		}
 		return s.reindex(ctx, tx, k, id)
@@ -347,6 +350,20 @@ func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, e
 	return name, err
 }
 
+// renameInHistory points the history that holds a value at its new self, so
+// undoing an earlier change does not bring back a name that no longer exists.
+// Id and name must both match, as ids are reused.
+func renameInHistory(ctx context.Context, tx *sql.Tx, kind string, old, now ref) error {
+	field := kind
+	if kind == Tag {
+		field = "tags"
+	}
+	o, n := old.json(), now.json()
+	_, err := tx.ExecContext(ctx, `UPDATE history SET old = replace(old, ?1, ?2), new = replace(new, ?1, ?2)
+		WHERE field = ?3 AND (instr(old, ?1) > 0 OR instr(new, ?1) > 0)`, o, n, field)
+	return err
+}
+
 // merge moves documents from value from to value into (0 means delete: the
 // documents just lose it), records history on every affected document, drops
 // from, and refreshes the search index. It refuses a source or target used on a
@@ -373,6 +390,12 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	docs, err := affected(ctx, tx, k, from)
 	if err != nil {
 		return err
+	}
+	// Before this merge's own entries, which must keep the old value to undo it.
+	if into != 0 {
+		if err := renameInHistory(ctx, tx, kind, ref{from, fromName}, ref{into, intoName}); err != nil {
+			return err
+		}
 	}
 	now := time.Now()
 	if s.Now != nil {
@@ -488,7 +511,7 @@ func (r ref) json() string {
 }
 
 func tagList(ctx context.Context, tx *sql.Tx, doc int64) ([]ref, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE`, doc)
+	rows, err := tx.QueryContext(ctx, "SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE "+db.Natural, doc) //nolint:gosec // the collation is a constant
 	if err != nil {
 		return nil, err
 	}

@@ -124,12 +124,35 @@ func New(d Deps) *Pipeline {
 
 // Handlers returns the job handlers by kind, for jobs.Runner.
 func (p *Pipeline) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{
+	handlers := map[string]jobs.Handler{
 		KindExtract:  p.extract,
 		KindOCR:      p.ocr,
 		KindClassify: p.classify,
 		KindEmbed:    p.embed,
 	}
+	for kind, run := range handlers {
+		handlers[kind] = func(ctx context.Context, j jobs.Job) error {
+			if err := p.putOffTrashed(ctx, j.DocumentID); err != nil {
+				return err
+			}
+			return run(ctx, j)
+		}
+	}
+	return handlers
+}
+
+// putOffTrashed parks the job of a document in the Trash, so that no more is
+// spent on it until it is taken out.
+func (p *Pipeline) putOffTrashed(ctx context.Context, id int64) error {
+	var trashed bool
+	err := p.DB.R.QueryRowContext(ctx, `SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?`, id).Scan(&trashed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && trashed {
+		return jobs.Park()
+	}
+	return err
 }
 
 // SecretClients builds the Client dependency from the stored provider keys.
@@ -194,7 +217,7 @@ func (p *Pipeline) needsLook(ctx context.Context, id int64, reason, fix string) 
 // takes a document waiting on the provider back to processing.
 func (p *Pipeline) setStep(ctx context.Context, id int64, step string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', updated_at = ?
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', ai_blocked = 0, updated_at = ?
 			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			step, p.Now().Unix(), id, reasonProviderDown)
 		return err
@@ -231,18 +254,26 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 	}
 	switch {
 	case errors.Is(err, ErrNoKey):
-		return p.needsLook(ctx, id, "Set a model and its key in Settings", fixRetry)
-	case errors.As(err, &e) && e.Kind == ai.Auth:
-		return p.needsLook(ctx, id, "The AI key was refused; check it in Settings", fixRetry)
-	case errors.As(err, &e) && e.Kind == ai.Permanent:
-		return p.needsLook(ctx, id, e.Message, fixRetry)
+		return p.blocked(ctx, id, "Set a model and its key in Settings")
+	case errors.As(err, &e) && e.Kind != ai.Temporary:
+		return p.blocked(ctx, id, e.Message)
 	}
-	if errors.As(err, &e) && e.Kind == ai.Temporary {
-		if werr := p.needsLook(ctx, id, reasonProviderDown, fixRetry); werr != nil {
+	if errors.As(err, &e) {
+		if werr := p.blocked(ctx, id, reasonProviderDown); werr != nil {
 			return werr
 		}
 	}
 	return err
+}
+
+// blocked is needsLook for a document the AI stopped, which saving the AI
+// settings starts again.
+func (p *Pipeline) blocked(ctx context.Context, id int64, reason string) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = 1, updated_at = ? WHERE id = ?`,
+			fixRetry, reason, p.Now().Unix(), id)
+		return err
+	})
 }
 
 // processing reports whether the document is still being processed, which
@@ -273,6 +304,8 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
+	case errors.As(err, &e) && e.Kind == ai.Billing:
+		p.Health.SetFailed(part, health.FaultBilling, health.OutOfCredit(part), e.Message)
 	case errors.As(err, &e) && (e.Kind == ai.Temporary || e.Kind == ai.Auth):
 		p.Health.Set(part, false, e.Message)
 	}
@@ -313,15 +346,76 @@ func (p *Pipeline) Resume(ctx context.Context) error {
 	return p.Reembed(ctx)
 }
 
-// SettingsChanged is the settings.Store OnChange hook: a new embedding model
+// SettingsChanged is the settings.Store OnChange hook: saving the AI settings
+// starts the documents the AI stopped again, and a new embedding model
 // re-embeds every document.
 func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 	if key != settings.KeyAI {
 		return
 	}
-	if err := p.Resume(context.WithoutCancel(ctx)); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	// Restarting comes first: Resume leaves alone a document that is processing.
+	if err := errors.Join(p.restartBlocked(ctx), p.Resume(ctx)); err != nil {
 		slog.Error("could not apply the AI settings", "err", err)
 	}
+}
+
+// restartBlocked queues every document the AI stopped from the step that
+// failed, those in the Trash too, whose jobs wait until they are taken out. It
+// is the archive acting, not a person, so no one's scope applies.
+func (p *Pipeline) restartBlocked(ctx context.Context) error {
+	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look'
+			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			kind, step, _, payload, err := p.rerunPlan(ctx, tx, id, "retry")
+			if err != nil {
+				return err
+			}
+			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		p.Queue.Wake()
+	}
+	return err
+}
+
+// requeue replaces the document's queued jobs with a new chain starting at kind.
+func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step string, payload any) error {
+	now := p.Now().Unix()
+	// One job chain per document: claiming runs in this same writer, so a job
+	// still queued here cannot start once it is deleted.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
+		return err
+	}
+	if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', ai_blocked = 0, updated_at = ? WHERE id = ?`, step, now, id); err != nil {
+		return err
+	}
+	return p.next(ctx, tx, id, kind, payload)
 }
 
 // rescueStranded moves documents that are processing with no queued or
@@ -386,22 +480,12 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 			if err != nil {
 				return err
 			}
-			// One job chain per document: claiming runs in this same writer, so a
-			// job still queued here cannot start once it is deleted.
-			if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
-				return err
-			}
 			if what == "text" || what == "classify" {
 				if err := clearReread(ctx, tx, id); err != nil {
 					return err
 				}
 			}
-			if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
-				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', updated_at = ? WHERE id = ?`, step, now, id); err != nil {
+			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
 				return err
 			}
 			var user any
@@ -410,9 +494,6 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, ?, ?, ?, ?)`,
 				id, now, user, pr.ViaClaude, field); err != nil {
-				return err
-			}
-			if err := p.next(ctx, tx, id, kind, payload); err != nil {
 				return err
 			}
 			queued++

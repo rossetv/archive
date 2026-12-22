@@ -178,8 +178,7 @@ func TestIngestKeyIdempotentUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Different bytes, so only the key can make the second call a repeat.
-			in := up("m.pdf", pdf("mail"+string(rune('a'+i))))
+			in := up("m.pdf", pdf("mail"))
 			in.IngestKey = "mail:<id@example.com>:0"
 			res[i], errs[i] = s.Ingest(context.Background(), principal(1, 1), in)
 		}()
@@ -196,8 +195,11 @@ func TestIngestKeyIdempotentUnderConcurrency(t *testing.T) {
 	if n := count(t, d, `SELECT count(*) FROM documents`); n != 1 {
 		t.Fatalf("documents = %d", n)
 	}
-	// A later repeat takes the early path and still returns the same document.
-	in := up("m.pdf", pdf("mailc"))
+	// A trashed document is no exact copy any more, so only the key makes this a repeat.
+	if _, err := d.W.Exec(`UPDATE documents SET trashed_at = 1`); err != nil {
+		t.Fatal(err)
+	}
+	in := up("m.pdf", pdf("mail"))
 	in.IngestKey = "mail:<id@example.com>:0"
 	again, err := s.Ingest(context.Background(), principal(1, 1), in)
 	if err != nil || !again.Duplicate || again.DocumentID != res[0].DocumentID {

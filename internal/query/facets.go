@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // FacetSQL returns a query of (id, name, count) rows for one facet, counting
@@ -40,7 +41,7 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 	}
 	w, args := Where(p, f, "d", skip, extra...)
 	sql := "SELECT " + id + " AS fid, " + name + " AS fname, COUNT(*) AS n FROM " + from +
-		" WHERE " + w + " GROUP BY fid, fname ORDER BY n DESC, fname"
+		" WHERE " + w + " GROUP BY fid, fname ORDER BY n DESC, fname COLLATE " + db.Natural
 	if facet == FacetYear {
 		w += " AND d.doc_date IS NOT NULL"
 		sql = "SELECT " + id + " AS fid, " + name + " AS fname, COUNT(*) AS n FROM " + from +

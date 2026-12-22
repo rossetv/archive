@@ -64,8 +64,6 @@ type Config struct {
 }
 
 const (
-	// searchHitCap bounds how many ranked documents one text search returns.
-	searchHitCap = 1000
 	// publicRatePerMinute caps the unauthenticated endpoints per caller address.
 	publicRatePerMinute = 60
 	// jobWorkers is how many jobs run at once; the AI limiter and the shared
@@ -147,7 +145,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
 	a.Store = store.New(d)
-	a.Store.Search = searchFunc(d)
+	a.Store.Search, a.Store.Snippet = searchFunc(d), snippetFunc(d)
 	a.Taxonomy = &taxonomy.Service{DB: d, Now: a.now, Reindex: store.Reindex}
 
 	if err := ensureDefaultCollection(ctx, d); err != nil {
@@ -545,18 +543,25 @@ func linkBase(ctx context.Context, s *settings.Store, addr string) string {
 	return "http://localhost:" + port
 }
 
-// searchFunc adapts the keyword search to the store's hook; a match on the
-// title or other details keeps page 0.
+// searchFunc adapts the keyword ranking to the store's hook.
 func searchFunc(d *db.DB) store.SearchFunc {
-	return func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]store.Hit, error) {
+	return func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]int64, error) {
 		f.Q = q
-		hits, err := search.Search(ctx, d.R, p, f, searchHitCap, 0)
+		return search.Rank(ctx, d.R, p, f)
+	}
+}
+
+// snippetFunc adapts the keyword snippets to the store's hook; a match only on
+// the title or other details keeps page 0.
+func snippetFunc(d *db.DB) store.SnippetFunc {
+	return func(ctx context.Context, q string, ids []int64) ([]store.Hit, error) {
+		found, err := search.Snippets(ctx, d.R, q, ids)
 		if err != nil {
 			return nil, err
 		}
-		out := make([]store.Hit, len(hits))
-		for i, h := range hits {
-			out[i] = store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges}
+		out := make([]store.Hit, 0, len(found))
+		for _, h := range found {
+			out = append(out, store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges})
 		}
 		return out, nil
 	}

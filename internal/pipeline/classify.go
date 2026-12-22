@@ -168,9 +168,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date                     sql.NullString
 			sender, typ, person, col sql.NullInt64
 			bits                     int64
+			unread                   bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person,
+				pages > (SELECT COUNT(*) FROM pages p WHERE p.document_id = documents.id)
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.unread)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -214,6 +216,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				oldJ = strJSON(cur.date.String)
 			}
 			if err := a.set("date", "doc_date", res.Date, oldJ, strJSON(res.Date)); err != nil {
+				return err
+			}
+		}
+		// A date stored by an earlier reading that cannot be true goes.
+		badDate := res.BadDate && mask&classify.FieldDate == 0
+		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
+			badDate = true
+			if err := a.set("date", "doc_date", nil, strJSON(cur.date.String), nil); err != nil {
 				return err
 			}
 		}
@@ -261,7 +271,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				step = a.fix
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, updated_at = ? WHERE id = ?`,
+		if badDate {
+			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
+		}
+		// Unread pages outrank the rest: reading them again redoes the details too.
+		if cur.unread {
+			status, step, reason = "needs_look", fixRetry, "Some pages could not be read"
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
 			status, step, reason, a.now, d.id); err != nil {
 			return err
 		}

@@ -88,6 +88,7 @@ type Result struct {
 	MatchedRules []int64 // plain-language collection rule ids that apply
 	NeedsLook    bool
 	Reason       string
+	BadDate      bool // the model gave a date that was not taken
 	Usage        ai.Usage
 }
 
@@ -207,6 +208,13 @@ type answer struct {
 	Reason     string   `json:"reason"`
 }
 
+// PlausibleDate reports whether date is a real YYYY-MM-DD day from 1900 to a
+// year after now: anything else is a typing or reading mistake.
+func PlausibleDate(date string, now time.Time) bool {
+	t, err := time.Parse("2006-01-02", date)
+	return err == nil && t.Year() >= 1900 && !t.After(now.AddDate(1, 0, 0))
+}
+
 // Classify asks the model and returns only the fields a person has not set.
 func Classify(ctx context.Context, c *ai.Client, model string, in Input) (Result, error) {
 	if len(pickPages(in.Pages)) == 0 {
@@ -238,10 +246,11 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		r.Title = t
 	}
 	d := strings.TrimSpace(a.Date)
-	_, derr := time.Parse("2006-01-02", d)
-	if set(FieldDate, derr == nil) {
+	plausible := PlausibleDate(d, time.Now())
+	if set(FieldDate, plausible) {
 		r.Date = d
 	}
+	r.BadDate = allow(FieldDate, d != "" && !plausible)
 	if v := clean(a.Sender, maxNameRunes); set(FieldSender, v != "") {
 		r.Sender = v
 	}

@@ -148,10 +148,11 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 	}
 	if !keysOnly {
 		cfg.OCR, cfg.Classify, cfg.Embed = read, cls, emb
-		if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
-			settingsFail(w, err)
-			return
-		}
+	}
+	// Saved even when unchanged: saving is what restarts the documents the AI stopped.
+	if err := s.Store.Put(ctx, settings.KeyAI, cfg); err != nil {
+		settingsFail(w, err)
+		return
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "ai"})
 	out, err := s.aiResponse(ctx)

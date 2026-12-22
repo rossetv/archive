@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -30,12 +31,28 @@ func (s *Store) MoveToTrash(ctx context.Context, p authz.Principal, id int64) er
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
 }
 
+// untrash takes a document out of the Trash and makes the jobs that waited for
+// that due.
+func (e *editor) untrash(id int64) error {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, updated_at = ? WHERE id = ?",
+		e.now, id); err != nil {
+		return err
+	}
+	return jobs.Unpark(e.ctx, e.tx, id)
+}
+
+func (s *Store) wake() {
+	if s.Wake != nil {
+		s.Wake()
+	}
+}
+
 // Restore takes a document out of the Trash.
 func (s *Store) Restore(ctx context.Context, p authz.Principal, id int64) error {
 	if err := need(p, authz.Restore); err != nil {
 		return err
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
 		d, err := e.load(id, authz.InTrash)
 		if err != nil {
@@ -43,6 +60,10 @@ func (s *Store) Restore(ctx context.Context, p authz.Principal, id int64) error 
 		}
 		return e.restore(d, fieldTrash, sql.NullString{})
 	})
+	if err == nil {
+		s.wake()
+	}
+	return err
 }
 
 // deleteForever removes a trashed document and its search rows and

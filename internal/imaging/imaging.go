@@ -155,31 +155,61 @@ func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []by
 		return nil, 0, 0, err
 	}
 	defer heavy.Release()
-
-	f, err := os.Open(path) //nolint:gosec // caller-owned store path
+	src, err := decode(ctx, path, kind)
 	if err != nil {
 		return nil, 0, 0, err
+	}
+	out := scale(src, limits.PageRenderLongSide)
+	data, err = encode(out)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	b := out.Bounds()
+	return data, b.Dx(), b.Dy(), nil
+}
+
+// decode reads the photo upright. The caller holds the heavy slot.
+func decode(ctx context.Context, path string, kind Kind) (image.Image, error) {
+	f, err := os.Open(path) //nolint:gosec // caller-owned store path
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
 	// The header is read inside the slot too: a HEIC header read outside it
 	// would start a second decoder instance, which the pool then keeps.
 	sw, sh, err := dimensions(f, kind)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
-	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limits.MaxImagePixels {
-		return nil, 0, 0, ErrTooLarge
+	rewind := func() error {
+		_, err := f.Seek(0, io.SeekStart)
+		return err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, 0, 0, err
+	if err := rewind(); err != nil {
+		return nil, err
+	}
+	limit := int64(limits.MaxImagePixels)
+	if kind == JPEG && baselineJPEG(f) {
+		limit = limits.MaxBaselineJPEGPixels
+	}
+	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limit {
+		return nil, ErrTooLarge
+	}
+	// The last big picture's pixels may not be collected yet, and two would
+	// pass the memory docs/running.md promises.
+	if int64(sw)*int64(sh) > limits.MaxImagePixels {
+		runtime.GC()
+	}
+	if err := rewind(); err != nil {
+		return nil, err
 	}
 
 	var src image.Image
 	switch kind {
 	case JPEG:
 		o := jpegOrientation(f)
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return nil, 0, 0, err
+		if err := rewind(); err != nil {
+			return nil, err
 		}
 		src, err = jpeg.Decode(f)
 		if err == nil {
@@ -190,43 +220,53 @@ func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []by
 	case HEIC:
 		src, err = heic.Decode(f)
 	default:
-		return nil, 0, 0, ErrUnsupported
+		return nil, ErrUnsupported
 	}
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("imaging: decode: %w", err)
+		return nil, fmt.Errorf("imaging: decode: %w", err)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, 0, 0, err
-	}
+	return src, ctx.Err()
+}
 
-	out := scale(src, limits.PageRenderLongSide)
+func encode(img image.Image) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: jpegQuality}); err != nil {
-		return nil, 0, 0, fmt.Errorf("imaging: encode: %w", err)
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
+		return nil, fmt.Errorf("imaging: encode: %w", err)
 	}
-	b := out.Bounds()
-	return buf.Bytes(), b.Dx(), b.Dy(), nil
+	return buf.Bytes(), nil
 }
 
 // scale box-averages src down so its long side is at most maxSide, flattening
 // transparency onto white.
 func scale(src image.Image, maxSide int) *image.RGBA {
 	sb := src.Bounds()
-	sw, sh := sb.Dx(), sb.Dy()
-	dw, dh := sw, sh
-	if long := max(sw, sh); long > maxSide {
-		dw = max(1, sw*maxSide/long)
-		dh = max(1, sh*maxSide/long)
+	dw, dh := sb.Dx(), sb.Dy()
+	if long := max(dw, dh); long > maxSide {
+		dw = max(1, dw*maxSide/long)
+		dh = max(1, dh*maxSide/long)
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	for y := range dh {
+	return scaleRows(src, dw, dh, 0, dh)
+}
+
+// scaleRows gives rows top to bottom of src scaled to dw by dh, so a tall
+// picture can be scaled a piece at a time.
+func scaleRows(src image.Image, dw, dh, top, bottom int) *image.RGBA {
+	sb := src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	// Every decoded image has RGBA64At; At would allocate a colour per pixel.
+	at := func(x, y int) (uint32, uint32, uint32, uint32) { return src.At(x, y).RGBA() }
+	if fast, ok := src.(image.RGBA64Image); ok {
+		at = func(x, y int) (uint32, uint32, uint32, uint32) { return fast.RGBA64At(x, y).RGBA() }
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dw, bottom-top))
+	for y := top; y < bottom; y++ {
 		y0, y1 := y*sh/dh, max(y*sh/dh+1, (y+1)*sh/dh)
 		for x := range dw {
 			x0, x1 := x*sw/dw, max(x*sw/dw+1, (x+1)*sw/dw)
 			var r, g, b, n uint64
 			for yy := y0; yy < y1; yy++ {
 				for xx := x0; xx < x1; xx++ {
-					pr, pg, pb, pa := src.At(sb.Min.X+xx, sb.Min.Y+yy).RGBA()
+					pr, pg, pb, pa := at(sb.Min.X+xx, sb.Min.Y+yy)
 					// premultiplied colour over white
 					r += uint64(pr + 0xffff - pa)
 					g += uint64(pg + 0xffff - pa)
@@ -234,7 +274,7 @@ func scale(src image.Image, maxSide int) *image.RGBA {
 					n++
 				}
 			}
-			dst.SetRGBA(x, y, color.RGBA{uint8(r / n >> 8), uint8(g / n >> 8), uint8(b / n >> 8), 255}) //nolint:gosec // value < 256
+			dst.SetRGBA(x, y-top, color.RGBA{uint8(r / n >> 8), uint8(g / n >> 8), uint8(b / n >> 8), 255}) //nolint:gosec // value < 256
 		}
 	}
 	return dst

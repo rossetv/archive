@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/db"
 )
@@ -54,15 +55,24 @@ type Candidate struct {
 
 // Load reads the rules in order and the default collection.
 func Load(ctx context.Context, d *db.DB) (Set, error) {
+	return load(ctx, d.R)
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func load(ctx context.Context, q querier) (Set, error) {
 	var s Set
-	err := d.R.QueryRowContext(ctx, `SELECT id FROM collections WHERE is_default = 1 ORDER BY id LIMIT 1`).Scan(&s.Default)
+	err := q.QueryRowContext(ctx, `SELECT id FROM collections WHERE is_default = 1 ORDER BY id LIMIT 1`).Scan(&s.Default)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Set{}, ErrNoDefault
 	}
 	if err != nil {
 		return Set{}, err
 	}
-	rows, err := d.R.QueryContext(ctx, `SELECT id, kind, value, collection_id FROM collection_rules ORDER BY position, id`)
+	rows, err := q.QueryContext(ctx, `SELECT id, kind, value, collection_id FROM collection_rules ORDER BY position, id`)
 	if err != nil {
 		return Set{}, err
 	}
@@ -75,6 +85,47 @@ func Load(ctx context.Context, d *db.DB) (Set, error) {
 		s.Rules = append(s.Rules, r)
 	}
 	return s, rows.Err()
+}
+
+// ReleaseWaiting files the documents waiting for the plain-language rules once
+// none is left, since nothing else would end their wait. Call it in the
+// transaction that changes the rules.
+func ReleaseWaiting(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	s, err := load(ctx, tx)
+	if errors.Is(err, ErrNoDefault) {
+		return nil // nowhere to file them, and the change to the rules must still save
+	}
+	if err != nil || len(s.Candidates(Doc{})) > 0 {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, received_at_address, COALESCE(owner_id, 0) FROM documents WHERE awaiting_rules = 1`)
+	if err != nil {
+		return err
+	}
+	to := map[int64]int64{}
+	for rows.Next() {
+		var id int64
+		var d Doc
+		if err := rows.Scan(&id, &d.ReceivedAt, &d.BroughtBy); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		to[id] = s.Resolve(d, nil)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, collection := range to {
+		// Filing it answers a document that was only asking for a collection.
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET collection_id = ?, awaiting_rules = 0, updated_at = ?,
+			status = iif(status = 'needs_look' AND step = 'collection', 'ready', status),
+			reason = iif(status = 'needs_look' AND step = 'collection', '', reason),
+			step = iif(status = 'needs_look' AND step = 'collection', '', step) WHERE id = ?`,
+			collection, now.Unix(), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r Rule) fixedMatch(d Doc) bool {

@@ -52,10 +52,22 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
+// mayDecideHeld answers for a person who may not decide where held mail goes.
+func mayDecideHeld(w http.ResponseWriter, r *http.Request) bool {
+	if docsPrincipal(r).AllCollections {
+		return true
+	}
+	Error(w, http.StatusForbidden, needsAllCollections)
+	return false
+}
+
 func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
 	id, ok := docsID(r, "id")
 	if !ok || d.Mail == nil {
 		docsNotFound(w)
+		return
+	}
+	if !mayDecideHeld(w, r) {
 		return
 	}
 	var req api.AcceptHeldRequest
@@ -78,6 +90,9 @@ func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {
 	id, ok := docsID(r, "id")
 	if !ok || d.Mail == nil {
 		docsNotFound(w)
+		return
+	}
+	if !mayDecideHeld(w, r) {
 		return
 	}
 	if err := d.Mail.DropHeld(r.Context(), id); err != nil {

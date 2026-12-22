@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/web"
 )
 
@@ -202,6 +203,6 @@ func finish(ctx context.Context, a *app.App, id int64, s sender, title, person s
 		if err := search.IndexPages(ctx, tx, id, []search.PageText{{Page: 1, Text: text}}); err != nil {
 			return err
 		}
-		return search.IndexMeta(ctx, tx, id, title, s.name, s.tags, "")
+		return store.Reindex(ctx, tx, []int64{id})
 	})
 }

@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"slices"
@@ -17,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/imaging"
@@ -47,11 +48,12 @@ type Input struct {
 	Source            string
 	SourceDetail      string
 	ReceivedAtAddress string
-	// IngestKey, when set, makes the call idempotent: a repeat returns the
-	// document the first call made.
+	// IngestKey, when set, makes the call idempotent: a repeat of the same file
+	// returns the document the first call made. A different file under a used
+	// key is another document.
 	IngestKey string
-	// CollectionID of 0 means the default collection; otherwise it must be one
-	// the principal may see.
+	// CollectionID of 0 leaves the choice to the collection rules; otherwise it
+	// must be one the principal may see, and the rules do not move it.
 	CollectionID int64
 }
 
@@ -89,12 +91,6 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 			return Result{}, err
 		}
 	}
-	if in.IngestKey != "" {
-		if id, err := s.byKey(ctx, p.UserID, in.IngestKey); err != nil || id != 0 {
-			return Result{DocumentID: id, Duplicate: id != 0}, err
-		}
-	}
-
 	head := make([]byte, sniffLen)
 	n, err := io.ReadFull(in.Reader, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
@@ -129,15 +125,6 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 	return res, nil
 }
 
-func (s *Service) byKey(ctx context.Context, owner int64, key string) (int64, error) {
-	var id int64
-	err := s.DB.R.QueryRowContext(ctx, `SELECT id FROM documents WHERE owner_id = ? AND ingest_key = ?`, owner, key).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return id, err
-}
-
 // collectionExists answers ErrForbidden for an unknown collection, the same as
 // an invisible one.
 func (s *Service) collectionExists(ctx context.Context, q interface {
@@ -157,14 +144,15 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 			return Result{}, err
 		}
 	}
-	if in.IngestKey != "" {
-		var id int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM documents WHERE owner_id = ? AND ingest_key = ?`, p.UserID, in.IngestKey).Scan(&id)
-		if err == nil {
-			return Result{DocumentID: id, Duplicate: true}, nil
+	key := in.IngestKey
+	if key != "" {
+		id, stored, err := byKey(ctx, tx, p.UserID, key)
+		if err == nil && id != 0 && stored != sha {
+			key += ":" + sha
+			id, _, err = byKey(ctx, tx, p.UserID, key)
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return Result{}, err
+		if err != nil || id != 0 {
+			return Result{DocumentID: id, Duplicate: id != 0}, err
 		}
 	}
 
@@ -179,22 +167,23 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 		return Result{}, err
 	}
 
-	coll := in.CollectionID
+	coll, setByPerson, awaiting := in.CollectionID, classify.FieldCollection, false
 	if coll == 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM collections WHERE is_default = 1`).Scan(&coll); err != nil {
-			return Result{}, fmt.Errorf("default collection: %w", err)
+		// Reading outside tx is safe: writes are serialised, so no rule changes meanwhile.
+		rules, err := collections.Load(ctx, s.DB)
+		if err != nil {
+			return Result{}, err
 		}
+		doc := collections.Doc{ReceivedAt: in.ReceivedAtAddress, BroughtBy: p.UserID}
+		coll, setByPerson, awaiting = rules.Resolve(doc, nil), 0, len(rules.Candidates(doc)) > 0
 	}
 	name := cleanName(in.Filename)
 	now := s.Now().Unix()
-	var key any
-	if in.IngestKey != "" {
-		key = in.IngestKey
-	}
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
-			source, source_detail, received_at_address, ingest_key, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, key, now, now)
+			source, source_detail, received_at_address, ingest_key, set_by_person, awaiting_rules, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
+		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, key,
+		int64(setByPerson), awaiting, now, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -215,13 +204,26 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	return Result{DocumentID: id}, nil
 }
 
+// byKey returns the owner's document stored under key and its content hash, or
+// 0 when there is none.
+func byKey(ctx context.Context, tx *sql.Tx, owner int64, key string) (id int64, sha string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT id, sha256 FROM documents WHERE owner_id = ? AND ingest_key = ?`, owner, key).Scan(&id, &sha)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	return id, sha, err
+}
+
 // sniff recognises the format from the first bytes, whatever the file is named.
 func sniff(head []byte) (mime string, ok bool) {
-	if bytes.HasPrefix(head, []byte("%PDF-")) {
-		return "application/pdf", true
-	}
 	switch k, ok := imaging.Detect(head); {
 	case !ok:
+		// Some producers put a byte-order mark, blank lines or NULs before the header. Anything
+		// else there makes it another file, such as a zip that holds a PDF.
+		text := bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
+		if bytes.HasPrefix(bytes.TrimLeft(text, "\x00 \t\r\n\f\v"), []byte("%PDF-")) {
+			return "application/pdf", true
+		}
 		return "", false
 	case k == imaging.JPEG:
 		return "image/jpeg", true

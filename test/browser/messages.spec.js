@@ -11,7 +11,7 @@ async function library(page) {
 const uploads = (page, handler) => page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? handler(route) : route.fallback()));
 const nameIn = (route) => route.request().postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1];
 const pick = (page, names) => page.evaluate(async (list) => {
-  const { uploadFiles } = await import('/js/upload.js');
+  const { uploadFiles } = await window.appModule('upload.js');
   uploadFiles(list.map((n) => new File(['%PDF ' + n], n, { type: 'application/pdf' })));
 }, names);
 const results = (...list) => ({ json: { results: list } });
@@ -20,7 +20,7 @@ test('Undo survives other messages, and waits under the pointer and the focus', 
   await page.clock.install();
   await library(page);
   await page.evaluate(async () => {
-    const { toast } = await import('/js/toast.js');
+    const { toast } = await window.appModule('toast.js');
     toast('Moved', { undo: () => {} });
     toast('Copied');
   });
@@ -40,7 +40,7 @@ test('Undo survives other messages, and waits under the pointer and the focus', 
 test('Ctrl+Z undoes once, not from a text field, and a failed undo stays offered', async ({ page }) => {
   await library(page);
   await page.evaluate(async () => {
-    const { toast } = await import('/js/toast.js');
+    const { toast } = await window.appModule('toast.js');
     window.undone = 0;
     toast('Moved', { undo: () => { window.undone++; return new Promise((_, reject) => { window.fail = () => reject(new Error('Not undone')); }); } });
     document.body.append(Object.assign(document.createElement('input'), { id: 'field' }));
@@ -108,7 +108,7 @@ test('a dropped folder uploads what it holds and names what was skipped', async 
       createReader: () => { const batches = [children.slice(0, 2), children.slice(2), []]; return { readEntries: (ok) => ok(batches.shift()) }; },
     });
     const tree = dir('scans', [file('a.pdf'), file('.DS_Store'), file('notes.txt'), dir('more', [file('b.JPG')])]);
-    const { dropFiles } = await import('/js/upload.js');
+    const { dropFiles } = await window.appModule('upload.js');
     dropFiles({ items: [{ webkitGetAsEntry: () => tree }], files: [] });
   });
   await expect(message(page)).toContainText('2 already in the archive, 1 skipped');

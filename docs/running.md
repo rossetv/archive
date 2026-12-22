@@ -11,6 +11,7 @@ docker run -d --name archive --restart unless-stopped \
 - Runs as uid 65532. `/data` must be writable by it; a bind mount needs `chown 65532:65532`.
 - The image has a health check (`/archive healthcheck`, which asks `/healthz`). It has no shell, so use `docker exec archive /archive ...` for commands.
 - Photos and PDFs briefly use 100 to 450 MB while they are converted or read. Give the container a memory limit that allows it; Archive sets its own Go memory limit to 80% of the container's.
+- Before an upgrade, have free disk space of about twice the size of `archive.db`, for the database's growth and a new snapshot.
 
 ## Settings from the environment
 
@@ -32,13 +33,37 @@ The same can be given as `--data`, `--addr` and `--key`. Everything else is in t
 | `orphans/` | files no document refers to, moved here as `orphans/<ab>/<sha>`, deleted after 30 days |
 | the rest | document files |
 
+## Going back to an older version
+
+An upgrade can rebuild database tables, so going back means restoring a snapshot taken before the upgrade. Only the last three are kept: copy that one somewhere else within a day or two. Anything added or changed after the snapshot is lost.
+
+```sh
+docker stop archive
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+docker rm archive
+```
+
+Then start the older image with the `docker run` command above.
+
 ## HTTPS and the public address
 
 Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and in direct mode Claude's connector signs in through it.
 
 At first-run setup the public address is required for passkey sign-in and optional for password sign-in. Setup needs HTTPS or localhost: browsers drop the sign-in cookies on plain HTTP at any other address, so Archive refuses setup there. Reach it at `http://localhost:8080` through an ssh tunnel (`ssh -L 8080:localhost:8080 <host>`) or a port published on localhost, finish setup, then set the HTTPS address in Settings, Sign-in.
 
-If a proxy sits in front, set its address under trusted proxies in Settings, so Archive logs and rate-limits real client addresses.
+### Behind a proxy or tunnel
+
+Until Archive knows the proxy, everyone shares its address: the log shows only that, and one person's repeated tries can block everyone's sign-in for a minute. Fill in trusted proxies in Settings:
+
+| Field | Fill in |
+|---|---|
+| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
+| Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+
+Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
+
+Do not name a header the proxy passes through untouched: anyone could forge it.
 
 ## Sign-in modes
 
@@ -56,6 +81,8 @@ Once an admin exists, `recover` prints a fresh one-time admin sign-in link (befo
 ```sh
 docker exec archive /archive recover
 ```
+
+At least one person always keeps every permission and every collection. If an older install has nobody like that, `recover` gives its administrator full access and says so.
 
 If the hostname changed, give the new address with `--base`. It changes only the printed link:
 

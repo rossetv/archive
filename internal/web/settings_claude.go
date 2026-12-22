@@ -1,0 +1,67 @@
+package web
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+func (s *settingsAPI) connectorClient(ctx context.Context, c oauth.Client) api.ConnectorClient {
+	out := api.ConnectorClient{ID: c.ID, User: api.Ref{ID: c.UserID, Name: s.userName(ctx, c.UserID)}, Since: settingsTime(c.Since)}
+	if c.LastUsed > 0 {
+		out.LastUsedAt = settingsTime(c.LastUsed)
+	}
+	return out
+}
+
+func (s *settingsAPI) myClaude(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	me, _ := PrincipalFrom(ctx)
+	cs, err := s.OAuth.Clients(ctx)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	out := api.MyClaudeResponse{Clients: []api.ConnectorClient{}}
+	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
+		out.Mode = "sso"
+	}
+	for _, c := range cs {
+		if c.UserID == me.UserID {
+			out.Clients = append(out.Clients, s.connectorClient(ctx, c))
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) disconnectMyClaude(w http.ResponseWriter, r *http.Request) {
+	me, _ := PrincipalFrom(r.Context())
+	s.disconnectClaude(w, r, me.UserID)
+}
+
+func (s *settingsAPI) revokeUserClient(w http.ResponseWriter, r *http.Request) {
+	user, err := settingsID(r, "user")
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.disconnectClaude(w, r, user)
+}
+
+// disconnectClaude ends one person's use of the client named in the path.
+func (s *settingsAPI) disconnectClaude(w http.ResponseWriter, r *http.Request, user int64) {
+	id, err := settingsID(r, "id")
+	if err == nil {
+		err = s.OAuth.RevokeUserClient(r.Context(), id, user)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "claude_client_revoked", "client": id, "name": s.userName(r.Context(), user)})
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -6,8 +6,8 @@ const dialog = (page) => page.getByRole('dialog');
 
 // A dialog made with the app's own sheet: a field, or a destructive button.
 const open = (page, kind) => page.evaluate(async (kind) => {
-  const { sheet } = await import('/js/sheet.js');
-  const { h } = await import('/js/dom.js');
+  const { sheet } = await window.appModule('sheet.js');
+  const { h } = await window.appModule('dom.js');
   window.ran = 0;
   let handle;
   const foot = h('div', { class: 'panel-foot' },
@@ -57,7 +57,7 @@ test('a navigation made while a menu closes is not undone', async ({ page, isMob
   test.skip(!isMobile, 'only a phone steps back in history when a menu closes');
   await visit(page, 'library');
   await page.evaluate(async () => {
-    const { navigate } = await import('/js/router.js');
+    const { navigate } = await window.appModule('router.js');
     for (const name of ['back', 'go']) {
       const real = history[name].bind(history);
       history[name] = (...args) => { history[name] = real; real(...args); navigate('#/settings/account'); };

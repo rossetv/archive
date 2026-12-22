@@ -28,7 +28,7 @@ test('an ended session asks over the page, then sends what was refused again', a
   expectError(401, '/api/documents');
   await ask(page, '/api/activity');
   await ask(page, '/api/activity');
-  await page.evaluate(() => import('/js/api.js').then((m) => { m.api.upload('/api/documents', [new File(['not a pdf'], 'note.txt')]).then((r) => { window.reply = r; }); }));
+  await page.evaluate(() => window.appModule('api.js').then((m) => { m.api.upload('/api/documents', [new File(['not a pdf'], 'note.txt')]).then((r) => { window.reply = r; }); }));
   await expect(reauth(page)).toHaveCount(1);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -47,7 +47,7 @@ test('an ended session asks over the page, then sends what was refused again', a
 test('someone else signing in over the page gets a fresh one, with no leave question', async ({ page, standin, expectError }) => {
   await halfTyped(page);
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
-  await page.evaluate(() => import('/js/upload.js').then((m) => { m.uploadFiles([new File(['%PDF'], 'mine.pdf')]); }));
+  await page.evaluate(() => window.appModule('upload.js').then((m) => { m.uploadFiles([new File(['%PDF'], 'mine.pdf')]); }));
   const questions = [];
   page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
   await page.context().clearCookies();

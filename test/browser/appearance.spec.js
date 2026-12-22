@@ -29,8 +29,16 @@ test('a stylesheet that failed to load is asked for again', async ({ page, expec
   expectError(500, '/css/trash.css');
   await page.goto('/#/trash');
   const rules = () => page.evaluate(() => {
-    try { return document.querySelector('link[href^="/css/trash.css"]').sheet.cssRules.length; } catch { return 0; }
+    try { return document.querySelector('link[href*="/css/trash.css"]').sheet.cssRules.length; } catch { return 0; }
   });
   await expect.poll(rules).toBeGreaterThan(0);
   expect(asked).toBe(2);
+});
+
+test('the theme choice is told to the server, which renders pages that run no script', async ({ page, context }) => {
+  const cookie = async () => (await context.cookies()).find((c) => c.name === 'theme')?.value;
+  await page.goto('/#/library');
+  await expect.poll(cookie).toBe('dark');
+  await page.evaluate(() => window.archiveTheme.set('system'));
+  await expect.poll(cookie).toBe('system');
 });

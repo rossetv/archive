@@ -15,6 +15,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ type Service struct {
 	// auth.Service.PrincipalFor does.
 	PrincipalFor func(ctx context.Context, userID int64) (authz.Principal, error)
 	Now          func() time.Time
+	// PublicURL is Archive's address as people reach it, empty while unset.
+	PublicURL func(ctx context.Context) (string, error)
 	// MaxBytes caps one upload; zero means limits.MaxUploadBytes.
 	MaxBytes int64
 }
@@ -91,6 +94,13 @@ type claim struct {
 }
 
 var errNoLink = errors.New("uploadlink: no such link")
+
+// What a refused upload is told; each says what to do next.
+const (
+	deadLink = "this upload link is unknown, used or expired; ask for a new link"
+	tooLarge = "file is too large; send a smaller file to the same link"
+	tryAgain = "something went wrong; try the same link again"
+)
 
 // claimLink marks the link used in one statement, so of several concurrent
 // uses exactly one gets it.
@@ -154,25 +164,25 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		max = limits.MaxUploadBytes
 	}
 	if r.ContentLength > max {
-		fail(w, http.StatusRequestEntityTooLarge, "file is too large")
+		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
 		return
 	}
 
 	c, err := s.claimLink(r.Context(), token)
 	if errors.Is(err, errNoLink) {
-		fail(w, http.StatusNotFound, "this upload link is unknown, used or expired")
+		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
 	if err != nil {
 		slog.Error("upload link claim failed", "err", err)
-		fail(w, http.StatusInternalServerError, "something went wrong")
+		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
 
-	res, err := s.ingest(r, c, max)
+	res, p, err := s.ingest(r, c, max)
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
-		fail(w, http.StatusNotFound, "this upload link is unknown, used or expired")
+		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
 	if err != nil {
@@ -181,13 +191,41 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		s.failIngest(w, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate})
+	out := map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate}
+	if title, status, err := s.filed(r.Context(), p, res.DocumentID); err == nil {
+		out["title"], out["status"] = title, status
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		// The file is in: a failed read must not turn that into an error.
+		slog.Error("upload link answer failed", "err", err)
+	}
+	if s.PublicURL != nil {
+		base, err := s.PublicURL(r.Context())
+		if err != nil {
+			slog.Error("upload link answer: read public address", "err", err)
+		} else if base != "" {
+			out["url"] = strings.TrimRight(base, "/") + "/#/doc/" + strconv.FormatInt(res.DocumentID, 10)
+		}
+	}
+	reply(w, http.StatusOK, out)
 }
 
-func (s *Service) ingest(r *http.Request, c claim, max int64) (ingest.Result, error) {
+// filed reads the title and status of a document p may see, with the status
+// named as the API names it.
+func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title, status string, err error) {
+	if !p.Has(authz.View) {
+		return "", "", sql.ErrNoRows
+	}
+	vis, args := authz.Visible(p, "d", authz.Live)
+	//nolint:gosec // vis is built by authz.Visible
+	err = s.DB.R.QueryRowContext(ctx, `SELECT d.title, CASE d.status WHEN 'needs_look' THEN 'needs' ELSE d.status END
+		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).Scan(&title, &status)
+	return title, status, err
+}
+
+func (s *Service) ingest(r *http.Request, c claim, max int64) (ingest.Result, authz.Principal, error) {
 	p, err := s.PrincipalFor(r.Context(), c.userID)
 	if err != nil {
-		return ingest.Result{}, err
+		return ingest.Result{}, p, err
 	}
 	p.ViaClaude = true
 	name := c.filename
@@ -197,25 +235,26 @@ func (s *Service) ingest(r *http.Request, c claim, max int64) (ingest.Result, er
 	if name == "" {
 		name = "upload"
 	}
-	return s.Ingest.Ingest(r.Context(), p, ingest.Input{
+	res, err := s.Ingest.Ingest(r.Context(), p, ingest.Input{
 		Reader:       http.MaxBytesReader(nil, r.Body, max),
 		Filename:     name,
 		Source:       "claude",
 		CollectionID: c.collectionID,
 	})
+	return res, p, err
 }
 
 func (s *Service) failIngest(w http.ResponseWriter, err error) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
-		fail(w, http.StatusRequestEntityTooLarge, "file is too large")
+		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
 	case errors.Is(err, ingest.ErrUnsupported):
-		fail(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted")
+		fail(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted; send the right file to the same link")
 	case errors.Is(err, ingest.ErrForbidden):
-		fail(w, http.StatusForbidden, "this link may not upload there")
+		fail(w, http.StatusForbidden, "this link may not upload there; an administrator must give the account upload rights")
 	default:
 		slog.Error("upload link ingest failed", "err", err)
-		fail(w, http.StatusInternalServerError, "something went wrong")
+		fail(w, http.StatusInternalServerError, tryAgain)
 	}
 }

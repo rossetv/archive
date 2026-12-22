@@ -28,7 +28,7 @@ async function signOutFromMenu(page) {
 // A request from the app itself, which is what notices that a session has ended.
 const ask = (page, path) => page.evaluate((p) => {
   window.got ||= [];
-  import('/js/api.js').then((m) => m.api.get(p)).then(() => window.got.push('ok'), () => window.got.push('refused'));
+  window.appModule('api.js').then((m) => m.api.get(p)).then(() => window.got.push('ok'), () => window.got.push('refused'));
 }, path);
 
 // A passkey check that completes only when the test calls window.touch(). WebKit keeps no property set on

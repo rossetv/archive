@@ -143,7 +143,7 @@ func TestVisibleScope(t *testing.T) {
 
 func TestVisibleWorksWithAnyAliasAndKeepsArgsAligned(t *testing.T) {
 	cond, args := authz.Visible(authz.Principal{UserID: 7, Collections: []int64{1, 2}}, "doc_1", authz.Live)
-	want := "((doc_1.collection_id IN (?,?) OR doc_1.owner_id = ?) AND doc_1.trashed_at IS NULL)"
+	want := "(((doc_1.collection_id IN (?,?) AND doc_1.awaiting_rules = 0) OR doc_1.owner_id = ?) AND doc_1.trashed_at IS NULL)"
 	if cond != want || !slices.Equal(args, []any{int64(1), int64(2), int64(7)}) {
 		t.Fatalf("%q %v", cond, args)
 	}

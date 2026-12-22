@@ -13,6 +13,8 @@ type HealthPart struct {
 	// Fault names a failure the client should treat specially: needs_password.
 	Fault string `json:"fault,omitempty"`
 	Link  string `json:"link"`
+	// At is the time (RFC 3339) of the event the summary tells of, when it tells of one.
+	At string `json:"at,omitempty"`
 }
 
 // User is the signed-in person.
@@ -29,8 +31,9 @@ type User struct {
 // empty_trash, manage_settings, manage_users. Collections are the ones the
 // person can see. Mode is "own" or "sso". Warnings are the parts in a bad
 // state, shown only to people who can manage settings; ActivityCount is
-// the number of documents processing or needing a look. Recovery is true in a
-// recovery session, which may fix sign-in and nothing else.
+// the number of documents processing or needing a look, plus held mail for
+// those who see it. Recovery is true in a recovery session, which may fix
+// sign-in and nothing else.
 type MeResponse struct {
 	User           User         `json:"user"`
 	Perms          []string     `json:"perms"`

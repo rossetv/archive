@@ -573,6 +573,24 @@ func TestPasswordChangeNeedsARecentSignIn(t *testing.T) {
 	authWantStatus(t, e.do("PUT", "/api/password", body, &http.Cookie{Name: SessionCookie, Value: fresh}), http.StatusNoContent)
 }
 
+func TestANewPasswordSaysHowManyClaudeConnectionsStay(t *testing.T) {
+	e := newAuthEnv(t)
+	uid, _ := e.passwordUser(t, "mia@example.com", "correct horse battery")
+	if _, err := e.auth.DB.W.Exec(`INSERT INTO oauth_clients (client_id, name, redirect_uris, created_at) VALUES ('c1', 'Claude', '[]', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.auth.DB.W.Exec(`INSERT INTO oauth_tokens (kind, token_hash, family_id, client_id, user_id, expires_at)
+		VALUES ('refresh', 'h', 'f', 'c1', ?, ?)`, uid, int64(1)<<40); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := e.auth.CreateSession(context.Background(), uid, auth.KindNormal, "192.0.2.1", "t", true)
+	rec := e.do("PUT", "/api/password", `{"password":"another long password"}`, &http.Cookie{Name: SessionCookie, Value: fresh})
+	authWantStatus(t, rec, http.StatusOK)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"claude_connections":1}` {
+		t.Errorf("answer = %s", got)
+	}
+}
+
 // The sweep rows must run against the real routes, not name routes that are missing.
 func TestAuthSweepRowsMatchTheRoutesAndHold(t *testing.T) {
 	f := newSweepFixture(t)

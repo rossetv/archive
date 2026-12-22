@@ -51,6 +51,15 @@ func Limited(err error, n int) error {
 	return &kindError{err: err, giveUpAt: n}
 }
 
+// Parked is the run_after of a job set aside until something brings it back.
+const Parked = 1 << 40
+
+var errPark = errors.New("job parked: its document is in the Trash")
+
+// Park asks for the job to be set aside, without counting an attempt, until its
+// document leaves the Trash; Unpark brings it back.
+func Park() error { return errPark }
+
 // ErrInterrupted ends a job that was running each time the process stopped
 // without finishing it, which suggests the job itself stops the process. A stop
 // the runner was asked for does not count.
@@ -133,9 +142,9 @@ func (r *Runner) work(ctx context.Context) {
 			}
 			slog.Error("job claim failed", "err", err)
 			delay = time.Second
-		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has && at.After(q.now()) {
-			// A job already due that was not claimed waits for a running one: finishing wakes us.
-			delay = at.Sub(q.now())
+		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has {
+			// A job already due may have come due since the claim, with nothing left to wake us.
+			delay = max(at.Sub(q.now()), time.Second)
 		}
 		var timer <-chan time.Time
 		var t *time.Timer
@@ -170,6 +179,9 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	save := context.WithoutCancel(ctx)
 	defer r.Queue.Wake()
 	switch {
+	case errors.Is(err, errPark):
+		job.Attempts--
+		r.finish(save, job, "parked", "", nil)
 	case err == nil:
 		r.finish(save, job, "done", "", nil)
 	case ctx.Err() != nil && !isPermanent(err):
@@ -242,6 +254,12 @@ func (r *Runner) save(ctx context.Context, job Job, state, lastErr string, retry
 		case state == "failed":
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = ?, updated_at = ? WHERE id = ?`,
 				lastErr, now, job.ID)
+			return err
+		case state == "parked":
+			// Looked at in this write: a restore since the handler ran must not be missed.
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', attempts = ?, updated_at = ?,
+				run_after = CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.id = jobs.document_id AND d.trashed_at IS NOT NULL) THEN ? ELSE 0 END
+				WHERE id = ?`, job.Attempts, now, Parked, job.ID)
 			return err
 		default:
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, attempts = ?, updated_at = ? WHERE id = ?`, state, job.Attempts, now, job.ID)

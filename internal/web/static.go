@@ -1,0 +1,155 @@
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// hashedRoot is where the tree is served under a hash of its contents, so a
+// browser can keep what it finds there until a release moves the hash.
+const hashedRoot = "s/"
+
+// shellFiles is the web shell, read, rewritten and compressed once at start.
+type shellFiles struct {
+	version string
+	files   map[string]shellFile
+	dirs    []string // top-level folders, with their slash
+}
+
+type shellFile struct {
+	contentType string
+	plain, gz   []byte // gz is nil when compressing is not worth it
+	etag        string // of plain, unquoted
+}
+
+// newShellFiles panics on an unreadable tree: it is embedded in the binary.
+func newShellFiles(tree fs.FS) *shellFiles {
+	t := &shellFiles{files: map[string]shellFile{}}
+	var names []string
+	must(fs.WalkDir(tree, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(tree, name)
+		t.files[name] = shellFile{plain: b}
+		names = append(names, name)
+		return err
+	}))
+
+	// What may follow the slash of an absolute reference into the tree.
+	var targets []string
+	entries, err := fs.ReadDir(tree, ".")
+	must(err)
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+			t.dirs = append(t.dirs, e.Name()+"/")
+			targets = append(targets, regexp.QuoteMeta(e.Name()+"/"))
+		case e.Name() != "index.html":
+			targets = append(targets, regexp.QuoteMeta(e.Name())+"[\"'`)?#]")
+		}
+	}
+	refs := regexp.MustCompile("([\"'`]|url\\()/(" + strings.Join(targets, "|") + ")")
+	rewrite := func(b []byte, version string) []byte {
+		if len(targets) == 0 {
+			return b
+		}
+		return refs.ReplaceAll(b, []byte("${1}/"+hashedRoot+version+"/${2}"))
+	}
+
+	// Hashed as rewritten, so a change to the rewriting moves the hash too.
+	sum := sha256.New()
+	for _, name := range names {
+		b := rewrite(t.files[name].plain, "")
+		_, _ = fmt.Fprintf(sum, "%s %d\n", name, len(b))
+		_, _ = sum.Write(b)
+	}
+	t.version = hex.EncodeToString(sum.Sum(nil))[:16]
+
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	must(err)
+	for _, name := range names {
+		f := shellFile{plain: rewrite(t.files[name].plain, t.version)}
+		f.contentType = mime.TypeByExtension(path.Ext(name))
+		if f.contentType == "" {
+			f.contentType = http.DetectContentType(f.plain)
+		}
+		etag := sha256.Sum256(f.plain)
+		f.etag = hex.EncodeToString(etag[:8])
+		buf.Reset()
+		zw.Reset(&buf)
+		_, err = zw.Write(f.plain)
+		must(err)
+		must(zw.Close())
+		if buf.Len() < len(f.plain)*9/10 {
+			f.gz = bytes.Clone(buf.Bytes())
+		}
+		t.files[name] = f
+	}
+	return t
+}
+
+func must(err error) {
+	if err != nil {
+		panic("web: shell files: " + err.Error())
+	}
+}
+
+// ServeHTTP serves a shell file, or index.html for any other path so the
+// browser's router can take it (/setup/{token}, /l/{token}, screens).
+func (t *shellFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if rest, ok := strings.CutPrefix(name, hashedRoot); ok {
+		version, file, _ := strings.Cut(rest, "/")
+		// An old hash, from a tab opened before a release, gets the current
+		// file but must not keep it under that name. index.html is never kept.
+		cache := "no-cache"
+		if version == t.version && file != "index.html" {
+			cache = "public, max-age=31536000, immutable"
+		}
+		t.send(w, r, file, cache)
+		return
+	}
+	if _, ok := t.files[name]; !ok {
+		for _, dir := range t.dirs {
+			if strings.HasPrefix(name, dir) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		name = "index.html"
+	}
+	t.send(w, r, name, "no-cache")
+}
+
+func (t *shellFiles) send(w http.ResponseWriter, r *http.Request, name, cache string) {
+	f, ok := t.files[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Cache-Control", cache)
+	h.Set("Content-Type", f.contentType)
+	body, etag := f.plain, f.etag
+	if f.gz != nil {
+		h.Set("Vary", "Accept-Encoding")
+		if acceptsGzip(r) {
+			h.Set("Content-Encoding", "gzip")
+			body, etag = f.gz, f.etag+"-gz"
+		}
+	}
+	h.Set("ETag", `"`+etag+`"`)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+}

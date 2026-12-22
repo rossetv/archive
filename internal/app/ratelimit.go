@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,7 +91,12 @@ func (l *limiter) limited(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !l.allow(web.ClientIP(r.Context())) {
 			w.Header().Set("Retry-After", "60")
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			const msg = "too many tries; wait a minute and try again"
+			if strings.HasPrefix(r.URL.Path, "/oauth/") {
+				web.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": msg})
+			} else {
+				web.Error(w, http.StatusTooManyRequests, msg)
+			}
 			return
 		}
 		h.ServeHTTP(w, r)

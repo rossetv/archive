@@ -9,11 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 )
@@ -30,7 +28,7 @@ func dbStatuses(in []string) []string {
 	return out
 }
 
-func (s *Store) queryRows(ctx context.Context, sqlText string, args []any, withKey bool) ([]docRow, error) {
+func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
 	rs, err := s.db.R.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
@@ -41,6 +39,9 @@ func (s *Store) queryRows(ctx context.Context, sqlText string, args []any, withK
 		r, err := scanRow(rs, withKey)
 		if err != nil {
 			return nil, err
+		}
+		if !query.SeesCollection(p, r.Collection.ID) {
+			r.Collection = api.Ref{Name: otherCollection}
 		}
 		rows = append(rows, r)
 	}
@@ -75,10 +76,7 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	limit = min(limit, maxLimit)
 	empty.Sort = string(srt)
 
-	extra, hits, err := s.searchClause(ctx, p, f, true)
-	if err != nil {
-		return empty, err
-	}
+	extra := searchClause(f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 
 	resp := empty
@@ -92,48 +90,62 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	var rows []docRow
 	next := ""
 	if srt == query.SortBest {
-		rows, next, err = s.bestPage(ctx, where, args, hits, cur, limit)
+		var ranked []int64
+		if s.Search != nil {
+			if ranked, err = s.Search(ctx, p, f.Q, f); err != nil {
+				return empty, err
+			}
+		}
+		rows, next, err = s.bestPage(ctx, p, where, args, ranked, cur, limit)
 	} else {
-		rows, next, err = s.sortedPage(ctx, where, args, srt, cur, limit)
+		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit)
 	}
 	if err != nil {
 		return empty, err
 	}
+	if err := s.addMatches(ctx, f.Q, rows); err != nil {
+		return empty, err
+	}
+	resp.Documents, resp.NextCursor = apiRows(rows), next
+	return resp, nil
+}
+
+// addMatches gives each row of a searched list its matching line.
+func (s *Store) addMatches(ctx context.Context, q string, rows []docRow) error {
+	if q == "" || s.Snippet == nil || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	hits, err := s.Snippet(ctx, q, ids)
+	if err != nil {
+		return err
+	}
 	byDoc := make(map[int64]Hit, len(hits))
 	for _, h := range hits {
-		if _, ok := byDoc[h.DocumentID]; !ok {
-			byDoc[h.DocumentID] = h
-		}
+		byDoc[h.DocumentID] = h
 	}
 	for i := range rows {
 		if h, ok := byDoc[rows[i].ID]; ok {
 			rows[i].Match = &api.Match{Text: h.Text, Ranges: orEmpty(h.Ranges), Page: h.Page}
 		}
 	}
-	resp.Documents, resp.NextCursor = apiRows(rows), next
-	return resp, nil
+	return nil
 }
 
 // searchClause returns the clause that restricts a query to the documents that
-// match f.Q, which counts and facets use as they are: it covers every match,
-// however many. With rank it also asks the Search hook for the best hits
-// (capped by the hook) that order the results and give each its matching line.
-func (s *Store) searchClause(ctx context.Context, p authz.Principal, f query.Filter, rank bool) ([]query.Clause, []Hit, error) {
+// match f.Q, which lists, counts and facets share.
+func searchClause(f query.Filter) []query.Clause {
 	if f.Q == "" {
-		return nil, nil, nil
+		return nil
 	}
 	c, ok := search.MatchClause(f.Q)
 	if !ok {
 		c = query.Clause{SQL: "0 = 1"}
 	}
-	var hits []Hit
-	if rank && ok && s.Search != nil {
-		var err error
-		if hits, err = s.Search(ctx, p, f.Q, f); err != nil {
-			return nil, nil, err
-		}
-	}
-	return []query.Clause{c}, hits, nil
+	return []query.Clause{c}
 }
 
 func orEmpty(r [][2]int) [][2]int {
@@ -143,7 +155,7 @@ func orEmpty(r [][2]int) [][2]int {
 	return r
 }
 
-func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
+func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
 	cc, cargs, err := query.CursorClause("d", srt, cur)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -154,7 +166,7 @@ func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt qu
 	}
 	q := "SELECT " + rowSelect + ", CAST(" + query.KeyExpr("d", srt) + " AS TEXT)" + rowFrom +
 		" WHERE " + where + " ORDER BY " + query.OrderBy("d", srt) + " LIMIT ?"
-	rows, err := s.queryRows(ctx, q, append(slices.Clone(args), limit+1), true)
+	rows, err := s.queryRows(ctx, p, q, append(slices.Clone(args), limit+1), true)
 	if err != nil {
 		return nil, "", err
 	}
@@ -167,8 +179,8 @@ func (s *Store) sortedPage(ctx context.Context, where string, args []any, srt qu
 	return rows, next, nil
 }
 
-// bestPage pages the search order by offset, keeping only hits that pass scope and filter.
-func (s *Store) bestPage(ctx context.Context, where string, args []any, hits []Hit, cur *query.Cursor, limit int) ([]docRow, string, error) {
+// bestPage pages the search order by offset, keeping only ids that pass scope and filter.
+func (s *Store) bestPage(ctx context.Context, p authz.Principal, where string, args []any, ranked []int64, cur *query.Cursor, limit int) ([]docRow, string, error) {
 	allowed := map[int64]bool{}
 	rs, err := s.db.R.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+where, args...) //nolint:gosec // where is built by query.Where, values travel as arguments
 	if err != nil {
@@ -186,10 +198,10 @@ func (s *Store) bestPage(ctx context.Context, where string, args []any, hits []H
 		return nil, "", err
 	}
 	var order []int64
-	for _, h := range hits {
-		if allowed[h.DocumentID] {
-			order = append(order, h.DocumentID)
-			delete(allowed, h.DocumentID)
+	for _, id := range ranked {
+		if allowed[id] {
+			order = append(order, id)
+			delete(allowed, id)
 		}
 	}
 	off := 0
@@ -206,7 +218,7 @@ func (s *Store) bestPage(ctx context.Context, where string, args []any, hits []H
 	for _, id := range page {
 		pargs = append(pargs, id)
 	}
-	rows, err := s.queryRows(ctx, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id IN ("+marks+")", pargs, false)
+	rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id IN ("+marks+")", pargs, false)
 	if err != nil {
 		return nil, "", err
 	}
@@ -233,10 +245,7 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	}
 	f.Which = authz.Live
 	f.Statuses = dbStatuses(f.Statuses)
-	extra, _, err := s.searchClause(ctx, p, f, false)
-	if err != nil {
-		return out, err
-	}
+	extra := searchClause(f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err
@@ -315,7 +324,7 @@ func (s *Store) find(ctx context.Context, p authz.Principal, id int64) (docRow, 
 			break
 		}
 		where, args := query.Where(p, query.Filter{Which: which}, "d", query.FacetNone)
-		rows, err := s.queryRows(ctx, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
+		rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
 		if err != nil {
 			return docRow{}, err
 		}
@@ -339,6 +348,7 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		Note:        r.note,
 		File:        api.FileInfo{Name: r.File, Mime: r.mime, SizeBytes: r.SizeBytes},
 		InTrash:     inTrash,
+		Waiting:     r.waiting,
 		Actions:     actions(p, inTrash, r.Status),
 	}
 	if resp.History, err = s.history(ctx, p, id); err != nil {
@@ -392,52 +402,8 @@ const maxTrash = 1000
 
 // Trash lists the trashed documents p may see, newest first.
 func (s *Store) Trash(ctx context.Context, p authz.Principal) (api.TrashResponse, error) {
-	out := api.TrashResponse{Documents: []api.TrashRow{}}
-	if !canSeeTrash(p) {
-		return out, ErrForbidden
-	}
-	where, args := query.Where(p, query.Filter{Which: authz.InTrash}, "d", query.FacetNone)
-	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil { //nolint:gosec // where is built by query.Where
-		return out, err
-	}
-	//nolint:gosec // where is built by query.Where
-	q := `SELECT d.id, d.title, d.doc_date, d.sender_id, s.name, d.type_id, t.name,
-		d.mime, d.trashed_at, d.trashed_via_claude, COALESCE(NULLIF(u.name, ''), u.email, '')
-		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
-		LEFT JOIN users u ON u.id = d.trashed_by
-		WHERE ` + where + ` ORDER BY d.trashed_at DESC, d.id DESC LIMIT ?`
-	rs, err := s.db.R.QueryContext(ctx, q, append(args, maxTrash)...)
-	if err != nil {
-		return out, err
-	}
-	defer func() { _ = rs.Close() }()
-	now := s.Now()
-	for rs.Next() {
-		var (
-			r            api.TrashRow
-			date         sql.NullString
-			sID, tID     sql.NullInt64
-			sName, tName sql.NullString
-			mime         string
-			trashed      int64
-			viaClaude    bool
-		)
-		if err := rs.Scan(&r.ID, &r.Title, &date, &sID, &sName, &tID, &tName, &mime, &trashed, &viaClaude, &r.MovedBy); err != nil {
-			return out, err
-		}
-		if r.MovedBy == "" && !viaClaude {
-			r.MovedBy = "a removed user"
-		}
-		r.Date, r.Sender, r.Type = date.String, ref(sID, sName), ref(tID, tName)
-		r.Photo, r.ByClaude, r.MovedAt = strings.HasPrefix(mime, "image/"), viaClaude, stamp(trashed)
-		if !viaClaude {
-			left := time.Unix(trashed, 0).Add(limits.TrashRetention).Sub(now)
-			days := max(int((left+24*time.Hour-1)/(24*time.Hour)), 0)
-			r.DaysLeft = &days
-		}
-		out.Documents = append(out.Documents, r)
-	}
-	return out, rs.Err()
+	out, _, err := s.TrashPage(ctx, p, "", maxTrash)
+	return out, err
 }
 
 // refNames turns a stored history value (a name, or an {id, name} object, or a
@@ -490,6 +456,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "trash" {
 		return "Moved to Trash"
 	}
+	if field == "confirmed" {
+		return "Marked as looking right"
+	}
 	if field == "date" && len(n) == 1 && n[0] == noDateMark {
 		return "Marked as having no date"
 	}
@@ -520,46 +489,25 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {
-	rs, err := s.db.R.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
-		h.user_id, COALESCE(NULLIF(u.name, ''), u.email, '')
-		FROM history h LEFT JOIN users u ON u.id = h.user_id
-		WHERE h.document_id = ? AND h.field <> 'settled' ORDER BY h.at DESC, h.id DESC`, id)
+	log, err := readLog(ctx, s.db.R, id)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rs.Close() }()
 	out := []api.HistoryEntry{}
-	replaced := map[string]bool{}
-	for rs.Next() {
-		var (
-			e      api.HistoryEntry
-			at     int64
-			field  string
-			oldV   sql.NullString
-			newV   sql.NullString
-			undone sql.NullInt64
-			uid    sql.NullInt64
-			via    bool
-		)
-		if err := rs.Scan(&e.ID, &at, &field, &oldV, &newV, &via, &undone, &uid, &e.Who); err != nil {
-			return nil, err
-		}
-		e.Kind = "edit"
-		if field == "created" || field == "reread" || field == "reclassify" {
-			e.Kind = field
+	for _, h := range log.entries {
+		e := api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
+			CanUndo: log.refuse(p, h) == nil}
+		if h.field == "created" || h.field == "reread" || h.field == "reclassify" {
+			e.Kind = h.field
 		} else {
-			e.Field = field
+			e.Field = h.field
 		}
-		if !uid.Valid && !via {
+		if !h.uid.Valid && !h.via {
 			e.Who = "Archive"
 		}
-		e.What, e.ByClaude, e.At, e.Undone = describe(e.Kind, field, oldV, newV), via, stamp(at), undone.Valid
-		// Entries run newest first: a live later change to the field blocks undoing this one.
-		if e.Kind == "edit" && !e.Undone {
-			e.CanUndo = p.Has(authz.Edit) && !replaced[field]
-			replaced[field] = true
-		}
+		e.What = describe(e.Kind, h.field, h.old, h.new)
+		hideCollections(p, h.field, h.old, h.new, &e)
 		out = append(out, e)
 	}
-	return out, rs.Err()
+	return out, nil
 }

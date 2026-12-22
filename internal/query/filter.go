@@ -2,9 +2,6 @@
 // list, the facet counts and keyword search all build their WHERE here, so
 // they always agree, and every one starts from authz.Visible so nothing
 // outside the person's scope is ever counted, listed or ranked.
-//
-// A document with no doc_date counts as dated by its creation day wherever a
-// year, a date range or a date sort is used.
 package query
 
 import (
@@ -59,12 +56,6 @@ type Filter struct {
 type Clause struct {
 	SQL  string
 	Args []any
-}
-
-// dateExpr is the day a document sorts by: its date, else its creation day.
-// Filters and counts use doc_date alone.
-func dateExpr(alias string) string {
-	return "COALESCE(" + alias + ".doc_date, date(" + alias + ".created_at, 'unixepoch'))"
 }
 
 // Parse reads and validates a filter from query-string values.
@@ -159,6 +150,12 @@ func ids(a []int64) []any {
 	return out
 }
 
+// SeesCollection reports whether p may be told of a collection, and filter or
+// count by it. Seeing a document in it is not enough.
+func SeesCollection(p authz.Principal, id int64) bool {
+	return p.AllCollections || slices.Contains(p.Collections, id)
+}
+
 // Where returns the condition for documents (table alias alias) that p may
 // see and that match f, leaving out the selection of skip. Extra clauses are
 // ANDed on. Every value travels as an argument.
@@ -180,7 +177,11 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 	col(FacetSender, "sender_id", f.Senders)
 	col(FacetType, "type_id", f.Types)
 	col(FacetPerson, "person_id", f.People)
-	col(FacetCollection, "collection_id", f.Collections)
+	if skip != FacetCollection && len(f.Collections) > 0 {
+		// A collection p may not see matches nothing, as one that does not exist.
+		seen := slices.DeleteFunc(slices.Clone(f.Collections), func(id int64) bool { return !SeesCollection(p, id) })
+		and(alias+".collection_id IN ("+marks(len(seen))+")", ids(seen)...)
+	}
 	if skip != FacetTag {
 		for _, t := range f.Tags {
 			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)

@@ -97,26 +97,32 @@ func (s *Service) SetPassword(ctx context.Context, userID int64, password string
 	if err != nil {
 		return err
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, h, userID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		return nil
-	})
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return setHashTx(ctx, tx, userID, h) })
+}
+
+func setHashTx(ctx context.Context, tx *sql.Tx, userID int64, hash string) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // dummyHash makes an unknown email cost as much as a known one.
 var dummyHash, _ = HashPassword(context.Background(), "not-a-real-password")
 
-// PasswordLogin checks email, password and the 6-digit code. Every failure
-// returns ErrInvalidCredentials (other errors are internal faults). The ip is
-// for the caller's logging and is not stored here.
-func (s *Service) PasswordLogin(ctx context.Context, email, password, code, _ string) (int64, error) {
+// PasswordSignIn checks email, password and the 6-digit code and starts a
+// session. Every refusal is ErrInvalidCredentials (other errors are internal
+// faults).
+func (s *Service) PasswordSignIn(ctx context.Context, email, password, code, ip, ua string) (session string, userID int64, err error) {
 	now := s.now()
+	ttl, err := s.SessionLifetime(ctx, KindNormal)
+	if err != nil {
+		return "", 0, err
+	}
 	var (
 		id       int64
 		hash     sql.NullString
@@ -126,7 +132,7 @@ func (s *Service) PasswordLogin(ctx context.Context, email, password, code, _ st
 	)
 	// The attempt is reserved before the slow hash, so parallel guesses cannot
 	// all pass a lock check made earlier.
-	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var (
 			locked   sql.NullInt64
 			disabled bool
@@ -154,42 +160,43 @@ func (s *Service) PasswordLogin(ctx context.Context, email, password, code, _ st
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	if !allowed {
 		if _, err := VerifyPassword(ctx, password, dummyHash); err != nil {
-			return 0, err
+			return "", 0, err
 		}
-		return 0, ErrInvalidCredentials
+		return "", 0, ErrInvalidCredentials
 	}
 	step, codeOK := int64(0), false
 	ok, err := VerifyPassword(ctx, password, hash.String)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	if ok {
 		step, codeOK, err = s.checkCode(sealed, code, lastStep, now)
 		if err != nil {
-			return 0, err
+			return "", 0, err
 		}
 	}
 	if !ok || !codeOK {
-		return 0, ErrInvalidCredentials
+		return "", 0, ErrInvalidCredentials
 	}
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		// The step only moves forward, so two sign-ins with one code cannot both win.
 		res, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins = 0, locked_until = NULL, totp_last_step = ?
-			WHERE id = ? AND totp_last_step < ?`, step, id, step)
+			WHERE id = ? AND totp_last_step < ? AND password_hash = ? AND totp_secret_enc = ?`, step, id, step, hash.String, sealed)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrInvalidCredentials
 		}
-		return nil
+		session, err = s.insertSession(ctx, tx, Session{UserID: id, Kind: KindNormal, IP: ip, UserAgent: ua}, ttl, true)
+		return err
 	})
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
-	return id, nil
+	return session, id, nil
 }

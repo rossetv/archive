@@ -38,7 +38,7 @@ func (s *Store) MatchingIDs(ctx context.Context, p authz.Principal, f query.Filt
 		}
 		ids, err = s.rankedMatches(ctx, where, args, ranked)
 	} else {
-		ids, err = s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where+" ORDER BY "+query.OrderBy("d", srt)+" LIMIT ?",
+		ids, err = s.queryIDs(ctx, idsInOrder(where, "", srt, out.Total)+" LIMIT ?",
 			append(args, limits.WebBulkCap))
 	}
 	if err != nil {

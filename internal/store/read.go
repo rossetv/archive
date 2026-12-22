@@ -99,7 +99,7 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 		}
 		rows, next, err = s.bestPage(ctx, p, where, args, ranked, cur, limit)
 	} else {
-		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit)
+		rows, next, err = s.sortedPage(ctx, p, where, args, srt, cur, limit, resp.Total)
 	}
 	if err != nil {
 		return empty, err
@@ -156,18 +156,40 @@ func orEmpty(r [][2]int) [][2]int {
 	return r
 }
 
-func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit int) ([]docRow, string, error) {
+// fewMatches is the most matches that are found first and then sorted: reading
+// a sort index for so few opens much of the library.
+const fewMatches = 5000
+
+// idsInOrder selects the ids of the documents matching where, after the cursor
+// condition, if any, in the list's order. total is how many match where.
+func idsInOrder(where, after string, srt query.Sort, total int) string {
+	order := query.OrderBy("d", srt)
+	// No index holds titles, so that order is sorted whatever the total.
+	if total <= fewMatches || srt == query.SortTitle {
+		// The matches are picked in a subquery, which an index can answer by
+		// itself, and the + keeps SQLite off the sort indexes.
+		where = "d.id IN (SELECT d.id FROM documents d WHERE " + where + ")"
+		order = "+" + order
+		if after != "" {
+			after = "+(" + after + ")"
+		}
+	}
+	if after != "" {
+		where += " AND " + after
+	}
+	return "SELECT d.id FROM documents d WHERE " + where + " ORDER BY " + order
+}
+
+func (s *Store) sortedPage(ctx context.Context, p authz.Principal, where string, args []any, srt query.Sort, cur *query.Cursor, limit, total int) ([]docRow, string, error) {
 	cc, cargs, err := query.CursorClause("d", srt, cur)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if cc != "" {
-		where += " AND " + cc
-		args = append(slices.Clone(args), cargs...)
-	}
+	// The page's ids are picked from documents alone: joined, SQLite sorts every
+	// match instead of reading an index in order.
 	q := "SELECT " + rowSelect + ", CAST(" + query.KeyExpr("d", srt) + " AS TEXT)" + rowFrom +
-		" WHERE " + where + " ORDER BY " + query.OrderBy("d", srt) + " LIMIT ?"
-	rows, err := s.queryRows(ctx, p, q, append(slices.Clone(args), limit+1), true)
+		" WHERE d.id IN (" + idsInOrder(where, cc, srt, total) + " LIMIT ?) ORDER BY " + query.OrderBy("d", srt)
+	rows, err := s.queryRows(ctx, p, q, append(slices.Concat(args, cargs), limit+1), true)
 	if err != nil {
 		return nil, "", err
 	}

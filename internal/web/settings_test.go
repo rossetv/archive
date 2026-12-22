@@ -176,7 +176,7 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), strings.HasPrefix(rt.Pattern, "/api/invites"):
 			want = authz.ManageUsers
 		case rt.Key() == "GET /api/collections":
-			want = authz.View
+			want = 0 // the handler asks for View or manage_settings
 		}
 		if rt.Perm != want || rt.Public {
 			t.Errorf("%s: perm %v public %v, want %v", rt.Key(), rt.Perm, rt.Public, want)

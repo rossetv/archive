@@ -163,22 +163,25 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		if err := rows.Close(); err != nil {
 			return out, err
 		}
-		vis, vargs := visibleDocs(p, "d")
-		drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
-		if err != nil {
-			return out, err
-		}
-		for drows.Next() {
-			var id int64
-			var n int
-			if err := drows.Scan(&id, &n); err != nil {
-				_ = drows.Close()
+		// Without View the caller may see no document, so none are counted for them.
+		if p.Has(authz.View) {
+			vis, vargs := visibleDocs(p, "d")
+			drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
+			if err != nil {
 				return out, err
 			}
-			docs[id] = n
-		}
-		if err := drows.Close(); err != nil {
-			return out, err
+			for drows.Next() {
+				var id int64
+				var n int
+				if err := drows.Scan(&id, &n); err != nil {
+					_ = drows.Close()
+					return out, err
+				}
+				docs[id] = n
+			}
+			if err := drows.Close(); err != nil {
+				return out, err
+			}
 		}
 	}
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, is_default FROM collections ORDER BY name COLLATE NOCASE`)
@@ -213,6 +216,10 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 
 func (s *settingsAPI) getCollections(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	if !p.Has(authz.View) && !p.Admin() {
+		Error(w, http.StatusForbidden, "not allowed")
+		return
+	}
 	out, err := s.collectionsResponse(r.Context(), p)
 	if err != nil {
 		settingsFail(w, err)

@@ -3,9 +3,12 @@ package web
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -60,4 +63,52 @@ func TestOnlySomeoneWhoSeesEveryCollectionMayDeleteMergeOrChangeRules(t *testing
 	e.seeAll(t)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[]}`)
 	e.ok(t, 204, "DELETE", tag, "")
+}
+
+func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testing.T) {
+	e := newSettingsEnv(t)
+	ctx := context.Background()
+	var tag int64
+	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		if tag, err = taxonomy.Upsert(ctx, tx, "tag", "Energy"); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, e.f.AlexDoc, tag); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE groups SET perms = perms & ~?, all_collections = 1 WHERE name = 'Alex group'`, int(authz.View))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got api.CollectionsResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/collections", "")), &got); err != nil || len(got.Collections) < 2 {
+		t.Fatalf("collections: %+v %v", got, err)
+	}
+	for _, c := range got.Collections {
+		if c.Documents != 0 {
+			t.Errorf("%s: a count of %d", c.Name, c.Documents)
+		}
+	}
+	var tags api.TaxonomyResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/taxonomy/tag", "")), &tags); err != nil || len(tags.Values) != 1 || tags.Values[0].Count != 0 {
+		t.Errorf("tags: %+v %v", tags, err)
+	}
+	for _, req := range [][3]string{
+		{"GET", "/api/taxonomy/tag/" + itoa(tag) + "/impact", ""},
+		{"PUT", "/api/collection-rules", `{"rules":[]}`},
+	} {
+		if rec := e.do(e.f.Alex, req[0], req[1], req[2]); rec.Code != 409 || strings.Contains(rec.Body.String(), alexTitle) {
+			t.Errorf("%s %s: %d %s", req[0], req[1], rec.Code, rec.Body)
+		}
+	}
+	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE groups SET perms = 0 WHERE name = 'Alex group'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(e.f.Alex, "GET", "/api/collections", ""); rec.Code != 403 {
+		t.Errorf("without View or manage_settings: %d %s", rec.Code, rec.Body)
+	}
 }

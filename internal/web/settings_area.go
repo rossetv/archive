@@ -100,7 +100,8 @@ func SettingsArea(d SettingsDeps) Area {
 
 		r.Handle("GET", "/api/rules", ms, s.getRules)
 		r.Handle("PUT", "/api/rules", ms, s.putRules)
-		r.Handle("GET", "/api/collections", authz.View, s.getCollections)
+		// Its handler asks for View or manage_settings: a settings manager need not see documents.
+		r.Handle("GET", "/api/collections", 0, s.getCollections)
 		r.Handle("PUT", "/api/collections", ms, s.putCollections)
 		r.Handle("GET", "/api/collection-rules", ms, s.getCollectionRules)
 		r.Handle("PUT", "/api/collection-rules", ms, s.putCollectionRules)

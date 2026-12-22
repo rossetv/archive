@@ -74,6 +74,7 @@ test('a second Undo pressed while the first still works is done too', async ({ p
   const undo = page.locator('.toast:not(.leaving)').getByRole('button', { name: 'Undo' });
   await undo.click();
   await page.evaluate(() => window.offer('second'));
+  await expect(undo).toBeFocused();
   await undo.click();
   expect(await page.evaluate(() => window.asked)).toEqual(['first', 'second']);
   for (const name of ['first', 'second']) {

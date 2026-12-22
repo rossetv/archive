@@ -124,7 +124,12 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : 'note';
   let item = slots.get(slot);
   // A button still working ignores presses, so what takes its place gets a box of its own.
-  if (item?.busy) { close(item); item = null; }
+  let focused = false;
+  if (item?.busy) {
+    focused = item.el.contains(document.activeElement);
+    close(item);
+    item = null;
+  }
   item ||= create(slot);
   const version = ++item.version;
   Object.assign(item, { sticky, dismiss });
@@ -132,6 +137,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   look(kind);
   item.text.textContent = text;
   setButtons(item, undo, action);
+  if (focused) item.button?.focus({ preventScroll: true });
   setProgress(item, progress);
   announce(text, Boolean(undo));
   arm(item);

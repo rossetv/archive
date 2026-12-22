@@ -90,13 +90,13 @@ async function copy(ctx, text) {
   }
 }
 
-export const copyline = (ctx, text) => h('div', { class: 'copyline' }, h('code', null, text),
-  h('button', { type: 'button', class: 'btn small', onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
+export const copyline = (ctx, text, what) => h('div', { class: 'copyline' }, h('code', null, text),
+  h('button', { type: 'button', class: 'btn small', 'aria-label': what && `Copy ${what}`, onclick: () => copy(ctx, text) }, icon('copy', 's'), 'Copy'));
 
 /* ---------- dialogs ---------- */
 
 // build(close) returns {body, foot}; the dialog is a sheet over the page.
-export function dialog(ctx, { title, desc, wide }, build) {
+export function dialog(ctx, { title, desc, wide, onClose }, build) {
   let handle;
   const close = () => handle.close();
   const { body, foot } = build(close);
@@ -106,7 +106,7 @@ export function dialog(ctx, { title, desc, wide }, build) {
     desc ? h('p', { class: 'desc' }, desc) : '',
     h('div', { class: 'panel-body' }, body),
     foot ? h('div', { class: 'panel-foot' }, foot) : '');
-  handle = ctx.sheet(content, { label: title, wide });
+  handle = ctx.sheet(content, { label: title, wide, onClose });
   return handle;
 }
 
@@ -147,10 +147,35 @@ export function destroy() {
 
 export const addCleanup = (fn) => cleanup.push(fn);
 
-// A floating bar that appears when something changes. onSave resolves when saved.
+// The context of the page whose changes are not saved, while there is one.
+let unsaved = null;
+let saving = false;
+const warn = (e) => { if (!saving) e.preventDefault(); };
+
+// Asked by the router before another page replaces this one.
+export function canLeave() {
+  if (!unsaved || saving) return true;
+  return new Promise((resolve) => {
+    let leave = false;
+    dialog(unsaved, { title: 'Leave without saving?', desc: 'What you changed on this page is not saved.', onClose: () => resolve(leave) }, (close) => ({
+      body: [],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { leave = true; close(); } }, 'Leave')],
+    }));
+  });
+}
+
+// A floating bar that appears when something changes. onSave resolves when saved, or with false when the
+// person changed their mind.
 export function savebar(ctx, onSave, onDiscard) {
   let bar = null;
-  const remove = () => { if (bar) bar.remove(); bar = null; };
+  const remove = () => {
+    if (!bar) return;
+    bar.remove();
+    bar = null;
+    unsaved = null;
+    removeEventListener('beforeunload', warn);
+  };
   cleanup.push(remove);
   return {
     remove,
@@ -158,12 +183,15 @@ export function savebar(ctx, onSave, onDiscard) {
       if (bar) return;
       const save = h('button', { type: 'button', class: 'btn primary small' }, 'Save');
       save.addEventListener('click', () => busy(save, async () => {
+        saving = true;
         try {
-          await onSave();
+          if (await onSave() === false) return;
           remove();
           ctx.toast('Saved. Recorded in the security log.', { kind: 'ok' });
         } catch (e) {
           ctx.toast(e.message, { kind: 'bad' });
+        } finally {
+          saving = false;
         }
       }));
       bar = h('div', { class: 'savebar glass', role: 'region', 'aria-label': 'Unsaved changes' },
@@ -171,6 +199,8 @@ export function savebar(ctx, onSave, onDiscard) {
         h('button', { type: 'button', class: 'btn ghost small', onclick: () => { remove(); onDiscard(); } }, 'Discard'),
         save);
       ctx.barHost.append(bar);
+      unsaved = ctx;
+      addEventListener('beforeunload', warn);
     },
   };
 }

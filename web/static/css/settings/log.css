@@ -1,0 +1,8 @@
+.tbl.log { width: 100%; }
+.tbl.log td { overflow-wrap: anywhere; }
+.tbl.log .when { white-space: nowrap; overflow-wrap: normal; }
+.tbl.log .on-phone { display: none; }
+@media (width < 700px) {
+  .tbl.log .on-phone { display: block; }
+  .tbl.log .when { white-space: normal; vertical-align: top; }
+}

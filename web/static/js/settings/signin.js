@@ -16,8 +16,7 @@ export async function signin(c, ctx) {
     const [web, mcp] = [0, 1].map((i) => (s.gateway.audiences[i] || '').trim());
     return { ...s, public_url: s.public_url.trim(), gateway: { team_name: s.gateway.team_name.trim(), audiences: mcp ? [web, mcp] : [web] } };
   };
-  // An empty message means the person changed their mind: nothing to report, and the changes stay.
-  const bar = savebar({ barHost: ctx.barHost, toast: (msg, opts) => { if (msg) ctx.toast(msg, opts); } }, async () => {
+  const bar = savebar(ctx, async () => {
     if (signinDirty) {
       if (s.mode === 'own' && !s.passkeys && !s.password_code) throw new Error('Allow at least one way to sign in.');
       if (!s.public_url.trim()) throw new Error('Enter the public address.');
@@ -27,7 +26,7 @@ export async function signin(c, ctx) {
         const check = await api.post('/api/settings/signin/test', body());
         if (!check.ok) throw new Error(check.message);
       }
-      if (s.mode !== was && !(await confirmed(ctx))) throw new Error('');
+      if (s.mode !== was && !(await confirmed(ctx))) return false;
     }
     // Before sign-in, because a change of sign-in mode can end this session.
     let saved = '';

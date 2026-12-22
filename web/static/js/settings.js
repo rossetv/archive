@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { failed, reload } from './settings/ui.js';
 
-export { destroy } from './settings/ui.js';
+export { canLeave, destroy } from './settings/ui.js';
 
 // [page, label, icon, permission needed]
 const NAV = [
@@ -34,7 +34,7 @@ const PAGES = {
 };
 
 // The pages with a stylesheet of their own.
-const STYLED = ['account', 'signin', 'users', 'ai', 'email', 'taxonomy', 'claude'];
+const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'taxonomy', 'claude', 'log'];
 
 export async function render(root, params, ctx) {
   // A recovery session may fix sign-in and nothing else; a passkey link's session cannot even open the sign-in settings.
@@ -45,6 +45,9 @@ export async function render(root, params, ctx) {
   let page = params.page;
   if (!page) page = ctx.isAdmin() && !recovering ? 'overview' : 'account';
   if (!allowed.has(page)) page = 'account';
+  // A phone has no room for the list beside the page, so the bare address shows the list alone.
+  const listing = !params.page && page === 'account' && allowed.size > 1;
+  const home = ctx.isAdmin() && !recovering ? '#/settings/overview' : '#/settings';
 
   // Everything the page needs arrives before anything is drawn, so it never shows unstyled.
   // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
@@ -55,13 +58,13 @@ export async function render(root, params, ctx) {
   waiting.remove();
 
   const bad = new Set((ctx.me().warnings || []).filter((w) => w.state === 'bad').map((w) => w.key));
-  const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, groups.map(([cap, items]) => h('div', { class: 'grp' },
+  const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, listing && h('h1', { class: 'title-1 list-title' }, 'Settings'), groups.map(([cap, items]) => h('div', { class: 'grp' },
     h('div', { class: 'cap' }, cap),
     items.map(([k, label, ic]) => h('a', { href: '#/settings/' + k, class: page === k && 'on', 'aria-current': page === k ? 'page' : null },
       icon(ic, 's'), label, bad.has(k) && h('span', { class: 'dot bad', role: 'img', 'aria-label': 'needs attention' }))))));
   const content = h('div', { class: 'spage' });
-  root.append(h('div', { class: 'sframe' }, nav, h('div', null,
-    page !== 'overview' && ctx.isAdmin() && !recovering && h('a', { class: 's-back', href: '#/settings/overview' }, icon('chevron-left', 's'), 'Settings'),
+  root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
+    !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: 's-back', href: home }, icon('chevron-left', 's'), 'Settings'),
     content)));
   if (!mod) {
     content.append(failed(new Error('Check your connection and try again.'), () => reload(ctx)));

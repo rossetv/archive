@@ -4,8 +4,15 @@
 .srow .control > .field:not(.auto) { flex: 1; }
 .nowrap { white-space: nowrap; }
 .after { margin-top: var(--space-28); }
-.find { max-width: 280px; }
-.more { display: flex; justify-content: center; margin-top: var(--space-16); }
+.spage .find { max-width: 280px; }
+.spage .more { display: flex; justify-content: center; margin-top: var(--space-16); }
+.list-title { display: none; }
+@media (width < 700px) {
+  .listing > .snav { display: flex; flex-direction: column; gap: var(--space-20); }
+  .listing > div { display: none; }
+  .listing .list-title { display: block; }
+  .listing .snav a { height: var(--size-touch); background-color: var(--colour-fill-hover); color: var(--colour-text-primary); }
+}
 .dlg-note:empty { display: none; }
 .tbl input.field { min-width: 120px; }
 .srow .control > .secret + .btn, .srow .control > .btn { flex: none; }

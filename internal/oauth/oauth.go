@@ -298,6 +298,29 @@ func (s *Server) RevokeClient(ctx context.Context, id int64) error {
 	})
 }
 
+// RevokeUserClient ends one person's connection through a client: their tokens
+// and unused codes. The registration and other people's connections stay.
+func (s *Server) RevokeUserClient(ctx context.Context, clientRowID, userID int64) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var n int64
+		for _, q := range []string{
+			`DELETE FROM oauth_tokens WHERE user_id = ? AND client_id = (SELECT client_id FROM oauth_clients WHERE id = ?)`,
+			`DELETE FROM oauth_codes WHERE user_id = ? AND client_id = (SELECT client_id FROM oauth_clients WHERE id = ?)`,
+		} {
+			res, err := tx.ExecContext(ctx, q, userID, clientRowID)
+			if err != nil {
+				return err
+			}
+			deleted, _ := res.RowsAffected()
+			n += deleted
+		}
+		if n == 0 {
+			return auth.ErrNotFound
+		}
+		return nil
+	})
+}
+
 // RevokeAll ends every token and unused code the server has issued, so nobody
 // stays connected across a change of sign-in mode.
 func (s *Server) RevokeAll(ctx context.Context) error {

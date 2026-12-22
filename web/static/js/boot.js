@@ -1,5 +1,11 @@
 // The theme, set before the first paint: a plain script, so it runs ahead of every module.
 (() => {
+  // The modules each page loads, written here by the server. Asked for at once, only for the page in the address.
+  const NEEDS = /*needs*/{};
+  const [page = 'library', sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  const needs = [page, `${page}/${sub}`].flatMap((key) => (Object.hasOwn(NEEDS, key) ? NEEDS[key] : []));
+  for (const name of needs) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: '/js/' + name + '.js' }));
+
   const KEY = 'archive-theme';
   const lightSystem = matchMedia('(prefers-color-scheme: light)');
   let chosen = 'dark';

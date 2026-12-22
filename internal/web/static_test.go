@@ -2,14 +2,20 @@ package web
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/rossetv/archive/web"
 )
 
 func staticTree() fstest.MapFS {
@@ -129,6 +135,85 @@ func TestStaticRevalidatesPerEncoding(t *testing.T) {
 	}
 	if got := get(h, "/css/app.css", "If-None-Match", ze).Code; got != 200 {
 		t.Errorf("gzip ETag without gzip: %d, want 200", got)
+	}
+}
+
+func TestStaticBootPreloadsWhatEachPageImports(t *testing.T) {
+	t.Parallel()
+	tree, err := fs.Sub(web.Static, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := staticServer(t, tree)
+	m := regexp.MustCompile(`const NEEDS = (\{.*\});`).FindStringSubmatch(get(h, "/js/boot.js").Body.String())
+	if m == nil {
+		t.Fatal("boot.js has no list of modules")
+	}
+	needs := map[string][]string{}
+	if err := json.Unmarshal([]byte(m[1]), &needs); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(name string) string {
+		b, err := fs.ReadFile(tree, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	imports := func(module string) (found []string) {
+		for _, m := range regexp.MustCompile(`(?:\bfrom|(?m:^import)) '(\.[^']+)\.js'`).FindAllStringSubmatch(read("js/"+module+".js"), -1) {
+			found = append(found, path.Join(path.Dir(module), m[1]))
+		}
+		return found
+	}
+
+	first := map[string]bool{}
+	for _, m := range regexp.MustCompile(`modulepreload" href="/s/\w+/js/([^"]+)\.js"`).FindAllStringSubmatch(get(h, "/").Body.String(), -1) {
+		first[m[1]] = true
+	}
+	var walk func(module string, seen map[string]bool)
+	walk = func(module string, seen map[string]bool) {
+		for _, dep := range imports(module) {
+			if !seen[dep] {
+				seen[dep] = true
+				walk(dep, seen)
+			}
+		}
+	}
+	core := map[string]bool{}
+	walk("main", core)
+	if !maps.Equal(first, core) {
+		t.Errorf("index.html preloads %v, main.js imports %v", slices.Sorted(maps.Keys(first)), slices.Sorted(maps.Keys(core)))
+	}
+
+	var pages []string
+	for _, m := range regexp.MustCompile(`register\('([a-z]+)`).FindAllStringSubmatch(read("js/main.js"), -1) {
+		pages = append(pages, m[1])
+	}
+	for _, m := range regexp.MustCompile(`import\('\./(settings/\w+)\.js'\)`).FindAllStringSubmatch(read("js/settings.js"), -1) {
+		pages = append(pages, m[1])
+	}
+	for _, page := range pages {
+		listed := needs[page]
+		if len(listed) == 0 {
+			t.Errorf("%s: nothing preloaded", page)
+		}
+		have := maps.Clone(core)
+		if strings.HasPrefix(page, "settings/") {
+			walk("settings", have)
+			have["settings"] = true
+		}
+		for _, name := range listed {
+			have[name] = true
+		}
+		for _, name := range listed {
+			for _, dep := range imports(name) {
+				if !have[dep] {
+					t.Errorf("%s: %s imports %s, which is not preloaded", page, name, dep)
+				}
+			}
+		}
 	}
 }
 

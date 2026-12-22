@@ -130,6 +130,7 @@ function report(rows, user) {
 }
 
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
+const LIST_WAIT = 3000;
 
 // Says what the new documents were filed as. A few requests with growing gaps, none while the tab is hidden;
 // those not seen filed by then are counted, and left for Activity to show.
@@ -161,6 +162,14 @@ async function watch(ids, user, said) {
   }
   if (who() !== user) return;
   if (!waiting.size && !done.length) return;
+  if (done.length) {
+    // The Library shows them first, so that the message and the new rows come together.
+    const shown = [];
+    dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
+    // A list that is slow to answer holds the message only so long.
+    await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
+    if (who() !== user) return;
+  }
   said?.close();
   const needs = done.filter((d) => d.status === 'needs');
   const looks = needs.length && `${needs.length} ${needs.length === 1 ? 'needs' : 'need'} a look`;

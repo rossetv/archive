@@ -26,6 +26,7 @@ import (
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // KeyAt is the setting holding the local time of day, "HH:MM", of the run.
@@ -274,24 +275,8 @@ const unknownList = "unknown-files.txt"
 // database, it may be a document's.
 func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 	started := s.now()
-	referenced := func(sha string) (bool, error) {
-		var one int
-		err := s.DB.R.QueryRowContext(ctx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM documents WHERE sha256 = ?1)
-			OR EXISTS (SELECT 1 FROM held_mail WHERE blob_sha256 = ?1)`, sha).Scan(&one)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	// cleanableAt is when sha was last written or deleted here, and false if it never was.
-	cleanableAt := func(sha string) (int64, bool, error) {
-		var at int64
-		err := s.DB.R.QueryRowContext(ctx, `SELECT at FROM cleanable_files WHERE sha256 = ?`, sha).Scan(&at)
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, false, nil
-		}
-		return at, err == nil, err
-	}
+	referenced := func(sha string) (bool, error) { return store.FileInUse(ctx, s.DB.R, sha) }
+	cleanableAt := func(sha string) (int64, bool, error) { return s.cleanableAt(ctx, sha) }
 	keep := func(sha string) (bool, error) {
 		if in, err := referenced(sha); err != nil || in {
 			return in, err
@@ -328,8 +313,52 @@ func (s *Service) sweepOrphans(ctx context.Context) (string, error) {
 	}, limits.OrphanMinAge)
 	s.unsure = errors.Join(qerr, lookupErr) != nil
 	lerr := s.listUnknown(started)
+	// Last, when what a document needs is back and what was due is deleted.
+	perr := s.Files.DropPictures()
 	return fmt.Sprintf("moved %d files to orphans, brought %d back, deleted %d from orphans, removed %d derived or temporary files, left %d that no document knows", moved, back, deleted, n, len(s.unknown)),
-		errors.Join(qerr, derr, err, lookupErr, lerr)
+		errors.Join(qerr, derr, err, lookupErr, lerr, perr)
+}
+
+// cleanableAt is when sha was last written or deleted here, and false if it never was.
+func (s *Service) cleanableAt(ctx context.Context, sha string) (int64, bool, error) {
+	var at int64
+	err := s.DB.R.QueryRowContext(ctx, `SELECT at FROM cleanable_files WHERE sha256 = ?`, sha).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return at, err == nil, err
+}
+
+// KeepsPictures reports whether the page pictures of sha must stay: a document
+// or held message has the file, or the database cannot say it deleted the file
+// and it is still on disk, in place or set aside, so it may yet be a document's.
+func (s *Service) KeepsPictures(sha string) (bool, error) {
+	ctx := context.Background()
+	if in, err := store.FileInUse(ctx, s.DB.R, sha); err != nil || in {
+		return in, err
+	}
+	blob, err := s.Files.Path(sha)
+	if err != nil {
+		return false, err
+	}
+	at, recorded, err := s.cleanableAt(ctx, sha)
+	if err != nil {
+		return false, err
+	}
+	if recorded {
+		// Written since it was deleted: kept, as the clean-up keeps the file.
+		info, err := os.Lstat(blob)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil && info.ModTime().Unix() > at, err
+	}
+	for _, p := range []string{blob, filepath.Join(s.DataDir, orphansDir, sha[:2], sha)} {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // listUnknown writes down the files left alone, for whoever has to decide about them.

@@ -4,7 +4,7 @@ import { showFirstPage, reasonText } from '../common.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
-import { drawPreview } from './preview.js';
+import { drawPreview, markShown } from './preview.js';
 import { pick } from './select.js';
 
 function thumb(d) {
@@ -20,12 +20,12 @@ function thumb(d) {
 let tileWidth = 240;
 
 // A tile's width is known only once it is on the page, so its picture is put in after it. So is the height a
-// tile out of sight stands at: its page, and about 100 px of words and padding.
+// tile out of sight stands at: its page, and about 80 px of words and padding.
 export function tilePictures(within = T.main) {
   const boxes = [...within?.querySelectorAll('.cards .thumb') ?? []];
   if (!boxes.length) return;
   const width = boxes[0].offsetWidth;
-  boxes[0].closest('.cards').style.setProperty('--tile-height', `${Math.round(width * 1.4142) + 100}px`);
+  boxes[0].closest('.cards').style.setProperty('--tile-height', `${Math.round(width * 1.4142) + 80}px`);
   if (width * devicePixelRatio > 240) tileWidth = 480;
   for (const box of boxes) {
     if (!box.dataset.width) showFirstPage(box, box.doc, tileWidth);
@@ -61,10 +61,42 @@ function checkBox(on, label, fn) {
 // Spans with a dot between each two; a dot takes its neighbour's class, so that both are hidden together.
 const dotted = (items) => items.flatMap((x, i) => (i ? [h('span', { class: ['sep', x.className] }, '·'), x] : [x]));
 const whole = (items) => items.map((x) => x.textContent).join(' · ');
-const metaLine = (items) => items.length > 0 && h('span', { class: 'meta', title: whole(items) }, dotted(items));
+// The day a row's side already shows is left out of its line's tooltip.
+const metaLine = (items, tile) => items.length > 0 && h('span', { class: 'meta', title: whole(items.filter((x) => tile || x.className !== 'day')) }, dotted(items));
 
-// A tile stacks sender, then date and type, then person and collection; a row has the date and type at its side.
-export function entry(d, tile = false) {
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase();
+const WORD = /[\p{L}\p{N}]/u;
+
+// The title with the words searched for marked, where a word of it starts with one.
+function marked(text) {
+  if (!S.q) return text;
+  const runes = Array.from(text, (c) => Array.from(fold(c))[0] || c);
+  const ranges = [];
+  for (const word of fold(S.q).split(/[^\p{L}\p{N}']+/u).filter(Boolean)) {
+    const need = Array.from(word);
+    runes.forEach((_, i) => {
+      if (!(i && WORD.test(runes[i - 1])) && need.every((c, j) => runes[i + j] === c)) ranges.push([i, i + need.length]);
+    });
+  }
+  return mark(text, ranges);
+}
+
+// A tile cuts the words found after two short lines: they start a few words before the first match.
+function fromMatch(m) {
+  if (!m.ranges?.length) return m;
+  const runes = Array.from(m.text);
+  const first = Math.min(...m.ranges.map(([start]) => start));
+  const lead = runes.slice(0, first).join('').match(/(\S+\s+){0,2}\S*$/)[0];
+  const cut = first - Array.from(lead).length;
+  if (cut <= 1) return m;
+  return { text: `…${runes.slice(cut).join('')}`, ranges: m.ranges.map(([start, end]) => [start - cut + 1, end - cut + 1]) };
+}
+
+let described = 0;
+
+// A tile has its title and one line: date and sender, or the state it is in. A row has the date and type at its
+// side, without the year under a month, and on a phone starts its grey line with the day.
+export function entry(d, tile = false, inMonth = false) {
   const picked = T.picked.has(d.id);
   const canEdit = M.ctx.can('edit');
   const m = d.match;
@@ -76,35 +108,48 @@ export function entry(d, tile = false) {
     d.person && d.person.name !== 'Household' && named(d.person.name),
     M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
-  let side, sideText;
+  const ready = !busy && d.status !== 'needs';
+  const date = () => (d.date ? (inMonth ? fmtDate(d.date).slice(0, -5) : fmtDate(d.date)) : 'No date');
+  let side;
   if (busy) {
     side = h('span', { class: 'state' }, h('span', { class: 'dot busy' }), h('span', { class: 'st-l' }, stepLabel(d)));
-  } else if (d.status === 'needs') {
+  } else if (!ready) {
     side = h('span', { class: 'state bad', title: reasonText(d.reason) || 'Needs a look' }, icon('warning', 's'), h('span', { class: 'st-l' }, 'Needs a look'));
-  } else {
-    const items = [
-      h('span', { class: 'date' }, d.date ? fmtDate(d.date) : h('span', { class: 't3' }, 'No date')),
-      d.type && named(d.type.name, 'kind'),
-    ].filter(Boolean);
-    side = tile ? dotted(items) : items;
-    sideText = whole(items);
+  } else if (!tile) {
+    side = [h('span', { class: 'date' }, d.date ? date() : h('span', { class: 't3' }, 'No date')), d.type && named(d.type.name, 'kind')];
   }
-  side = h('span', { class: 'side', title: tile && sideText }, side);
+  side = !(tile && ready) && h('span', { class: ['side', ready && 'plain'] }, side);
+  const lead = ready && h('span', { class: 'day' }, date());
+  const meta = metaLine((tile ? (ready ? [lead, from] : []) : [lead, from, ...who]).filter(Boolean), tile);
+  const words = m && (tile ? fromMatch(m) : m);
+  const match = m && h('p', { class: 'match' }, mark(words.text, words.ranges));
+  const page = m && m.page > 1 && h('span', { class: 'match-page' }, `Page ${m.page}`);
+  // The row is named by its title. What describes it is written out apart from what is drawn, which changes
+  // with the window's width.
+  const about = h('span', { class: 'vh' }, [
+    ...[from, ...who].filter(Boolean).map((x) => x.textContent),
+    ready ? (d.date ? fmtDate(d.date) : 'No date') : busy ? stepLabel(d) : 'Needs a look',
+    ready && d.type?.name,
+    m && m.text,
+    page && page.textContent,
+  ].filter(Boolean).join(', '));
+  const said = h('span', { class: 'vh said' }, picked ? 'Selected' : '');
+  about.id = `about-${++described}`;
+  said.id = `about-${++described}`;
   const box = thumb(d);
   // A row's picture is 44 px wide: the small one covers it on every screen.
   if (tile) box.doc = d;
   else showFirstPage(box, d, 240);
   const el = h('div', {
     class: ['entry', T.current === d.id && 'current', picked && 'picked'], role: 'link', tabindex: '0',
-    'data-id': String(d.id), 'aria-label': title(d),
+    'data-id': String(d.id), 'aria-label': title(d), 'aria-describedby': `${about.id} ${said.id}`,
     onclick: (e) => rowClick(d, e),
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === el && !selectionOn()) { e.preventDefault(); open(d); } },
   },
   h('span', { class: 'thumbwrap' }, box, canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
   h('span', { class: 'text' },
-    h('span', { class: ['ttl', !d.title && 'untitled'], title: title(d) }, title(d)),
-    tile ? [metaLine([from].filter(Boolean)), side, metaLine(who)] : metaLine([from, ...who].filter(Boolean)),
-    m && h('p', { class: 'match' }, h('b', null, m.page ? `text, page ${m.page}` : 'details'), mark(m.text, m.ranges))),
+    h('span', { class: ['ttl', !d.title && 'untitled'], title: title(d) }, marked(title(d))),
+    meta, tile && side, match, page, about, said),
   !tile && side);
   return el;
 }
@@ -114,11 +159,12 @@ export function patchRow(d) {
   // A reply can come after the session has ended, with the page still up.
   if (!M.ctx.me()) return;
   for (const old of T.main?.querySelectorAll(`.entry[data-id="${d.id}"]`) || []) {
-    const fresh = entry(d, !!old.closest('.cards'));
+    const fresh = entry(d, !!old.closest('.cards'), !!old.closest('section.group'));
     const at = document.activeElement;
     const focus = at === old ? fresh : old.contains(at) ? fresh.querySelector('.check') : null;
     old.replaceWith(fresh);
     tilePictures();
+    markShown();
     focus?.focus({ preventScroll: true });
   }
 }
@@ -146,7 +192,7 @@ export function groups(shown) {
   const sort = effectiveSort();
   if (S.q || sort === 'title' || sort === 'added') {
     const label = S.q ? 'Best matches' : sort === 'title' ? 'By title' : 'Recently added';
-    return h('div', { class: 'group' }, h('div', { class: ['group-h', S.q && 'best'] }, label, h('span', { class: 't3' }, fmtN(T.matches))), shown.map((d) => entry(d)));
+    return h('div', { class: 'group' }, h('div', { class: ['group-h', S.q && 'best'] }, h('span', { class: 'group-name' }, label, h('span', { class: 't3' }, fmtN(T.matches)))), shown.map((d) => entry(d)));
   }
   const out = [];
   for (const d of shown) {
@@ -156,8 +202,30 @@ export function groups(shown) {
     g.items.push(d);
   }
   return out.map((g, i) => h('section', { class: 'group' },
-    h('h2', { class: 'group-h' }, g.k === 'none' ? 'No date' : `${MONTHS[+g.k.slice(5) - 1]} ${g.k.slice(0, 4)}`,
+    h('h2', { class: 'group-h' }, h('span', { class: 'group-name' }, g.k === 'none' ? 'No date' : `${MONTHS[+g.k.slice(5) - 1]} ${g.k.slice(0, 4)}`,
       // The last month may continue on the next page, so its count would mislead.
-      !(T.next && i === out.length - 1) && h('span', { class: 't3' }, g.items.length)),
-    g.items.map((d) => entry(d))));
+      !(T.next && i === out.length - 1) && h('span', { class: 't3' }, g.items.length))),
+    g.items.map((d) => entry(d, false, g.k !== 'none'))));
+}
+
+let stuck;
+
+// Marks the month label held at the top. The groups follow one another, so the one there is found by halving.
+export function markStuck() {
+  const all = T.main?.getElementsByClassName('group');
+  let head;
+  if (all?.length) {
+    const line = parseFloat(getComputedStyle(all[0].firstChild).top);
+    let low = 0;
+    let high = all.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (all[mid].getBoundingClientRect().top < line - 1) low = mid + 1;
+      else high = mid;
+    }
+    head = all[low - 1]?.firstChild;
+  }
+  if (head !== stuck) stuck?.classList.remove('stuck');
+  head?.classList.add('stuck');
+  stuck = head;
 }

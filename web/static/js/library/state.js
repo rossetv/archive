@@ -52,4 +52,7 @@ export const filterCount = () => FACETS.reduce((n, k) => n + S.f[k].size, 0) + (
 export const plain = () => !S.q && !filterCount();
 export const effectiveSort = () => S.sort || (S.q ? 'best' : 'newest');
 
+// A search or a filter that found nothing.
+export const foundNothing = () => !T.matches && Boolean(S.q || filterCount());
+
 export const selectionOn = () => T.selecting || T.picked.size > 0;

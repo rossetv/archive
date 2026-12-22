@@ -49,7 +49,7 @@ test('filters are in the address, and both it and the bare one bring them back',
   await billChip(page).click();
   await page.getByRole('button', { name: 'Grid' }).click();
   await expect(page).toHaveURL(/#\/library\?type=\d+&view=grid$/);
-  await expect(page.getByText(/\d+ of \d+ documents/)).toBeVisible();
+  await expect(page.locator('#results .page-head').getByText(/\d+ of \d+ documents/)).toBeVisible();
   const address = page.url();
   const count = await rows(page).count();
 

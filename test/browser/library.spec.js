@@ -29,7 +29,7 @@ test('a type filter narrows the list', async ({ page }) => {
   const other = docs.find((d) => d.type && d.type.name !== 'Bill');
   // The rail on a wide window, the row of chips on a narrow one.
   await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  await expect(page.getByText(/\d+ of \d+ documents/)).toBeVisible();
+  await expect(page.locator('#results .page-head').getByText(/\d+ of \d+ documents/)).toBeVisible();
   await expect(entry(bill.title)).toBeVisible();
   await expect(entry(other.title)).toHaveCount(0);
 });

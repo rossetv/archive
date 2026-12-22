@@ -21,6 +21,14 @@ test('long addresses, names and subjects fit the window', async ({ page }) => {
   await noSidewaysScroll(page);
 });
 
+test('a button worked from the keyboard keeps the focus', async ({ page }) => {
+  await open(page);
+  const button = page.getByRole('button', { name: 'Test connection' });
+  await button.press('Enter');
+  await expect(page.locator('.mail-status [role="status"]')).toContainText('Connected to the mailbox.');
+  await expect(button).toBeFocused();
+});
+
 // Nothing here is saved, so the other tests' stand-in keeps its mailbox.
 test('Test connection tries what is on the page before it is saved', async ({ page }) => {
   await open(page);

@@ -5,8 +5,8 @@ import { put, T, M, plain, resetFilters, S } from './library/state.js';
 import { load, openView, goTo, writeAddress, keepPlace, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
-import { drawPreview, loadShot } from './library/preview.js';
-import { tilePictures } from './library/list.js';
+import { drawPreview, loadShot, markShown } from './library/preview.js';
+import { tilePictures, markStuck } from './library/list.js';
 import { searchBar, drawBarCount } from './library/search.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
@@ -38,23 +38,26 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(),
+    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null,
   });
   const place = openView();
   if (place) T.current = place.current;
   T.rail = h('aside', { class: 'rail', 'aria-label': 'Filters' });
-  T.main = h('main', { id: 'results', 'aria-label': 'Documents' });
+  T.main = h('section', { id: 'results', 'aria-label': 'Documents' });
   T.preview = h('aside', { class: 'preview', 'aria-label': 'Preview' });
   T.lib = h('div', { class: 'lib' }, T.rail, T.main, T.preview);
   T.searchEl = searchBar();
+  // Lasts as long as the screen does: a screen reader hears only what changes in an element already there.
+  T.said = h('p', { class: 'vh', role: 'status' });
   put(root, T.lib);
-  put(T.barHost, T.searchEl);
+  put(T.barHost, T.searchEl, T.said);
   drawBarCount();
 
   listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
-  listen(window, 'resize', () => { tilePictures(); loadShot(); });
+  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); });
+  listen(window, 'scroll', markStuck, { passive: true });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
   listen(document, 'visibilitychange', onVisibility);
@@ -97,6 +100,7 @@ export function destroy() {
   M.stops.forEach((f) => f());
   M.stops = [];
   if (T.barHost) clear(T.barHost);
+  document.getElementById('app').classList.remove('choosing');
   T.lib = T.main = T.rail = T.preview = T.barHost = T.input = null;
   T.onFilters = null;
 }

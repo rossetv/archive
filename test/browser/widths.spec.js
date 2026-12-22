@@ -34,26 +34,14 @@ test('a search that finds nothing says so above the search bar on a low screen',
   }).toBe(0);
 });
 
-test.describe('seen in pixels', () => {
-  // WebKit's screenshot adds a style of its own, which the policy refuses.
-  test.use({ bypassCSP: true });
-
-  test('the filter choices show that more follow, until the last is reached', async ({ page }) => {
-    await page.setViewportSize({ width: 740, height: 360 });
-    await page.goto('/#/library');
-    await page.getByRole('button', { name: /^Filters/ }).click();
-    const choices = page.locator('.filters > .panel-body');
-    await expect(page.getByRole('button', { name: /^Show [\d,]+ documents?$/ })).toBeFocused();
-    await page.getByRole('dialog').evaluate((panel) => Promise.all(panel.getAnimations().map((a) => a.finished)));
-    // The empty margin beside the choices, at their top and at their foot.
-    const margin = async (end) => {
-      const { x, y, height } = await choices.boundingBox();
-      return page.screenshot({ clip: { x, y: end ? y + height - 2 : y, width: 2, height: 2 } });
-    };
-    expect((await margin(true)).equals(await margin(false))).toBe(false);
-    await choices.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    await expect.poll(async () => (await margin(true)).equals(await margin(false))).toBe(true);
-  });
+test('the filter choices fade at their foot while more follow, until the last is reached', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const choices = page.locator('.filters > .panel-body');
+  await expect(choices).toHaveCSS('mask-image', /linear-gradient/);
+  await choices.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(choices).toHaveCSS('mask-image', 'none');
 });
 
 test('the settings list shows the page it is on, on a low screen', async ({ page }) => {

@@ -22,8 +22,8 @@ const open = async (page) => {
 const idOf = async (row) => Number(await row.getAttribute('data-id'));
 const bar = (page) => page.getByRole('toolbar', { name: 'Selection' });
 const rerun = async (page) => {
-  await bar(page).getByRole('button', { name: 'Re-run' }).click();
-  await page.getByRole('menuitem', { name: 'Classify again' }).click();
+  await bar(page).getByRole('button', { name: 'Read again' }).click();
+  await page.getByRole('menuitem', { name: 'File again with AI' }).click();
 };
 
 // A page of three rows, so that there is more to load than the list holds, and a total of the test's choosing.
@@ -91,7 +91,7 @@ test('a menu opens above a message, not under it', async ({ page, hasTouch }) =>
   await page.evaluate(async () => (await window.appModule('toast.js')).toast('12 documents moved to the Household collection', { undo: () => {} }));
   for (const size of [{ width: 844, height: 390 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(size);
-    await bar(page).getByRole('button', { name: 'Set' }).click();
+    await bar(page).getByRole('button', { name: 'Details' }).click();
     for (const item of await page.getByRole('menuitem').all()) expect(await onTop(item), `${await item.textContent()} at ${size.width}`).toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
@@ -103,13 +103,13 @@ test('nothing is set until a value is chosen', async ({ page, hasTouch }) => {
   await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
 
-  await bar(page).getByRole('button', { name: 'Set' }).click();
+  await bar(page).getByRole('button', { name: 'Details' }).click();
   await page.getByRole('menuitem', { name: 'Collection…' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('button', { name: 'Set collection' })).toBeDisabled();
   await sheet.getByRole('button', { name: 'Cancel' }).click();
 
-  await bar(page).getByRole('button', { name: 'Set' }).click();
+  await bar(page).getByRole('button', { name: 'Details' }).click();
   await page.getByRole('menuitem', { name: 'Sender…' }).click();
   await sheet.getByRole('searchbox').fill('globex');
   await sheet.getByRole('button', { name: /^Globex Water/ }).click();
@@ -217,7 +217,7 @@ test('the bar keeps its names and sends an action once while it works', async ({
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await rows.first().click();
   const id = await idOf(rows.first());
-  for (const name of ['Tag', 'Set', 'Re-run', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Tag', 'Details', 'Read again', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toBeVisible();
   await noSidewaysScroll(page);
   const trash = bar(page).getByRole('button', { name: 'Trash' });
   await trash.click();

@@ -39,8 +39,13 @@ var (
 type Store struct {
 	root        string
 	CacheBudget int64
-	pruneMu     sync.Mutex
-	blobMu      sync.Mutex // serialises Put's check-touch-rename with Quarantine's re-check-rename
+	// InUse reports whether the file may still be wanted, so that its pictures stay.
+	InUse func(sha string) (bool, error)
+	// cacheMu keeps cacheSize true, and a picture from landing after its file's were dropped.
+	cacheMu   sync.Mutex
+	cacheSize int64
+	sized     bool
+	blobMu    sync.Mutex // serialises Put's check-touch-rename with Quarantine's re-check-rename
 
 	rename     func(oldpath, newpath string) error // os.Rename; replaced in tests
 	beforeMove func()                              // called before Quarantine takes blobMu; set in tests
@@ -198,7 +203,11 @@ func (s *Store) OpenDerived(sha, variant string) (*os.File, error) {
 }
 
 func writeAtomic(p string, data []byte) error {
-	dir := filepath.Dir(p)
+	return writeThen(filepath.Dir(p), data, func(tmp string) error { return os.Rename(tmp, p) })
+}
+
+// writeThen writes data to a temporary file in dir and hands it to place.
+func writeThen(dir string, data []byte, place func(tmp string) error) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
@@ -214,7 +223,7 @@ func writeAtomic(p string, data []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), p)
+		err = place(tmp.Name())
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
@@ -239,18 +248,41 @@ func (s *Store) cachePath(docSHA string, page int, variant string) (string, erro
 	return filepath.Join(s.root, "cache", docSHA, fmt.Sprintf("%d-%s.jpg", page, variant)), nil
 }
 
-// CachePage stores a rendered page image and prunes the cache to its budget,
-// oldest first. A variant keeps another rendering of the page beside the plain one.
+// CachePage stores a rendered page image and keeps the cache to its budget. A
+// variant keeps another rendering of the page beside the plain one. A page of a
+// file nothing uses any more is not stored.
 func (s *Store) CachePage(docSHA string, page int, variant string, data []byte) error {
 	p, err := s.cachePath(docSHA, page, variant)
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(p, data); err != nil {
-		return err
-	}
-	s.prune()
-	return nil
+	// The temporary file is outside the file's folder, which DropPictures may remove meanwhile.
+	return writeThen(filepath.Join(s.root, "cache"), data, func(tmp string) error {
+		s.cacheMu.Lock()
+		defer s.cacheMu.Unlock()
+		if s.InUse != nil {
+			if in, err := s.InUse(docSHA); err != nil {
+				return err
+			} else if !in {
+				return os.Remove(tmp)
+			}
+		}
+		var replaced int64
+		if info, err := os.Lstat(p); err == nil {
+			replaced = info.Size()
+		}
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			return err
+		}
+		s.cacheSize += int64(len(data)) - replaced
+		if !s.sized || s.cacheSize > s.CacheBudget {
+			s.prune()
+		}
+		return nil
+	})
 }
 
 // OpenCachedPage opens a cached page image and marks it recently used.
@@ -268,9 +300,8 @@ func (s *Store) OpenCachedPage(docSHA string, page int, variant string) (*os.Fil
 	return f, nil
 }
 
+// prune counts the cache and, over budget, trims it, oldest first. cacheMu is held.
 func (s *Store) prune() {
-	s.pruneMu.Lock()
-	defer s.pruneMu.Unlock()
 	type ent struct {
 		path string
 		size int64
@@ -279,7 +310,7 @@ func (s *Store) prune() {
 	var all []ent
 	var total int64
 	_ = filepath.WalkDir(filepath.Join(s.root, "cache"), func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), tmpPrefix) {
 			return nil //nolint:nilerr // best effort
 		}
 		if info, err := d.Info(); err == nil {
@@ -289,8 +320,12 @@ func (s *Store) prune() {
 		return nil
 	})
 	sort.Slice(all, func(i, j int) bool { return all[i].mod.Before(all[j].mod) })
+	target := s.CacheBudget
+	if total > target {
+		target -= target / 10 // room to grow, so the next picture does not walk again
+	}
 	for _, e := range all {
-		if total <= s.CacheBudget {
+		if total <= target {
 			break
 		}
 		if os.Remove(e.path) == nil {
@@ -298,16 +333,90 @@ func (s *Store) prune() {
 			_ = os.Remove(filepath.Dir(e.path)) // only succeeds when empty
 		}
 	}
+	s.cacheSize, s.sized = total, true
+}
+
+// DropPictures removes the cached page pictures and the derived files of files
+// nothing uses any more.
+func (s *Store) DropPictures() error {
+	if s.InUse == nil {
+		return nil
+	}
+	derived, err := s.pictured()
+	errs := []error{err}
+	for sha, paths := range derived {
+		errs = append(errs, s.dropPicturesOf(sha, paths))
+	}
+	return errors.Join(errs...)
+}
+
+// pictured lists the shas that have pictures, each with its derived files.
+func (s *Store) pictured() (map[string][]string, error) {
+	// Locked, so a picture whose in-use check has passed has landed before the listing.
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	found := map[string][]string{}
+	cached, cerr := os.ReadDir(filepath.Join(s.root, "cache"))
+	for _, e := range cached {
+		if e.IsDir() && shaRe.MatchString(e.Name()) {
+			found[e.Name()] = nil
+		}
+	}
+	derived, derr := os.ReadDir(filepath.Join(s.root, "derived"))
+	for _, e := range derived {
+		if sha, _, _ := strings.Cut(e.Name(), "."); e.Type().IsRegular() && shaRe.MatchString(sha) {
+			found[sha] = append(found[sha], filepath.Join(s.root, "derived", e.Name()))
+		}
+	}
+	for _, err := range []error{cerr, derr} {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return found, err
+		}
+	}
+	return found, nil
+}
+
+func (s *Store) dropPicturesOf(sha string, derived []string) error {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if in, err := s.InUse(sha); err != nil || in {
+		return err
+	}
+	var errs []error
+	// Another drop may have been here first: what is already gone is no error.
+	gone := func(err error) {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	for _, p := range derived {
+		gone(os.Remove(p))
+	}
+	dir := filepath.Join(s.root, "cache", sha)
+	pictures, err := os.ReadDir(dir)
+	gone(err)
+	for _, p := range pictures {
+		info, err := p.Info()
+		if err == nil {
+			err = os.Remove(filepath.Join(dir, p.Name()))
+		}
+		if err == nil {
+			s.cacheSize -= info.Size()
+		}
+		gone(err)
+	}
+	gone(os.Remove(dir))
+	return errors.Join(errs...)
 }
 
 // Sweep removes derived files that referenced reports false for and that are
-// older than minAge, plus stale temporary files in files/ and derived/. For a
+// older than minAge, plus stale temporary files in files/, derived/ and cache/. For a
 // derived file referenced is asked about the sha of the blob it was made from.
 // It never removes an original under files/. Symlinks and anything not named
 // like a store file are left alone.
 func (s *Store) Sweep(ctx context.Context, referenced func(sha string) bool, minAge time.Duration) (removed int, err error) {
 	cutoff := time.Now().Add(-minAge)
-	for _, sub := range []string{"files", "derived"} {
+	for _, sub := range []string{"files", "derived", "cache"} {
 		base := filepath.Join(s.root, sub)
 		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 			if cerr := ctx.Err(); cerr != nil {

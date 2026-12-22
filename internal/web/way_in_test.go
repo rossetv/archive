@@ -158,7 +158,7 @@ func TestAPasskeyIsNotRemovedOnTheStrengthOfAnotherOwnersUntriedOne(t *testing.T
 		t.Fatal(err)
 	}
 	rec := e.do("DELETE", "/api/passkeys/"+itoa(id), "", e.session(t, e.Alex, auth.KindNormal, true))
-	if out := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(out, "have another owner sign in with theirs") {
+	if out := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(out, "have another admin sign in with theirs") {
 		t.Errorf("%d %s", rec.Code, out)
 	}
 }

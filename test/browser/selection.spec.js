@@ -24,7 +24,7 @@ test('every match can be selected, beyond the rows on screen', async ({ page }) 
   const { total } = await (await page.request.get('/api/documents/ids')).json();
   await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
   const bar = page.getByRole('toolbar', { name: 'Selection' });
-  await bar.locator('button', { hasText: 'documents' }).click();
+  await bar.getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
   await expect(bar.getByText(`${total} selected`)).toBeVisible();
 });

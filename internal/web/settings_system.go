@@ -359,19 +359,32 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	c, err := s.judgeSignin(r, req, false)
-	if err != nil {
+	// Judged twice: first where the gateway's keys may be fetched, then again with
+	// nothing else able to write, so that what allows the change still holds when it is saved.
+	judge := *s
+	if s.Verifier != nil {
+		judge.Verifier = &askedOnce{Verifier: s.Verifier}
+	}
+	if _, err := judge.judgeSignin(r, req, false); err != nil {
 		settingsFail(w, err)
 		return
 	}
-	cur, next := c.cur, c.next
-	if next.SessionDays == 0 { // left out: keep what is saved
-		next.SessionDays = cur.SessionDays
-	}
-	err = s.Store.Put(ctx, settings.KeySignIn, next)
-	if err == nil && c.pub != "" {
-		err = s.Store.Put(ctx, settings.KeyPublicURL, c.pub)
-	}
+	var cur, next settings.SignIn
+	err := s.Store.Change(ctx, func() (map[string]any, error) {
+		c, err := judge.judgeSignin(r, req, false)
+		if err != nil {
+			return nil, err
+		}
+		cur, next = c.cur, c.next
+		if next.SessionDays == 0 { // left out: keep what is saved
+			next.SessionDays = cur.SessionDays
+		}
+		values := map[string]any{settings.KeySignIn: next}
+		if c.pub != "" {
+			values[settings.KeyPublicURL] = c.pub
+		}
+		return values, nil
+	})
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -390,6 +403,23 @@ func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "signin", "mode": next.Mode})
 	s.getSignin(w, r)
+}
+
+// askedOnce answers a second check of the request's token from the first, which may
+// have fetched keys.
+type askedOnce struct {
+	Verifier
+	asked  bool
+	claims cfaccess.Claims
+	err    error
+}
+
+func (v *askedOnce) Verify(ctx context.Context, token, team, audience string) (cfaccess.Claims, error) {
+	if !v.asked {
+		v.claims, v.err = v.Verifier.Verify(ctx, token, team, audience)
+		v.asked = true
+	}
+	return v.claims, v.err
 }
 
 // signOutOthers ends every other person's sessions; the caller keeps theirs.

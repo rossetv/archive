@@ -51,17 +51,34 @@ func (s *Store) Get(ctx context.Context, key string, v any) (bool, error) {
 
 // Put saves v as the value of key.
 func (s *Store) Put(ctx context.Context, key string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(b))
-		return err
+	return s.Change(ctx, func() (map[string]any, error) { return map[string]any{key: v}, nil })
+}
+
+// Change saves what judge returns while nothing else can write, so what it judged
+// still holds when the values are saved. judge must neither write nor use the network.
+func (s *Store) Change(ctx context.Context, judge func() (map[string]any, error)) error {
+	var values map[string]any
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var err error
+		if values, err = judge(); err != nil {
+			return err
+		}
+		for key, v := range values {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(b)); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err == nil && s.OnChange != nil {
-		s.OnChange(ctx, key)
+		for key := range values {
+			s.OnChange(ctx, key)
+		}
 	}
 	return err
 }

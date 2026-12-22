@@ -408,3 +408,38 @@ func TestARecoverySessionAtTheNewAddressMovesArchiveThere(t *testing.T) {
 		t.Errorf("recovery at the new address: %d %s", code, out)
 	}
 }
+
+// meddlingSealer changes the database the first time a code's secret is read, as
+// another request could while a change to sign-in is being judged.
+type meddlingSealer struct {
+	auth.SecretSealer
+	meddle *func()
+}
+
+func (s meddlingSealer) Open(name string, sealed []byte) ([]byte, error) {
+	if f := *s.meddle; f != nil {
+		*s.meddle = nil
+		f()
+	}
+	return s.SecretSealer.Open(name, sealed)
+}
+
+func TestASigninChangeIsSavedOnlyOnWhatStillHolds(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	ctx := context.Background()
+	if err := e.f.Settings.Put(ctx, settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePassword(t, e, e.f.Alex)
+	meddle := func() {
+		if _, err := e.f.DB.W.Exec(`UPDATE users SET password_hash = NULL WHERE id = ?`, e.f.Alex); err != nil {
+			t.Error(err)
+		}
+	}
+	e.f.Auth.Sealer = meddlingSealer{e.f.Auth.Sealer, &meddle}
+	e.ok(t, 400, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":false,"password_code":true}`)
+	if cfg, err := e.f.Settings.SignIn(ctx); err != nil || !cfg.Passkeys {
+		t.Errorf("passkeys were turned off all the same: %+v %v", cfg, err)
+	}
+}

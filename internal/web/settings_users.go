@@ -403,10 +403,18 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	gids, err := groupsExist(names, req.GroupIDs)
-	if err != nil {
-		settingsFail(w, err)
-		return
+	gids := append([]int64{}, req.GroupIDs...)
+	slices.Sort(gids)
+	gids = slices.Compact(gids)
+	// Judged inside the invite's own write: a group can be removed while the form is open.
+	allThere := func(v auth.View) error {
+		groups, err := v.Groups()
+		for _, id := range gids {
+			if !slices.ContainsFunc(groups, func(g auth.Group) bool { return g.ID == id }) {
+				return settingsBad("Nothing was sent. Press Create invite link again.")
+			}
+		}
+		return err
 	}
 	// The new invite voids any pending one for the address, which cancels it.
 	involved := func(v auth.View) ([]int64, error) {
@@ -419,7 +427,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		}
 		return ids, err
 	}
-	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL, mayGrant(r, involved))
+	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL, mayGrant(r, involved), allThere)
 	if err != nil {
 		settingsFail(w, err)
 		return

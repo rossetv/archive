@@ -27,6 +27,16 @@ const (
 // maxBody caps how much of a response is read.
 const maxBody = 16 << 20
 
+// transport is shared by every client, so calls reuse connections.
+var transport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	TLSHandshakeTimeout:   15 * time.Second,
+	ResponseHeaderTimeout: 5 * time.Minute,
+	MaxIdleConns:          8,
+	MaxIdleConnsPerHost:   4,
+	IdleConnTimeout:       90 * time.Second,
+}
+
 // Kind says what a caller should do about a failure.
 type Kind int
 
@@ -99,12 +109,7 @@ func New(provider Provider, apiKey string, opts ...Option) *Client {
 		c.base = "https://api.openai.com"
 	}
 	// No overall timeout: OCR can run for minutes, so the caller's ctx bounds it.
-	c.hc = &http.Client{Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 5 * time.Minute,
-		MaxIdleConns:          4,
-	}}
+	c.hc = &http.Client{Transport: transport}
 	for _, o := range opts {
 		o(c)
 	}

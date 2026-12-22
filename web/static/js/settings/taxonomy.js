@@ -103,6 +103,8 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
         await api.post(base + '/merge', { into_id: into.id });
         await done(close, 'Merged');
       });
+      // Its label holds a name of any length.
+      btn.classList.add('merge-go');
       const ready = () => {
         btn.disabled = !(seen && into);
         btn.textContent = into ? `Merge into “${into.name}”` : 'Merge';

@@ -44,6 +44,9 @@ func strJSON(s string) any {
 	return string(b)
 }
 
+// errRulesNotAsked retries a classification that no longer fits the document.
+var errRulesNotAsked = errors.New("the collection was handed back to the rules during the call")
+
 // classify asks the classifying model for the document's details and applies
 // the ones no person has set, then files the document in its collection.
 func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
@@ -181,6 +184,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		if err != nil {
 			return err
+		}
+		// No rules were put to the model for a collection that is no longer set by hand.
+		if d.bits&^classify.Field(cur.bits)&classify.FieldCollection != 0 {
+			return errRulesNotAsked
 		}
 		a := &applier{p: p, ctx: ctx, tx: tx, id: d.id, now: p.Now().Unix()}
 		// The mask can lag behind the history, so a person's edit there counts too.

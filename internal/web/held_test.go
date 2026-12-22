@@ -22,6 +22,9 @@ func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed,
 		return mail.Allowed{}, mail.ErrNoUser
 	}
 	f.allowed = append(f.allowed, id)
+	if f.givesNothing {
+		return mail.Allowed{Kept: 1}, nil
+	}
 	return mail.Allowed{Released: []int64{id, id + 1}, Documents: 3, Mails: 2, Unverified: 1, Kept: 1}, nil
 }
 
@@ -49,6 +52,19 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	}
 	if rec := e.json(e.Sam, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 403 {
 		t.Errorf("allow by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestAllowingASenderIsLoggedWhenTheirMailStaysHeld(t *testing.T) {
+	e := newDocsEnv(t)
+	seesEverything(t, e.sweepFixture, e.Alex)
+	e.D.SecLog = seclog.New(e.DB)
+	e.Held.givesNothing = true
+	if rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 200 {
+		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
+	}
+	if en := e.entryOf(t, seclog.HeldAccepted); en.Detail["held"] != float64(7) || en.Detail["allowed_sender"] != true {
+		t.Errorf("entry: %+v", en)
 	}
 }
 

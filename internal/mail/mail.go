@@ -8,8 +8,11 @@
 package mail
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -831,7 +834,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, messageRef(mailboxKey(cfg), uv, uid))
+			n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, messageRef(mailboxKey(cfg), uv, uid), nil)
 			if err != nil {
 				return "", err
 			}
@@ -939,7 +942,8 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 
 // file ingests each attachment of raw as a document filed as p. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, ref string) (int, error) {
+// held is set when the message is a held one.
+func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accepted []string, ref string, held *heldFiling) (int, error) {
 	e, err := readEntity(raw)
 	if err != nil {
 		return 0, nil
@@ -957,8 +961,28 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 			name = "attachment-" + strconv.Itoa(a.Index+1)
 		}
 		tr := &trackReader{r: r}
+		var src io.Reader = tr
+		if held != nil && held.filed > 0 {
+			// Partly filed before: what is in already is not filed again. Held mail is small enough to read whole.
+			data, err := io.ReadAll(tr)
+			if err != nil {
+				unread++
+				return nil
+			}
+			sum := sha256.Sum256(data)
+			var found bool // for anyone: the mail is one, whoever it is filed for
+			if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE sha256 = ? AND source = 'email' AND source_detail = ?)`,
+				hex.EncodeToString(sum[:]), detail).Scan(&found); err != nil {
+				return err
+			}
+			if found {
+				n++
+				return nil
+			}
+			src = bytes.NewReader(data)
+		}
 		_, err := s.Ingest.Ingest(ctx, p, ingest.Input{
-			Reader: tr, Filename: name, Source: "email", SourceDetail: detail,
+			Reader: src, Filename: name, Source: "email", SourceDetail: detail,
 			ReceivedAtAddress: to, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
@@ -975,6 +999,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, accep
 			return err
 		}
 		n++
+		if held != nil {
+			s.noteFiled(ctx, held.id, n)
+		}
 		return nil
 	})
 	if err == nil {

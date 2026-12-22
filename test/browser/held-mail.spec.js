@@ -51,10 +51,12 @@ test('allowing the sender is offered only when it may be trusted', async ({ page
     { subject: 'Whole domain', from: '*@example.net' },
     { subject: long, reason: '' },
     { subject: 'Empty', reason: 'no_document', can_allow: true },
+    { subject: 'Halfway', reason: 'failed', can_allow: true, filed: 1 },
   ]);
   await page.goto('/#/activity');
   await expect(row(page, 'Forged')).toContainText('may be forged');
   await expect(row(page, 'Empty')).toContainText('nothing Archive can file');
+  await expect(row(page, 'Halfway')).toContainText('Partly filed: 1 document is in the archive.');
   await expect(button(row(page, 'Stranger'), 'Allow sender…')).toBeVisible();
   for (const subject of ['Forged', 'Refused', 'Nobody', 'Whole domain']) {
     await expect(button(row(page, subject), 'File once')).toBeVisible();
@@ -164,7 +166,7 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await button(row(page, 'Hello'), 'File once').click();
   await expect(dialog).toContainText('File this mail once?Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to the allow-list.File as');
   await button(dialog, 'File once').click();
-  await expect(toast).toContainText('The message gave no document to file');
+  await expect(toast).toContainText('The message gave no document to file, so it stays held');
   await button(row(page, 'Hello'), 'File once').click();
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('1 document sent for filing');
@@ -172,5 +174,5 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await button(row(page, 'Hello'), 'Allow sender…').click();
   await expect(dialog).toContainText('Allow this sender?Mail from sam@example.net is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.File as');
   await button(dialog, 'Allow and file').click();
-  await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held, as it could not be filed.');
+  await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held; its row says why.');
 });

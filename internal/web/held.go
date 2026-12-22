@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,12 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	for _, held := range allowed.Released {
+	// The chosen message is logged even when it stays held: its sender is allowed.
+	decided := allowed.Released
+	if !slices.Contains(decided, id) {
+		decided = append([]int64{id}, decided...)
+	}
+	for _, held := range decided {
 		d.audit(r, seclog.HeldAccepted, map[string]any{"held": held, "for_user": req.UserID, "allowed_sender": true})
 	}
 	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: allowed.Mails, DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified, HeldKept: allowed.Kept})

@@ -142,3 +142,108 @@ func TestHeldMailSaysWhyByTheSenderCheckInForce(t *testing.T) {
 		t.Errorf("with the check on: %+v, %v", held, err)
 	}
 }
+
+func TestHeldMailThatGivesNoDocumentStaysHeld(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g9@example.net", netAuth, zipAtt("a.zip")))
+	stays := func(how string) {
+		t.Helper()
+		list, err := e.svc.ListHeld(ctx)
+		if err != nil || len(list) != 1 || list[0].Reason != reasonNoDocument {
+			t.Fatalf("held after %s = %+v, %v", how, list, err)
+		}
+	}
+	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 0 {
+		t.Fatalf("accept = %d, %v", n, err)
+	}
+	stays("filing once")
+	a, err := e.svc.AllowHeld(ctx, held[0].ID, 2)
+	if err != nil || a.Kept != 1 || a.Documents != 0 || len(a.Released) != 0 {
+		t.Fatalf("allow = %+v, %v", a, err)
+	}
+	stays("allowing the sender")
+	if n := e.n(`SELECT count(*) FROM mail_senders WHERE address = 'robin@example.net'`); n != 1 {
+		t.Error("the sender was not allowed")
+	}
+}
+
+// refuse makes filing a file of this name fail, until the returned call.
+func (e *env) refuse(name string) (allow func()) {
+	e.t.Helper()
+	if _, err := e.d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON documents WHEN NEW.filename = '` + name + `' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		e.t.Fatal(err)
+	}
+	return func() {
+		if _, err := e.d.W.Exec(`DROP TRIGGER refuse`); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+func TestMailFiledHalfwayIsSaidToBePartlyFiled(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g10@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
+	e.refuse("b.pdf")
+	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+		t.Fatal("filing did not fail")
+	}
+	list, err := e.svc.ListHeld(ctx)
+	if err != nil || len(list) != 1 || list[0].Filed != 1 {
+		t.Fatalf("held = %+v, %v", list, err)
+	}
+	if err := e.svc.DropHeld(ctx, held[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := e.skipped()
+	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Partly filed: 1 document") {
+		t.Fatalf("listed = %+v", got)
+	}
+	if plain := WithoutFiled(got[0].Outcome); !strings.HasPrefix(plain, "Dropped") || strings.Contains(plain, "1") {
+		t.Errorf("without the count: %q", plain)
+	}
+}
+
+func TestFilingHeldMailAgainFilesOnlyWhatIsMissing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// Sam sees only the workshop, so not what is filed for Alex.
+	for _, q := range []string{
+		`INSERT INTO collections (id, name) VALUES (2, 'Workshop')`,
+		`INSERT INTO groups (id, name, perms, all_collections) SELECT 2, 'Workshop', perms, 0 FROM groups WHERE id = 1`,
+		`INSERT INTO group_collections (group_id, collection_id) VALUES (2, 2)`,
+		`UPDATE group_members SET group_id = 2 WHERE user_id = 2`,
+	} {
+		if _, err := e.d.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "g11@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
+	allow := e.refuse("b.pdf")
+	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+		t.Fatal("filing did not fail")
+	}
+	allow()
+	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 2 {
+		t.Fatalf("accept = %d, %v", n, err)
+	}
+	if a, b := e.n(`SELECT count(*) FROM documents WHERE filename = 'a.pdf'`), e.n(`SELECT count(*) FROM documents WHERE filename = 'b.pdf'`); a != 1 || b != 1 {
+		t.Errorf("copies: a %d, b %d", a, b)
+	}
+}
+
+func TestMailGivenUpOnHalfwayIsSaidToBePartlyFiled(t *testing.T) {
+	e := newEnv(t)
+	e.refuse("b.pdf")
+	e.deliver(msg("alex@example.org", acceptAddr, "g12@example.org", "mx.example.com; dmarc=pass header.from=example.org", pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
+	clock := e.svc.Now()
+	e.svc.Now = func() time.Time { return clock }
+	_ = e.svc.Poll(context.Background())
+	clock = clock.Add(giveUpAfter + time.Minute)
+	_ = e.svc.Poll(context.Background())
+	held, err := e.svc.ListHeld(context.Background())
+	if err != nil || len(held) != 1 || held[0].Reason != reasonFailed || held[0].Filed != 1 {
+		t.Fatalf("held = %+v, %v", held, err)
+	}
+}

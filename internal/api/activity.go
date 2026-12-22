@@ -13,6 +13,8 @@ type HeldMail struct {
 	Reason string `json:"reason,omitempty"`
 	// CanAllow is false when the sender cannot go on the allow-list.
 	CanAllow bool `json:"can_allow"`
+	// Filed counts the documents it has already given, though it is still held.
+	Filed int `json:"filed,omitempty"`
 }
 
 // HeldFilesResponse answers GET /api/held/{id}/files (perm manage_settings).
@@ -59,7 +61,8 @@ type AcceptHeldRequest struct {
 	UserID int64 `json:"user_id"`
 }
 
-// AcceptHeldResponse says how many documents the message gave.
+// AcceptHeldResponse says how many documents the message gave; one that gave
+// none stays held.
 type AcceptHeldResponse struct {
 	DocumentsFiled int `json:"documents_filed"`
 }

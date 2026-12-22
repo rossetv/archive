@@ -33,7 +33,8 @@ function row(m) {
     h('span', { class: 'avatar small' }, icon('mail', 's')),
     h('div', { class: 'grow' }, h('div', { class: 't' }, h('bdi', null, m.subject || '(no subject)')),
       h('div', { class: 's' }, h('bdi', null, m.from || 'Unknown sender'), ` · ${attachments(m.files)} · ${when(m.received_at)}`),
-      WHY[m.reason] && h('div', { class: ['s held-why', m.reason] }, WHY[m.reason])),
+      WHY[m.reason] && h('div', { class: ['s held-why', m.reason] }, WHY[m.reason]),
+      m.filed > 0 && h('div', { class: 's held-why' }, `Partly filed: ${m.filed} ${m.filed === 1 ? 'document is' : 'documents are'} in the archive.`)),
     h('div', { class: 'acts' },
       // Only a server that can say whether a sender may be allowed also serves the attachments.
       typeof m.can_allow === 'boolean' && m.files > 0 && button('Preview', () => previewSheet(m)),
@@ -53,10 +54,12 @@ async function run(m, send) {
   busy.add(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = true; });
   // Someone else may have dealt with it since the list was drawn; act() then reads the list again.
-  await act(send().catch((e) => {
+  const ok = await act(send().catch((e) => {
     if (e.status !== 404) throw e;
     ctx.toast('That message is already gone');
   }));
+  // Filing that fails may still have filed part of the message, which its row then says.
+  if (!ok) await load();
   busy.delete(m.id);
   buttonsOf(m.id).forEach((b) => { b.disabled = false; });
   if (focused?.isConnected && document.activeElement === document.body) focused.focus();
@@ -138,7 +141,7 @@ function allowed(m, r) {
     `${m.from} allowed`,
     filed ? `${sent(filed)}${mails > 1 ? ` from ${mails} messages` : ''}` : 'No document was sent for filing',
     unverified && `${stay(unverified)}, not verified`,
-    kept && `${stay(kept)}, as ${kept === 1 ? 'it' : 'they'} could not be filed`,
+    kept && `${stay(kept)}; ${kept === 1 ? 'its row says' : 'their rows say'} why`,
   ].filter(Boolean).join('. ') + '.';
 }
 
@@ -156,7 +159,7 @@ async function holdSheet(m, allow) {
     run(m, async () => {
       const r = await ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, body);
       const filed = r?.documents_filed;
-      ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file', { kind: 'ok' });
+      ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file, so it stays held', { kind: 'ok' });
     });
   } }, allow ? 'Allow and file' : 'File once');
   const heading = allow ? 'Allow this sender?' : 'File this mail once?';

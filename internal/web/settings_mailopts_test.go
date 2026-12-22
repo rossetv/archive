@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,5 +90,17 @@ func TestMailSettingsShowTheLastCheckAndSkippedMail(t *testing.T) {
 	}
 	if out.LastCheckAt != "2026-12-21T09:44:00Z" || len(out.RecentSkipped) != 1 || out.RecentSkipped[0].Outcome != "Message too large" || out.RecentSkipped[0].From != "bills@example.com" {
 		t.Errorf("response: %+v", out)
+	}
+}
+
+func TestHowManyDocumentsWereFiledIsForThoseWhoSeeEveryCollection(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.mail.status = mail.Status{RecentSkipped: []mail.Skipped{{Outcome: "Dropped by Alex. Partly filed: 2 documents are in the archive"}}}
+	if got := e.ok(t, 200, "GET", "/api/settings/mail", ""); !strings.Contains(got, `"Dropped by Alex"`) {
+		t.Errorf("some collections: %s", got)
+	}
+	seesEverything(t, e.f, e.f.Alex)
+	if got := e.ok(t, 200, "GET", "/api/settings/mail", ""); !strings.Contains(got, "2 documents are in the archive") {
+		t.Errorf("every collection: %s", got)
 	}
 }

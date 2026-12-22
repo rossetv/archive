@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -80,6 +81,12 @@ func (s *settingsAPI) getMail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		settingsFail(w, err)
 		return
+	}
+	// A count of documents is for someone who may see them all.
+	if id, _ := IdentityFrom(r.Context()); !id.Principal.AllCollections {
+		for i := range out.RecentSkipped {
+			out.RecentSkipped[i].Outcome = mail.WithoutFiled(out.RecentSkipped[i].Outcome)
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }

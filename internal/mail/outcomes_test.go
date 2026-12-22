@@ -292,7 +292,7 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(ctx, p, b.Bytes(), []string{acceptAddr}, "1/1"); err != nil {
+	if _, err := e.svc.file(ctx, p, b.Bytes(), []string{acceptAddr}, "1/1", nil); err != nil {
 		t.Fatal(err)
 	}
 	got := e.skipped()

@@ -229,3 +229,22 @@ func TestABusyProviderIsOnlySaidToBeTriedAgainWhenSomethingWaits(t *testing.T) {
 		t.Errorf("a document waits: %+v", st)
 	}
 }
+
+func TestASuccessfulTestOrTryEndsARunOfRefusals(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"},"embed":{"provider":"openai","model":"other"}}`)
+	for name, post := range map[string][2]string{
+		"test":                 {"/api/settings/ai/test", `{"provider":"openai"}`},
+		"try of another model": {"/api/settings/ai/try", `{"step":"classify","provider":"openai","model":"x"}`},
+	} {
+		// The banner already blames a model, which neither call may clear.
+		e.health.SetFailed(health.AIOpenAI, health.FaultModel, "refused", "")
+		e.health.Refused(health.AIOpenAI, 1)
+		e.health.Refused(health.AIOpenAI, 2)
+		e.post(t, post[0], post[1])
+		if n := e.health.Refused(health.AIOpenAI, 3); n != 1 {
+			t.Errorf("%s: %d refused in a row", name, n)
+		}
+		e.health.Proved(health.AIOpenAI)
+	}
+}

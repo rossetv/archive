@@ -58,7 +58,7 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 		if len(texts) == 0 {
 			return nil
 		}
-		err := p.withLimit(ctx, cfg, cfg.Embed.Provider, c, func() error {
+		err := p.withLimit(ctx, id, cfg, cfg.Embed.Provider, c, func() error {
 			got, _, err := c.Embed(ctx, model, texts)
 			vecs = append(vecs, got...)
 			return err

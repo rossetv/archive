@@ -87,11 +87,34 @@ func Explanation(part, fault string) string {
 type Registry struct {
 	mu    sync.Mutex
 	state map[string]Status
-	now   func() time.Time
+	// refused holds, by part, the documents refused since a call last worked.
+	refused map[string]map[int64]bool
+	now     func() time.Time
 }
 
 // New returns an empty registry.
-func New() *Registry { return &Registry{state: map[string]Status{}, now: time.Now} }
+func New() *Registry {
+	return &Registry{state: map[string]Status{}, refused: map[string]map[int64]bool{}, now: time.Now}
+}
+
+// Refused records that part refused a document and says how many different ones
+// it has refused since a call last worked.
+func (r *Registry) Refused(part string, document int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refused[part] == nil {
+		r.refused[part] = map[int64]bool{}
+	}
+	r.refused[part][document] = true
+	return len(r.refused[part])
+}
+
+// Proved records that a call to part worked, which ends a run of refusals.
+func (r *Registry) Proved(part string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.refused, part)
+}
 
 // Set records the state of a part. detail is kept for the part's own page; the
 // message everyone sees is the fixed sentence for the part.
@@ -99,7 +122,9 @@ func (r *Registry) Set(part string, ok bool, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := Status{Part: part, OK: ok, At: r.now()}
-	if !ok {
+	if ok {
+		delete(r.refused, part)
+	} else {
 		st.Message, st.Detail = Message(part), detail
 	}
 	r.state[part] = st
@@ -110,6 +135,7 @@ func (r *Registry) Forget(part string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.state, part)
+	delete(r.refused, part)
 }
 
 // SetFailed records a failing part with its own sentence instead of the part's

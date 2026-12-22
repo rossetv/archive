@@ -122,8 +122,6 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
-	// refusals counts, by provider, the documents refused since a call last worked.
-	refusals map[string]int
 	// What is asked of a PDF's page; a test replaces them to fail.
 	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
 	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
@@ -328,9 +326,9 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 var errStale = errors.New("the AI settings changed during the call")
 
 // withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result. cfg and c are
-// what the job began with.
-func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
+// limiter, and reports the provider's health from the result. document is the one
+// the call is about; cfg and c are what the job began with.
+func (p *Pipeline) withLimit(ctx context.Context, document int64, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
@@ -347,7 +345,11 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
-	refusedInARow := p.count(provider, err)
+	refusedInARow := 0
+	// A refusal that names no fault of the key or the model is about the document.
+	if errors.As(err, &e) && e.Kind == ai.Permanent && e.Summary != "" && e.Fault == "" {
+		refusedInARow = p.Health.Refused(part, document)
+	}
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
@@ -364,24 +366,6 @@ func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider stri
 		p.Health.SetFailed(part, health.FaultModel, ai.Provider(provider).Name()+" has refused several documents in a row; the model may be the cause, so choose another in the AI settings.", e.Message)
 	}
 	return err
-}
-
-// count keeps the run of documents provider has refused, and says how long it is.
-func (p *Pipeline) count(provider string, err error) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var e *ai.Error
-	switch {
-	case err == nil:
-		delete(p.refusals, provider)
-	case errors.As(err, &e) && e.Kind == ai.Permanent && e.Summary != "" && e.Fault == "":
-		if p.refusals == nil {
-			p.refusals = map[string]int{}
-		}
-		p.refusals[provider]++
-		return p.refusals[provider]
-	}
-	return 0
 }
 
 // changed reports whether the AI settings, or the provider's key, are no longer

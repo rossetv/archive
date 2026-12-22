@@ -264,6 +264,9 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
+	if err == nil {
+		s.proved(p.part)
+	}
 	// The one call proves one model, so a refusal of another of them stands.
 	if err != nil || !s.modelFault(p.part) || s.modelsSet(ctx, p) < 2 {
 		s.heard(r.Context(), p, err)
@@ -348,6 +351,13 @@ func (s *settingsAPI) restarting(ctx context.Context, apply func()) (n int, out 
 	return n, out
 }
 
+// proved ends a run of refused documents: a call someone asked for has worked.
+func (s *settingsAPI) proved(part string) {
+	if s.Health != nil {
+		s.Health.Proved(part)
+	}
+}
+
 // heard records what the last call to a provider said of it.
 func (s *settingsAPI) heard(ctx context.Context, p provider, err error) {
 	if err == nil {
@@ -421,6 +431,7 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 	}
 	res := api.TestResult{OK: true, Message: "It works."}
 	// Another model working says nothing of the one that is saved.
+	s.proved(p.part)
 	saved := s.saved(ctx, req.Step, choice)
 	if saved || !s.modelFault(p.part) {
 		s.heard(ctx, p, nil)

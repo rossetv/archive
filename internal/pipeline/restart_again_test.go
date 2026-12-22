@@ -155,3 +155,22 @@ func TestSeveralRefusedDocumentsInARowPointAtTheModel(t *testing.T) {
 		t.Errorf("warnings %+v", w)
 	}
 }
+
+func TestOneDocumentRefusedOverAndOverDoesNotPointAtTheModel(t *testing.T) {
+	e := newEnv(t, 0)
+	s := e.scripted(t)
+	e.answers(s, "", `400 {"error":{"message":"not supported"}}`)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	for range 2 {
+		e.rerun(t, id, "retry")
+		e.jobsIdle(t)
+	}
+	if _, n := e.answers(s, "", ""); n != 3 {
+		t.Fatalf("%d filing calls, want three", n)
+	}
+	if w := e.health.Warnings(); len(w) != 0 {
+		t.Errorf("warnings %+v", w)
+	}
+}

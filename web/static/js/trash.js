@@ -7,7 +7,8 @@ import { confirmStepUp, sendStepup } from './stepup.js';
 let st = null;
 // Restores on their way. They outlive the screen, so that coming back cannot delete what is being restored.
 const busy = new Set();
-const RESTORING = 'Restoring…, one moment';
+export const RESTORING = 'Restoring…, one moment';
+export const restoring = (id) => busy.has(id);
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
@@ -88,6 +89,8 @@ async function restore(rows) {
     mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok' });
   }
   if (!st) return;
+  // The rows may have been drawn again meanwhile, marked as busy.
+  todo.forEach((r) => working(st.els.get(r.id)?.querySelector('.restore'), false));
   // The Trash was opened again while this ran: its list may still hold what has now left.
   if (st !== mine) {
     update();

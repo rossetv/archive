@@ -1,6 +1,7 @@
 // What can be done to the open document.
 import { sendStepup, confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
+import { restoring, RESTORING } from '../trash.js';
 import { st, url, fail, setPill } from './state.js';
 
 export async function rerun(what, message) {
@@ -47,7 +48,10 @@ export async function deleteForever() {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
     what: `“${d.title || d.file}” and its history will be gone.`,
-    run: (token) => sendStepup('DELETE', path, token),
+    run: (token) => {
+      if (restoring(d.id)) throw new Error(RESTORING);
+      return sendStepup('DELETE', path, token);
+    },
   });
   if (done) {
     ctx.navigate('#/trash');

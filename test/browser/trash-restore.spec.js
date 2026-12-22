@@ -90,6 +90,24 @@ test('Empty Trash waits for a running restore, also after leaving and coming bac
   await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeEnabled();
 });
 
+test('a restore that fails after coming back leaves its row ready to press', async ({ page, standin, expectError }) => {
+  const [{ id, title }] = await addTrashed(page, standin, 1);
+  const release = await holdRestores(page, [id]);
+  expectError(500, `/api/documents/${id}/restore`);
+  await page.goto('/#/trash');
+  const row = page.locator('.li', { hasText: title });
+  const restore = row.getByRole('button', { name: 'Restore' });
+  await restore.click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await expect(restore).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(page.locator('.toasts')).toContainText('Something broke');
+  await expect(restore).not.toHaveAttribute('aria-busy');
+  await expect(restore).not.toHaveAttribute('aria-disabled');
+});
+
 test('no delete is sent for a restore that started while the passkey was asked', async ({ page, standin }) => {
   const [{ title }] = await addTrashed(page, standin, 1);
   const deletes = await fakePasskey(page);

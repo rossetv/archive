@@ -599,7 +599,19 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 				settingsFail(w, settingsBad("not an address or prefix: "+c))
 				return
 			}
+			if a.Zone() != "" {
+				settingsFail(w, settingsBad(c+" has a zone, which cannot be trusted; leave out the % and what follows it"))
+				return
+			}
 			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		// An IPv4 address written as IPv6 is the IPv4 one: clients are compared that way.
+		if p.Addr().Is4In6() {
+			if p.Bits() < 96 {
+				settingsFail(w, settingsBad(c+" trusts far too many addresses; write IPv4 addresses as IPv4"))
+				return
+			}
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
 		}
 		widest := 32 // IPv6
 		if p.Addr().Is4() {

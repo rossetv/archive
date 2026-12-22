@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,8 +62,12 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		}
 	}
 	tags := strings.Join(m.Tags, " ")
+	name, subject, err := arrived(ctx, tx, docID)
+	if err != nil {
+		return err
+	}
 	// One field a line: words are only ever joined within a line.
-	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person}, "\n")), m.Type, m.Person}
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person, name, subject}, "\n")), m.Type, m.Person, name, subject}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		// The last four are the date typed in numbers, joined.
 		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))
@@ -72,6 +77,19 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		return fmt.Errorf("search: write meta: %w", err)
 	}
 	return writeExtra(ctx, tx, rid, strings.Join(extra, " "))
+}
+
+// arrived is what a document was called as it came in: its file name, without
+// the extension, and the subject of the mail that brought it.
+func arrived(ctx context.Context, tx *sql.Tx, docID int64) (name, subject string, err error) {
+	var detail string
+	err = tx.QueryRowContext(ctx, `SELECT filename, CASE source WHEN 'email' THEN source_detail ELSE '' END FROM documents WHERE id = ?`, docID).Scan(&name, &detail)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", "", fmt.Errorf("search: read file name: %w", err)
+	}
+	// The line before the subject is who sent it.
+	_, subject, _ = strings.Cut(detail, "\n")
+	return strings.TrimSuffix(name, path.Ext(name)), subject, nil
 }
 
 func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error {
@@ -212,16 +230,42 @@ func chains(ws []word, joined func(a, b word) bool) [][]word {
 }
 
 // punctuated reports whether b is stuck to the word before it, as in
-// Sainsbury's, e-mail, J.P. and AB/1234.
+// Sainsbury's, e-mail, J.P., AB/1234, 42,50 and a word broken over two lines.
 func punctuated(a, b word) bool {
 	r, n := utf8.DecodeRuneInString(b.sep)
-	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || thousands(a, b)
+	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || lineBroken(b.sep) || thousands(a, b) || decimal(a, b)
+}
+
+// lineBroken reports whether sep is where a word was split at the end of a
+// line: a hyphen and the break, a soft hyphen, or what PDFium puts for one.
+func lineBroken(sep string) bool {
+	switch mark := strings.Trim(sep, "\r\n"); mark {
+	case "\x02", "\u00ad":
+		return true
+	case "-", "‐":
+		return mark != sep
+	}
+	return false
+}
+
+func digits(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 // thousands reports whether b follows a comma inside a number, as in 2,314.
 func thousands(a, b word) bool {
-	other := func(r rune) bool { return !unicode.IsDigit(r) }
-	return b.sep == "," && len(b.text) == 3 && !strings.ContainsFunc(a.text, other) && !strings.ContainsFunc(b.text, other)
+	return b.sep == "," && len(b.text) == 3 && digits(a.text) && digits(b.text)
+}
+
+// decimal reports whether b is the pence of an amount written with a comma.
+func decimal(a, b word) bool {
+	return b.sep == "," && len(b.text) == 2 && digits(a.text) && digits(b.text)
+}
+
+// spaced reports whether sep is one space of any width.
+func spaced(sep string) bool {
+	r, n := utf8.DecodeRuneInString(sep)
+	return n == len(sep) && unicode.Is(unicode.Zs, r)
 }
 
 func hasDigit(w word) bool { return strings.ContainsFunc(w.text, unicode.IsDigit) }
@@ -233,7 +277,7 @@ func numbered(letters func(string) bool) func(a, b word) bool {
 		return hasDigit(w) || utf8.RuneCountInString(w.text) <= 4 && letters(w.text)
 	}
 	return func(a, b word) bool {
-		return (b.sep == " " || punctuated(a, b)) && group(a) && group(b)
+		return (spaced(b.sep) || punctuated(a, b)) && group(a) && group(b)
 	}
 }
 

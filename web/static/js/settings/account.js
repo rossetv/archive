@@ -36,22 +36,28 @@ function report(ctx, e, gateway) {
 }
 
 // Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
-// stands in for it; someone with no passkey has to sign in again.
-async function recently(action, call) {
+// stands in for it; someone with no passkey has to sign in again. Behind a gateway a fresh sign-in
+// also stands in for a check that fails, as it does with a passkey made for another address.
+async function recently(action, call, gateway) {
   try {
     return await call();
   } catch (e) {
     if (e.status !== 403) throw e;
     if (!(await api.get('/api/passkeys')).passkeys.length) throw new Error(STALE);
-    const check = await api.post('/api/stepup/begin', { action });
-    const credential = await passkey(check.options);
-    const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
+    let grant;
+    try {
+      const check = await api.post('/api/stepup/begin', { action });
+      const credential = await passkey(check.options);
+      grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
+    } catch (failed) {
+      throw gateway ? new Error(STALE) : failed;
+    }
     return call({ headers: { 'X-Archive-Stepup': grant.token } });
   }
 }
 
 function totpDialog(ctx, redraw, gateway) {
-  recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts)).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
+  recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway).then((t) => dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
     const code = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '••••••', 'aria-label': 'Code' });
     const { note, btn } = submitter('Confirm', async () => {
       await api.post('/api/totp/confirm', { code: code.value.trim() });
@@ -76,7 +82,7 @@ function passwordDialog(ctx, gateway) {
     const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
     const { note, btn } = submitter('Save', async () => {
       try {
-        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts));
+        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts), gateway);
       } catch (e) {
         if (!gateway || e.message !== STALE) throw e;
         close();
@@ -159,7 +165,17 @@ export async function account(c, ctx) {
       h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts)); await drawKeys(); }),
+        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => {
+          try {
+            await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), preparing);
+          } catch (e) {
+            if (!preparing || e.message !== STALE) throw e;
+            // After this dialog has closed itself, or it would take the new one with it.
+            setTimeout(() => report(ctx, e, preparing));
+            return;
+          }
+          await drawKeys();
+        }),
       }, 'Remove')))) : [h('div', { class: 'rule t2' }, 'No passkeys yet.')]));
   };
   const drawSessions = async () => {

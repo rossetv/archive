@@ -102,3 +102,16 @@ test('behind a gateway a settings manager can set up their own sign-in, and nobo
   await expect(page.getByRole('button', { name: 'Set password' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toHaveCount(0);
 });
+
+test('a passkey check that fails behind a gateway offers its sign-out', async ({ page, expectError }) => {
+  expectError(403, '/api/passkeys/1');
+  expectError(400, '/api/stepup/begin');
+  await page.route('**/api/me', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), mode: 'sso' } }));
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Laptop', added_at: '2026-01-05T12:00:00Z' }] } }));
+  await page.route('**/api/passkeys/1', (route) => route.fulfill({ status: 403, json: { error: 'sign in again' } }));
+  await page.route('**/api/stepup/begin', (route) => route.fulfill({ status: 400, json: { error: 'no passkey for this address' } }));
+  await page.goto('/#/settings/account');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Sign out of the gateway' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
+});

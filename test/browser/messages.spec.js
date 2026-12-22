@@ -143,7 +143,7 @@ test('cancelling after a file was refused still names it, and Retry sends it wit
   expect(asked).toEqual(['a.pdf', 'b.pdf']);
 });
 
-test('a file deleted after it was picked is named, and the others are still sent', async ({ page }, testInfo) => {
+test('a file deleted after it was picked is named, and the others are still sent', async ({ page, expectError }, testInfo) => {
   await library(page);
   const paths = ['a.pdf', 'b.pdf', 'c.pdf'].map((n) => testInfo.outputPath(n));
   for (const p of paths) fs.writeFileSync(p, `%PDF ${p}`);
@@ -160,6 +160,8 @@ test('a file deleted after it was picked is named, and the others are still sent
   await (await chooser).setFiles(paths);
   await expect.poll(() => asked).toBe(1);
   fs.rmSync(paths[1]);
+  // WebKit alone also logs its failed read of the file.
+  expectError(0, 'blob:');
   release();
   const report = page.getByRole('dialog', { name: 'Upload results' });
   await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('read');

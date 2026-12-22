@@ -62,10 +62,20 @@ export function navigate(hash) {
   } else location.hash = hash;
 }
 
-// Leaves the app. A step of ours still on its way would cancel the navigation.
+// Leaves the app. A step of ours still on its way would cancel the navigation, and WebKit can still be on
+// one that it has said is done: while the page is here, ask again, each time after twice as long.
 export async function leaveFor(url) {
   await landed();
-  location.assign(url);
+  let pause = 1000;
+  let again;
+  const go = () => {
+    again = setTimeout(go, pause);
+    pause *= 2;
+    location.assign(url);
+  };
+  // A page brought back by Back must not leave a second time.
+  addEventListener('pagehide', () => clearTimeout(again), { once: true });
+  go();
 }
 
 // Loads the page anew at hash, so that nothing in memory is carried over.

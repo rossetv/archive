@@ -36,7 +36,8 @@ const test = base.test.extend({
     await use(user && standin.info.mode === 'access' ? { 'Cf-Access-Jwt-Assertion': standin.info[user].access_jwt } : {});
   },
 
-  // Console errors a test provokes on purpose: expectError(status, path), one entry per error allowed.
+  // Console errors a test provokes on purpose: expectError(status, path), one entry per error allowed. Status 0
+  // is a load that got no answer at all, with path the start of its address.
   expectedErrors: async ({}, use) => use([]),
   expectError: async ({ expectedErrors }, use) => {
     await use((status, path) => expectedErrors.push({ status, path }));
@@ -67,8 +68,10 @@ const test = base.test.extend({
     await use(context);
 
     const unexpected = problems.filter((p) => {
-      const at = expectedErrors.findIndex((x) => p.url && new URL(p.url).pathname.replace(/^\/s\/[^/]+/, '') === x.path
-        && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`));
+      const at = expectedErrors.findIndex((x) => p.url && (x.status
+        ? new URL(p.url).pathname.replace(/^\/s\/[^/]+/, '') === x.path
+          && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`)
+        : p.url.startsWith(x.path) && p.text.startsWith('Failed to load resource')));
       if (at < 0) return true;
       expectedErrors.splice(at, 1);
       return false;

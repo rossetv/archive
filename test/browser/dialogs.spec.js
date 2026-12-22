@@ -29,6 +29,10 @@ async function visit(page, name) {
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(name, 'i') })).toBeVisible();
 }
 const back = (page) => page.evaluate(() => history.back());
+// The preview's page, only on a wide screen, loads lazily: still on its way as a session ends, it would be refused.
+async function previewLoaded(page, isMobile) {
+  if (!isMobile) await expect(page.locator('.paper.shot img')).toHaveJSProperty('complete', true);
+}
 
 test('Back on a phone closes a menu or a dialog, and leaves no dead step behind', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Back closes what is open on phones only');
@@ -203,11 +207,12 @@ test('Cancel while the passkey is being checked keeps the password', async ({ pa
   expect(saves).toBe(1);
 });
 
-test('leaving "Sign in again" while the passkey is being checked does not sign in', async ({ page, expectError }) => {
+test('leaving "Sign in again" while the passkey is being checked does not sign in', async ({ page, expectError, isMobile }) => {
   let finished = 0;
   await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });
   await visit(page, 'library');
   await slowPasskey(page);
+  await previewLoaded(page, isMobile);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -220,8 +225,9 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   expect(finished).toBe(0);
 });
 
-test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError }) => {
+test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError, isMobile }) => {
   await visit(page, 'library');
+  await previewLoaded(page, isMobile);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');

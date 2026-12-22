@@ -61,8 +61,17 @@ export function loadStyles(name) {
 export async function signOut(then = '#/login') {
   if (uploading() && !confirm('Files are still uploading. Stop them and sign out?')) return;
   // A session already over is signed out: no reason to ask to sign in again.
-  await api.post('/api/logout', {}, { ask: false }).catch(() => {});
+  try {
+    await api.post('/api/logout', {}, { ask: false });
+  } catch (e) {
+    if (e.status !== 401) {
+      toast('Signing out failed. You’re still signed in.', { kind: 'bad', sticky: true, action: { label: 'Try again', fn: () => signOut(then) } });
+      return;
+    }
+  }
   const gateway = state.me?.mode === 'sso';
+  // Stops uploads, and with them their leave-page question.
+  dispatchEvent(new Event('archive:signout'));
   state.me = null;
   renderChrome();
   // Behind a gateway a fresh page is signed straight back in, past the sign-in page.

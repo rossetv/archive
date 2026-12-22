@@ -33,13 +33,22 @@ export function tilePictures(within = T.main) {
   }
 }
 
-// The picture on screen stays until the sharper one has come.
+// The picture on screen stays until the sharper one has come, which a tile far off screen does not ask for yet.
 function sharpen(box) {
   box.dataset.width = tileWidth;
   const old = box.querySelector('img');
   if (!old) return;
-  const img = h('img', { alt: '', src: `/api/documents/${box.doc.id}/thumb` });
-  img.onload = () => old.replaceWith(img);
+  // One still on its way gives up its place: nothing is on screen to keep.
+  if (!box.classList.contains('has-image')) {
+    old.onload = old.onerror = null;
+    old.remove();
+    showFirstPage(box, box.doc, tileWidth);
+    return;
+  }
+  const img = h('img', { alt: '', loading: 'lazy', src: `/api/documents/${box.doc.id}/thumb`, style: 'opacity:0' });
+  img.onload = () => { img.removeAttribute('style'); old.remove(); };
+  img.onerror = () => img.remove();
+  box.append(img);
 }
 
 function checkBox(on, label, fn) {

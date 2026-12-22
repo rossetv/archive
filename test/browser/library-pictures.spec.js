@@ -140,3 +140,21 @@ test('a reload keeps the row being read where it was, whatever the rows above st
   // To the pixel a scroll position rounds to.
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
 });
+
+test.describe('a grid that narrows before its pictures have all come', () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 1440, height: 900 } });
+
+  test('asks for the sharper picture only as a tile comes near, and leaves none blank', async ({ page }) => {
+    const asked = await pictures(page);
+    await madeUp(page, 100);
+    await page.goto('/#/library?view=grid');
+    await showAll(page, 100);
+    await page.setViewportSize({ width: 320, height: 700 });
+    const last = page.locator('#results .cards .entry[data-id="1099"]');
+    await last.scrollIntoViewIfNeeded();
+    await expect(last.locator('.thumb')).toHaveClass(/has-image/);
+    await expect(last.locator('.thumb img')).toHaveCSS('opacity', '1');
+    // The tiles never scrolled to are not asked about.
+    expect(thumbs(asked).filter((u) => u.endsWith('/thumb')).length).toBeLessThan(60);
+  });
+});

@@ -51,4 +51,4 @@
 #results[data-stale] :is(.page-head .sub, .group-h .t3, .group-h.best, .more-row) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
 
 /* A search or filter can fail far down the old rows: its message follows, opaque over them. */
-#results .callout.stale { position: sticky; top: calc(var(--safe-top) + var(--space-64) + var(--space-8)); z-index: 3; background: linear-gradient(var(--colour-bad-wash), var(--colour-bad-wash)), var(--colour-background); }
+#results .callout.stale { position: sticky; top: calc(var(--safe-top) + var(--space-64) + var(--space-8)); z-index: 3; background: linear-gradient(var(--colour-bad-wash), var(--colour-bad-wash)), var(--colour-bg); }

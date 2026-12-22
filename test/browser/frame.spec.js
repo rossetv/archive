@@ -65,19 +65,22 @@ test('a page slow to draw keeps the old one, under a spinner', async ({ page, st
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 
-test('the old page stays under the new one until that has faded in', async ({ page, standin }) => {
+test('the old page goes in the same frame as the new one shows', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
   const row = page.locator('.entry', { hasText: title });
   await expect(row).toBeVisible();
-  // How far in the new page was as the old one went.
+  // What the first frame with the new page in it holds.
   await page.evaluate(() => new MutationObserver((changes, watch) => {
-    if (!changes.some((c) => [...c.removedNodes].some((n) => n.classList?.contains('leaving-page')))) return;
-    window.under = getComputedStyle(document.getElementById('page')).opacity;
+    if (!document.querySelector('#page .doc-side')) return;
     watch.disconnect();
-  }).observe(document.getElementById('app'), { childList: true }));
+    requestAnimationFrame(() => {
+      const main = document.getElementById('page');
+      window.seen = { old: document.querySelectorAll('.leaving-page').length, opacity: getComputedStyle(main).opacity, moving: main.getAnimations().length };
+    });
+  }).observe(document.getElementById('page'), { childList: true, subtree: true }));
   await open(page, row);
-  await expect.poll(() => page.evaluate(() => window.under)).toBe('1');
+  await expect.poll(() => page.evaluate(() => window.seen)).toEqual({ old: 0, opacity: '1', moving: 0 });
 });
 
 test('stepping to the next document answers at once and keeps this one until that draws', async ({ page }) => {
@@ -229,4 +232,50 @@ test('choosing a theme keeps the menu open, with the choice ticked', async ({ pa
   await expect(light).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('menu')).toBeVisible();
+});
+
+// Holds what matches the address until the returned function is called.
+async function holdRequests(page, pattern) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(pattern, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+const go = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
+
+test('a page left while it was still loading draws nothing later', async ({ page }) => {
+  const rules = await holdRequests(page, '**/js/settings/rules.js');
+  const account = await holdRequests(page, '**/js/settings/account.js');
+  // The first page shown, with nothing before it to stand in for it.
+  const asked = page.waitForRequest('**/js/settings/rules.js');
+  await page.goto('/#/settings/rules', { waitUntil: 'commit' });
+  await asked;
+  await go(page, '#/settings/account');
+  await expect(page).toHaveTitle(/^Settings/);
+  rules();
+  // Its module is in, and what waited for it has had its turn.
+  await page.evaluate(async () => {
+    await import('/js/settings/rules.js');
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  account();
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
+});
+
+test('discarding a change and leaving at once shows only the page gone to', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('switch').first().click();
+  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
+  // In one turn, so that the page is still being drawn afresh as it is left.
+  await page.evaluate(() => {
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Discard').click();
+    location.hash = '#/settings/account';
+  });
+  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
 });

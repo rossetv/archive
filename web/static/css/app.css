@@ -52,7 +52,8 @@ code, kbd { font-family: var(--font-mono); font-size: max(0.92em, var(--font-siz
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .rise-in { animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
 .pop-in { animation: fade-in var(--duration-quick) var(--easing-out) both, pop-in var(--duration-standard) var(--easing-spring) both; }
-@media (prefers-reduced-motion: no-preference) { .screen-in { animation: fade-in var(--duration-quick) var(--easing-out); } }
+/* Only there to be taken out with its screen. */
+.visit { display: contents; }
 
 /* ---------- Background ---------- */
 .bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
@@ -216,7 +217,13 @@ select.field { appearance: none; padding-right: var(--space-32); background-imag
 /* The page being left may have been scrolled, though the window is no longer. */
 .scrolled body:has(#page .group-h) .fade-top::after, body:has(.leaving-page.was-scrolled .group-h) .fade-top::after { opacity: 1; }
 /* Moving what is left would play each way in again. */
-.leaving-page, .leaving-bar, :is(.leaving-page, .leaving-bar) *:not(.spinner), :is(.leaving-page, .leaving-bar) *::before, :is(.leaving-page, .leaving-bar) *::after { animation: none !important; transition: none !important; }
+.leaving-page, .leaving-bar, :is(.leaving-page, .leaving-bar) *, :is(.leaving-page, .leaving-bar) *::before, :is(.leaving-page, .leaving-bar) *::after { animation: none !important; transition: none !important; }
+/* Copied mid-fade, a page's blurred stand-in would paint over it. */
+.leaving-page .page-soft:has(~ img) { display: none; }
+/* The new screen's bar takes the place of the copy of the old. */
+.leaving-bar:has(+ #barhost > *) { display: none; }
+/* The spinner may stand over a page of cream paper. */
+body > .wait > .spinner { background-color: var(--glass-tint-solid); box-shadow: 0 0 0 var(--space-10) var(--glass-tint-solid); }
 /* An arrow pressed says so while the next document is asked for. */
 .bar .tool[aria-busy='true'] { background-color: var(--colour-fill-pressed); }
 @media (prefers-reduced-motion: no-preference) { .fade-top::after { transition: opacity var(--duration-quick) var(--easing-out); } }

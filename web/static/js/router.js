@@ -13,15 +13,12 @@ const modules = new Map();
 let active = null;
 let token = 0;
 let drawn = 0;
-let drawnHash = null;
 // The history index of the entry on screen, so a refused move can be undone.
 let shown = 0;
 let spinner = null;
 let started = null;
 // The page being left, on screen until the next one has something to show.
 let held = null;
-// And after that, under the new one while it fades in.
-let under = [];
 
 // pattern: 'library', 'doc/:id', 'settings/:page?'. source: a module or a function returning one (a dynamic import).
 export function register(pattern, source) {
@@ -103,28 +100,14 @@ function leaveScreen() {
   active = null;
 }
 
-function drop() {
-  for (const el of under) el.remove();
-  under = [];
-}
-
-// Lets the new page in. A move to another screen fades it in over the one left, which goes when that is done:
-// not the first load, nor the same address drawn again. Taking the class off and reading a size starts the
-// animation afresh.
-function swap(root, fade) {
-  drop();
-  if (held) {
-    held.watch.disconnect();
-    clearTimeout(held.timer);
-    held.root.style.opacity = '';
-    under = held.layers;
-    held = null;
-  }
-  root.classList.remove('screen-in');
-  if (!fade || matchMedia('(prefers-reduced-motion: reduce)').matches) return drop();
-  void root.offsetWidth;
-  root.classList.add('screen-in');
-  root.onanimationend = (e) => { if (e.target === root) drop(); };
+// Lets the new page in: what stood for the old one goes in the same frame, so that neither prints over the other.
+function swap() {
+  if (!held) return;
+  held.watch.disconnect();
+  clearTimeout(held.timer);
+  for (const el of held.layers) el.remove();
+  held.root.style.opacity = '';
+  held = null;
 }
 
 // A layer of what is being left, which nothing can click, focus or read out.
@@ -144,22 +127,24 @@ function copyBar(host) {
   return layer(copy, 'leaving-bar');
 }
 
-// Moves what root shows into a layer in the same place, under whatever is drawn there next.
+// Copies what root shows into a layer in the same place, until the next page draws. A copy, so that
+// what the screen left holds is out of the document: nothing it still does can show.
 function hold(root) {
   const { top, left, width } = root.getBoundingClientRect();
   // The frame is about to take the new page's classes, which may pad it differently.
   const { padding } = getComputedStyle(root);
   const el = layer(root.cloneNode(false), 'leaving-page');
   el.removeAttribute('id');
-  el.classList.remove('screen-in');
   el.classList.toggle('was-scrolled', scrollY > 6);
-  Object.assign(el.style, { position: 'fixed', zIndex: '-1', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0', padding });
-  // A move starts a box's scrolling over.
-  const scrolled = [...root.querySelectorAll('*')].filter((n) => n.scrollTop || n.scrollLeft).map((n) => [n, n.scrollTop, n.scrollLeft]);
-  el.append(...root.childNodes);
+  Object.assign(el.style, { position: 'fixed', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0', padding });
+  // A copy starts a box's scrolling over.
+  const inside = [...root.querySelectorAll('*')];
+  const scrolled = inside.map((n, i) => [i, n.scrollTop, n.scrollLeft]).filter(([, y, x]) => y || x);
+  el.append(...[...root.childNodes].map((n) => n.cloneNode(true)));
   // After root, so that a search of the document meets the new page first.
   root.after(el);
-  for (const [n, y, x] of scrolled) { n.scrollTop = y; n.scrollLeft = x; }
+  const copies = el.querySelectorAll('*');
+  for (const [i, y, x] of scrolled) { copies[i].scrollTop = y; copies[i].scrollLeft = x; }
   return el;
 }
 
@@ -169,11 +154,9 @@ const unseen = (root) => [...root.querySelectorAll('.vh')].reduce((n, el) => n +
 function show(next) {
   const left = active?.mod;
   const root = started.root(next);
-  const moved = drawnHash !== null && drawnHash !== next.hash;
   // Only a screen's own page, and never for the same address drawn again, which may be for other rights,
   // nor once signed out.
   const keep = left && active.hash !== next.hash && started.ctx.me() && root === started.root(active);
-  drop();
   // A page still waiting to draw leaves the older one there.
   const taking = keep && !held && root.childNodes.length > 0;
   const host = started.ctx.barHost;
@@ -182,19 +165,16 @@ function show(next) {
   // Before the frame changes and scrolls to the top.
   const el = taking ? hold(root) : null;
   if (bar) host.before(bar);
-  if (!keep) swap(root);
+  if (!keep) swap();
   started.onChange(next);
-  root.replaceChildren();
-  drawnHash = next.hash;
+  // A box of its own for each visit, taken out with it: what arrives for a screen once left goes nowhere.
+  const box = h('div', { class: 'visit' });
+  root.replaceChildren(box);
   if (el) held = { layers: [el, bar].filter(Boolean), root };
-  if (!held) {
-    swap(root, moved);
-    return fill(next, root, left);
-  }
+  if (!held) return fill(next, box, left);
   held.watch?.disconnect();
-  root.classList.remove('screen-in');
   root.style.opacity = '0';
-  const drawnSomething = () => root.textContent.trim().length > unseen(root) && swap(root, true);
+  const drawnSomething = () => root.textContent.trim().length > unseen(root) && swap();
   held.watch = new MutationObserver(drawnSomething);
   held.watch.observe(root, { childList: true, subtree: true, characterData: true });
   // Counted from the first page left, so that quick moves cannot keep it for ever.
@@ -203,25 +183,25 @@ function show(next) {
     spinner.style.animationDelay = '0s';
     document.body.append(spinner);
   }, HOLD_MS);
-  return fill(next, root, left);
+  return fill(next, box, left);
 }
 
 // Whether an update is behind what failed, which has then been seen to.
-async function outdated(mine, root) {
+async function outdated(mine, box) {
   if (!await updated()) return false;
   if (mine === drawn && !loadFresh()) {
     leaveScreen();
-    root.replaceChildren(updatedCard());
+    box.replaceChildren(updatedCard());
   }
   return true;
 }
 
-async function fill(next, root, left) {
+async function fill(next, box, left) {
   const mine = ++drawn;
   const { ctx, unavailable } = started;
   const failed = (problem, retry) => {
     leaveScreen();
-    root.replaceChildren(unavailable(problem, retry));
+    box.replaceChildren(unavailable(problem, retry));
   };
   // One already showing carries on: a new one would be hidden again for a moment.
   const own = spinner = spinner?.isConnected ? spinner : waiting();
@@ -236,7 +216,7 @@ async function fill(next, root, left) {
         mod = typeof src === 'function' ? await src() : src;
       } catch (e) {
         console.error(e);
-        if (await outdated(mine, root) || mine !== drawn) return;
+        if (await outdated(mine, box) || mine !== drawn) return;
         // A browser keeps a failed import failed until the page is reloaded: once, so it cannot go round.
         const reload = () => { session.set('archive-reloaded', location.hash); location.reload(); };
         return failed(session.get('archive-reloaded') === location.hash ? 'broken' : 'unreachable', reload);
@@ -250,7 +230,7 @@ async function fill(next, root, left) {
     let problem = '';
     try {
       active = { name: next.name, params: next.params, hash: next.hash, mod };
-      await mod.render(root, next.params, ctx);
+      await mod.render(box, next.params, ctx);
     } catch (e) {
       console.error(e);
       problem = 'broken';
@@ -258,14 +238,14 @@ async function fill(next, root, left) {
     if (mine !== drawn) return;
     // Screens show their own message for a failed read; the unreachable one, which retries, replaces it.
     if (lost() !== before) problem = 'unreachable';
-    if (problem === 'broken' && (await outdated(mine, root) || mine !== drawn)) return;
+    if (problem === 'broken' && (await outdated(mine, box) || mine !== drawn)) return;
     if (problem) failed(problem, go);
     else session.drop('archive-reloaded');
   } finally {
     // A later screen has taken it over, and removes it.
     if (mine === drawn) {
       own.remove();
-      if (held) swap(root, true);
+      swap();
     }
   }
 }
@@ -275,7 +255,7 @@ export function start(opts) {
   started = opts;
   spinner = opts.spinner;
   // Signing out leaves nothing of the page behind.
-  addEventListener('archive:signout', () => { if (held) swap(held.root); else drop(); });
+  addEventListener('archive:signout', swap);
   steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
     moved: () => { if (active && location.hash === active.hash) token++; else go(); },

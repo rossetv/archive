@@ -32,6 +32,8 @@ type nameRef struct {
 	Waiting bool `json:"waiting,omitempty"`
 	// What the value was renamed or merged into since. Only undo reads it.
 	Now *nameRef `json:"now,omitempty"`
+	// Set on the value a list change in Settings took off the document.
+	ByList bool `json:"by_list,omitempty"`
 }
 
 func (r nameRef) json() any {

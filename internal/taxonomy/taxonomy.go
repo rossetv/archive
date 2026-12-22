@@ -427,10 +427,10 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 			if into != 0 && !hasTag(before, into) {
 				after = append(after, ref{into, intoName}.json())
 			}
-			oldJSON, newJSON = tagsJSON(before), "["+strings.Join(after, ",")+"]"
+			gone := ref{from, fromName}
+			oldJSON, newJSON = strings.Replace(tagsJSON(before), gone.json(), gone.byList(), 1), "["+strings.Join(after, ",")+"]"
 		} else {
-			// by_list tells filing again that no person chose this document's value.
-			oldJSON = strings.TrimSuffix(ref{from, fromName}.json(), "}") + `,"by_list":true}`
+			oldJSON = ref{from, fromName}.byList()
 			if into != 0 {
 				newJSON = ref{into, intoName}.json()
 			}
@@ -513,6 +513,12 @@ func (r ref) json() string {
 		Name string `json:"name"`
 	}{r.id, r.name})
 	return string(b)
+}
+
+// byList is json marked as taken off a document by a change to the list, which
+// undo must not count as a person's choice.
+func (r ref) byList() string {
+	return strings.TrimSuffix(r.json(), "}") + `,"by_list":true}`
 }
 
 func tagList(ctx context.Context, tx *sql.Tx, doc int64) ([]ref, error) {

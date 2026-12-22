@@ -247,8 +247,9 @@ func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
 		return true, nil
 	}
 	var set bool
+	// A list change in Settings is an entry too, but chose nothing for the document.
 	err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
-		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, doc, field, hid).Scan(&set)
+		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0)`, doc, field, hid).Scan(&set)
 	return set, err
 }
 

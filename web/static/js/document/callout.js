@@ -66,7 +66,8 @@ export function callout() {
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete forever…'))));
   }
   if (d.status !== 'needs') delete st.textless;
-  else if (d.fix === 'retry' && can('rerun')) return unread(d);
+  // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
+  else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {
     const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.

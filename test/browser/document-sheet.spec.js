@@ -24,6 +24,8 @@ async function hold(page, url, reply) {
 }
 
 test('a short screen shows that the page is loading, or has failed, without scrolling', async ({ page, expectError }) => {
+  // Room for the wait below.
+  test.slow();
   await page.setViewportSize(shortScreen);
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;
@@ -32,7 +34,7 @@ test('a short screen shows that the page is loading, or has failed, without scro
   // Not `load`, which a held picture can keep from coming.
   await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   // The picture is asked for only once the sheet has been laid out, which the first page of a run is slow to do.
-  await expect(page.getByRole('article', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('article', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true', { timeout: 45_000 });
   await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
   release();
   const retry = page.getByRole('button', { name: 'Retry' });

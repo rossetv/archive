@@ -686,8 +686,8 @@ func TestDocsActivity(t *testing.T) {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
 	seesEverything(t, e.sweepFixture, e.Alex)
-	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
-		t.Errorf("accept: %d", rec.Code)
+	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"documents_filed":1}` {
+		t.Errorf("accept: %d %s", rec.Code, rec.Body)
 	}
 	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 200 {
 		t.Errorf("drop: %d", rec.Code)

@@ -86,12 +86,13 @@ func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "user_id is required")
 		return
 	}
-	if _, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID); err != nil {
+	n, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID)
+	if err != nil {
 		docsFail(w, err)
 		return
 	}
 	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID})
-	w.WriteHeader(http.StatusNoContent)
+	JSON(w, http.StatusOK, api.AcceptHeldResponse{DocumentsFiled: n})
 }
 
 func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {

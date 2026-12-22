@@ -8,8 +8,8 @@ type HeldMail struct {
 	Subject    string `json:"subject"`
 	Files      int    `json:"files"`
 	ReceivedAt string `json:"received_at"`
-	// Reason is why it is held: "unknown", "auth", "no_upload" or "failed";
-	// absent for mail held before reasons were kept.
+	// Reason is why it is held: "unknown", "auth", "no_upload", "failed" or
+	// "no_document"; absent for mail held before reasons were kept.
 	Reason string `json:"reason,omitempty"`
 	// CanAllow is false when the sender cannot go on the allow-list.
 	CanAllow bool `json:"can_allow"`
@@ -52,10 +52,16 @@ type ActivityResponse struct {
 }
 
 // AcceptHeldRequest is the body of POST /api/held/{id}/accept (perm
-// manage_settings): file the held mail as that user. It answers 204. POST
-// /api/held/{id}/drop (perm manage_settings) discards it.
+// manage_settings): file the held mail as that user. It answers
+// AcceptHeldResponse. POST /api/held/{id}/drop (perm manage_settings) discards
+// it.
 type AcceptHeldRequest struct {
 	UserID int64 `json:"user_id"`
+}
+
+// AcceptHeldResponse says how many documents the message gave.
+type AcceptHeldResponse struct {
+	DocumentsFiled int `json:"documents_filed"`
 }
 
 // AllowHeldRequest is the body of POST /api/held/{id}/allow (perm
@@ -66,10 +72,11 @@ type AllowHeldRequest struct {
 }
 
 // AllowHeldResponse says how much held mail from the sender was filed, the
-// chosen message included, and how much stays held because the sender check did
-// not vouch for it.
+// chosen message included, and how much stays held: unverified because the
+// sender check did not vouch for it, kept because nothing could be filed.
 type AllowHeldResponse struct {
 	MailsFiled     int `json:"mails_filed,omitempty"`
 	DocumentsFiled int `json:"documents_filed,omitempty"`
 	HeldUnverified int `json:"held_unverified,omitempty"`
+	HeldKept       int `json:"held_kept,omitempty"`
 }

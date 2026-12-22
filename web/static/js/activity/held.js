@@ -9,7 +9,8 @@ const WHY = {
   unknown: 'The sender is not on the allow-list.',
   auth: 'It could not be checked that this sender really sent it, so it may be forged.',
   no_upload: 'The person this sender’s mail is filed for may not upload documents.',
-  failed: 'Filing it failed several times.',
+  failed: 'Filing it failed.',
+  no_document: 'It has nothing Archive can file.',
 };
 
 // Messages with a request on its way, so a row drawn again meanwhile stays busy.
@@ -81,15 +82,20 @@ async function people() {
 const sheetHead = (heading, close) => h('div', { class: 'panel-head' }, h('h2', null, heading),
   h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
 
+const sent = (n) => `${n} ${n === 1 ? 'document' : 'documents'} sent for filing`;
+const stay = (n) => `${n} ${n === 1 ? 'message stays' : 'messages stay'} held`;
+
 // Allowing a sender files their other held mail too, so this says all that happened.
 function allowed(m, r) {
   const filed = r?.documents_filed || 0;
   const mails = r?.mails_filed || 0;
-  const held = r?.held_unverified || 0;
+  const unverified = r?.held_unverified || 0;
+  const kept = r?.held_kept || 0;
   return [
     `${m.from} allowed`,
-    filed ? `${filed} ${filed === 1 ? 'document' : 'documents'} sent for filing${mails > 1 ? ` from ${mails} messages` : ''}` : 'it gave no document to file',
-    held && `${held} ${held === 1 ? 'message stays' : 'messages stay'} held, not verified`,
+    filed ? `${sent(filed)}${mails > 1 ? ` from ${mails} messages` : ''}` : 'No document was sent for filing',
+    unverified && `${stay(unverified)}, not verified`,
+    kept && `${stay(kept)}, as ${kept === 1 ? 'it' : 'they'} could not be filed`,
   ].filter(Boolean).join('. ') + '.';
 }
 
@@ -99,23 +105,25 @@ async function holdSheet(m, allow) {
   const users = await people();
   if (!A.st) return;
   const select = h('select', { class: 'field', 'aria-label': 'File as' }, users.map((u) => h('option', { value: u.id }, u.name)));
-  const attach = attachments(m.files);
   const mail = m.from ? `Mail from ${m.from}` : 'This mail';
   let sheet;
   const go = h('button', { type: 'button', class: 'btn primary', onclick: () => {
     sheet.close();
     const body = { user_id: Number(select.value) };
-    if (!allow) run(m, () => ctx.api.post(`/api/held/${m.id}/accept`, body), `${attach} sent for filing`);
-    else run(m, async () => ctx.toast(allowed(m, await ctx.api.post(`/api/held/${m.id}/allow`, body)), { kind: 'ok' }));
+    run(m, async () => {
+      const r = await ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, body);
+      const filed = r?.documents_filed;
+      ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file', { kind: 'ok' });
+    });
   } }, allow ? 'Allow and file' : 'File once');
   const heading = allow ? 'Allow this sender?' : 'File this mail once?';
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(heading, () => sheet.close()),
     h('p', { class: 'desc held-text' }, allow
-      ? `${mail} is filed with the permissions of the person you choose, and later mail from them is filed the same way. Their other held mail is filed too, except any that could not be checked.`
+      ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
       : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to the allow-list.' : ''}`),
-    m.reason === 'auth' && h('p', { class: 'desc held-text' }, WHY.auth),
+    ...(m.reason === 'auth' ? [h('p', { class: 'desc held-text' }, WHY.auth)] : []),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });

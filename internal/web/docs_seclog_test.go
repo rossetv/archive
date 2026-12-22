@@ -48,7 +48,7 @@ func TestHeldMailDecisionsAreLoggedWithWhoMadeThem(t *testing.T) {
 	e := newDocsEnv(t)
 	seesEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
-	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
+	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 {
 		t.Fatalf("accept: %d", rec.Code)
 	}
 	if rec := e.call(e.Alex, "POST", "/api/held/8/drop", nil); rec.Code != 200 {

@@ -34,6 +34,8 @@ const (
 	reasonAuth     = "auth"
 	reasonNoUpload = "no_upload"
 	reasonFailed   = "failed"
+	// reasonNoDocument is mail that gave nothing to file.
+	reasonNoDocument = "no_document"
 )
 
 // droppedKeep is how long a dropped message can be brought back.
@@ -64,9 +66,13 @@ type Allowed struct {
 	// Released are the held messages filed, the chosen one first.
 	Released  []int64
 	Documents int
+	// Mails counts the released messages that gave a document.
+	Mails int
 	// Unverified counts the sender's messages still held because the sender
 	// check did not vouch for them.
 	Unverified int
+	// Kept counts those still held because nothing could be filed from them.
+	Kept int
 }
 
 // hold keeps the raw message for an admin and records the outcome in the same
@@ -357,6 +363,9 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 		return a, err
 	}
 	a.Released, a.Documents = []int64{id}, n
+	if n > 0 {
+		a.Mails = 1
+	}
 	if allow {
 		s.fileHeldFrom(ctx, p, cfg, from, &a)
 	}
@@ -364,58 +373,76 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 }
 
 // fileHeldFrom files what is held from a newly allowed sender and passes the
-// sender check. A message that fails here, or gives no document, stays held for
-// the admin to see.
+// sender check. The rest stays held, and a says how much of it and why.
 func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string, a *Allowed) {
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, blob_sha256, reason FROM held_mail
-		WHERE from_addr = ? COLLATE NOCASE AND dropped_at IS NULL ORDER BY id`, from)
+	ids, err := s.heldFrom(ctx, from)
 	if err != nil {
 		slog.Warn("held mail not listed", "err", err)
 		return
 	}
-	defer func() { _ = rows.Close() }()
-	type message struct {
-		id          int64
-		sha, reason string
+	for _, id := range ids {
+		s.fileAllowed(ctx, p, cfg, from, id, a)
 	}
-	var held []message
+}
+
+func (s *Service) heldFrom(ctx context.Context, from string) ([]int64, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id FROM held_mail WHERE from_addr = ? COLLATE NOCASE AND dropped_at IS NULL ORDER BY id`, from)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
 	for rows.Next() {
-		var m message
-		if err := rows.Scan(&m.id, &m.sha, &m.reason); err != nil {
-			slog.Warn("held mail not listed", "err", err)
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settings.Mail, from string, id int64, a *Allowed) {
+	var sha, reason string
+	var raw []byte
+	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason)
+	if err == nil {
+		raw, err = s.heldRaw(sha)
+	}
+	n := 0
+	if err == nil {
+		var e *message.Entity
+		if e, err = readEntity(raw); err == nil {
+			if !strings.EqualFold(fromAddress(e.Header), from) {
+				return
+			}
+			if holdReason(cfg, e.Header, reason) == reasonAuth {
+				a.Unverified++
+				return
+			}
+			n, err = s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+sha)
+		}
+	}
+	a.Documents += n
+	if n > 0 {
+		a.Mails++
+	}
+	if err == nil && n > 0 {
+		if err := s.removeHeld(ctx, id); err != nil {
+			slog.Warn("filed held mail not removed", "held", id, "err", err)
 			return
 		}
-		held = append(held, m)
-	}
-	if err := rows.Err(); err != nil {
-		slog.Warn("held mail not listed", "err", err)
+		a.Released = append(a.Released, id)
 		return
 	}
-	_ = rows.Close()
-	for _, m := range held {
-		raw, err := s.heldRaw(m.sha)
-		if err != nil {
-			slog.Warn("held mail not filed", "held", m.id, "err", err)
-			continue
-		}
-		e, err := readEntity(raw)
-		if err != nil || !strings.EqualFold(fromAddress(e.Header), from) {
-			continue
-		}
-		if holdReason(cfg, e.Header, m.reason) == reasonAuth {
-			a.Unverified++
-			continue
-		}
-		n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+m.sha)
-		if err == nil && n > 0 {
-			if err = s.removeHeld(ctx, m.id); err == nil {
-				a.Released = append(a.Released, m.id)
-			}
-			a.Documents += n
-		}
-		if err != nil {
-			slog.Warn("held mail not filed", "held", m.id, "err", err)
-		}
+	a.Kept++
+	why := reasonNoDocument
+	if err != nil {
+		slog.Warn("held mail not filed", "held", id, "err", err)
+		why = reasonFailed
+	}
+	if _, err := s.DB.W.ExecContext(ctx, `UPDATE held_mail SET reason = ? WHERE id = ?`, why, id); err != nil {
+		slog.Warn("held mail reason not kept", "held", id, "err", err)
 	}
 }
 

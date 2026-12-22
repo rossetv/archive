@@ -50,9 +50,11 @@ test('allowing the sender is offered only when it may be trusted', async ({ page
     { subject: 'Nobody', from: '' },
     { subject: 'Whole domain', from: '*@example.net' },
     { subject: long, reason: '' },
+    { subject: 'Empty', reason: 'no_document', can_allow: true },
   ]);
   await page.goto('/#/activity');
   await expect(row(page, 'Forged')).toContainText('may be forged');
+  await expect(row(page, 'Empty')).toContainText('nothing Archive can file');
   await expect(button(row(page, 'Stranger'), 'Allow sender…')).toBeVisible();
   for (const subject of ['Forged', 'Refused', 'Nobody', 'Whole domain']) {
     await expect(button(row(page, subject), 'File once')).toBeVisible();
@@ -101,13 +103,26 @@ test('attachments can be looked at before deciding', async ({ page, expectError 
   await expect(dialog).toContainText('No preview of this file');
 });
 
-test('allowing a sender says all that was filed and what stayed held', async ({ page }) => {
+test('allowing a sender and filing once say only what happens', async ({ page }) => {
   await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
-  await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1 } }));
+  await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1, held_kept: 1 } }));
+  let documents = 0;
+  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: documents++ } }));
   await page.goto('/#/activity');
-  await button(row(page, 'Hello'), 'Allow sender…').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Their other held mail is filed too');
+  const toast = page.locator('.toast');
+
+  // "File as" follows the text at once: nothing else is said in between.
+  await button(row(page, 'Hello'), 'File once').click();
+  await expect(dialog).toContainText('File this mail once?Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to the allow-list.File as');
+  await button(dialog, 'File once').click();
+  await expect(toast).toContainText('The message gave no document to file');
+  await button(row(page, 'Hello'), 'File once').click();
+  await button(dialog, 'File once').click();
+  await expect(toast).toContainText('1 document sent for filing');
+
+  await button(row(page, 'Hello'), 'Allow sender…').click();
+  await expect(dialog).toContainText('Allow this sender?Mail from sam@example.net is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.File as');
   await button(dialog, 'Allow and file').click();
-  await expect(page.locator('.toast')).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified.');
+  await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held, as it could not be filed.');
 });

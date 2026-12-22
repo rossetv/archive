@@ -44,7 +44,7 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 	for _, held := range allowed.Released {
 		d.audit(r, seclog.HeldAccepted, map[string]any{"held": held, "for_user": req.UserID, "allowed_sender": true})
 	}
-	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: len(allowed.Released), DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified})
+	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: allowed.Mails, DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified, HeldKept: allowed.Kept})
 }
 
 // heldUndrop brings a dropped message back to the held list.

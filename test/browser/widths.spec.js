@@ -28,3 +28,14 @@ test('the pile on Activity asks for the small picture', async ({ page }) => {
   await expect(page.locator('.pile-stack .thumb.has-image').first()).toBeVisible();
   expect([...new Set(asked)]).toEqual(['?w=240']);
 });
+
+test.describe('by touch', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('the log filters are as tall as a small button', async ({ page }) => {
+    await page.goto('/#/settings/log');
+    const filter = page.locator('.kinds button').first();
+    await expect(filter).toBeVisible();
+    expect((await filter.boundingBox()).height).toBeGreaterThanOrEqual(36);
+  });
+});

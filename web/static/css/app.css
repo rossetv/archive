@@ -107,7 +107,6 @@ code, kbd { font-family: var(--font-mono); font-size: max(0.92em, var(--font-siz
 .btn.small { height: var(--size-control-small); padding: 0 var(--space-14); font-size: var(--font-size-callout); }
 .btn.large { height: var(--size-control-sheet); padding: 0 var(--space-24); font-size: var(--font-size-headline); }
 .btn.wide { width: 100%; }
-@media (pointer: coarse) { .btn.small, .chip.small { height: var(--size-control); } .chip.small { min-width: var(--size-touch); justify-content: center; } }
 
 .icon-btn {
   position: relative; display: inline-grid; flex: none; place-items: center;
@@ -138,6 +137,7 @@ button.chip.on:hover { background-color: var(--colour-accent-wash-strong); }
 .chip .x:hover { background-color: var(--colour-fill-pressed); color: var(--colour-text-primary); }
 .chip.on .x { color: var(--colour-accent); }
 .chip.small { height: var(--size-control-small); padding: 0 var(--space-12); font-size: var(--font-size-callout); }
+@media (pointer: coarse) { .btn.small, .chip.small { height: var(--size-control); } .chip.small { min-width: var(--size-touch); justify-content: center; } }
 .chip.outline { background: none; box-shadow: var(--edge-outline); color: var(--colour-text-secondary); }
 .chip.outline:hover { color: var(--colour-text-primary); }
 .badge {

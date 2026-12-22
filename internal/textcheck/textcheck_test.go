@@ -73,12 +73,14 @@ func TestNeedsReading(t *testing.T) {
 func TestNeedsReadingReadsEmptyPagesThatHoldAPicture(t *testing.T) {
 	t.Parallel()
 	pictures := map[int]bool{3: true, 4: true}
+	// Too long to be only a stamp on a scan.
+	full := strings.Repeat(clean+" ", 3)
 	asked := 0
-	got := NeedsReading([]string{clean, clean, clean, "", "", "Page 6 of 6"}, func(i int) bool { asked++; return pictures[i] })
+	got := NeedsReading([]string{full, full, full, "", "", "Page 6 of 6"}, func(i int) bool { asked++; return pictures[i] })
 	if fmt.Sprint(got) != "[false false false true true false]" {
 		t.Fatalf("NeedsReading = %v", got)
 	}
 	if asked != 3 {
-		t.Fatalf("asked about %d pages, want only the 3 without a good layer", asked)
+		t.Fatalf("asked about %d pages, want only the 3 without a full text layer", asked)
 	}
 }

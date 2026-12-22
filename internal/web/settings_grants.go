@@ -32,6 +32,11 @@ func coversEverything(caller *authz.Principal) bool {
 var errBeyondCaller = &apiErr{http.StatusForbidden, "this involves permissions or collections you do not have yourself"}
 
 // groupsOf names the groups a change involves, as they stand when it is made.
+// needsAllCollections refuses a change to where documents are filed.
+const needsAllCollections = "only someone who can see every collection can change this"
+
+var errNeedsAllCollections = &apiErr{http.StatusForbidden, needsAllCollections}
+
 type groupsOf func(auth.View) ([]int64, error)
 
 func theseGroups(ids ...int64) groupsOf {
@@ -47,6 +52,7 @@ func mayGrant(r *http.Request, involved groupsOf, proposed ...auth.Group) auth.G
 		if err != nil {
 			return err
 		}
+		v.MadeBy(caller.UserID)
 		var ids []int64
 		if involved != nil {
 			if ids, err = involved(v); err != nil {

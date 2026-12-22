@@ -27,13 +27,16 @@ func init() {
 	})
 }
 
+// Letters that do not decompose into a plain letter and a mark.
+var plainLetters = strings.NewReplacer("ø", "o", "ł", "l", "ß", "ss", "æ", "ae", "đ", "d", "œ", "oe", "ð", "d", "þ", "th", "ħ", "h", "ı", "i")
+
 // Fold returns s in lower case without accents, for matching typed text
 // against names.
 func Fold(s string) string {
-	return strings.Map(func(r rune) rune {
+	return plainLetters.Replace(strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
 		}
 		return unicode.ToLower(r)
-	}, norm.NFD.String(s))
+	}, norm.NFD.String(s)))
 }

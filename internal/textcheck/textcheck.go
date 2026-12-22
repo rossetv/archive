@@ -26,9 +26,9 @@ const (
 	// letters, which is how scrambled glyph order shows up.
 	minTokensForSpread = 20
 	maxSingleCharRatio = 0.5
-	// maxStampChars: a page with fewer characters than this may be a scan that
-	// carries only a stamp ("Scanned with ...", a signing envelope id).
-	maxStampChars = 100
+	// maxStampChars: a page under a picture with fewer characters than this may
+	// be a scan that carries only a stamp or a typed footer.
+	maxStampChars = 300
 )
 
 // A semicolon between two lowercase letters does not occur in prose; it is how
@@ -73,6 +73,13 @@ func NeedsReading(pages []string, scanned func(i int) bool) []bool {
 		}
 	}
 	return need
+}
+
+// Typed reports whether the page holds typed text worth keeping: any that is
+// not garbled, however short.
+func Typed(page string) bool {
+	ok, reason := Usable([]string{page})
+	return strings.TrimSpace(page) != "" && (ok || reason == reasonShort)
 }
 
 // Usable reports whether the page texts can stand as the document's text.

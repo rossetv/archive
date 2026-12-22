@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -177,11 +179,11 @@ func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.auditUser(r, "created", auth.User{ID: id, Name: req.Name, Email: req.Email}, nil)
-	s.writeUser(w, r, id, http.StatusCreated, names)
+	s.auditUser(r, "created", auth.User{ID: id, Name: req.Name, Email: req.Email}, map[string]any{"groups_added": named(gids, names)})
+	s.writeUser(w, r, id, http.StatusCreated, names, 0)
 }
 
-func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string) {
+func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string, ended int) {
 	u, err := s.Auth.GetUser(r.Context(), id)
 	if err != nil {
 		settingsFail(w, err)
@@ -192,6 +194,7 @@ func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64
 		settingsFail(w, err)
 		return
 	}
+	m.InvitesEnded = ended
 	JSON(w, status, m)
 }
 
@@ -233,10 +236,12 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, errNoName)
 		return
 	}
-	err = s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
-		old, err := v.UserGroups(id)
-		return slices.Concat(old, gids), err
-	}))
+	ended, err := s.endingInvites(r.Context(), func() error {
+		return s.Auth.EditUser(r.Context(), id, name, gids, mayGrant(r, func(v auth.View) ([]int64, error) {
+			old, err := v.UserGroups(id)
+			return slices.Concat(old, gids), err
+		}))
+	})
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -246,8 +251,10 @@ func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
 		renamed["from"] = u.Name
 		u.Name = name
 	}
+	renamed["groups_added"] = named(without(gids, u.GroupIDs), names)
+	renamed["groups_removed"] = named(without(u.GroupIDs, gids), names)
 	s.auditUser(r, "updated", u, renamed)
-	s.writeUser(w, r, id, http.StatusOK, names)
+	s.writeUser(w, r, id, http.StatusOK, names, ended)
 }
 
 func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -256,15 +263,53 @@ func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		u, err = s.Auth.GetUser(r.Context(), id)
 	}
+	var ended int
 	if err == nil { // a person who owns documents is disabled, and the documents stay
-		err = s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }))
+		ended, err = s.endingInvites(r.Context(), func() error {
+			return s.Auth.DeleteUser(r.Context(), id, mayGrant(r, func(v auth.View) ([]int64, error) { return v.UserGroups(id) }))
+		})
 	}
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
 	s.auditUser(r, "deleted", u, nil)
+	removed(w, ended)
+}
+
+// removed answers a removal, saying how many invites it ended when it did.
+func removed(w http.ResponseWriter, ended int) {
+	if ended > 0 {
+		JSON(w, http.StatusOK, api.InvitesEndedResponse{InvitesEnded: ended})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// endingInvites makes a change and reports how many pending invites it ended.
+func (s *settingsAPI) endingInvites(ctx context.Context, change func() error) (int, error) {
+	count := func() (n int, err error) {
+		pending, err := s.Auth.Invites(ctx)
+		for _, in := range pending {
+			if in.Ended {
+				n++
+			}
+		}
+		return n, err
+	}
+	before, err := count()
+	if err != nil {
+		return 0, err
+	}
+	if err := change(); err != nil {
+		return 0, err
+	}
+	after, err := count()
+	if err != nil {
+		slog.Error("web: count ended invites", "err", err) // the change is made
+		return 0, nil
+	}
+	return max(after-before, 0), nil
 }
 
 func (s *settingsAPI) link(w http.ResponseWriter, r *http.Request, tok, route string, ttl time.Duration) {
@@ -318,7 +363,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.auditInvite(r, "invited", auth.Invite{Name: req.Name, Email: req.Email})
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "invited", "name": strings.TrimSpace(req.Name), "email": req.Email, "groups_added": named(gids, names)})
 	s.link(w, r, tok, "invite/", inviteTTL)
 }
 
@@ -393,6 +438,25 @@ func (s *settingsAPI) renewInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditInvite(r, "invite_renewed", in)
 	s.link(w, r, tok, "invite/", inviteTTL)
+}
+
+// group is the stored group with id, or an empty one.
+func (s *settingsAPI) group(r *http.Request, id int64) (auth.Group, error) {
+	gs, err := s.Auth.ListGroups(r.Context())
+	for _, g := range gs {
+		if g.ID == id {
+			return g, err
+		}
+	}
+	return auth.Group{}, err
+}
+
+// auditGroup logs a group's creation or change with what its access gained and lost.
+func (s *settingsAPI) auditGroup(r *http.Request, detail map[string]any, old, now auth.Group) {
+	// A name that cannot be read leaves the entry without it rather than unwritten.
+	collections, _ := s.collectionNames(r)
+	groupAccess(detail, old, now, collections)
+	s.audit(r, seclog.UserChanged, detail)
 }
 
 // auditUser logs a change to a person, naming them as they were then.
@@ -542,7 +606,7 @@ func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64)
 	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs}, nil
 }
 
-func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int64, status int) {
+func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int64, status, ended int) {
 	gs, err := s.Auth.ListGroups(r.Context())
 	if err != nil {
 		settingsFail(w, err)
@@ -559,7 +623,9 @@ func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int6
 	}
 	for _, g := range gs {
 		if g.ID == id {
-			JSON(w, status, s.apiGroup(r, g, cn, mc))
+			out := s.apiGroup(r, g, cn, mc)
+			out.InvitesEnded = ended
+			JSON(w, status, out)
 			return
 		}
 	}
@@ -580,8 +646,9 @@ func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_created", "group": id, "name": g.Name})
-	s.writeGroup(w, r, id, http.StatusCreated)
+	detail := map[string]any{"action": "group_created", "group": id, "name": g.Name}
+	s.auditGroup(r, detail, auth.Group{}, g)
+	s.writeGroup(w, r, id, http.StatusCreated, 0)
 }
 
 func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
@@ -594,23 +661,26 @@ func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		g, err = s.groupFrom(r, req, id)
 	}
-	var names map[int64]string
+	var old auth.Group
 	if err == nil {
-		names, err = s.groupNames(r)
+		old, err = s.group(r, id)
 	}
+	var ended int
 	if err == nil {
-		err = s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
+		ended, err = s.endingInvites(r.Context(), func() error {
+			return s.Auth.UpdateGroup(r.Context(), g, mayGrant(r, theseGroups(id), g))
+		})
 	}
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
 	detail := map[string]any{"action": "group_updated", "group": id, "name": g.Name}
-	if old := names[id]; old != g.Name {
-		detail["from"] = old
+	if old.Name != g.Name {
+		detail["from"] = old.Name
 	}
-	s.audit(r, seclog.UserChanged, detail)
-	s.writeGroup(w, r, id, http.StatusOK)
+	s.auditGroup(r, detail, old, g)
+	s.writeGroup(w, r, id, http.StatusOK, ended)
 }
 
 func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
@@ -619,6 +689,7 @@ func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		names, err = s.groupNames(r)
 	}
+	var ended int
 	if err == nil {
 		empty := func(auth.View) error {
 			members, err := s.memberCounts(r)
@@ -627,12 +698,14 @@ func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
-		err = s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)), empty)
+		ended, err = s.endingInvites(r.Context(), func() error {
+			return s.Auth.DeleteGroup(r.Context(), id, mayGrant(r, theseGroups(id)), empty)
+		})
 	}
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
 	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_deleted", "group": id, "name": names[id]})
-	w.WriteHeader(http.StatusNoContent)
+	removed(w, ended)
 }

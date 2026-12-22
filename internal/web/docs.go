@@ -42,7 +42,7 @@ type DocsRerunner interface {
 type DocsHeldMail interface {
 	ListHeld(ctx context.Context) ([]mail.Held, error)
 	AcceptHeld(ctx context.Context, id, userID int64) (int, error)
-	AllowHeld(ctx context.Context, id, userID int64) (int, error)
+	AllowHeld(ctx context.Context, id, userID int64) (mail.Allowed, error)
 	DropHeld(ctx context.Context, id int64) error
 }
 

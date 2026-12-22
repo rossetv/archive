@@ -1,18 +1,28 @@
 package web
 
 import (
-	"context"
 	"testing"
 
-	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/health"
 )
 
-func TestSavingOnlyAKeyAnnouncesTheAISettings(t *testing.T) {
+func TestAKeyThatTestsGoodRestartsStoppedDocumentsButNotTheCreditWarning(t *testing.T) {
 	e := newSettingsEnv(t)
-	saved := false
-	e.f.Settings.OnChange = func(_ context.Context, k string) { saved = saved || k == settings.KeyAI }
-	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"new-key"}`)
-	if !saved {
-		t.Fatal("nothing heard of the new key")
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-bad"}`)
+	e.restarts = 0
+	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
+	if e.restarts != 0 {
+		t.Fatal("a refused key restarted the documents")
+	}
+
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
+	e.restarts = 0
+	e.health.SetFailed(health.AIOpenAI, health.FaultBilling, health.OutOfCredit(health.AIOpenAI), "")
+	e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai"}`)
+	if e.restarts != 1 {
+		t.Errorf("a good test restarted %d times, want once", e.restarts)
+	}
+	if w := e.health.Warnings(); len(w) != 1 || w[0].Fault != health.FaultBilling {
+		t.Errorf("warnings %+v: listing models proves nothing about credit", w)
 	}
 }

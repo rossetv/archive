@@ -36,13 +36,26 @@ type Held struct {
 	Files      int
 }
 
+// Allowed is what allowing a sender did.
+type Allowed struct {
+	// Released are the held messages filed, the chosen one first.
+	Released  []int64
+	Documents int
+	// Unverified counts the sender's messages still held because the sender
+	// check did not vouch for them.
+	Unverified int
+}
+
 type heldFile struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 }
 
 // hold keeps the raw message for an admin and records the outcome in the same
-// transaction, so a resumed message is not held twice.
+// transaction, so a resumed message is not held twice. Nor is one met again
+// after its folder was renumbered or the mailbox settings changed, even when an
+// admin has since decided on it. Under the same folder numbering a new UID means
+// a person moved it back, so it is held again.
 func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, box string, uv uint32, uid imap.UID) (string, error) {
 	if len(raw) > limits.HeldMailMaxBytes {
 		return "dropped: too large to hold", nil
@@ -65,20 +78,31 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 	}
 	outcome := "held"
 	now := s.Now()
+	var present, before bool
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM held_mail`).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(blob_sha256 = ?1), 0),
+			EXISTS (SELECT 1 FROM mail_seen WHERE sha256 = ?1 AND outcome = 'held' AND NOT (mailbox = ?2 AND uidvalidity = ?3))
+			FROM held_mail`, sha, box, uv).Scan(&n, &present, &before); err != nil {
 			return err
 		}
-		if n >= limits.HeldMailMaxCount {
+		switch {
+		case present || before:
+		case n >= limits.HeldMailMaxCount:
 			outcome = "dropped: held mail is full"
-		} else if _, err := tx.ExecContext(ctx, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at)
+		default:
+			if _, err := tx.ExecContext(ctx, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, from, subjectOf(e.Header), now.Unix(), sha, size, string(meta), now.Add(limits.HeldMailTTL).Unix()); err != nil {
-			return err
+				return err
+			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ?`, outcome, box, uv, uid)
+		_, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ?, sha256 = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ?`, outcome, sha, box, uv, uid)
 		return err
 	})
+	if err == nil && before && !present {
+		// It is moved away with nothing held, so say where it went.
+		s.noteSkipped(ctx, "held-before/"+sha, e.Header, "Held before, so not held again")
+	}
 	return outcome, err
 }
 
@@ -151,66 +175,69 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 // list. It returns the number of documents the message gave. A repeat after a
 // failure makes no second document.
 func (s *Service) AcceptHeld(ctx context.Context, id, userID int64) (int, error) {
-	return s.acceptHeld(ctx, id, userID, false)
+	a, err := s.acceptHeld(ctx, id, userID, false)
+	return a.Documents, err
 }
 
 // AllowHeld files the held message as userID like AcceptHeld, and adds its
 // sender to the allow-list for that user, so later mail from them is filed
 // without being held. What else is held from that sender is filed too, if it
-// passes the check their later mail will have to pass; the rest stays held. It
-// returns the number of documents all of them gave.
-func (s *Service) AllowHeld(ctx context.Context, id, userID int64) (int, error) {
+// passes the check their later mail will have to pass; the rest stays held.
+func (s *Service) AllowHeld(ctx context.Context, id, userID int64) (Allowed, error) {
 	return s.acceptHeld(ctx, id, userID, true)
 }
 
-func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) (int, error) {
+func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) (Allowed, error) {
+	var a Allowed
 	var sha, from string
 	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, from_addr FROM held_mail WHERE id = ?`, id).Scan(&sha, &from)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
+		return a, ErrNotFound
 	}
 	if err != nil {
-		return 0, err
+		return a, err
 	}
 	p, err := s.principal(ctx, userID)
 	if err != nil {
-		return 0, err
+		return a, err
 	}
 	raw, err := s.heldRaw(sha)
 	if err != nil {
-		return 0, err
+		return a, err
 	}
 	cfg, err := s.Settings.Mail(ctx)
 	if err != nil {
-		return 0, err
+		return a, err
 	}
-	n, err := s.file(ctx, p, raw, cfg, "held/"+strconv.FormatInt(id, 10))
+	n, err := s.file(ctx, p, raw, cfg, "held/"+sha)
 	if err != nil {
-		return 0, err
+		return a, err
 	}
 	// A forged "*@domain" sender must not allow the whole domain.
 	allow = allow && from != "" && !strings.Contains(from, "*")
 	if allow {
 		if _, err := s.DB.W.ExecContext(ctx, `INSERT OR REPLACE INTO mail_senders (address, user_id) VALUES (?, ?)`, strings.ToLower(from), userID); err != nil {
-			return 0, err
+			return a, err
 		}
 	}
 	if err := s.DropHeld(ctx, id); err != nil {
-		return n, err
+		return a, err
 	}
+	a.Released, a.Documents = []int64{id}, n
 	if allow {
-		n += s.fileHeldFrom(ctx, p, cfg, from)
+		s.fileHeldFrom(ctx, p, cfg, from, &a)
 	}
-	return n, nil
+	return a, nil
 }
 
 // fileHeldFrom files what is held from a newly allowed sender and passes the
-// sender check. A message that fails here stays held for the admin to see.
-func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string) int {
+// sender check. A message that fails here, or gives no document, stays held for
+// the admin to see.
+func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string, a *Allowed) {
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, blob_sha256 FROM held_mail WHERE from_addr = ? COLLATE NOCASE ORDER BY id`, from)
 	if err != nil {
 		slog.Warn("held mail not listed", "err", err)
-		return 0
+		return
 	}
 	defer func() { _ = rows.Close() }()
 	type message struct {
@@ -222,16 +249,15 @@ func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg setti
 		var m message
 		if err := rows.Scan(&m.id, &m.sha); err != nil {
 			slog.Warn("held mail not listed", "err", err)
-			return 0
+			return
 		}
 		held = append(held, m)
 	}
 	if err := rows.Err(); err != nil {
 		slog.Warn("held mail not listed", "err", err)
-		return 0
+		return
 	}
 	_ = rows.Close()
-	total := 0
 	for _, m := range held {
 		raw, err := s.heldRaw(m.sha)
 		if err != nil {
@@ -239,20 +265,24 @@ func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg setti
 			continue
 		}
 		e, err := readEntity(raw)
-		if err != nil || !strings.EqualFold(fromAddress(e.Header), from) ||
-			(cfg.RequireAuthenticated && !authenticated(e.Header, trustedAuthserv(cfg), fromAddress(e.Header))) {
+		if err != nil || !strings.EqualFold(fromAddress(e.Header), from) {
 			continue
 		}
-		n, err := s.file(ctx, p, raw, cfg, "held/"+strconv.FormatInt(m.id, 10))
-		if err == nil {
-			total += n
-			err = s.DropHeld(ctx, m.id)
+		if cfg.RequireAuthenticated && !authenticated(e.Header, trustedAuthserv(cfg), fromAddress(e.Header)) {
+			a.Unverified++
+			continue
+		}
+		n, err := s.file(ctx, p, raw, cfg, "held/"+m.sha)
+		if err == nil && n > 0 {
+			if err = s.DropHeld(ctx, m.id); err == nil {
+				a.Released = append(a.Released, m.id)
+			}
+			a.Documents += n
 		}
 		if err != nil {
 			slog.Warn("held mail not filed", "held", m.id, "err", err)
 		}
 	}
-	return total
 }
 
 func (s *Service) heldRaw(sha string) ([]byte, error) {

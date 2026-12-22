@@ -220,8 +220,10 @@ func byKey(ctx context.Context, tx *sql.Tx, owner int64, key string) (id int64, 
 func sniff(head []byte) (mime string, ok bool) {
 	switch k, ok := imaging.Detect(head); {
 	case !ok:
-		// PDF readers allow stray bytes, such as a byte-order mark, before the header.
-		if bytes.Contains(head, []byte("%PDF-")) {
+		// Some producers put a byte-order mark, blank lines or NULs before the header. Anything
+		// else there makes it another file, such as a zip that holds a PDF.
+		text := bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
+		if bytes.HasPrefix(bytes.TrimLeft(text, "\x00 \t\r\n\f\v"), []byte("%PDF-")) {
 			return "application/pdf", true
 		}
 		return "", false

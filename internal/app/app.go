@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -116,6 +117,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := classify.FileUnread(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
 	a, err := wire(ctx, d, cfg, key)
 	if err != nil {
 		_ = d.Close()
@@ -145,6 +150,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
 	a.Store = store.New(d)
+	a.Store.Wake = a.Queue.Wake
 	a.Store.Search, a.Store.Snippet = searchFunc(d), snippetFunc(d)
 	a.Taxonomy = &taxonomy.Service{DB: d, Now: a.now, Reindex: store.Reindex}
 
@@ -165,6 +171,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 
 	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now}
+	if err := a.Mail.Claim(ctx); err != nil {
+		return nil, err
+	}
 	a.OAuth = &oauth.Server{DB: d, Auth: a.Auth, Settings: a.Settings, Log: seclogs, Now: a.now,
 		Session:    a.webSession,
 		SignInPath: "/#/login",
@@ -172,7 +181,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
-	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, Now: a.now}
+	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
@@ -187,6 +196,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Verifier: verifier,
 		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
+		Restart:  a.Pipeline.RestartStopped,
 		Reindex: func(ctx context.Context) (bool, int) {
 			r, err := a.Pipeline.ReindexStatus(ctx)
 			if err != nil {
@@ -201,7 +211,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
-		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
+		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)
 	mux.Handle("/mcp", mcpHandler)
@@ -465,7 +475,7 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	}
 	var out []api.HealthPart
 	for _, s := range a.Health.Warnings() {
-		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part), Fault: s.Fault, Link: "#/settings"})
+		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part, s.Fault), Fault: s.Fault, Link: "#/settings"})
 	}
 	return out
 }
@@ -477,7 +487,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -487,6 +497,14 @@ func (a *App) Run(ctx context.Context) error {
 	err := a.runner.Run(ctx)
 	wg.Wait()
 	return err
+}
+
+// reindexStale brings the search index of older documents up to date. What an
+// earlier stop left is carried on at the next start.
+func (a *App) reindexStale(ctx context.Context) {
+	if err := a.Store.ReindexStale(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("could not update the search index", "err", err)
+	}
 }
 
 // Close stops pdfium and closes the database. Stop Run first.

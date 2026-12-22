@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -54,17 +55,63 @@ func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
 	}
 }
 
-func TestTheConsentPageMayRunOnlyItsOwnScripts(t *testing.T) {
+func TestTheConsentPageRunsNoScript(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	client, _ := e.register(callback)
 	w := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil)
-	const want = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+	const want = "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 	if got := w.Header().Get("Content-Security-Policy"); got != want {
 		t.Errorf("CSP = %q", got)
 	}
-	if !strings.Contains(w.Body.String(), `<script src="/js/consent-theme.js"></script>`) {
-		t.Errorf("no theme script: %s", w.Body)
+	if strings.Contains(w.Body.String(), "<script") {
+		t.Errorf("the page has a script: %s", w.Body)
+	}
+}
+
+func TestTheConsentPageTakesItsThemeFromTheCookie(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	client, _ := e.register(callback)
+	path := "/oauth/authorize?" + authzForm(client, challenge(verifier)).Encode()
+	for cookie, want := range map[string]string{
+		"": "dark", "theme=light": "light", "theme=system": "system", "theme=dark": "dark", `theme="><p`: "dark",
+	} {
+		for _, p := range []string{path, "/oauth/authorize?client_id=unknown"} {
+			w := e.do("GET", p, nil, map[string]string{"Cookie": cookie})
+			if !strings.Contains(w.Body.String(), `data-theme="`+want+`"`) {
+				t.Errorf("cookie %q on %s: want %s: %.120s", cookie, p, want, w.Body)
+			}
+		}
+	}
+}
+
+// The page cannot run a script, so its stylesheet repeats the app's light theme
+// for a device set to light.
+func TestTheSystemThemeOnTheConsentPageIsTheAppsLightOne(t *testing.T) {
+	t.Parallel()
+	declarations := func(file, opening string) string {
+		b, err := os.ReadFile("../../web/static/css/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, found := strings.Cut(string(b), opening)
+		block, _, _ := strings.Cut(rest, "}")
+		if !found {
+			t.Fatalf("%s has no %q", file, opening)
+		}
+		var lines []string
+		for _, l := range strings.Split(block, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	app := declarations("tokens.css", ":root[data-theme='light'] {")
+	consent := declarations("consent.css", "@media (prefers-color-scheme: light) {\n  :root[data-theme='system'] {")
+	if app != consent {
+		t.Errorf("consent.css differs from the light theme in tokens.css:\n%s", consent)
 	}
 }
 

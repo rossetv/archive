@@ -55,13 +55,16 @@ const (
 	arrivalsMax = 50
 )
 
+// otherCollection stands for a collection the reader may not see, with no id.
+const otherCollection = "another collection"
+
 // statusNeeds is the status name the API uses where the database says needs_look.
 const statusNeeds = "needs"
 
 // rowSelect lists the columns scanRow reads; callers add the key column after it.
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
-	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email`
+	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email, d.awaiting_rules`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
@@ -77,6 +80,7 @@ type docRow struct {
 	note      string
 	mime      string
 	trashedAt sql.NullInt64
+	waiting   bool
 	key       string
 }
 
@@ -104,7 +108,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	)
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
-		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email}
+		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email, &out.waiting}
 	if withKey {
 		dst = append(dst, &out.key)
 	}
@@ -165,7 +169,7 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 	}
 	//nolint:gosec // only placeholders are spliced in
 	q := `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name, t.id`
+		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name COLLATE ` + db.Natural + `, t.id`
 	rs, err := s.db.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err

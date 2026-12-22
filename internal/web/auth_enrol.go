@@ -351,6 +351,14 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(ctx, seclog.PasswordChanged, uid, nil)
+	claude, err := d.Auth.ClaudeConnections(ctx, uid)
+	if err != nil {
+		slog.Error("web: count Claude connections", "err", err) // the password is changed
+	}
+	if claude > 0 {
+		JSON(w, http.StatusOK, api.PasswordChangeResponse{ClaudeConnections: claude})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

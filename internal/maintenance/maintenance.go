@@ -168,8 +168,8 @@ var snapshotRe = regexp.MustCompile(`^archive-\d{8}\.db$`)
 func (s *Service) snapshot(ctx context.Context, keep bool) (string, error) {
 	dir := filepath.Join(s.DataDir, "backup")
 	name := "archive-" + s.now().Local().Format("20060102") + ".db"
-	// A snapshot that died half-way leaves a .tmp under its own date, which no later run overwrites.
-	stale, _ := filepath.Glob(filepath.Join(dir, "*.db.tmp"))
+	// A snapshot that died half-way leaves a .tmp and its journal under its own date, which no later run overwrites.
+	stale, _ := filepath.Glob(filepath.Join(dir, "*.db.tmp*"))
 	for _, p := range stale {
 		_ = os.Remove(p)
 	}

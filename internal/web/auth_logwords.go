@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -71,8 +72,17 @@ func logWords(e seclog.Entry) (group, what string) {
 
 func byClaude(e seclog.Entry) bool { return e.Detail["actor"] == "Claude" }
 
-// logSubject says who or what an entry's action was done to, or "".
-func logSubject(e seclog.Entry, allCollections bool) string {
+// logSubject says who or what an entry's action was done to and what it
+// changed, as p may read it, or "".
+func logSubject(e seclog.Entry, p authz.Principal) string {
+	subject, changes := logTarget(e, p.AllCollections), logChanges(e, p)
+	if subject != "" && changes != "" {
+		return subject + ": " + changes
+	}
+	return subject + changes
+}
+
+func logTarget(e seclog.Entry, allCollections bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
 	// Counts, ids and list value names may come from documents the reader cannot see.

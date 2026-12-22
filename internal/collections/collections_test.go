@@ -2,8 +2,10 @@ package collections
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/db"
 )
@@ -106,5 +108,60 @@ func TestSenderRuleTakesItsPlaceAmongTheFixedRules(t *testing.T) {
 	}
 	if c := s.Candidates(Doc{From: "a@example.com"}); len(c) != 0 {
 		t.Errorf("AI still asked below a matching sender rule: %+v", c)
+	}
+}
+
+func TestReleasingAWaitingDocumentAnswersItsRequestForACollection(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	for _, q := range []string{
+		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1)`,
+		`INSERT INTO collections (id, name, is_default) VALUES (1, 'Home', 1)`,
+		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, awaiting_rules, status, step, reason, created_at, updated_at) VALUES
+			(1, 1, 1, printf('%064d', 1), 'upload', 1, 'needs_look', 'collection', 'Choose a collection', 1, 1),
+			(2, 1, 1, printf('%064d', 2), 'upload', 1, 'needs_look', 'retry', 'Password protected', 1, 1)`,
+	} {
+		if _, err := d.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Write(ctx, func(tx *sql.Tx) error { return ReleaseWaiting(ctx, tx, time.Unix(2, 0)) }); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	err = d.R.QueryRow(`SELECT group_concat(concat_ws('|', status, step, reason, awaiting_rules), ' ') FROM (SELECT * FROM documents ORDER BY id)`).Scan(&got)
+	if want := "ready|||0 needs_look|retry|Password protected|0"; err != nil || got != want {
+		t.Fatalf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestReleasingAWaitingDocumentStillHonoursTheSenderRule(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	for _, q := range []string{
+		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1)`,
+		`INSERT INTO collections (id, name, is_default) VALUES (1, 'Home', 1), (2, 'Bills', 0)`,
+		`INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (1, 'sender', 'bills@example.com', 2)`,
+		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, verified_from, awaiting_rules, created_at, updated_at) VALUES
+			(1, 2, 1, printf('%064d', 1), 'email', 'bills@example.com', 1, 1, 1)`,
+	} {
+		if _, err := d.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Write(ctx, func(tx *sql.Tx) error { return ReleaseWaiting(ctx, tx, time.Unix(2, 0)) }); err != nil {
+		t.Fatal(err)
+	}
+	var got int64
+	if err := d.R.QueryRow(`SELECT collection_id FROM documents WHERE id = 1`).Scan(&got); err != nil || got != 2 {
+		t.Fatalf("collection %d, %v, want the sender's 2", got, err)
 	}
 }

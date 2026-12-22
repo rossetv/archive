@@ -372,6 +372,53 @@ func TestTrashListingPagesWithACursor(t *testing.T) {
 	}
 }
 
+func TestTrashPagesReachEveryDocumentWhileSomeAreRestored(t *testing.T) {
+	f := newFixture(t)
+	const n = 1002 // more than the web's listing holds, trashed in only three different seconds
+	if _, err := f.DB.W.Exec(`WITH RECURSIVE i(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM i WHERE i < ?)
+		INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, pages, source, created_at, updated_at, trashed_at)
+		SELECT ?, ?, 'old bill', 'ready', 'bill.pdf', 'application/pdf', printf('%064d', i), 1, 'upload', 1, 1, 1000 + i % 3 FROM i`,
+		n, f.SamCol, f.Sam.UserID); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	seen := map[int64]bool{}
+	for cursor, page := "", 0; page == 0 || cursor != ""; page++ {
+		out := ok[trashOut](t, cs, "list_documents", m{"trash": true, "limit": 50, "cursor": cursor})
+		for _, d := range out.Documents {
+			if seen[d.ID] {
+				t.Fatalf("document %d listed twice", d.ID)
+			}
+			seen[d.ID] = true
+		}
+		// The last row of a page is what the cursor was taken from.
+		for _, d := range []int{0, len(out.Documents) - 1} {
+			ok[okOut](t, cs, "restore_from_trash", m{"id": out.Documents[d].ID})
+		}
+		cursor = out.NextCursor
+	}
+	if len(seen) != n {
+		t.Fatalf("saw %d of %d", len(seen), n)
+	}
+}
+
+func TestTrashRefusesACursorThatNamesNoDocument(t *testing.T) {
+	f := newFixture(t)
+	old := query.Cursor{Offset: 20}.Encode()
+	text, isErr := call(t, f.session(t, f.Sam), "list_documents", m{"trash": true, "cursor": old})
+	if !isErr || !strings.Contains(text, "without a cursor") {
+		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
+func TestEmptyModeAndSortAreTheDefaults(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	ok[listOut](t, cs, "search_documents", m{"query": "water", "mode": ""})
+	ok[listOut](t, cs, "list_documents", m{"sort": ""})
+	ok[trashOut](t, cs, "list_documents", m{"trash": true, "sort": ""})
+}
+
 func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)
@@ -416,5 +463,47 @@ func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 	want := []string{"create >Recipts>", "rename Recipts>Receipts>", "create >Bills>", "merge >Receipts>Bills", "delete >Bills>"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("logged %q, want %q", got, want)
+	}
+}
+
+func TestUndoingABatchNamesWhatItLeft(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	batch := ok[api.BulkResponse](t, cs, "bulk_edit", m{"ids": []int64{f.SamDoc}, "op": "add_tag", "value": m{"name": "Receipts"}})
+	ok[any](t, cs, "edit_document", m{"id": f.SamDoc, "add_tags": []m{{"name": "Water"}}})
+	got := ok[struct {
+		Count   int
+		Skipped []struct {
+			ID  int64
+			Why string
+		}
+	}](t, cs, "undo", m{"batch": batch.Batch})
+	if got.Count != 0 || len(got.Skipped) != 1 || got.Skipped[0].ID != f.SamDoc || got.Skipped[0].Why == "" {
+		t.Errorf("undo answered %+v", got)
+	}
+}
+
+func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
+	f := newFixture(t)
+	// Sam sees Alex's upload through its collection, until the rules are asked to file it again.
+	if _, err := f.DB.W.Exec(`UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, f.Alex.UserID, f.SamCol, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, field, old, new)
+		VALUES (?, 1, ?, 'collection', json_object('id', ?, 'name', 'Sam household', 'waiting', json('true')), json_object('id', ?, 'name', 'Sam household'))`,
+		f.SamDoc, f.Alex.UserID, f.SamCol, f.SamCol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := call(t, f.session(t, f.Sam), "undo", m{"history_id": hid})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "no longer yours to see") {
+		t.Fatalf("undo: %v %s", isErr, text)
+	}
+	if strings.Contains(text, `"document":`) || strings.Contains(text, "#/doc/") {
+		t.Errorf("answered with a document: %s", text)
 	}
 }

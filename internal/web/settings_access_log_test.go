@@ -1,0 +1,111 @@
+package web
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestSecurityLogSaysWhichGroupsAPersonGainedAndLost(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	group := func(name string) int64 {
+		return idOf(t, e.ok(t, 201, "POST", "/api/groups", `{"name":"`+name+`","perms":["view"],"all_collections":false,"collection_ids":[]}`))
+	}
+	readers, writers := group("Readers"), group("Writers")
+	path := "/api/users/" + itoa(e.f.Sam)
+	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"name":"Sam","group_ids":[%d]}`, readers))
+	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"name":"Sam","group_ids":[%d]}`, writers))
+	want := "Sam: added to Writers; removed from Readers"
+	if got := e.latest(t, 1)[0].Subject; got != want {
+		t.Errorf("subject %q, want %q", got, want)
+	}
+}
+
+func TestSecurityLogSaysWhatAGroupGainedWithoutNamingWhatTheReaderCannotSee(t *testing.T) {
+	e := newSettingsEnv(t)
+	grantEverything(t, e.f, e.f.Sam)
+	as := func(want int, method, path, body string) string {
+		rec := e.do(e.f.Sam, method, path, body)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d: %s", method, path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	id := idOf(t, as(201, "POST", "/api/groups", fmt.Sprintf(`{"name":"Readers","perms":["view","trash"],"all_collections":false,"collection_ids":[%d]}`, e.f.AlexCol)))
+	as(200, "PATCH", "/api/groups/"+itoa(id), fmt.Sprintf(`{"name":"Readers","perms":["view","upload"],"all_collections":false,"collection_ids":[%d]}`, e.f.SamCol))
+	got := e.latest(t, 2)
+	for i, want := range []string{
+		"Readers: allowed Upload; no longer allowed Move to Trash; added collections another collection; removed collections Alex household",
+		"Readers: allowed View, Move to Trash; added collections Alex household",
+	} {
+		if got[i].Subject != want {
+			t.Errorf("line %d: %q, want %q", i, got[i].Subject, want)
+		}
+	}
+}
+
+func TestSecurityLogNamesTheCollectionsAndProxiesThatChanged(t *testing.T) {
+	e := newSettingsEnv(t)
+	grantEverything(t, e.f, e.f.Alex)
+	e.ok(t, 200, "PUT", "/api/collections", fmt.Sprintf(`{"collections":[{"id":%d,"name":"Alex papers"},{"id":%d,"name":"Sam household"},{"name":"Garden"}],"default_id":%d}`, e.f.AlexCol, e.f.SamCol, e.f.SamCol))
+	got := e.latest(t, 1)[0].Subject
+	for _, want := range []string{"added Garden", "renamed Alex household to Alex papers", "default is now Sam household"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("collections: %q lacks %q", got, want)
+		}
+	}
+	e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["192.0.2.7"],"header":"X-Forwarded-For"}`)
+	e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["198.51.100.0/24"],"header":"X-Real-IP"}`)
+	want := "added 198.51.100.0/24; removed 192.0.2.7/32; client address header X-Real-Ip"
+	if got := e.latest(t, 1)[0].Subject; got != want {
+		t.Errorf("proxies: %q, want %q", got, want)
+	}
+}
+
+func TestTheOverviewNamesWhoDidTheLastThingAsTheLogDoes(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO security_log (at, kind, detail, ip) VALUES (1700000000, 'recovery_link', '{"actor":"system/CLI"}', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(out, `by The recover command"`) {
+		t.Errorf("overview: %s", out)
+	}
+}
+
+func TestProxyAddressesInIPv6FormAreReadAsTheIPv4TheyAre(t *testing.T) {
+	e := newSettingsEnv(t)
+	out := e.ok(t, 200, "PUT", "/api/settings/proxies", `{"cidrs":["::ffff:192.0.2.7","::ffff:198.51.100.0/120"],"header":"X-Forwarded-For"}`)
+	if !strings.Contains(out, `"cidrs":["192.0.2.7/32","198.51.100.0/24"]`) {
+		t.Errorf("saved %s", out)
+	}
+	for _, bad := range []string{"::ffff:0.0.0.0/96", "::ffff:10.0.0.0/80", "fe80::1%eth0"} {
+		e.ok(t, 400, "PUT", "/api/settings/proxies", `{"cidrs":["`+bad+`"],"header":"X-Forwarded-For"}`)
+	}
+}
+
+func TestClaudesActivityReadsAsSentences(t *testing.T) {
+	e := newSettingsEnv(t)
+	for i, field := range []string{"title", "person", "tags", "trash", "reread", "reclassify", "confirmed"} {
+		if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field) VALUES (?, ?, ?, 1, ?)`, e.f.AlexDoc, 1700000000-i, e.f.Alex, field); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := e.ok(t, 200, "GET", "/api/connector", "")
+	for _, want := range []string{
+		"Changed the title of ", "Changed the person on ", "Changed the tags of ",
+		"to the Trash", "to be read again", "to be filed again", "as looking right",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
+func TestAnEmptyActivityBadgeIsSentAsZero(t *testing.T) {
+	e := newDocsEnv(t)
+	rec := e.call(e.Robin, "GET", "/api/arrivals", nil)
+	if !strings.Contains(rec.Body.String(), `"activity_count":0`) {
+		t.Errorf("arrivals = %d %s", rec.Code, rec.Body)
+	}
+}

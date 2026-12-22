@@ -426,11 +426,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range cs {
-		cc := api.ConnectorClient{ID: c.ID, User: api.Ref{ID: c.UserID, Name: s.userName(ctx, c.UserID)}, Since: settingsTime(c.Since)}
-		if c.LastUsed > 0 {
-			cc.LastUsedAt = settingsTime(c.LastUsed)
-		}
-		out.Clients = append(out.Clients, cc)
+		out.Clients = append(out.Clients, s.connectorClient(ctx, c))
 	}
 	id, _ := IdentityFrom(ctx)
 	vis, args := authz.Visible(id.Principal, "d", authz.Live)
@@ -448,13 +444,33 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
-		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: "Changed the " + field + " of " + title, For: who})
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: claudeDid(field, title), For: who})
 	}
 	if err := rows.Err(); err != nil {
 		settingsFail(w, err)
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// claudeWords is the sentence around a title for each history field that is not
+// simply one of the document's details.
+var claudeWords = map[string][2]string{
+	"person":     {"Changed the person on ", ""},
+	"trash":      {"Moved ", " to the Trash"},
+	"reread":     {"Asked for ", " to be read again"},
+	"reclassify": {"Asked for ", " to be filed again"},
+	"confirmed":  {"Marked ", " as looking right"},
+	"created":    {"Added ", ""},
+}
+
+// claudeDid says in the past tense what one of Claude's history entries did.
+func claudeDid(field, title string) string {
+	w, ok := claudeWords[field]
+	if !ok {
+		w = [2]string{"Changed the " + field + " of ", ""}
+	}
+	return w[0] + title + w[1]
 }
 
 func (s *settingsAPI) revokeClient(w http.ResponseWriter, r *http.Request) {
@@ -536,7 +552,7 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			out.Entries = append(out.Entries, api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-				Subject: logSubject(e, p.AllCollections), ByClaude: byClaude(e)})
+				Subject: logSubject(e, p), ByClaude: byClaude(e)})
 			cursor = e.ID
 		}
 		more = next != 0
@@ -761,18 +777,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	logSummary, logAt := "Nothing yet", ""
 	if s.Log != nil {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
-			k, ok := logKinds[es[0].Kind]
-			if !ok {
-				k = [2]string{"settings", es[0].Kind}
-			}
-			who := "Someone"
-			if es[0].UserID != nil {
-				if n := s.userName(ctx, *es[0].UserID); n != "" {
-					who = n
-				}
-			}
+			_, what := logWords(es[0])
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + k[1] + " by " + who
+			logSummary = "Last: " + what + " by " + s.logWho(ctx, es[0])
 		}
 	}
 
@@ -858,7 +865,19 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 				settingsFail(w, settingsBad("not an address or prefix: "+c))
 				return
 			}
+			if a.Zone() != "" {
+				settingsFail(w, settingsBad(c+" has a zone, which cannot be trusted; leave out the % and what follows it"))
+				return
+			}
 			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		// An IPv4 address written as IPv6 is the IPv4 one: clients are compared that way.
+		if p.Addr().Is4In6() {
+			if p.Bits() < 96 {
+				settingsFail(w, settingsBad(c+" trusts far too many addresses; write IPv4 addresses as IPv4"))
+				return
+			}
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
 		}
 		widest := 32 // IPv6
 		if p.Addr().Is4() {
@@ -877,11 +896,20 @@ func (s *settingsAPI) putProxies(w http.ResponseWriter, r *http.Request) {
 		}
 		next.Header = http.CanonicalHeaderKey(strings.TrimSpace(req.Header))
 	}
-	if err := s.Store.Put(r.Context(), settings.KeyTrustedProxies, next); err != nil {
+	old, err := s.Store.TrustedProxies(r.Context())
+	if err == nil {
+		err = s.Store.Put(r.Context(), settings.KeyTrustedProxies, next)
+	}
+	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs)})
+	detail := map[string]any{"setting": "trusted_proxies", "count": len(next.CIDRs),
+		"addresses_added": without(next.CIDRs, old.CIDRs), "addresses_removed": without(old.CIDRs, next.CIDRs)}
+	if next.Header != old.Header {
+		detail["header"] = next.Header
+	}
+	s.audit(r, seclog.SettingChanged, detail)
 	JSON(w, http.StatusOK, proxyResponse(r, next))
 }
 

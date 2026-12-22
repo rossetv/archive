@@ -407,9 +407,11 @@ func TestDocsConfirmClearsNeedsALook(t *testing.T) {
 		return e.call(user, "POST", docPath(id, "/confirm"), nil)
 	}
 	doubt(e.AlexDoc)
-	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "no text") {
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
 		t.Errorf("unread document: %d %s", rec.Code, rec.Body)
 	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
 	e.exec(t, `INSERT INTO pages (document_id, page, text, source) VALUES (?, 1, 'Dear Alex', 'layer')`, e.AlexDoc)
 	rec := confirm(e.Alex, e.AlexDoc)
 	if rec.Code != 200 {
@@ -683,6 +685,7 @@ func TestDocsActivity(t *testing.T) {
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
+	grantEverything(t, e.sweepFixture, e.Alex)
 	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
 		t.Errorf("accept: %d", rec.Code)
 	}

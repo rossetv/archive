@@ -19,7 +19,7 @@ func TestWordsMayBeSpreadOverTheDocument(t *testing.T) {
 	})
 	// "acme" is the sender, the other words sit on different pages.
 	f := query.Filter{Q: "acme account meter"}
-	hits, err := search.Search(ctx, d.R, alex, f, 10, 0)
+	hits, err := find(ctx, d.R, alex, f, 10, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestPageMatchWinsOverTitleMatch(t *testing.T) {
 		addDoc(t, tx, 1, 1, 1, false, "Tax notice", "cover sheet", "this tax notice covers the year and much more besides")
 		addDoc(t, tx, 2, 1, 1, false, "Tax notice", "unrelated")
 	})
-	hits, err := search.Search(ctx, d.R, alex, query.Filter{Q: "tax notice"}, 10, 0)
+	hits, err := find(ctx, d.R, alex, query.Filter{Q: "tax notice"}, 10, 0)
 	if err != nil || len(hits) != 2 {
 		t.Fatalf("hits=%+v err=%v", hits, err)
 	}

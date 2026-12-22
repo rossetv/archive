@@ -282,8 +282,8 @@ func TestTextPDFIsExtractedClassifiedEmbeddedAndReady(t *testing.T) {
 	if got := e.str(t, `SELECT COUNT(*) FROM embeddings WHERE document_id = ? AND model = 'embed-a'`, id); got != "1" {
 		t.Errorf("embeddings %s", got)
 	}
-	hits, err := search.Search(context.Background(), e.db.R, e.alex, queryQ("Acme"), 10, 0)
-	if err != nil || len(hits) != 1 || hits[0].DocID != id {
+	hits, err := search.Rank(context.Background(), e.db.R, e.alex, queryQ("Acme"))
+	if err != nil || len(hits) != 1 || hits[0] != id {
 		t.Errorf("keyword search found %v, %v", hits, err)
 	}
 	if got := e.str(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND user_id IS NULL AND field IN ('title','sender','tags')`, id); got != "3" {

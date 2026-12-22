@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -41,5 +42,21 @@ func TestAPDFWithStrayBytesBeforeItsHeaderIsAccepted(t *testing.T) {
 	var mime string
 	if err := d.R.QueryRow(`SELECT mime FROM documents WHERE id = ?`, res.DocumentID).Scan(&mime); err != nil || mime != "application/pdf" {
 		t.Fatalf("mime = %q, %v", mime, err)
+	}
+}
+
+func TestOnlyBlanksMayComeBeforeThePDFHeader(t *testing.T) {
+	s, _ := setup(t)
+	put := func(b []byte) error {
+		_, err := s.Ingest(context.Background(), principal(1, 1), up("a.pdf", b))
+		return err
+	}
+	if err := put(append([]byte("\x00\x00 \t\r\n\f"), pdf("padded")...)); err != nil {
+		t.Errorf("padding: %v", err)
+	}
+	for name, lead := range map[string]string{"a zip holding a PDF": "PK\x03\x04a.pdf", "a note naming the header": "Files start with "} {
+		if err := put(append([]byte(lead), pdf("x")...)); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

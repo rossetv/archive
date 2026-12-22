@@ -11,6 +11,7 @@ docker run -d --name archive --restart unless-stopped \
 - Runs as uid 65532. `/data` must be writable by it; a bind mount needs `chown 65532:65532`.
 - The image has a health check (`/archive healthcheck`, which asks `/healthz`). It has no shell, so use `docker exec archive /archive ...` for commands.
 - Photos and PDFs briefly use 100 to 450 MB while they are converted or read. Give the container a memory limit that allows it; Archive sets its own Go memory limit to 80% of the container's.
+- Before an upgrade, have free disk space of about twice the size of `archive.db`, for the database's growth and a new snapshot.
 
 ## Settings from the environment
 
@@ -32,6 +33,19 @@ The same can be given as `--data`, `--addr` and `--key`. Everything else is in t
 | `orphans/` | files no document refers to, moved here as `orphans/<ab>/<sha>`, deleted after 30 days |
 | the rest | document files |
 
+## Going back to an older version
+
+An upgrade can rebuild database tables, so going back means restoring a snapshot taken before the upgrade. Only the last three are kept: copy that one somewhere else within a day or two. Anything added or changed after the snapshot is lost.
+
+```sh
+docker stop archive
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+docker rm archive
+```
+
+Then start the older image with the `docker run` command above.
+
 ## HTTPS and the public address
 
 Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and in direct mode Claude's connector signs in through it.
@@ -44,8 +58,10 @@ Until Archive knows the proxy, everyone shares its address: the log shows only t
 
 | Field | Fill in |
 |---|---|
-| Addresses | where the proxy connects from, such as `172.18.0.2` or `172.18.0.0/16`; nothing broader than /8 (IPv4) or /32 (IPv6) |
+| Addresses | the one address the proxy connects from, such as `172.18.0.2`; a range is allowed, up to /8 (IPv4) or /32 (IPv6) |
 | Header | the header the proxy sets or appends the client address to: usually `X-Forwarded-For`, or `CF-Connecting-IP` for a Cloudflare tunnel |
+
+Give the proxy a fixed address and enter that alone. A range trusts everything in it: any machine or container there can claim to be any client address.
 
 Do not name a header the proxy passes through untouched: anyone could forge it.
 

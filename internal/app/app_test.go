@@ -213,10 +213,10 @@ func TestReindexPutsSenderAndTagsInTheFirstSearchRow(t *testing.T) {
 	ctx := context.Background()
 	err := f.app.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
-			`INSERT INTO senders (id, name) VALUES (1, 'Globex Water')`,
-			`INSERT INTO tags (id, name) VALUES (1, 'utilities')`,
-			fmt.Sprintf(`UPDATE documents SET sender_id = 1 WHERE id = %d`, id),
-			fmt.Sprintf(`INSERT INTO document_tags (document_id, tag_id) VALUES (%d, 1)`, id),
+			`INSERT INTO senders (name) VALUES ('Globex Water')`,
+			`INSERT INTO tags (name) VALUES ('plumbing')`,
+			fmt.Sprintf(`UPDATE documents SET sender_id = (SELECT id FROM senders WHERE name = 'Globex Water') WHERE id = %d`, id),
+			fmt.Sprintf(`INSERT INTO document_tags (document_id, tag_id) SELECT %d, id FROM tags WHERE name = 'plumbing'`, id),
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
@@ -227,7 +227,7 @@ func TestReindexPutsSenderAndTagsInTheFirstSearchRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"Globex", "utilities"} {
+	for _, q := range []string{"Globex", "plumbing"} {
 		if got := f.ids(t, f.alex, q); len(got) != 1 {
 			t.Fatalf("search %q = %v", q, got)
 		}

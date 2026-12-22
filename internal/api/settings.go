@@ -36,11 +36,13 @@ type Group struct {
 	AllCollections bool     `json:"all_collections"`
 	Collections    []Ref    `json:"collections"`
 	Members        int      `json:"members"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // GroupsResponse answers GET /api/groups. POST /api/groups (GroupRequest)
 // answers Group; PATCH /api/groups/{id} (GroupRequest) answers Group;
-// DELETE /api/groups/{id} answers 204.
+// DELETE /api/groups/{id} answers 204, or InvitesEndedResponse.
 type GroupsResponse struct {
 	Groups []Group `json:"groups"`
 	// Collections are those the caller may give a group, for people who
@@ -68,11 +70,20 @@ type ManagedUser struct {
 	Signin     string `json:"signin"`
 	Invited    bool   `json:"invited"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
+	// InvitesEnded is set on the answer to a change that ended pending invites.
+	InvitesEnded int `json:"invites_ended,omitempty"`
+}
+
+// InvitesEndedResponse says how many pending invites a removal ended; they stay
+// listed and can be renewed.
+type InvitesEndedResponse struct {
+	InvitesEnded int `json:"invites_ended,omitempty"`
 }
 
 // UsersResponse answers GET /api/users. POST /api/users and
 // PATCH /api/users/{id} (UserRequest) answer ManagedUser; DELETE
-// /api/users/{id} answers 204 (the last admin is refused with 409). A person
+// /api/users/{id} answers 204, or InvitesEndedResponse (the last admin is
+// refused with 409). A person
 // who owns documents is disabled instead of erased: they can no longer sign
 // in or appear in lists, and their documents stay.
 type UsersResponse struct {
@@ -297,9 +308,11 @@ type MailSettingsResponse struct {
 	// LastCheckAt is when the mailbox was last checked, whether or not it
 	// worked; empty before the first check.
 	LastCheckAt string `json:"last_check_at"`
-	// RecentSkipped is mail left unfiled in the last 7 days, newest first, at
-	// most 20.
+	// RecentSkipped is mail left unfiled in the last 7 days, at most 20: losses
+	// first, then mail with nothing attached, each newest first.
 	RecentSkipped []SkippedMail `json:"recent_skipped"`
+	// RecentSkippedMore counts the entries RecentSkipped leaves out.
+	RecentSkippedMore int `json:"recent_skipped_more,omitempty"`
 }
 
 // AllowedSenderInput is one allow-list entry in a PUT.
@@ -379,7 +392,8 @@ type ConnectorActivity struct {
 }
 
 // ConnectorResponse answers GET /api/connector (perm manage_settings).
-// DELETE /api/connector/clients/{id} revokes one (204).
+// DELETE /api/connector/clients/{id} revokes one, and
+// DELETE /api/connector/clients/{id}/users/{user} one person's use of it (204).
 type ConnectorResponse struct {
 	// URL is empty until a public address is saved; the page then offers its own origin.
 	URL      string              `json:"url"`
@@ -390,6 +404,14 @@ type ConnectorResponse struct {
 	Recent []ConnectorRecent `json:"recent,omitempty"`
 }
 
+// MyClaudeResponse answers GET /api/me/claude: the caller's own connections.
+// DELETE /api/me/claude/{id} ends one (204).
+type MyClaudeResponse struct {
+	// Mode is "sso" when a gateway signs Claude in; Archive then holds no connections.
+	Mode    string            `json:"mode,omitempty"`
+	Clients []ConnectorClient `json:"clients"`
+}
+
 // ConnectorRecent is a person Claude recently acted for.
 type ConnectorRecent struct {
 	User Ref    `json:"user"`
@@ -397,7 +419,8 @@ type ConnectorRecent struct {
 }
 
 // LogEntry is one security-log line. Kind is signin, settings, users,
-// upload_links, trash or claude. Subject is who or what was acted on.
+// upload_links, trash or claude. Subject is who or what was acted on, followed
+// by what changed where the change is to what someone or something may reach.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`

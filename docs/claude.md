@@ -1,6 +1,6 @@
 # Connecting Claude
 
-Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts as the signed-in user, with that user's permissions and collections. Claude can search, read, edit, tag, re-read, trash and restore documents, list the Trash, and undo a change or a whole bulk change ("undo that"). It cannot change settings, users or collections, read a saved key, empty the Trash or delete for good.
+Archive serves an MCP server at `https://archive.example.com/mcp`. Claude acts as the signed-in user, with that user's permissions and collections. Claude can search, read, look at a page as a picture, edit, tag, re-read, trash and restore documents, say that one which needs a look is right, list the Trash, and undo a change or a whole bulk change ("undo that"). Its answers link to each document in the web app, once Archive's public address is set. It cannot change settings, users or collections, read a saved key, empty the Trash or delete for good.
 
 ## Add the connector
 

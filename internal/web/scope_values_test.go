@@ -26,6 +26,9 @@ func TestScopedAdminsCollectionCountsCoverOnlyDocumentsTheyCanSee(t *testing.T) 
 
 func TestScopedAdminCannotDeleteACollectionHoldingHiddenDocumentsAndLearnsLittle(t *testing.T) {
 	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`UPDATE collections SET is_default = 1 WHERE id = ?`, e.f.AlexCol); err != nil {
+		t.Fatal(err)
+	}
 	body := fmt.Sprintf(`{"collections":[{"id":%d,"name":"Alex household"}],"default_id":%d}`, e.f.AlexCol, e.f.AlexCol)
 	rec := e.do(e.f.Alex, "PUT", "/api/collections", body)
 	if rec.Code != 409 || strings.Contains(rec.Body.String(), "documents") {

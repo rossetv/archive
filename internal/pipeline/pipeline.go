@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -52,7 +53,7 @@ const (
 
 // reasonProviderDown is shown on a document whose AI call failed for a
 // reason that may pass; the retry that follows takes it back to processing.
-const reasonProviderDown = "AI provider unavailable, will retry"
+const reasonProviderDown = store.ReasonProviderDown
 
 // fileAttempts is how many tries a file that cannot be read gets: waiting does
 // not change it, unlike a provider outage.
@@ -105,6 +106,8 @@ type Deps struct {
 // Pipeline runs the document jobs.
 type Pipeline struct {
 	Deps
+	mu   sync.Mutex
+	seen *inUse // nil until first looked at
 	// hasImage tells whether a page is a scan; a test replaces it to fail.
 	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
 }
@@ -185,6 +188,21 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	ctx := context.Background()
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
 		return
+	}
+	var pl struct {
+		Restore *filed `json:"restore"`
+	}
+	payloadOf(j, &pl)
+	// A file that cannot be read, or stops the process, must say so.
+	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
+		restored := false
+		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
+			restored, werr = p.restoreIfNothingRead(ctx, tx, j.DocumentID, pl.Restore, false)
+			return werr
+		})
+		if werr == nil && restored {
+			return
+		}
 	}
 	reason, fix := "Processing failed after several tries", fixRetry
 	switch {
@@ -270,8 +288,8 @@ func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err err
 // settings starts again.
 func (p *Pipeline) blocked(ctx context.Context, id int64, reason string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = 1, updated_at = ? WHERE id = ?`,
-			fixRetry, reason, p.Now().Unix(), id)
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ?, updated_at = ? WHERE id = ?`,
+			fixRetry, reason, stoppedByAI, p.Now().Unix(), id)
 		return err
 	})
 }
@@ -285,14 +303,23 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 	return err == nil
 }
 
+// errStale marks a refusal of settings or a key that have since been saved
+// over, so the job runs again with the new ones.
+var errStale = errors.New("the AI settings changed during the call")
+
 // withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result.
-func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() error) error {
+// limiter, and reports the provider's health from the result. cfg and c are
+// what the job began with.
+func (p *Pipeline) withLimit(ctx context.Context, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
 	defer p.Limiter.Release()
 	err := call()
+	var e *ai.Error
+	if errors.As(err, &e) && e.Kind != ai.Temporary && p.changed(ctx, cfg, provider, c) {
+		return errStale
+	}
 	if p.Health == nil {
 		return err
 	}
@@ -300,7 +327,6 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 	if ai.Provider(provider) == ai.Anthropic {
 		part = health.AIAnthropic
 	}
-	var e *ai.Error
 	switch {
 	case err == nil:
 		p.Health.Set(part, true, "")
@@ -310,6 +336,23 @@ func (p *Pipeline) withLimit(ctx context.Context, provider string, call func() e
 		p.Health.Set(part, false, e.Message)
 	}
 	return err
+}
+
+// changed reports whether the AI settings, or the provider's key, are no longer
+// the ones c was made from.
+func (p *Pipeline) changed(ctx context.Context, cfg settings.AI, provider string, c *ai.Client) bool {
+	now, err := p.Settings.AI(ctx)
+	if err != nil {
+		return false
+	}
+	if now != cfg {
+		return true
+	}
+	cur, err := p.Client(ctx, provider)
+	if err != nil {
+		return errors.Is(err, ErrNoKey)
+	}
+	return !cur.SameAs(c)
 }
 
 // document is the row a handler works from.
@@ -343,51 +386,110 @@ func (p *Pipeline) Resume(ctx context.Context) error {
 	if err := p.rescueStranded(ctx); err != nil {
 		return err
 	}
+	p.mu.Lock()
+	first := p.seen == nil
+	p.mu.Unlock()
+	if first {
+		if _, err := p.changes(ctx); err != nil {
+			return err
+		}
+	}
 	return p.Reembed(ctx)
 }
 
 // SettingsChanged is the settings.Store OnChange hook: saving the AI settings
-// starts the documents the AI stopped again, and a new embedding model
-// re-embeds every document.
+// starts again the documents the AI stopped whose next step has another
+// provider, model or key, and a new embedding model re-embeds every document.
 func (p *Pipeline) SettingsChanged(ctx context.Context, key string) {
 	if key != settings.KeyAI {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	// Restarting comes first: Resume leaves alone a document that is processing.
-	if err := errors.Join(p.restartBlocked(ctx), p.Resume(ctx)); err != nil {
+	changed, err := p.changes(ctx)
+	if err == nil {
+		// Restarting comes first: Resume leaves alone a document that is processing.
+		err = errors.Join(p.restartBlocked(ctx, &changed), p.Resume(ctx))
+	}
+	if err != nil {
 		slog.Error("could not apply the AI settings", "err", err)
 	}
 }
 
-// restartBlocked queues every document the AI stopped from the step that
-// failed, those in the Trash too, whose jobs wait until they are taken out. It
-// is the archive acting, not a person, so no one's scope applies.
-func (p *Pipeline) restartBlocked(ctx context.Context) error {
+// RestartStopped starts every document the AI stopped again, changed or not: an
+// account topped up at the provider changes nothing here.
+func (p *Pipeline) RestartStopped(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	if err := errors.Join(p.restartBlocked(ctx, nil), p.Resume(ctx)); err != nil {
+		slog.Error("could not restart the documents the AI stopped", "err", err)
+	}
+}
+
+// restartBlocked queues the documents the AI stopped from the step that failed,
+// all of them when changed is nil, those in the Trash too, whose jobs wait until
+// they are taken out.
+// One a person has accepted with no text is read as well. It is the archive
+// acting, not a person, so no one's scope applies.
+func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.ai_blocked = 1 AND d.status = 'needs_look'
+		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status = 'ready', d.ai_blocked, d.step, d.reason,
+			`+withText+`, `+filedByAI+` FROM documents d WHERE d.ai_blocked <> 0
+			AND (d.status = 'needs_look' OR d.status = 'ready' AND NOT EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND TRIM(g.text) <> ''))
 			AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running')`)
 		if err != nil {
 			return err
 		}
-		var ids []int64
+		type stopped struct {
+			id       int64
+			accepted bool // by a person, with no text
+			blocked  int
+			was      filed
+			// What it has so far, which says what its restart runs on.
+			hasText, classified bool
+		}
+		var docs []stopped
 		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
+			var d stopped
+			if err := rows.Scan(&d.id, &d.accepted, &d.blocked, &d.was.Step, &d.was.Reason, &d.hasText, &d.classified); err != nil {
 				_ = rows.Close()
 				return err
 			}
-			ids = append(ids, id)
+			docs = append(docs, d)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		for _, id := range ids {
-			kind, step, _, payload, err := p.rerunPlan(ctx, tx, id, "retry")
+		for _, d := range docs {
+			kind, step, _, payload, err := p.rerunPlan(ctx, tx, d.id, "retry")
 			if err != nil {
 				return err
 			}
-			if err := p.requeue(ctx, tx, id, kind, step, payload); err != nil {
+			if !changed.restarts(kind, d.blocked == pagesLeftByAI || d.accepted, d.hasText, d.classified) {
+				continue
+			}
+			// Reading it replaces the acceptance, which must not be undone after.
+			if d.accepted {
+				res, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, d.id, p.Now().Unix())
+				if err != nil {
+					return err
+				}
+				if d.was.Entry, err = res.LastInsertId(); err != nil {
+					return err
+				}
+				d.was.Accepted = true
+			}
+			if kind == KindExtract {
+				// A payload here asks for a forced read that was left unfinished.
+				forced := payload != nil
+				pl := extractPayload{ForceOCR: forced, KeepBlank: true}
+				if d.accepted || d.blocked == pagesLeftByAI && !forced {
+					if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
+						return err
+					}
+					pl.Restore = &d.was
+				}
+				payload = pl
+			}
+			if err := p.requeue(ctx, tx, d.id, kind, step, payload); err != nil {
 				return err
 			}
 		}
@@ -407,7 +509,7 @@ func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step
 	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued'`, id); err != nil {
 		return err
 	}
-	if kind == KindExtract && payload != nil { // a forced read stays pending until it finishes
+	if f, _ := payload.(map[string]bool); f["force_ocr"] { // a forced read stays pending until it finishes
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO reread (document_id, started_at) VALUES (?, ?)`, id, now); err != nil {
 			return err
 		}
@@ -506,6 +608,10 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 	return queued, busy, err
 }
 
+// filedByAI holds once the AI has set something on the document d.
+const filedByAI = `EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
+	AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled'))`
+
 // rerunPlan says which job starts a rerun of the document. "retry" picks the
 // step that failed: reading when the pages are missing or incomplete,
 // embedding when only that is missing, classifying otherwise.
@@ -523,19 +629,20 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 	if rereading {
 		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
 	}
-	var hasText, complete, classified bool
-	err = tx.QueryRowContext(ctx, `SELECT `+withText+`,
-			d.pages > 0 AND (SELECT COUNT(*) FROM pages g WHERE g.document_id = d.id) >= d.pages,
-			EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
-				AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled'))
-		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &complete, &classified)
+	var hasText, unread, classified, waiting bool
+	err = tx.QueryRowContext(ctx, `SELECT `+withText+`, d.missed_pages <> '[]',
+			`+filedByAI+`,
+			d.awaiting_rules
+		FROM documents d WHERE d.id = ?`, id).Scan(&hasText, &unread, &classified, &waiting)
 	if err != nil {
 		return
 	}
-	if !hasText || !complete {
+	// Extract finds what is left to read.
+	if !hasText || unread {
 		return KindExtract, stepReading, "reread", nil, nil
 	}
-	if classified {
+	// Embedding alone ends in Ready, which a document still waiting for the rules must not.
+	if classified && !waiting {
 		cfg, err := p.Settings.AI(ctx)
 		if err != nil {
 			return "", "", "", nil, err

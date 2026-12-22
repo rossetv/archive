@@ -33,14 +33,12 @@ func TestAnImpossibleDateFromAnEarlierReadingIsCleared(t *testing.T) {
 
 func TestADocumentWithAnUnreadPageIsFiledAndMarked(t *testing.T) {
 	e := newEnv(t, 3)
-	e.fake.duringClassify = func() {
-		_, _ = e.db.W.Exec(`DELETE FROM pages WHERE page = 2`)
-	}
-	id := e.upload(t, "bill.pdf", pdfOf(billText, billText))
+	refuseCalls(e, t, func(int, int) bool { return true })
+	id := e.upload(t, "bill.pdf", mixedPDF(billText, scanPage))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
 	got := e.str(t, `SELECT title || '|' || step || '|' || reason FROM documents WHERE id = ?`, id)
-	if want := "Electricity bill|retry|Some pages could not be read"; got != want {
+	if want := "Electricity bill|retry|Page 2 could not be read"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

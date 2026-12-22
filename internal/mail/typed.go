@@ -34,7 +34,7 @@ func (s *Service) TestConfig(ctx context.Context, cfg settings.Mail, password *s
 }
 
 func tryMailbox(ctx context.Context, cfg settings.Mail, password string) (string, error) {
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg)))
 	c, stop, err := dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return "", &stepError{"connect", err}

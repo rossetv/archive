@@ -202,8 +202,8 @@ func (s *Server) issueIn(ctx context.Context, tx *sql.Tx, family, clientID strin
 	access, ah := auth.NewToken()
 	refresh, rh := auth.NewToken()
 	if old != 0 {
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ?, last_used = ? WHERE id = ? AND revoked_at IS NULL`,
-			now.Unix(), now.Unix(), old)
+		res, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ?, last_used = ? WHERE id = ? AND family_id = ? AND user_id = ? AND revoked_at IS NULL`,
+			now.Unix(), now.Unix(), old, family, userID)
 		if err != nil {
 			return nil, err
 		}

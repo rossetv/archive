@@ -58,7 +58,7 @@ func TestOverviewLeavesTheTimeOfTheLastLogLineToTheScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range e.overview(t).Parts {
-		if p.Key == "log" && p.Summary != "Last: Emptied the trash by Someone" {
+		if p.Key == "log" && p.Summary != "Last: Emptied the trash by Unknown" {
 			t.Errorf("log card: %q", p.Summary)
 		}
 	}

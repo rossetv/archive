@@ -148,7 +148,7 @@ func TestAICardSaysKeySavedUntilATestPasses(t *testing.T) {
 		t.Fatalf("after a pass: %+v", c)
 	}
 	e.health.Set(health.AIOpenAI, false, "401")
-	if c := card(); c.State != "bad" || c.Summary != "Needs attention" {
+	if c := card(); c.State != "bad" || !strings.Contains(c.Summary, "OpenAI") {
 		t.Fatalf("after a failure: %+v", c)
 	}
 }

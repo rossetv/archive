@@ -91,8 +91,8 @@ func TestADocumentRestoredAfterTheKeyWasFixedStartsAgain(t *testing.T) {
 	e.trashAll(t)
 
 	r.set(0, "", "")
-	e.save(t)
-	e.waiting(t, id, KindClassify)
+	e.tested(t)
+	e.waiting(t, id, KindClassify) // no page is left to read, so the restart starts at filing
 	if _, classifies, _ := e.calls(); classifies != 0 {
 		t.Fatalf("%d classify calls for a trashed document", classifies)
 	}

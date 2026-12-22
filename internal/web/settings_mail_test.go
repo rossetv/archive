@@ -50,6 +50,7 @@ func mailBody(t *testing.T, edit func(*api.MailSettingsRequest), e *settingsEnv,
 
 func TestASenderWrittenAsADomainCoversEveryoneThere(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	out := e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e, "@Example.com"))
 	if !strings.Contains(out, `"*@example.com"`) {
 		t.Errorf("saved senders: %s", out)

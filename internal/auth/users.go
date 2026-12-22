@@ -63,7 +63,8 @@ func createUserTx(ctx context.Context, tx *sql.Tx, email, name string, now int64
 	if email == "" || !strings.Contains(email, "@") {
 		return 0, errBad("email is not valid")
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO users (email, name, created_at) VALUES (?, ?, ?)`, email, strings.TrimSpace(name), now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (id, email, name, created_at)
+		VALUES ((SELECT last + 1 FROM ids_used WHERE tbl = 'users'), ?, ?, ?)`, email, strings.TrimSpace(name), now)
 	if err != nil {
 		return 0, err
 	}
@@ -182,7 +183,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 		if err := s.endIssuedLinks(ctx, tx, id); err != nil {
 			return err
 		}
-		return keepAccess(ctx, tx, func() error {
+		err := keepAccess(ctx, tx, func() error {
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
 			}
@@ -196,6 +197,10 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			_, err = tx.ExecContext(ctx, `DELETE FROM collection_rules WHERE kind = ? AND value = ?`, collections.BroughtBy, strconv.FormatInt(id, 10))
 			return err
 		})
+		if err != nil {
+			return err
+		}
+		return s.endOutgrownInvites(ctx, tx)
 	})
 }
 
@@ -254,7 +259,7 @@ func (s *Service) changeAccess(ctx context.Context, tx *sql.Tx, users []int64, c
 			}
 		}
 	}
-	return nil
+	return s.endOutgrownInvites(ctx, tx)
 }
 
 func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {

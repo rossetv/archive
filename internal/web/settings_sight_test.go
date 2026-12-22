@@ -48,15 +48,18 @@ func TestOnlySomeoneWhoSeesEveryCollectionMayDeleteMergeOrChangeRules(t *testing
 		t.Fatal(err)
 	}
 	tag := "/api/taxonomy/tag/" + itoa(a)
-	for name, req := range map[string][3]string{
-		"delete an empty collection": {"PUT", "/api/collections", `{"collections":[` + both + `],"default_id":` + alex + `}`},
-		"move the default":           {"PUT", "/api/collections", `{"collections":[` + both + `],"default_id":` + sam + `}`},
-		"change the rules":           {"PUT", "/api/collection-rules", `{"rules":[]}`},
-		"merge tags":                 {"POST", tag + "/merge", `{"into_id":` + itoa(b) + `}`},
-		"delete a tag":               {"DELETE", tag, ""},
+	for name, req := range map[string]struct {
+		method, path, body string
+		code               int
+	}{
+		"delete an empty collection": {"PUT", "/api/collections", `{"collections":[` + both + `],"default_id":` + alex + `}`, 403},
+		"move the default":           {"PUT", "/api/collections", `{"collections":[` + both + `],"default_id":` + sam + `}`, 403},
+		"change the rules":           {"PUT", "/api/collection-rules", `{"rules":[]}`, 403},
+		"merge tags":                 {"POST", tag + "/merge", `{"into_id":` + itoa(b) + `}`, 409},
+		"delete a tag":               {"DELETE", tag, "", 409},
 	} {
-		rec := e.do(e.f.Alex, req[0], req[1], req[2])
-		if rec.Code != 409 || !strings.Contains(rec.Body.String(), "who sees every collection") || strings.ContainsAny(rec.Body.String()[len(`{"error":`):], "0123456789") {
+		rec := e.do(e.f.Alex, req.method, req.path, req.body)
+		if rec.Code != req.code || !strings.Contains(rec.Body.String(), "every collection") || strings.ContainsAny(rec.Body.String()[len(`{"error":`):], "0123456789") {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
 		}
 	}
@@ -94,12 +97,15 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/taxonomy/tag", "")), &tags); err != nil || len(tags.Values) != 1 || tags.Values[0].Count != 0 {
 		t.Errorf("tags: %+v %v", tags, err)
 	}
-	for _, req := range [][3]string{
-		{"GET", "/api/taxonomy/tag/" + itoa(tag) + "/impact", ""},
-		{"PUT", "/api/collection-rules", `{"rules":[]}`},
+	for _, req := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{"GET", "/api/taxonomy/tag/" + itoa(tag) + "/impact", "", 409},
+		{"PUT", "/api/collection-rules", `{"rules":[]}`, 403},
 	} {
-		if rec := e.do(e.f.Alex, req[0], req[1], req[2]); rec.Code != 409 || strings.Contains(rec.Body.String(), alexTitle) {
-			t.Errorf("%s %s: %d %s", req[0], req[1], rec.Code, rec.Body)
+		if rec := e.do(e.f.Alex, req.method, req.path, req.body); rec.Code != req.code || strings.Contains(rec.Body.String(), alexTitle) {
+			t.Errorf("%s %s: %d %s", req.method, req.path, rec.Code, rec.Body)
 		}
 	}
 	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {

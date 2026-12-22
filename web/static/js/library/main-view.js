@@ -57,7 +57,8 @@ function holdFocus(main) {
   const chip = all('.active-chips button').indexOf(at);
   const count = all('.entry').length;
   return () => {
-    if (at.isConnected) return;
+    // A control kept from before loses the focus too as it moves.
+    if (at.isConnected) return at.focus({ preventScroll: true });
     let next;
     if (entryId) next = main.querySelector(`.entry[data-id="${entryId}"]${onCheck ? ' .check' : ''}`);
     // With nothing more to show, on to the first of the rows that came.

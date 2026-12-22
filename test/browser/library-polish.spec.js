@@ -1,0 +1,210 @@
+const { test, expect } = require('./support/fixtures');
+const { newPDF } = require('./support/documents');
+
+const PHONE = { width: 390, height: 844 };
+// The rail and the preview pane are a desk's.
+const DESK = { width: 1440, height: 900 };
+const rows = (page) => page.locator('#results .entry');
+const open = async (page, hash = '#/library') => {
+  await page.goto('/' + hash);
+  await expect(rows(page).first()).toBeVisible();
+};
+const dated = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents
+  .find((d) => d.status === 'ready' && d.date && d.sender);
+const choose = async (page) => {
+  await page.getByRole('search').getByRole('button', { name: 'Select' }).click();
+  return page.getByRole('toolbar', { name: 'Selection' });
+};
+
+test('the month held at the top is marked, and none is at the top of the page', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.group-h.stuck')).toHaveCount(0);
+  await page.evaluate(() => scrollTo(0, 400));
+  await expect(page.locator('.group-h.stuck')).toHaveCount(1);
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.locator('.group-h.stuck')).toHaveCount(0);
+});
+
+test('a row under a month gives the day without its year, a search result the whole date', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
+  await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2}$/);
+  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
+});
+
+test('on a phone the day starts the grey line in place of the right-hand column', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const doc = await dated(page);
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
+  await expect(row.locator('.meta')).toHaveText(new RegExp(`^\\d{1,2} [A-Z][a-z]{2}·${doc.sender.name}`), { useInnerText: false });
+  await expect(row.locator('.meta .day')).toBeVisible();
+  await expect(row.locator('.side')).toBeHidden();
+});
+
+test('choosing on a phone puts the navigation away, and Select with it', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await open(page);
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const bar = await choose(page);
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeHidden();
+  await expect(bar.getByRole('button', { name: 'None yet' })).toBeFocused();
+  await bar.getByRole('button', { name: 'End selection' }).click();
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeFocused();
+});
+
+test('the row of the document the pane shows by itself is marked, and keeps no focus', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const title = await page.getByRole('complementary', { name: 'Preview' }).getByRole('heading').textContent();
+  const marked = page.locator('#results .entry.current');
+  await expect(marked).toHaveAccessibleName(title);
+  await expect(marked).not.toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(marked).toHaveCount(0);
+});
+
+test('the tag menu finds a tag, or adds the one typed', async ({ page }) => {
+  let sent;
+  await page.route('**/api/bulk', (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { batch: 'b1', count: 1 } });
+  });
+  await open(page);
+  const bar = await choose(page);
+  await rows(page).first().click();
+  await bar.getByRole('button', { name: 'Tag' }).click();
+  await expect(page.getByRole('menu').getByRole('menuitem').first()).toHaveText('Find or add a tag…');
+  await page.getByRole('menuitem', { name: 'Find or add a tag…' }).click();
+  await page.getByRole('dialog').getByRole('searchbox').fill('Made up');
+  await page.getByRole('dialog').getByRole('button', { name: 'New tag “Made up”' }).click();
+  await expect.poll(() => sent?.value).toEqual({ name: 'Made up' });
+});
+
+test('a search marks the words in the title, and says nothing of page 1', async ({ page }) => {
+  const doc = await dated(page);
+  const word = doc.title.split(' ')[0];
+  await open(page);
+  await page.getByRole('searchbox', { name: 'Search' }).fill(word);
+  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(rows(page).first().locator('.ttl mark').first()).toHaveText(new RegExp(`^${word}$`, 'i'));
+  await expect(page.locator('#results')).not.toContainText('text, page');
+});
+
+test('the sort button says what it sorts by, and is its icon on a phone', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await open(page);
+  const sort = page.getByRole('button', { name: 'Sort: Newest' });
+  await expect(sort).toBeVisible();
+  await expect(sort.getByText('Newest')).toBeHidden();
+});
+
+test('a search that finds nothing keeps the choices, counting none, and offers no sorting', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await expect(rail.getByRole('button', { name: /^Bill\s*\d+$/ })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await expect(rail.getByRole('button', { name: /^Bill\s*0$/ })).toBeVisible();
+  await expect(page.locator('#results').getByRole('button', { name: /^Sort/ })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'View' })).toHaveCount(0);
+});
+
+test('the dates are asked for by a button, which hands over to From', async ({ page }) => {
+  await page.setViewportSize(DESK);
+  await open(page);
+  const rail = page.getByRole('complementary', { name: 'Filters' });
+  await expect(rail.getByLabel('From date')).toBeHidden();
+  await rail.getByRole('button', { name: 'Between dates…' }).click();
+  await expect(rail.getByLabel('From date')).toBeFocused();
+  await rail.getByLabel('To date').fill('2030-01-01');
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(rail.getByRole('button', { name: 'Between dates…' })).toBeVisible();
+});
+
+test('a screen reader is told what a search came to', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  const said = page.locator('#barhost [role="status"]');
+  await expect(said).toHaveText('');
+  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await expect(said).toHaveText(/^\d+ of \d+ documents$/);
+  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await expect(said).toHaveText('Nothing matches');
+});
+
+test('a row is described by its sender and by being selected', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
+  await expect(row).toHaveAccessibleDescription(new RegExp(doc.sender.name));
+  await (await choose(page)).waitFor();
+  await row.click();
+  await expect(row).toHaveAccessibleDescription(/Selected/);
+});
+
+test('the pictures move from the list to the grid, and not when motion is reduced', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    window.moved = 0;
+    Element.prototype.animate = function (...args) {
+      if (this.classList.contains('thumb')) window.moved++;
+      return animate.apply(this, args);
+    };
+  });
+  await open(page);
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await expect.poll(() => page.evaluate(() => window.moved)).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { window.moved = 0; });
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await expect(page.locator('#results .cards')).toHaveCount(0);
+  expect(await page.evaluate(() => window.moved)).toBe(0);
+});
+
+test('a grid caption is the title and one line of date and sender', async ({ page }) => {
+  const doc = await dated(page);
+  await open(page);
+  await page.getByRole('button', { name: 'Grid' }).click();
+  const tile = page.locator(`#results .cards .entry[data-id="${doc.id}"]`);
+  await expect(tile.locator('.text > :visible:not(.vh)')).toHaveCount(2);
+  await expect(tile.locator('.meta')).toContainText(doc.sender.name);
+});
+
+test('a larger text size in the browser enlarges the text', async ({ page }) => {
+  await open(page);
+  const size = () => rows(page).first().locator('.ttl').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const before = await size();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+  expect(await size()).toBeGreaterThan(before);
+});
+
+test('an upload is said to be filed once the list shows it', async ({ page, standin }) => {
+  let checked = false;
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let held = 0;
+  page.on('response', (r) => { if (/\/api\/documents\/\d+$/.test(new URL(r.url()).pathname)) checked = true; });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    if (checked) {
+      held++;
+      await released;
+    }
+    await route.continue();
+  });
+  await open(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles(newPDF(standin));
+  const message = page.locator('.toast:not(.leaving) .msg');
+  await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0);
+  release();
+  await expect(message).toContainText('Filed: ');
+});

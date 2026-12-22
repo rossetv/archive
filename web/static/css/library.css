@@ -19,11 +19,21 @@
 .thumb.wide-page img { object-fit: contain; object-position: center; }
 :root[data-theme='dark'] .thumb img { filter: brightness(0.9); }
 @media (prefers-reduced-motion: no-preference) { .thumb img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
-/* Under a page, a few quiet lines, each cut to one; only the title may take two. */
+/* Under a page, the title and one quiet line. */
 .lib .cards .entry .text > .meta, .lib .cards .entry .text > .side { display: block; max-width: 100%; overflow: hidden; font-size: var(--font-size-footnote); text-overflow: ellipsis; white-space: nowrap; }
-.lib .cards .entry .side .date { font-size: inherit; }
-.lib .cards .entry .sep { margin-inline: var(--space-4); color: var(--colour-text-tertiary); }
+.lib .cards .entry .meta > .day { display: inline; }
+.lib .cards .entry .meta > .day + .sep { display: inline; margin-inline: var(--space-4); }
 .lib .cards .entry .check { top: -4px; left: -4px; }
+.lib .entry .match-page { font-size: var(--font-size-caption); color: var(--colour-text-tertiary); }
+
+/* The sort button stays beside the title, and on a phone is its icon. */
+.lib .page-head { flex-wrap: nowrap; }
+.lib .page-head > :first-child { min-width: 0; }
+.lib .lib-tools { flex: none; }
+@media (width < 700px) {
+  .lib .lib-tools .sort { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
+  .lib .lib-tools .sort .lbl { display: none; }
+}
 
 /* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
 @media (hover: none) {
@@ -44,7 +54,6 @@
 @media (width < 700px) {
   .lib .entry .ttl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .lib .entry .meta .coll { display: none; }
-  .lib .cards .entry .side .kind { display: inline; }
 }
 
 /* Old rows are no answer to the new search. Held back like the dimming, so a quick answer shows nothing. */

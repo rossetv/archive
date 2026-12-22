@@ -2,8 +2,9 @@
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { thisCentury } from '../common.js';
-import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
+import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
+import { markMore } from './select.js';
 import { BACKWARDS } from './data.js';
 
 function facetItem(k, v, dot) {
@@ -18,8 +19,8 @@ export function list(k) {
 }
 
 // Ready is every other document, so only the two states that ask for attention are offered; needs a look first.
-function pendingStatus() {
-  return list('status').filter((v) => v.value !== 'ready' && (v.count || S.f.status.has(v.value)))
+function pendingStatus(all) {
+  return all.filter((v) => v.value !== 'ready' && (v.count || S.f.status.has(v.value)))
     .sort((a, b) => (a.value === 'needs' ? -1 : 0) - (b.value === 'needs' ? -1 : 0));
 }
 
@@ -86,9 +87,25 @@ function dateRange() {
     };
     return { sync, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input, note) };
   });
+  const range = h('div', { class: 'range' }, inputs.map((i) => i.el));
+  let opened = false;
+  let had = false;
+  // Two boxes few need stay shut behind a button until asked for, or while one says something.
+  const show = () => {
+    const has = Boolean(S.from || S.to) || Boolean(range.querySelector('[role="alert"]:not([hidden])'));
+    if (had && !has && !range.contains(document.activeElement)) opened = false;
+    had = has;
+    range.hidden = !(opened || has);
+    between.hidden = opened || has;
+  };
+  const between = h('button', {
+    type: 'button', class: 'more', 'data-key': 'dates',
+    onclick: () => { opened = true; show(); range.querySelector('input').focus(); },
+  }, 'Between dates…');
   return {
-    el: h('div', { class: 'range' }, inputs.map((i) => i.el)),
-    sync: () => inputs.forEach((i) => i.sync()),
+    el: h('div', null, between, range),
+    range,
+    sync: () => { inputs.forEach((i) => i.sync()); show(); },
   };
 }
 
@@ -96,6 +113,9 @@ const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ
 
 // The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
 function facetGroups(root, inSheet) {
+  // What the counts are drawn from.
+  let facets;
+  const values = (k) => facets?.[k] || [];
   const group = (label, k, bodyClass, before, after) => {
     const head = h('div');
     const body = h('div', { class: inSheet ? 'row-flex' : bodyClass });
@@ -116,7 +136,7 @@ function facetGroups(root, inSheet) {
   const dates = dateRange();
   // In the sheet the foot is below its buttons, far from the two boxes at fault.
   const backwards = inSheet && h('p', { class: 'hint', role: 'alert', hidden: true }, BACKWARDS);
-  if (backwards) dates.el.append(backwards);
+  if (backwards) dates.range.append(backwards);
   const find = h('input', {
     class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
     oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
@@ -133,7 +153,7 @@ function facetGroups(root, inSheet) {
   put(root, [added, status, year, type, person, collection, sender, tag].map((g) => g.el));
 
   function drawSenders() {
-    const all = list('sender');
+    const all = values('sender');
     const wanted = fold(S.senderFind);
     const found = wanted ? all.filter((v) => fold(v.name).includes(wanted)) : all;
     const cap = inSheet ? 16 : 7;
@@ -145,14 +165,15 @@ function facetGroups(root, inSheet) {
     ].filter(Boolean), all.length > 0);
   }
 
-  return function draw() {
-    const week = T.facets?.added_week;
+  return function draw(from = facets) {
+    facets = from;
+    const week = facets?.added_week;
     const on = S.f.added.has('7d');
     added.fill(week != null && (week > 0 || on) ? [item('added', { value: '7d', name: 'Added this week', count: week })] : []);
-    status.fill(pendingStatus().map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
+    status.fill(pendingStatus(values('status')).map((v) => item('status', v, v.value === 'needs' ? 'warn' : 'busy')));
 
-    const noDate = T.facets?.no_date || 0;
-    const years = list('year').map((y) => {
+    const noDate = facets?.no_date || 0;
+    const years = values('year').map((y) => {
       if (inSheet) return chipFor('year', y);
       const picked = S.f.year.has(y.value);
       return h('button', { type: 'button', class: picked && 'on', 'aria-pressed': String(picked), 'data-key': 'year:' + y.value, title: pageOf(y.count, 'document', 'documents'), onclick: () => toggle('year', y.value) }, y.name);
@@ -171,13 +192,13 @@ function facetGroups(root, inSheet) {
       if (was && !backwards.hidden) requestAnimationFrame(() => backwards.scrollIntoView({ block: 'nearest' }));
     }
 
-    type.fill(list('type').map((v) => item('type', v)));
-    person.fill(list('person').map((v) => item('person', v)));
-    const collections = list('collection');
+    type.fill(values('type').map((v) => item('type', v)));
+    person.fill(values('person').map((v) => item('person', v)));
+    const collections = values('collection');
     collection.fill(collections.length > 1 ? collections.map((v) => item('collection', v)) : []);
     drawSenders();
 
-    const tags = list('tag');
+    const tags = values('tag');
     const cap = inSheet ? 24 : 12;
     tag.fill([
       ...(S.moreTags ? tags : tags.slice(0, cap)).map((v) => chipFor('tag', v)),
@@ -186,7 +207,10 @@ function facetGroups(root, inSheet) {
   };
 }
 
-let drawnRail = null; // {root, draw}
+// The same choices with nothing behind any of them.
+const zeroed = (f) => ({ ...f, no_date: 0, added_week: 0, ...Object.fromEntries(FACETS.map((k) => [k, (f[k] || []).map((v) => ({ ...v, count: 0 }))])) });
+
+let drawnRail = null; // {root, draw, kept}
 
 export function drawRail() {
   const rail = T.rail;
@@ -196,7 +220,11 @@ export function drawRail() {
   }
   keepFocus(rail, () => {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
-    drawnRail.draw();
+    // A search that found nothing has no choices of its own: the last ones stay, dimmed.
+    const nothing = foundNothing() && drawnRail.kept;
+    if (T.matches) drawnRail.kept = T.facets;
+    rail.classList.toggle('faded', Boolean(nothing));
+    drawnRail.draw(nothing ? zeroed(drawnRail.kept) : T.facets);
   });
 }
 
@@ -240,12 +268,14 @@ export function openFilters() {
   const content = h('div', { class: 'filters' }, h('div', { class: 'panel-head' }, h('h2', null, 'Filters')), body, foot);
   const draw = facetGroups(body, true);
   const fill = () => keepFocus(content, () => {
-    draw();
+    draw(T.facets);
     put(foot,
       // The page's own message is behind the sheet.
       T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
       h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+    // Once on the page, where it can be measured.
+    requestAnimationFrame(() => markMore(body));
   });
   // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
   fill();

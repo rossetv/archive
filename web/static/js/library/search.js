@@ -15,11 +15,12 @@ export function searchBar() {
   T.filterN = h('span', { class: 'n' });
   T.filterBtn = h('button', { type: 'button', class: 'tool only-narrow', 'aria-haspopup': 'dialog', onclick: openFilters }, icon('filter', 's'), h('span', { class: 'lbl' }, 'Filters'), T.filterN);
   const edit = M.ctx.can('edit');
+  T.barSep = h('span', { class: ['sep', !edit && 'only-narrow'] });
+  T.selectBtn = edit && h('button', { type: 'button', class: 'tool', onclick: startSelecting }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select'));
   return h('div', { class: 'bar glass in-list', role: 'search' },
     h('label', { class: 'find' }, icon('search'), h('span', { class: 'vh' }, 'Search'), input),
     T.clearQ, T.hint, // With nobody to select for, only Filters follows the divider, and wide screens have none.
-    h('span', { class: ['sep', !edit && 'only-narrow'] }), T.filterBtn,
-    edit && h('button', { type: 'button', class: 'tool', onclick: startSelecting }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select')));
+    T.barSep, T.filterBtn, T.selectBtn);
 }
 
 export function drawBarCount() {

@@ -18,14 +18,14 @@
 @media (width < 700px) {
   /* Labels are clipped rather than removed, so that each button keeps its name. */
   #barhost .bar.in-list .tool .lbl { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #barhost .bar.selection { min-height: var(--size-bar-phone); padding-inline: var(--space-4); max-width: calc(100% - var(--space-24)); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-16) + var(--space-10) + var(--size-bar-phone) + var(--space-8)); }
+  #barhost .bar.selection { min-height: var(--size-bar-phone); padding-inline: var(--space-4); max-width: calc(100% - var(--space-24)); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-8)); }
   #barhost .bar.selection .tool { flex-direction: column; gap: 0; padding: 0 var(--space-4); }
   /* The count takes what the icons leave, on two lines if need be, so that nothing drops to a second row. */
   #barhost .bar.selection > .tool:first-of-type { flex: 1 1 0; flex-direction: row; gap: var(--space-4); min-width: 0; line-height: 1.2; white-space: normal; }
   #barhost .bar.selection .tool .lbl { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: var(--font-size-micro); line-height: 1.2; }
   #barhost .bar.selection .sep { display: none; }
-  :where(body:has(#barhost .bar.selection)) .toasts { bottom: calc(var(--safe-bottom) + 150px + var(--size-bar-phone) + var(--space-8)); }
-  :where(body:has(#barhost .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + 150px + var(--size-bar-phone) + var(--space-8) + var(--size-touch)); }
+  :where(body:has(#barhost .bar.selection)) .toasts { bottom: calc(var(--safe-bottom) + 80px + var(--size-bar-phone) + var(--space-8)); }
+  :where(body:has(#barhost .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + 80px + var(--size-bar-phone) + var(--space-8) + var(--size-touch)); }
 }
 
 /* Small screens: the tag menu and the value finder take the height there is, and fade where a list goes on. */

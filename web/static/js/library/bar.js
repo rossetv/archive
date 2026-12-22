@@ -6,13 +6,20 @@ import { selectionBar } from './select.js';
 
 export function drawBar() {
   if (!T.barHost) return;
+  // A phone gives the navigation's room to the choosing.
+  document.getElementById('app').classList.toggle('choosing', !T.empty && selectionOn());
   if (T.empty) return clear(T.barHost);
   // Never taken out and put back: that would drop the focus and replay the entrance.
-  if (!T.barHost.contains(T.searchEl)) T.barHost.append(T.searchEl);
+  if (!T.barHost.contains(T.searchEl)) T.barHost.append(T.searchEl, T.said);
   const old = T.barHost.querySelector('.selection');
   const tools = selectionOn() ? selectionBar() : null;
   if (old && old !== tools) old.remove();
   if (tools && !tools.isConnected) T.barHost.prepend(tools);
+  // Choosing has begun, so there is nothing for Select to do.
+  if (T.selectBtn) {
+    T.selectBtn.hidden = selectionOn();
+    T.barSep.classList.toggle('only-narrow', selectionOn());
+  }
   drawBarCount();
   // On a phone the button shows only its icon and the count.
   const n = filterCount();

@@ -24,7 +24,7 @@ async function openTagged(page, standin) {
 
 async function selectAllMatching(page, total) {
   await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
-  await bar(page).locator('button', { hasText: 'documents' }).click();
+  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
   await expect(bar(page)).toContainText(`${total} selected`);
 }
@@ -36,8 +36,8 @@ async function reached(page) {
     ids = route.request().postDataJSON().ids;
     return route.fulfill({ json: { batch: 'b1', count: 0 } });
   });
-  await bar(page).getByRole('button', { name: 'Re-run' }).click();
-  await page.getByRole('menuitem', { name: 'Classify again' }).click();
+  await bar(page).getByRole('button', { name: 'Read again' }).click();
+  await page.getByRole('menuitem', { name: 'File again with AI' }).click();
   await expect.poll(() => ids).toBeTruthy();
   await page.unroute('**/api/bulk');
   return ids;
@@ -52,9 +52,9 @@ test('undoing an action leaves every match selected', async ({ page, standin }) 
   const { ids } = await openTagged(page, standin);
   await selectAllMatching(page, ids.length);
   await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('menuitem', { name: 'New tag…' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('Extra');
-  await page.getByRole('dialog').getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menuitem', { name: 'Find or add a tag…' }).click();
+  await page.getByRole('dialog').getByRole('searchbox').fill('Extra');
+  await page.getByRole('dialog').getByRole('button', { name: 'New tag “Extra”' }).click();
   // The action has drawn its own list before the undo starts.
   await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-busy', 'false');
   const asked = [];
@@ -114,20 +114,20 @@ async function holdIds(page) {
 }
 
 const toolButtons = async (page, disabled) => {
-  for (const name of ['Tag', 'Set', 'Re-run', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', disabled);
+  for (const name of ['Tag', 'Details', 'Read again', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', disabled);
 };
 
 const newTag = async (page, name) => {
   await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('menuitem', { name: 'New tag…' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menuitem', { name: 'Find or add a tag…' }).click();
+  await page.getByRole('dialog').getByRole('searchbox').fill(name);
+  await page.getByRole('dialog').getByRole('button', { name: `New tag “${name}”` }).click();
 };
 
 test('a reload while the selection menu is open leaves "all matching" whole', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
   await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
-  await bar(page).locator('button', { hasText: 'documents' }).click();
+  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   const all = page.getByRole('menuitem', { name: `Select all ${ids.length} matching` });
   await expect(all).toBeVisible();
   const loaded = page.waitForResponse((r) => r.url().includes('/api/facets'));
@@ -178,7 +178,7 @@ test('a tick pushed past the most ids given by an arrival still counts', async (
     await route.fulfill({ json: { ids: newer.concat(json.ids).slice(0, 65), total: json.total + newer.length } });
   });
   await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
-  await bar(page).locator('button', { hasText: 'documents' }).click();
+  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select first 65 of ${ids.length} matching` }).click();
   arrived = true;
   const asked = page.waitForResponse((r) => r.url().includes('/api/documents/ids'));

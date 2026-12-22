@@ -35,9 +35,12 @@ function sendable() {
 }
 
 export function startSelecting() {
+  const pressed = document.activeElement === T.selectBtn;
   T.selecting = true;
   drawBar();
   mark();
+  // Select goes, and must not take the focus with it.
+  if (pressed) el.querySelector('button.tool').focus({ preventScroll: true });
 }
 
 function tool(cls, ic, label, fn) {
@@ -58,7 +61,7 @@ function build() {
     parts.note,
     h('button', { type: 'button', class: 'tool', 'aria-haspopup': 'menu', onclick: selectMenu }, parts.count, icon('chevron-down', 's')),
     h('span', { class: 'sep' }),
-    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Set', setMenu), tool('', 'refresh', 'Re-run', rerunMenu),
+    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
@@ -70,7 +73,7 @@ export function selectionBar() {
   const n = T.picked.size;
   const can = sendable().length;
   const touch = matchMedia('(pointer: coarse)').matches;
-  parts.count.textContent = n ? `${n} selected` : `${touch ? 'Tap' : 'Click'} documents`;
+  parts.count.textContent = n ? `${n} selected` : innerWidth < 700 ? 'None yet' : `${touch ? 'Tap' : 'Click'} documents`;
   const filtered = Boolean(S.q || filterCount());
   parts.note.hidden = n === can;
   parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
@@ -89,6 +92,8 @@ function mark() {
     const on = T.picked.has(Number(r.dataset.id));
     r.classList.toggle('picked', on);
     r.querySelector('.check')?.setAttribute('aria-checked', String(on));
+    const said = r.querySelector('.said');
+    if (said) said.textContent = on ? 'Selected' : '';
   }
 }
 
@@ -253,23 +258,23 @@ async function bulk(body, message, undo = true) {
 }
 
 // Marks a list that goes on below what shows of it.
-function markMore(el) {
+export function markMore(el) {
   const check = () => el.classList.toggle('more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
   el.onscroll = check;
   check();
 }
 
 function tagMenu(e) {
-  const tags = list('tag').slice(0, 14);
+  const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
   const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
+  const newTag = (name) => bulk({ op: 'add_tag', value: { name } }, (n) => `Tag “${name}” added to ${docs(n)}`);
   const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
     { title: `Add a tag to ${docs(n)}` },
+    { label: 'Find or add a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag, newTag) },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
-    { label: 'Find a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag) },
-    { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },
     { sep: true },
     { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
   ], marker);
@@ -341,16 +346,11 @@ function collectionSheet(cols, n) {
   select.addEventListener('change', () => { go.disabled = !select.value; });
 }
 
-function nameSheet(heading, label, fn) {
-  const input = h('input', { class: 'field', type: 'text', 'aria-label': label, placeholder: label });
-  sheetShell(heading, [input], 'Add', () => { const v = input.value.trim(); if (!v) return false; fn(v); });
-}
-
 function rerunMenu(e) {
   const run = (what, text) => () => bulk({ op: 'rerun', what }, (n) => `${docs(n)} queued ${text}`, false);
   M.ctx.menu(e.currentTarget, [
-    { label: 'Classify again', icon: 'sparkle', fn: run('classify', 'to classify again') },
-    { label: 'Re-read text', icon: 'paragraph', fn: run('text', 'to re-read') },
+    { label: 'File again with AI', icon: 'sparkle', fn: run('classify', 'to file again') },
+    { label: 'Read the text again', icon: 'paragraph', fn: run('text', 'to read the text again') },
   ]);
 }
 

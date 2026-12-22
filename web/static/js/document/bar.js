@@ -2,7 +2,8 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
-import { draw } from '../document.js';
+import { draw, canLeave } from '../document.js';
+import { replace } from '../router.js';
 import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
@@ -44,7 +45,18 @@ async function walk(by) {
     } catch (e) { return st === mine && fail(e); }
     if (st !== mine) return;
   }
-  if (list.ids[to] !== undefined) st.ctx.navigate(`#/doc/${list.ids[to]}${st.q ? '?q=' + encodeURIComponent(st.q) : ''}`);
+  if (list.ids[to] !== undefined) await stepTo(list.ids[to]);
+}
+
+// Puts another document in this one's place in history, so that Back returns to the list.
+async function stepTo(id) {
+  const mine = st;
+  if (!await canLeave() || st !== mine) return;
+  // Asked already: the router is not to ask again.
+  mine.drafts = {};
+  const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
+  replace(hash);
+  mine.ctx.navigate(hash);
 }
 
 function documents({ list, at }) {

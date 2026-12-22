@@ -82,3 +82,25 @@ func TestAddedThisWeekListsAndCountsOnlyWhatTheReaderSees(t *testing.T) {
 		t.Errorf("added_week %d of %d, %v", f.AddedWeek, f.Total, err)
 	}
 }
+
+func TestReviewShowsNoDoubtLeftFromAnEarlierReading(t *testing.T) {
+	s := newStore(t)
+	// The document has since failed for another reason.
+	if _, err := s.db.W.Exec(`UPDATE documents SET step = 'retry', reason = 'Filing failed', doubts = '[{"field":"title","why":"cut off"}]' WHERE id = 9`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Review(context.Background(), alex, 9)
+	if err != nil || r.Cause != "failed" || len(r.Doubts) != 0 {
+		t.Errorf("review = %+v, %v", r, err)
+	}
+}
+
+func TestADocumentInTheTrashIsNotReviewed(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.db.W.Exec(`UPDATE documents SET trashed_at = 1 WHERE id = 9`); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.Review(context.Background(), alex, 9); !errors.Is(err, ErrNotFound) {
+		t.Errorf("review = %+v, %v", r, err)
+	}
+}

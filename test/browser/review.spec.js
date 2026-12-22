@@ -64,9 +64,12 @@ const PAGES = {
 async function expectBoxOnSender(page, at) {
   const picture = page.locator('.rv-sheet:not(.leaving) .rv-page img');
   await expect.poll(() => picture.evaluate((img) => img.complete && img.naturalWidth > 0 && !img.parentNode.classList.contains('loading'))).toBe(true);
-  const frame = await picture.boundingBox();
-  const mark = await page.locator('.rv-mark.cur').boundingBox();
-  const box = { l: (mark.x - frame.x) / frame.width, t: (mark.y - frame.y) / frame.height, r: (mark.x + mark.width - frame.x) / frame.width, b: (mark.y + mark.height - frame.y) / frame.height };
+  // Both measured in one go, so that the page cannot move between the two.
+  const box = await picture.evaluate((img) => {
+    const frame = img.getBoundingClientRect();
+    const mark = img.parentNode.querySelector('.rv-mark.cur').getBoundingClientRect();
+    return { l: (mark.left - frame.left) / frame.width, t: (mark.top - frame.top) / frame.height, r: (mark.right - frame.left) / frame.width, b: (mark.bottom - frame.top) / frame.height };
+  });
   for (const [x, y] of [[60, 785], [90, 785]]) {
     const [px, py] = at(x, y);
     expect(px > box.l && px < box.r && py > box.t && py < box.b, `the box ${JSON.stringify(box)} covers ${px}, ${py}`).toBe(true);
@@ -143,16 +146,20 @@ const sheet = (page) => page.locator('.rv-sheet:not(.leaving)');
 // How far down the screen a page starts.
 const top = (page, n) => sheet(page).locator(`[data-page="${n}"]`).evaluate((el) => el.getBoundingClientRect().top);
 const loaded = (page, n) => expect(sheet(page).locator(`[data-page="${n}"]`)).not.toHaveClass(/loading/);
+// A picture half as wide as it is tall, so that a page is taller once it has loaded than the room kept for it.
+const tallPage = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="#fff"/></svg>' };
+
 test('pages loading do not move the page under someone who has scrolled', async ({ page, standin }) => {
   const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${id}/pages/*`, async (route) => { await held; await route.continue(); });
-  await page.goto(`/#/review/${id}`);
+  // The held pages hold back the load event too.
+  await page.goto(`/#/review/${id}`, { waitUntil: 'commit' });
   await expect(bar(page)).toBeVisible();
-  await sheet(page).hover();
-  await page.mouse.wheel(0, 900);
-  await expect.poll(() => sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+  // As a wheel does it; mobile WebKit has none to turn.
+  await sheet(page).dispatchEvent('wheel');
+  await sheet(page).evaluate((el) => { el.scrollTop = 900; });
   release();
   await loaded(page, 1);
   await loaded(page, 2);
@@ -161,6 +168,30 @@ test('pages loading do not move the page under someone who has scrolled', async 
   // The resize is handled before the next frame is drawn.
   await page.evaluate(() => new Promise(requestAnimationFrame));
   expect(await sheet(page).evaluate((el) => el.scrollTop)).toBe(900);
+});
+
+test('a doubt far down a long document draws the pages around it, and stays put as those above it load', async ({ page, standin }) => {
+  const id = await longDocument(page, standin, [{ ...doubt('title', 'The top is cut off', null), page: 300 }]);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 300 } });
+  });
+  const asked = new Set();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/pages/*`, async (route) => {
+    const n = Number(route.request().url().split('/').pop());
+    asked.add(n);
+    if (n !== 300) await held;
+    await route.fulfill(tallPage);
+  });
+  await page.goto(`/#/review/${id}`);
+  await loaded(page, 300);
+  const before = await top(page, 300);
+  release();
+  await loaded(page, 299);
+  expect(Math.abs(await top(page, 300) - before)).toBeLessThan(2);
+  expect(asked.size).toBeLessThan(12);
 });
 
 test('a pile is gone through with a yes, another value, a skip and an undo', async ({ page, standin }) => {

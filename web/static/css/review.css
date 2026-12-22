@@ -21,6 +21,8 @@ body.on-review #app .page { padding: 0; }
 .rv-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
 .rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
 .rv-sheet { position: absolute; inset: 0; overflow: hidden auto; padding: calc(var(--safe-top) + var(--space-96)) 0 calc(var(--rv-bar, 90px) + var(--space-64)); scrollbar-width: none; will-change: transform; }
+/* The pages keep their own place as they load, the same way in every browser. */
+.rv-sheet { overflow-anchor: none; }
 .rv-sheet::-webkit-scrollbar { display: none; }
 .rv-sheet.leaving { pointer-events: none; }
 .rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); width: min(700px, 100% - 2 * var(--space-24)); margin-inline: auto; transform-origin: 0 0; }

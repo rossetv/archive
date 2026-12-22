@@ -20,11 +20,22 @@ function boxes(doubts, page) {
     })));
 }
 
+// A page taking its real height, above what is on screen, leaves that where it is.
+function keepingPlace(el, grow) {
+  const sheet = el.closest('.rv-sheet');
+  const middle = sheet && sheet.getBoundingClientRect().top + sheet.clientHeight / 2;
+  const seen = sheet && [...sheet.querySelectorAll('.rv-page')].find((p) => p.getBoundingClientRect().bottom > middle);
+  const was = seen?.getBoundingClientRect().top;
+  grow();
+  const by = seen ? seen.getBoundingClientRect().top - was : 0;
+  if (by) sheet.scrollTop += by;
+}
+
 function figure(doc, n, doubts, eager) {
   const image = h('img', { alt: '', loading: eager ? null : 'lazy', draggable: 'false' });
   const el = h('figure', { class: 'paper rv-page loading', 'data-page': n }, image, boxes(doubts, n));
   image.alt = `Page ${n} of ${doc.pages}`;
-  image.onload = () => el.classList.remove('loading');
+  image.onload = () => keepingPlace(el, () => el.classList.remove('loading'));
   image.onerror = () => { image.replaceWith(h('p', { class: 'rv-nopage' }, 'This page can’t be shown')); el.classList.add('failed'); };
   image.src = pageURL(doc.id, n);
   return el;
@@ -37,7 +48,7 @@ export function doubtPage(q) {
 
 export function pagesOf(doc, doubts) {
   const target = doubtPage(doubts[0]);
-  return h('div', { class: 'rv-pages' }, Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 <= target)));
+  return h('div', { class: 'rv-pages' }, Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target)));
 }
 
 export function fan(rows) {
@@ -63,12 +74,14 @@ export function frame(sheet, q, barHeight, { smooth, point } = {}) {
   const top = parseFloat(getComputedStyle(sheet).paddingTop);
   const free = innerHeight - top - barHeight - (phone() ? 84 : 30);
   const base = pages.getBoundingClientRect();
-  const marks = [...pages.querySelectorAll('.rv-mark')].filter((m) => m.dataset.field === q.field);
+  // A page still loading shows no mark, so none of its marks says where to look yet.
+  const target = pages.querySelector(`[data-page="${doubtPage(q)}"]`);
+  const marks = target?.matches('.loading') ? [] : [...pages.querySelectorAll('.rv-page:not(.loading) .rv-mark')].filter((m) => m.dataset.field === q.field);
   let box = null;
   if (point) box = { l: point.x - 1, r: point.x + 1, t: point.y - 1, b: point.y + 1 };
   else if (marks.length) {
     // Only the marks on one page: a box across pages would be too big to show close.
-    const page = marks[0].parentNode;
+    const page = (marks.find((m) => m.parentNode === target) ?? marks[0]).parentNode;
     const rects = marks.filter((m) => m.parentNode === page).map((m) => m.getBoundingClientRect());
     box = { l: Math.min(...rects.map((r) => r.left)), r: Math.max(...rects.map((r) => r.right)), t: Math.min(...rects.map((r) => r.top)), b: Math.max(...rects.map((r) => r.bottom)) };
   }
@@ -88,8 +101,7 @@ export function frame(sheet, q, barHeight, { smooth, point } = {}) {
     const fits = !phone() && box.b + sheet.scrollTop < innerHeight - barHeight - 60;
     sheet.scrollTop = fits ? 0 : Math.max(0, middle - top - free * 0.45);
   } else {
-    const page = pages.querySelector(`[data-page="${doubtPage(q)}"]`);
-    sheet.scrollTop = page && doubtPage(q) > 1 ? page.offsetTop - 4 : 0;
+    sheet.scrollTop = target && doubtPage(q) > 1 ? target.offsetTop - 4 : 0;
   }
   if (smooth && !calm()) {
     const now = pages.getBoundingClientRect();

@@ -88,26 +88,39 @@ function cantReach(back) {
   if (Date.now() - failedAt > 60000) pause = 2000;
   failedAt = Date.now();
   let timer;
+  let trying = false;
+  const show = (on) => {
+    trying = on;
+    again.setAttribute('aria-disabled', on);
+    again.setAttribute('aria-busy', on);
+    if (on) again.prepend(spinner);
+    else spinner.remove();
+  };
   const attempt = async () => {
+    if (trying || !el.isConnected) return;
     clearTimeout(timer);
-    if (!el.isConnected) return;
+    show(true);
     try {
       await api.get('/healthz');
     } catch {
       failedAt = Date.now();
+      show(false);
       wait();
       return;
     }
+    // Left trying: what comes back takes this screen's place.
     back();
   };
   const wait = () => {
     timer = setTimeout(attempt, pause);
     pause = Math.min(pause * 2, 30000);
   };
+  const spinner = h('span', { class: 'spinner', 'aria-hidden': 'true' });
+  const again = h('button', { type: 'button', class: 'btn', onclick: attempt }, 'Try again');
   const el = h('div', { class: 'column' }, h('div', { class: 'empty', role: 'alert' },
     h('h2', null, 'Can’t reach the archive'),
     h('p', null, 'It may be restarting. This page keeps trying and comes back by itself.'),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: attempt }, 'Try again'))));
+    h('div', { class: 'actions' }, again)));
   wait();
   return el;
 }

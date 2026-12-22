@@ -1,8 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -88,7 +91,8 @@ func validSender(a string) bool {
 	if all {
 		return domain != "" && !strings.ContainsAny(domain, "*@") && validEmail(a)
 	}
-	return !strings.Contains(a, "*") && validEmail(a)
+	at := strings.LastIndex(a, "@")
+	return at > 0 && at < len(a)-1 && !strings.Contains(a, "*") && validEmail(a)
 }
 
 // splitAddresses reads a list of addresses separated by commas, semicolons or spaces.
@@ -129,12 +133,15 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 	var senders []sender
 	for _, in := range req.Senders {
 		a := strings.ToLower(strings.TrimSpace(in.Address))
+		if strings.HasPrefix(a, "@") {
+			a = "*" + a
+		}
 		if !validSender(a) {
-			settingsFail(w, settingsBad("a sender address is not valid; use name@example.com, or *@example.com for a whole domain"))
+			settingsFail(w, settingsBad(fmt.Sprintf(`the sender "%s" is not an address; use name@example.com, or *@example.com for a whole domain`, strings.TrimSpace(in.Address))))
 			return
 		}
 		if u, err := s.Auth.GetUser(ctx, in.UserID); err != nil || u.Disabled {
-			settingsFail(w, settingsBad("a sender is filed as an unknown user"))
+			settingsFail(w, settingsBad(fmt.Sprintf(`the sender "%s" is filed as an unknown user`, a)))
 			return
 		}
 		senders = append(senders, sender{a, in.UserID})
@@ -217,24 +224,97 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 }
 
 // pollMail asks the mail service to check the mailbox now; it does not wait.
-func (s *settingsAPI) pollMail(w http.ResponseWriter, _ *http.Request) {
+func (s *settingsAPI) pollMail(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.Store.Mail(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	password, err := s.Secrets.Status(r.Context(), secrets.MailPassword)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	if cfg.Host == "" || len(cfg.AcceptAddresses) == 0 || !password.Set {
+		settingsFail(w, settingsConflict("enter the server, the password and the address to accept mail for, then save"))
+		return
+	}
 	s.Mail.Trigger()
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// testMail tries the saved mailbox, or the values in the body before they are saved.
 func (s *settingsAPI) testMail(w http.ResponseWriter, r *http.Request) {
-	if r.ContentLength != 0 {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, settingsMaxBody))
+	if err != nil {
+		settingsFail(w, settingsBad("invalid request"))
+		return
+	}
+	// The pages send {} for a request with nothing to say.
+	if b := string(bytes.TrimSpace(body)); b != "" && b != "{}" {
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.testTypedMail(w, r)
 		return
 	}
+	cfg, err := s.Store.Mail(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	var note string
+	if err = s.Mail.Test(r.Context()); err == nil {
+		note, err = s.Mail.TestConfig(r.Context(), cfg, nil)
+	}
+	mailTested(w, note, err)
+}
+
+func (s *settingsAPI) testTypedMail(w http.ResponseWriter, r *http.Request) {
+	var req api.MailSettingsRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	cfg := settings.Mail{
+		Host: strings.TrimSpace(req.Server), Port: req.Port, Security: req.Security, Username: strings.TrimSpace(req.Login),
+		ReadFolder: strings.TrimSpace(req.ReadFolder), ProcessedFolder: strings.TrimSpace(req.ProcessedFolder),
+	}
+	switch {
+	case cfg.Host == "":
+		settingsFail(w, settingsBad("enter the server"))
+		return
+	case cfg.Port < 1 || cfg.Port > 65535 || len(cfg.Host) > 253:
+		settingsFail(w, settingsBad("check the server and port"))
+		return
+	}
+	switch cfg.Security {
+	case "tls", "starttls", "none":
+	case "":
+		cfg.Security = "tls"
+		if cfg.Port == 143 {
+			cfg.Security = "starttls"
+		}
+	default:
+		settingsFail(w, settingsBad("choose tls, starttls or none for the connection"))
+		return
+	}
+	var password *string
+	if req.Password.Present {
+		if req.Password.Value == nil || *req.Password.Value == "" {
+			settingsFail(w, settingsBad("enter the mail password"))
+			return
+		}
+		password = req.Password.Value
+	}
+	note, err := s.Mail.TestConfig(r.Context(), cfg, password)
+	mailTested(w, note, err)
+}
+
+func mailTested(w http.ResponseWriter, note string, err error) {
 	res := api.TestResult{OK: true, Message: "Connected to the mailbox."}
-	if err := s.Mail.Test(r.Context()); err != nil {
+	if note != "" {
+		res.Message += " " + note
+	}
+	if err != nil {
 		res = api.TestResult{Message: err.Error()}
 	}
 	JSON(w, http.StatusOK, res)
-}
-
-// testTypedMail tries values that are not saved yet.
-func (s *settingsAPI) testTypedMail(w http.ResponseWriter, _ *http.Request) {
-	Error(w, http.StatusNotImplemented, "testing unsaved values is not available yet")
 }

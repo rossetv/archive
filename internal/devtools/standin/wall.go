@@ -181,7 +181,11 @@ func guardMail(next http.Handler, saved func(context.Context) (settings.Mail, er
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var server string
 		status, answer := http.StatusBadRequest, any(map[string]string{"error": message})
-		switch r.Method + " " + r.URL.Path {
+		route := r.Method + " " + r.URL.Path
+		if route == "POST /api/settings/mail/test" && r.ContentLength != 0 {
+			route = "PUT /api/settings/mail" // the server to try is in the body
+		}
+		switch route {
 		case "PUT /api/settings/mail":
 			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 			if err != nil {

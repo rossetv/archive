@@ -28,6 +28,7 @@ import (
 // MailAdmin is the part of the mail service the mail settings routes use.
 type MailAdmin interface {
 	Test(ctx context.Context) error
+	TestConfig(ctx context.Context, cfg settings.Mail, password *string) (note string, err error)
 	Status(ctx context.Context) (mail.Status, error)
 	Trigger()
 }

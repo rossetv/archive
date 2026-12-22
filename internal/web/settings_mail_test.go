@@ -1,0 +1,114 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+// mailTries keeps what the mail service was last asked to try.
+type mailTries struct {
+	*fakeMail
+	tried    settings.Mail
+	password *string
+}
+
+func (m *mailTries) TestConfig(_ context.Context, cfg settings.Mail, password *string) (string, error) {
+	m.tried, m.password = cfg, password
+	return "", nil
+}
+
+func newMailEnv(t *testing.T) (*settingsEnv, *mailTries) {
+	t.Helper()
+	e := newSettingsEnv(t)
+	m := &mailTries{fakeMail: e.mail}
+	e.deps.Mail = m
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	return e, m
+}
+
+func mailBody(t *testing.T, edit func(*api.MailSettingsRequest), e *settingsEnv, senders ...string) string {
+	t.Helper()
+	req := api.MailSettingsRequest{Server: "mail.example.net", Port: 993, Security: "tls", Login: "a@example.net", AcceptFor: "in@example.org", ReadFolder: "INBOX"}
+	for _, a := range senders {
+		req.Senders = append(req.Senders, api.AllowedSenderInput{Address: a, UserID: e.f.Alex})
+	}
+	if edit != nil {
+		edit(&req)
+	}
+	b, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestASenderWrittenAsADomainCoversEveryoneThere(t *testing.T) {
+	e := newSettingsEnv(t)
+	out := e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e, "@Example.com"))
+	if !strings.Contains(out, `"*@example.com"`) {
+		t.Errorf("saved senders: %s", out)
+	}
+	for _, bad := range []string{"sam@", "@", "example.com"} {
+		out := e.ok(t, 400, "PUT", "/api/settings/mail", mailBody(t, nil, e, "ok@example.com", bad))
+		var got struct{ Error string }
+		if err := json.Unmarshal([]byte(out), &got); err != nil || !strings.Contains(got.Error, `"`+bad+`"`) {
+			t.Errorf("sender %q: the refusal does not name it: %s", bad, out)
+		}
+	}
+}
+
+func TestCheckNowIsRefusedUntilTheMailboxIsSetUp(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.ok(t, 409, "POST", "/api/settings/mail/poll", "")
+	e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e))
+	// There is still no password to log in with.
+	e.ok(t, 409, "POST", "/api/settings/mail/poll", "")
+	if err := e.deps.Secrets.Set(t.Context(), secrets.MailPassword, "mail.example.net", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 204, "POST", "/api/settings/mail/poll", "")
+}
+
+func TestTestingTypedValuesTriesWhatWasTypedAndSavesNothing(t *testing.T) {
+	e, m := newMailEnv(t)
+	typed := mailBody(t, func(r *api.MailSettingsRequest) {
+		r.Server, r.Port, r.Security, r.ProcessedFolder = " imap.example.net ", 143, "", "Filed"
+		pw := "typed"
+		r.Password = api.SecretUpdate{Present: true, Value: &pw}
+	}, e)
+	out := e.ok(t, 200, "POST", "/api/settings/mail/test", typed)
+	got := m.tried
+	if got.Host != "imap.example.net" || got.Port != 143 || got.Security != "starttls" || got.ProcessedFolder != "Filed" || m.password == nil || *m.password != "typed" {
+		t.Errorf("tried %+v with password %v", got, m.password)
+	}
+	if !strings.Contains(out, `"ok":true`) {
+		t.Errorf("answer: %s", out)
+	}
+	if cfg, err := e.deps.Store.Mail(t.Context()); err != nil || cfg.Host != "" {
+		t.Errorf("testing saved %+v, %v", cfg, err)
+	}
+	// Left out, the password is the saved one, which the mail service gives only to its own server.
+	e.ok(t, 200, "POST", "/api/settings/mail/test", mailBody(t, nil, e))
+	if m.password != nil {
+		t.Errorf("a password was made up: %v", *m.password)
+	}
+}
+
+// The pages send {} for a request with nothing to say.
+func TestTestingAnUntouchedFormTriesTheSavedMailbox(t *testing.T) {
+	e, m := newMailEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, nil, e))
+	for _, body := range []string{"", "{}"} {
+		m.tried.Host = ""
+		e.ok(t, 200, "POST", "/api/settings/mail/test", body)
+		if m.tried.Host != "mail.example.net" || m.password != nil {
+			t.Errorf("body %q: tried %q", body, m.tried.Host)
+		}
+	}
+}

@@ -430,10 +430,11 @@ mark { padding: 0 2px; margin: 0 -2px; border-radius: 3px; background-color: var
 @media (width < 1360px) { .health-lbl { display: none; } .health { width: var(--size-control-large); padding: 0; justify-content: center; } }
 .drow .edit { max-width: 100%; min-height: var(--size-control-small); margin-right: -8px; padding: 4px 8px; border-radius: var(--radius-small); text-align: right; transition: background-color var(--duration-quick) var(--easing-out); }
 .drow .edit:hover { background-color: var(--colour-fill-hover); }
-@media (pointer: coarse) { .drow .edit, .doc-title { min-height: var(--size-touch); } .drow .edit { min-width: var(--size-touch); } .drow input.field, .drow select.field { height: var(--size-touch); } }
+@media (pointer: coarse) { .drow .edit, .doc-title { min-height: var(--size-touch); } .drow .edit { min-width: var(--size-touch); } }
 .drow .edit:disabled { cursor: default; }
 .drow .edit:disabled:hover { background: none; }
 .drow input.field, .drow select.field { max-width: 210px; height: var(--size-control); text-align: left; }
+@media (pointer: coarse) { .drow input.field, .drow select.field { height: var(--size-touch); } }
 .drow .ro { color: var(--colour-text-secondary); }
 .tags-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .callout { display: flex; gap: var(--space-10); padding: var(--space-14) var(--space-16); border-radius: var(--radius-card); background-color: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: var(--line-height-body); }

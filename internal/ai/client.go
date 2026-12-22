@@ -177,8 +177,8 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	code := resp.StatusCode
 	why := c.reason(body)
-	// What a provider says about a key or an account is not passed on.
-	if code == 401 || code == 403 {
+	// What a provider says about a key is not passed on.
+	if code == 401 {
 		why = ""
 	}
 	said := func(kind Kind, msg string) *Error {
@@ -192,6 +192,8 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		return said(Billing, c.name()+" is out of credit")
 	case code == 401:
 		return said(Auth, c.name()+" key was refused")
+	case code == 403 && why == "":
+		return said(Auth, c.name()+" refused access to this model or project")
 	case code == 403:
 		return said(Auth, c.name()+" refused access")
 	case code == 429 || code == 529 || code >= 500:

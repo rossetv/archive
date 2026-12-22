@@ -30,8 +30,8 @@ var (
 	// ErrFailed means the engine broke down during the call. Its process has
 	// been ended, so the next call runs on a new one.
 	ErrFailed = errors.New("pdf: the page engine failed")
-	// ErrTooSlow is the ErrFailed of a page that ran past its time, or that is
-	// refused because it did so lately.
+	// ErrTooSlow is the ErrFailed of a page that ran past its time, or that
+	// rests because it did so lately.
 	ErrTooSlow = fmt.Errorf("%w: the page takes too long", ErrFailed)
 )
 
@@ -45,15 +45,47 @@ type Engine struct {
 
 	// Fields below are guarded by holding sem.
 	child  *child
-	slow   map[page]time.Time // pages that ran too long, refused until then
-	closed int                // times Close has run; a document from before the last is closed
+	rests  map[task]rest // of work that ran too long
+	closed int           // times Close has run; a document from before the last is closed
 	timer  *time.Timer
 }
 
-// page names a page of the file at path; page 0 is the opening of the file.
-type page struct {
+// task names what was asked of a page: one drawing of it may be slow and the
+// others not.
+type task struct {
 	path string
-	n    int
+	page int // 0 for the opening of the file, wholeFile for any
+	op   op
+}
+
+const wholeFile = -1
+
+// ofFile is the work whose rest rests w too. Zoomed pages, the slowest there
+// are, count apart from all else.
+func (w task) ofFile() task {
+	if w.op != opLarge {
+		w.op = opCount
+	}
+	return task{w.path, wholeFile, w.op}
+}
+
+// rest is when work that ran too long is refused.
+type rest struct {
+	slow  int // times it ran too long
+	until time.Time
+}
+
+// after is r once the work was slow again, resting at every nth time.
+func (r rest) after(n int) rest {
+	r.slow++
+	r.until = time.Now()
+	switch {
+	case r.slow == n:
+		r.until = r.until.Add(limits.PdfiumSlowRest)
+	case r.slow%n == 0:
+		r.until = r.until.Add(limits.PdfiumSlowAgainRest)
+	}
+	return r
 }
 
 // Option configures an Engine.
@@ -80,7 +112,7 @@ func WithHeavy(h imaging.Heavy) Option {
 
 // New returns an engine that has not started pdfium yet.
 func New(opts ...Option) *Engine {
-	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, slow: map[page]time.Time{}}
+	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, rests: map[task]rest{}}
 	if dir, err := os.UserCacheDir(); err == nil {
 		e.cacheDir = filepath.Join(dir, "archive-pdfium")
 	}
@@ -134,8 +166,8 @@ func (e *Engine) stop() {
 
 // ask has pdfium do q, starting it if needed. The caller holds sem.
 func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
-	p := page{q.Path, q.Page}
-	if e.refused(p) {
+	w := task{q.Path, q.Page, q.Op}
+	if e.refused(w) {
 		return answer{}, ErrTooSlow
 	}
 	for {
@@ -154,7 +186,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 		}
 		long := time.Since(began) > limits.PdfiumCallTime/2
 		if c.broken && long {
-			e.slow[p] = time.Now().Add(limits.PdfiumSlowRest)
+			e.rests[w] = e.rests[w].after(1)
+			e.rests[w.ofFile()] = e.rests[w.ofFile()].after(limits.PdfiumSlowPages)
 		}
 		// Something else may have ended the process, while it was idle even.
 		if c.lost && !fresh && !long && ctx.Err() == nil {
@@ -164,21 +197,16 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	}
 }
 
-// refused reports whether p, or enough of its file, ran too long lately. The
-// caller holds sem.
-func (e *Engine) refused(p page) bool {
-	slow := 0
-	for q, until := range e.slow {
-		switch {
-		case time.Now().After(until):
-			delete(e.slow, q)
-		case q == p:
-			return true
-		case q.path == p.path:
-			slow++
+// refused reports whether w rests, by itself or with its file. The caller holds
+// sem.
+func (e *Engine) refused(w task) bool {
+	now := time.Now()
+	for k, r := range e.rests {
+		if now.Sub(r.until) > limits.PdfiumSlowAgainRest {
+			delete(e.rests, k)
 		}
 	}
-	return slow >= limits.PdfiumSlowPages
+	return now.Before(e.rests[w].until) || now.Before(e.rests[w.ofFile()].until)
 }
 
 // Close unloads pdfium now. The engine can be used again afterwards.

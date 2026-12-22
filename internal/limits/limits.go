@@ -74,9 +74,13 @@ const (
 	// PdfiumGoneTime is how much longer a page is worked on once nobody waits for
 	// it: enough to finish an ordinary one, which is then kept.
 	PdfiumGoneTime = 2 * time.Second
-	// PdfiumSlowRest is how long a page that ran out of time is refused at once,
-	// and PdfiumSlowPages how many such pages refuse their whole file.
-	PdfiumSlowRest  = time.Hour
+	// PdfiumSlowRest is how long a page that ran out of time is refused at once:
+	// the machine may only have been busy, so it ends before a failed job's first
+	// retry, 30 s on. PdfiumSlowAgainRest is for a page that is slow again within
+	// that long.
+	PdfiumSlowRest      = 20 * time.Second
+	PdfiumSlowAgainRest = time.Hour
+	// PdfiumSlowPages is how many slow pages rest their whole file.
 	PdfiumSlowPages = 3
 
 	// UploadLinkTTL is how long a one-time upload link works.

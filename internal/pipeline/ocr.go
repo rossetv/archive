@@ -288,7 +288,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 		return nil
 	}
-	var renderErr error
+	var renderErr, later error
 	for _, n := range todo {
 		if giveUp {
 			break
@@ -303,6 +303,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			}
 			slog.Warn("could not render a page", "document", d.id, "page", n, "err", err)
 			renderErr = err
+			if mayPass(err, job) {
+				later = err
+			}
 			continue
 		}
 		total := 0
@@ -342,6 +345,10 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	if stop, err := p.stopped(ctx, d.id); err != nil || stop {
 		return err
+	}
+	// The pages read so far are stored: the next try asks only for the rest.
+	if later != nil && !giveUp {
+		return later
 	}
 	text, err := p.countPages(ctx, d.id, pl.Replace)
 	if err != nil {

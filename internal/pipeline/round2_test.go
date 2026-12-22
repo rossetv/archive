@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -392,5 +393,49 @@ func TestEngineFailingOnAFileIsGivenUpByReadingAndOCR(t *testing.T) {
 		if got != "failed:3" {
 			t.Errorf("%s job: %s, want it given up after three tries", kind, got)
 		}
+	}
+}
+
+// slowFirst fails with ErrTooSlow the first time page is asked for.
+func slowFirst[T any](page int, ask func(*pdf.Doc, context.Context, int) (T, error)) func(*pdf.Doc, context.Context, int) (T, error) {
+	var once sync.Once
+	return func(d *pdf.Doc, ctx context.Context, n int) (out T, err error) {
+		if n == page {
+			once.Do(func() { err = pdf.ErrTooSlow })
+		}
+		if err != nil {
+			return out, err
+		}
+		return ask(d, ctx, n)
+	}
+}
+
+func TestAPageSlowAtABusyMomentIsFiledByTheNextTry(t *testing.T) {
+	for name, c := range map[string]struct {
+		pages []string
+		busy  func(p *Pipeline)
+		reads int
+	}{
+		"its text":               {[]string{billText, billText}, func(p *Pipeline) { p.pageText = slowFirst(2, p.pageText) }, 0},
+		"the look for a scan":    {[]string{billText, ""}, func(p *Pipeline) { p.hasImage = slowFirst(2, p.hasImage) }, 0},
+		"its picture to be read": {[]string{scanPage, scanPage, scanPage}, func(p *Pipeline) { p.pageImages = slowFirst(2, p.pageImages) }, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 0)
+			c.busy(e.p)
+			id := e.upload(t, "scan.pdf", mixedPDF(c.pages...))
+			var got string
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != "ready" && got != "needs_look"; time.Sleep(10 * time.Millisecond) {
+				e.wake(t)
+				got = e.str(t, `SELECT status FROM documents WHERE id = ?`, id)
+			}
+			if missed := e.str(t, `SELECT missed_pages FROM documents WHERE id = ?`, id); got != "ready" || missed != "[]" {
+				t.Errorf("%s with pages %s missed, want it ready with none", got, missed)
+			}
+			if n := e.ocrImages(); n != c.reads {
+				t.Errorf("%d page images read by AI, want %d", n, c.reads)
+			}
+		})
 	}
 }

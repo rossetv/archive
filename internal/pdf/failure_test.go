@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -159,6 +161,74 @@ func TestTheProcessEndsWithItsParent(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("still running with its parent gone")
 	}
+}
+
+// slowly runs f, under a fake clock, on an engine that never finishes the work
+// slow picks.
+func slowly(t *testing.T, slow func(request) bool, f func(t *testing.T, e *Engine, d *Doc)) {
+	t.Helper()
+	path := write(t, textPDF("hello"))
+	synctest.Test(t, func(t *testing.T) {
+		e := New()
+		defer func() { _ = e.Close() }()
+		e.start = func(string) (*child, error) {
+			return fakeChild(func(q request) (answer, bool) {
+				return answer{Pages: 9, Text: "hello", Images: [][]byte{{1}}}, !slow(q)
+			}), nil
+		}
+		d, err := e.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f(t, e, d)
+	})
+}
+
+func TestAPageSlowOnceIsTriedAgainSoonAndOneSlowAgainRestsLong(t *testing.T) {
+	var busy atomic.Bool
+	slowly(t, func(q request) bool { return q.Op == opRead && busy.Load() }, func(t *testing.T, _ *Engine, d *Doc) {
+		read := func() error { _, err := d.PageJPEGs(t.Context(), 1); return err }
+		busy.Store(true)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("a busy moment: %v, want ErrTooSlow", err)
+		}
+		busy.Store(false)
+		time.Sleep(25 * time.Second)
+		if err := read(); err != nil {
+			t.Fatalf("25 s after the busy moment: %v", err)
+		}
+		busy.Store(true)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("slow again: %v, want ErrTooSlow", err)
+		}
+		busy.Store(false)
+		time.Sleep(50 * time.Minute)
+		if err := read(); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("50 minutes after it was slow again: %v, want ErrTooSlow", err)
+		}
+		time.Sleep(15 * time.Minute)
+		if err := read(); err != nil {
+			t.Errorf("over an hour after: %v", err)
+		}
+	})
+}
+
+func TestSlowZoomedPagesLeaveTheNormalOnesAndTheirText(t *testing.T) {
+	slowly(t, func(q request) bool { return q.Op == opLarge }, func(t *testing.T, _ *Engine, d *Doc) {
+		for n := 1; n <= 3; n++ {
+			if _, err := d.ViewPage(t.Context(), n, true); !errors.Is(err, ErrTooSlow) {
+				t.Fatalf("zoomed page %d: %v, want ErrTooSlow", n, err)
+			}
+		}
+		for n := 1; n <= 4; n++ {
+			if _, err := d.ViewPage(t.Context(), n, false); err != nil {
+				t.Errorf("page %d: %v", n, err)
+			}
+			if _, err := d.PageText(t.Context(), n); err != nil {
+				t.Errorf("text of page %d: %v", n, err)
+			}
+		}
+	})
 }
 
 func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {

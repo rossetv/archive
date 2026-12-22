@@ -23,13 +23,14 @@ function parse(iso) {
   return d && !Number.isNaN(d.getTime()) ? d : null;
 }
 const date = (iso) => { const d = parse(iso); return d ? DAY_YEAR.format(d) : ''; };
-const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)} ${CLOCK.format(d)}` : ''; };
-function when(iso) {
+const dateTime = (iso) => { const d = parse(iso); return d ? `${DAY_YEAR.format(d)}, ${CLOCK.format(d)}` : ''; };
+const midSentence = (iso) => when(iso).replace('Today', 'today');
+export function when(iso) {
   const d = parse(iso);
   if (!d) return '';
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return `${CLOCK.format(d)} today`;
-  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)} ${CLOCK.format(d)}`;
+  if (d.toDateString() === now.toDateString()) return `Today ${CLOCK.format(d)}`;
+  return `${(d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)}, ${CLOCK.format(d)}`;
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -138,7 +139,7 @@ function confirmDialog(ctx, { title, desc, label, danger = true, extra }, fn) {
 
 function showLink(ctx, title, desc, link) {
   dialog(ctx, { title, desc }, (close) => ({
-    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${when(link.expires_at)}.`)],
+    body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${midSentence(link.expires_at)}.`)],
     foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
   }));
 }
@@ -197,7 +198,7 @@ const NAV = [
     ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
     ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
     ['rules', 'Classification rules', 'rules', 'manage_settings'], ['email', 'Email inbox', 'mail', 'manage_settings'],
-    ['taxonomy', 'Tags and senders', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
+    ['taxonomy', 'Tags, types and senders', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
   ]],
   ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
 ];
@@ -248,7 +249,7 @@ function sessionRows(ctx, list, redraw) {
   return list.map((s) => h('div', { class: 'rule' },
     h('span', { class: 'avatar small' }, icon('document', 's')),
     h('div', { class: 'body' }, s.device || 'Unknown device', s.current && [' ', h('span', { class: 'badge tiny accent' }, 'This device')],
-      h('div', { class: 's' }, [s.ip, `signed in ${when(s.created_at)}`, `last seen ${when(s.last_seen_at)}`].filter(Boolean).join(' · '))),
+      h('div', { class: 's' }, [s.ip, `signed in ${midSentence(s.created_at)}`, `last seen ${midSentence(s.last_seen_at)}`].filter(Boolean).join(' · '))),
     h('div', { class: 'acts' }, !s.current && h('button', {
       type: 'button', class: 'btn ghost small',
       onclick: (e) => busy(e.currentTarget, async () => {
@@ -351,7 +352,7 @@ async function account(c, ctx) {
     keysGroup.hidden = !passkeysOn && !passkeys.length;
     keys.replaceChildren(...(passkeys.length ? passkeys.map((k) => h('div', { class: 'rule' },
       h('span', { class: 'avatar small' }, icon('passkey', 's')),
-      h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${when(k.last_used_at)}` : ' · never used'}`)),
+      h('div', { class: 'body' }, k.name, h('div', { class: 's' }, `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${midSentence(k.last_used_at)}` : ' · never used'}`)),
       !me.link_session && h('div', { class: 'acts' }, h('button', {
         type: 'button', class: 'btn ghost small',
         onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: 'You will no longer be able to sign in with it.', label: 'Remove' }, async () => { await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts)); await drawKeys(); }),
@@ -875,7 +876,7 @@ async function email(c, ctx) {
   const text = (key, label, hint, attrs) => srow(label, input({ value: f[key], 'aria-label': label, oninput: (e) => { f[key] = e.target.value; bar.mark(); }, ...attrs }), hint);
 
   const s = m.status;
-  const checked = m.last_check_at ? ` · last checked ${when(m.last_check_at)}` : '';
+  const checked = m.last_check_at ? ` · last checked ${midSentence(m.last_check_at)}` : '';
   let state;
   if (m.password.needs_reentry) state = status('bad', 'The saved password can’t be read any more. Enter it again to start checking.');
   else if (!m.server) state = status('', 'Not set up yet.');

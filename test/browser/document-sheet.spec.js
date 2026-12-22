@@ -22,6 +22,31 @@ async function hold(page, url, reply) {
   return release;
 }
 
+test('a short screen shows that the page is loading, or has failed, without scrolling', async ({ page, expectError }) => {
+  await page.setViewportSize(shortScreen);
+  const { id } = await longDocument(page);
+  const path = `/api/documents/${id}/pages/1`;
+  const release = await hold(page, `**${path}`, { status: 500 });
+  expectError(500, path);
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
+  release();
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click({ trial: true });
+});
+
+test('a short screen shows that a document is still being read', async ({ page, standin }) => {
+  await page.setViewportSize(shortScreen);
+  const { id } = await addDocument(page, standin);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', step: 1 } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
+});
+
 test('a page of text that cannot be loaded can be tried again', async ({ page, expectError }) => {
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/text`;

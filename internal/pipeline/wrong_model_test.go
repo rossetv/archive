@@ -37,8 +37,8 @@ func TestAWrongReadingModelStopsAScanAfterItsFirstPages(t *testing.T) {
 	if got := e.stoppedAs(t, id); got != "1|OpenAI rejected the request (HTTP 404)" {
 		t.Errorf("document %q, want it stopped by the AI with the provider's refusal", got)
 	}
-	if n := e.counted(calls); n != 5 { // the first batch, then each of its pages
-		t.Errorf("%d reading calls, want the first pages only", n)
+	if n := e.counted(calls); n != 1 {
+		t.Errorf("%d reading calls, want one", n)
 	}
 }
 
@@ -49,14 +49,14 @@ func TestATypedPageIsStillFiledWhenEveryScannedPageIsRefused(t *testing.T) {
 	id := e.upload(t, "scans.pdf", mixedPDF(pages...))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if got := e.stoppedAs(t, id); got != "0|Some pages could not be read" {
+	if got := e.stoppedAs(t, id); got != "0|Pages 2, 3, 4, 5, 6, 7, 8, 9 and 4 more could not be read" {
 		t.Errorf("document %q, want it filed with pages missing", got)
 	}
 	if got := e.str(t, `SELECT title FROM documents WHERE id = ?`, id); got != "Electricity bill" {
 		t.Errorf("title %q, want it filed from the typed page", got)
 	}
-	if n := e.counted(calls); n != 5 {
-		t.Errorf("%d reading calls, want the first pages only", n)
+	if n := e.counted(calls); n != 1 {
+		t.Errorf("%d reading calls, want one", n)
 	}
 }
 
@@ -74,7 +74,7 @@ func TestRetryingARefusedPageLeavesTheDocumentFiled(t *testing.T) {
 	e.status(t, id, "needs_look")
 	e.rerun(t, id, "retry")
 	e.jobsIdle(t)
-	if got := e.stoppedAs(t, id); got != "0|Some pages could not be read" {
+	if got := e.stoppedAs(t, id); got != "0|Page 7 could not be read" {
 		t.Errorf("document %q, want it filed with a page missing", got)
 	}
 	if got := e.pageNumbers(t, id); got != "1,2,3,4,5,6,8,9,10" {

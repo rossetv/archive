@@ -27,6 +27,10 @@ const (
 type nameRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on the old value of a collection entry when the document was still waiting for the rules.
+	Waiting bool `json:"waiting,omitempty"`
+	// What the value was renamed or merged into since. Only undo reads it.
+	Now *nameRef `json:"now,omitempty"`
 }
 
 func (r nameRef) json() any {
@@ -334,14 +338,13 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 	return search.IndexDetails(ctx, tx, id, m)
 }
 
-// One write brings staleBatch documents up to date, or merges mergePages of the
-// index, so that other writes get their turn.
-const staleBatch, mergePages = 10, 200
+// One write brings at most staleBatch documents and stalePages pages up to date,
+// so that other writes get their turn; a longer document has a write to itself.
+const staleBatch, stalePages = 10, 50
 
 // ReindexStale indexes again the documents whose search rows were written
 // before the index held what it holds now, until none is left or ctx ends.
 func (s *Store) ReindexStale(ctx context.Context) error {
-	worked := false
 	for done := false; !done; {
 		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
 			rows, err := tx.QueryContext(ctx, `SELECT document_id FROM fts_stale LIMIT ?`, staleBatch)
@@ -360,7 +363,15 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return err
 			}
-			for _, id := range ids {
+			pages := 0
+			for i, id := range ids {
+				n, err := search.CountPages(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				if pages += n; i > 0 && pages > stalePages {
+					break
+				}
 				if err := reindex(ctx, tx, id); err != nil {
 					return err
 				}
@@ -371,17 +382,8 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 					return err
 				}
 			}
-			done = len(ids) < staleBatch
-			worked = worked || len(ids) > 0
+			done = len(ids) == 0
 			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	for pages, more := -mergePages, worked; more; pages = mergePages {
-		if err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-			more, err = search.Merge(ctx, tx, pages)
-			return err
 		}); err != nil {
 			return err
 		}
@@ -396,7 +398,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, err
 	}
 	changed := false
-	var gaveDate, gaveSender bool
+	var gaveDate, gaveSender, gaveCollection bool
 	var corrected []string // changed fields that can answer the AI's doubt
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
 		if in == nil {
@@ -489,7 +491,8 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	}
-	if r.Collection != nil && *r.Collection != d.collection {
+	// Naming the collection a waiting document is already in is a choice too.
+	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting && e.canSeeCollection(d.collection)) {
 		if !e.canSeeCollection(*r.Collection) {
 			return false, invalid("unknown collection")
 		}
@@ -501,18 +504,16 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		changed = true
+		old.Waiting = d.awaiting
+		// Unnamed when nothing moves, so the entry reads as setting the collection.
+		if nv.ID == d.collection {
+			old.Name = ""
+		}
+		changed, gaveCollection = true, true
 		if err := e.setColumn(d, "collection", nv.ID); err != nil {
 			return false, err
 		}
 		if err := e.log(id, "collection", old.json(), nv.json()); err != nil {
-			return false, err
-		}
-	}
-	// Naming the collection a waiting document is already in is a choice too.
-	if r.Collection != nil && *r.Collection == d.collection && d.awaiting && e.canSeeCollection(d.collection) {
-		changed = true
-		if err := e.setColumn(d, "collection", d.collection); err != nil {
 			return false, err
 		}
 	}
@@ -547,9 +548,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	// An edit settles a document waiting on a date or sender only by supplying that
-	// field, and one the AI doubted by correcting what it could have got wrong.
-	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender) {
+	// An edit settles a document waiting on a date, sender or collection only by supplying
+	// that field, and one the AI doubted by correcting what it could have got wrong.
+	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}
@@ -570,8 +571,10 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 }
 
 func (e *editor) markReady(id int64) error {
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id)
-	return err
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id); err != nil {
+		return err
+	}
+	return e.askForCollection(id)
 }
 
 // noDateMark is the history value of "this document has no date".

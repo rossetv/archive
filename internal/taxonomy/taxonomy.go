@@ -350,18 +350,14 @@ func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, e
 	return name, err
 }
 
-// renameInHistory points the history that holds a value at its new self, so
-// undoing an earlier change does not bring back a name that no longer exists.
-// Id and name must both match, as ids are reused.
+// renameInHistory lets undoing an earlier change follow a value to its new
+// self instead of bringing back a name that no longer exists.
 func renameInHistory(ctx context.Context, tx *sql.Tx, kind string, old, now ref) error {
 	field := kind
 	if kind == Tag {
 		field = "tags"
 	}
-	o, n := old.json(), now.json()
-	_, err := tx.ExecContext(ctx, `UPDATE history SET old = replace(old, ?1, ?2), new = replace(new, ?1, ?2)
-		WHERE field = ?3 AND (instr(old, ?1) > 0 OR instr(new, ?1) > 0)`, o, n, field)
-	return err
+	return store.Renamed(ctx, tx, field, old.id, old.name, now.id, now.name)
 }
 
 // merge moves documents from value from to value into (0 means delete: the

@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -116,6 +117,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := classify.FileUnread(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
 	a, err := wire(ctx, d, cfg, key)
 	if err != nil {
 		_ = d.Close()
@@ -166,6 +171,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 
 	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now}
+	if err := a.Mail.Claim(ctx); err != nil {
+		return nil, err
+	}
 	a.OAuth = &oauth.Server{DB: d, Auth: a.Auth, Settings: a.Settings, Log: seclogs, Now: a.now,
 		Session:    a.webSession,
 		SignInPath: "/#/login",

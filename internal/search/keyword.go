@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,8 +20,10 @@ const (
 	// Private-use runes mark highlights in a snippet; they cannot occur in real text.
 	hlOpen, hlClose = '\uE000', '\uE001'
 	snippetTokens   = 24
-	// score ranks an index row; the columns are title, sender, tags, notes, text, extra.
-	score = "bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0, 2.0)"
+	// matches is every index row that matches, in either table, with its score;
+	// the columns of fts are title, sender, tags, notes and text.
+	matches = `SELECT rowid AS rid, bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0) AS score FROM fts WHERE fts MATCH ?
+		UNION ALL SELECT rowid, bm25(fts_extra, 2.0) FROM fts_extra WHERE fts_extra MATCH ?`
 )
 
 // Hit is the best match of one document. Page 0 means the title, sender, tags
@@ -36,6 +39,7 @@ type Hit struct {
 type asked struct {
 	words  []string // FTS5 terms, each of which the document must hold
 	joined string   // the term for them written as one, if there is more than one
+	forms  []form   // every token those terms look for
 }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
@@ -62,9 +66,11 @@ func parse(q string) []asked {
 		for _, w := range g {
 			n++
 			a.words = append(a.words, term(w.text, n == len(ws)))
+			a.forms = append(a.forms, forms(w.text, n == len(ws))...)
 		}
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
+			a.forms = append(a.forms, forms(join(g), true)...)
 		}
 		out = append(out, a)
 	}
@@ -80,17 +86,62 @@ func indexed(r rune) bool {
 	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && !unicode.Is(lateLetters, r)
 }
 
+// form is one token to look for, on its own or as how a token starts.
+type form struct {
+	text   string
+	prefix bool
+}
+
 func term(w string, typing bool) string {
-	n := utf8.RuneCountInString(w)
-	// A plural finds the singular too.
-	if n > 3 && (strings.HasSuffix(w, "s") || strings.HasSuffix(w, "S")) {
-		w = w[:len(w)-1]
+	var out []string
+	for _, f := range forms(w, typing) {
+		q := `"` + f.text + `"`
+		if f.prefix {
+			q += "*"
+		}
+		out = append(out, q)
+	}
+	return strings.Join(out, " OR ")
+}
+
+// forms is what a typed word is found as: itself, and its singular or plural.
+func forms(w string, typing bool) []form {
+	if day := dayOf(w); day != "" {
+		return []form{{w, typing}, {day, false}}
 	}
 	// Numbers take no ending, and each distinct one a prefix covers costs time.
-	if typing || n >= 3 && !strings.ContainsFunc(w, unicode.IsDigit) {
-		return `"` + w + `"*`
+	if strings.ContainsFunc(w, unicode.IsDigit) {
+		return []form{{w, typing}}
 	}
-	return `"` + w + `"`
+	n := utf8.RuneCountInString(w)
+	low := strings.ToLower(w)
+	stem := w
+	if n > 3 && strings.HasSuffix(low, "s") {
+		stem = w[:len(w)-1]
+	}
+	out := []form{{stem, typing || n >= 3}}
+	switch {
+	case n > 4 && strings.HasSuffix(low, "ies"):
+		out = append(out, form{w[:len(w)-3] + "y", true})
+	case n > 3 && (strings.HasSuffix(low, "xes") || strings.HasSuffix(low, "ches") || strings.HasSuffix(low, "shes") || strings.HasSuffix(low, "sses")):
+		out = append(out, form{w[:len(w)-2], true})
+	case n > 2 && strings.HasSuffix(low, "y") && !strings.ContainsRune("aeiou", rune(low[len(low)-2])):
+		out = append(out, form{w[:len(w)-1] + "ies", true})
+	}
+	return out
+}
+
+// typedDate is the date q spells in numbers, day first, or "".
+func typedDate(q string) string {
+	for _, f := range strings.Fields(q) {
+		f = strings.NewReplacer(".", "/", "-", "/").Replace(strings.Trim(f, ".,;:()"))
+		for _, layout := range []string{"2/1/2006", "2/1/06"} {
+			if d, err := time.Parse(layout, f); err == nil {
+				return d.Format(time.DateOnly)
+			}
+		}
+	}
+	return ""
 }
 
 // anyTerm matches the index rows (a page, or the details) that hold any word of
@@ -106,13 +157,34 @@ func anyTerm(q string) string {
 	return strings.Join(all, " OR ")
 }
 
+func allForms(q string) []form {
+	var out []form
+	for _, a := range parse(q) {
+		out = append(out, a.forms...)
+	}
+	return out
+}
+
+// spelledOn is a page's text and where it prints, written another way, a word of q.
+func spelledOn(ctx context.Context, r DBTX, rid int64, q string) (string, [][2]int, error) {
+	var text string
+	if err := r.QueryRowContext(ctx, `SELECT text FROM fts WHERE rowid = ?`, rid).Scan(&text); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, nil
+		}
+		return "", nil, fmt.Errorf("search: page text: %w", err)
+	}
+	return text, printed(text, allForms(q)), nil
+}
+
 // MatchClause is the filter clause "the document matches q", for the library
 // list and facet counts to share with search. Each word may be on any page or
 // in the details. ok is false when q has no words.
 func MatchClause(q string) (c query.Clause, ok bool) {
 	holds := func(term string) string {
-		c.Args = append(c.Args, term)
-		return fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride)
+		c.Args = append(c.Args, term, term)
+		return fmt.Sprintf(`d.id IN (SELECT rowid / %[1]d FROM fts WHERE fts MATCH ?
+			UNION ALL SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
 	}
 	var all []string
 	for _, a := range parse(q) {
@@ -139,13 +211,13 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
-		WITH m AS MATERIALIZED (
-			SELECT rowid / %d AS did, %s AS score FROM fts WHERE fts MATCH ?),
-		g AS MATERIALIZED (SELECT did, MIN(score) AS score FROM m GROUP BY did)
+		WITH m AS MATERIALIZED (SELECT rid, SUM(score) AS score FROM (%s) GROUP BY rid),
+		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY g.score, d.id`, pageStride, score, where), append([]any{anyTerm(f.Q)}, args...)...)
+		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, g.score, d.id`, matches, pageStride, where),
+		append(append([]any{anyTerm(f.Q), anyTerm(f.Q)}, args...), typedDate(f.Q))...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}
@@ -173,12 +245,12 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	if expr == "" || len(ids) == 0 {
 		return nil, nil
 	}
-	args := []any{expr}
+	args := []any{expr, expr}
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rowid, %s FROM fts WHERE fts MATCH ? AND rowid / %d IN (%s)`,
-		score, pageStride, marks(len(ids))), args...)
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, SUM(score) FROM (%s) WHERE rid / %d IN (%s) GROUP BY rid`,
+		matches, pageStride, marks(len(ids))), args...)
 	if err != nil {
 		return nil, fmt.Errorf("search: best row: %w", err)
 	}
@@ -233,14 +305,26 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 					h.Text, h.Ranges = text, rg
 				}
 			}
-			if len(h.Ranges) == 0 {
-				continue
-			}
 		}
 		hits[h.DocID] = h
 	}
-	if err := srows.Err(); err != nil {
+	if err := errors.Join(srows.Err(), srows.Close()); err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
+	}
+	// A page found by another spelling has nothing for FTS5 to mark.
+	for id, b := range best {
+		if b.rid%pageStride == 0 || len(hits[id].Ranges) > 0 {
+			continue
+		}
+		text, spans, err := spelledOn(ctx, r, b.rid, q)
+		if err != nil {
+			return nil, err
+		}
+		if len(spans) > 0 {
+			h := Hit{DocID: id, Page: int(b.rid % pageStride)}
+			h.Text, h.Ranges = around(text, spans)
+			hits[id] = h
+		}
 	}
 	return hits, nil
 }
@@ -272,15 +356,21 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 		return "", nil, nil
 	}
 	var s string
+	rid := docID*pageStride + int64(page)
 	err := r.QueryRowContext(ctx, `SELECT highlight(fts, 4, ?, ?) FROM fts WHERE fts MATCH ? AND rowid = ?`,
-		string(hlOpen), string(hlClose), expr, docID*pageStride+int64(page)).Scan(&s)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, nil
+		string(hlOpen), string(hlClose), expr, rid).Scan(&s)
+	if err == nil {
+		if t, rg := splitMarks(s); len(rg) > 0 {
+			return t, rg, nil
 		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", nil, fmt.Errorf("search: highlight: %w", err)
 	}
-	t, rg := splitMarks(s)
+	text, spans, err := spelledOn(ctx, r, rid, q)
+	if err != nil || len(spans) == 0 {
+		return "", nil, err
+	}
+	t, rg := excerpt(text, "", "", 0, len(text), spans)
 	return t, rg, nil
 }
 

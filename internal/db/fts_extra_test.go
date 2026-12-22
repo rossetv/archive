@@ -9,7 +9,7 @@ import (
 	"testing/fstest"
 )
 
-func TestSearchRebuildKeepsRowsAndListsThemToUpdate(t *testing.T) {
+func TestSearchUpgradeKeepsRowsAndListsThemToUpdate(t *testing.T) {
 	ctx := context.Background()
 	w, err := sql.Open("sqlite", dsn(filepath.Join(t.TempDir(), "a.db"), false))
 	if err != nil {
@@ -56,10 +56,13 @@ func TestSearchRebuildKeepsRowsAndListsThemToUpdate(t *testing.T) {
 	if count(`SELECT COUNT(*) FROM fts WHERE fts MATCH 'statement'`) != 1 || count(`SELECT COUNT(*) FROM fts_stale WHERE document_id = 1`) != 1 {
 		t.Fatal("the old row was not kept and listed")
 	}
+	if _, err := w.Exec(`INSERT INTO fts_extra (rowid, extra) VALUES (100001, 'spelled')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.Exec(`DELETE FROM documents WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
-	if count(`SELECT COUNT(*) FROM fts`)+count(`SELECT COUNT(*) FROM fts_stale`) != 0 {
+	if count(`SELECT COUNT(*) FROM fts`)+count(`SELECT COUNT(*) FROM fts_extra WHERE fts_extra MATCH 'spelled'`)+count(`SELECT COUNT(*) FROM fts_stale`) != 0 {
 		t.Fatal("deleting a document left index rows behind")
 	}
 }

@@ -58,6 +58,8 @@ type Error struct {
 	Kind       Kind
 	Message    string
 	RetryAfter time.Duration // set for Temporary when the provider said how long
+	// NoModel says the model itself was refused, so no request to it can work.
+	NoModel bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -177,8 +179,8 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	code := resp.StatusCode
 	why := c.reason(body)
-	// What a provider says about a key or an account is not passed on.
-	if code == 401 || code == 403 {
+	// What a provider says about a key is not passed on.
+	if code == 401 {
 		why = ""
 	}
 	said := func(kind Kind, msg string) *Error {
@@ -192,6 +194,8 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		return said(Billing, c.name()+" is out of credit")
 	case code == 401:
 		return said(Auth, c.name()+" key was refused")
+	case code == 403 && why == "":
+		return said(Auth, c.name()+" refused access to this model or project")
 	case code == 403:
 		return said(Auth, c.name()+" refused access")
 	case code == 429 || code == 529 || code >= 500:
@@ -206,7 +210,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
 	default:
-		return said(Permanent, fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code))
+		e := said(Permanent, fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code))
+		var r providerError
+		_ = json.Unmarshal(body, &r)
+		e.NoModel = code == 404 || r.Error.Code == "model_not_found"
+		return e
 	}
 }
 
@@ -214,6 +222,7 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 type providerError struct {
 	Error struct {
 		Type    string `json:"type"`
+		Code    any    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -228,7 +237,7 @@ func outOfCredit(code int, body []byte) bool {
 }
 
 // maskedKey matches a key, or the part of one a provider echoes back.
-var maskedKey = regexp.MustCompile(`sk-[\w*-]+`)
+var maskedKey = regexp.MustCompile(`\bsk-[\w*-]+`)
 
 // maxReason caps, in runes, how much of a provider's explanation is shown.
 const maxReason = 200

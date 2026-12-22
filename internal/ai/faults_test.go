@@ -28,11 +28,26 @@ func TestRunningOutOfCreditIsItsOwnKindOfFailure(t *testing.T) {
 }
 
 func TestARefusedKeyIsToldInOurOwnWords(t *testing.T) {
-	for status, want := range map[int]string{401: "OpenAI key was refused", 403: "OpenAI refused access"} {
-		s, _ := serve(t, status, `{"error":{"message":"words from the provider"}}`, nil)
+	for _, c := range []struct {
+		status     int
+		body, want string
+	}{
+		{401, `{"error":{"message":"words from the provider"}}`, "OpenAI key was refused"},
+		{403, `{"error":{"message":"words from the provider"}}`, "OpenAI refused access: words from the provider"},
+		{403, `{}`, "OpenAI refused access to this model or project"},
+	} {
+		s, _ := serve(t, c.status, c.body, nil)
 		err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
-		if KindOf(err) != Auth || err.Error() != want {
-			t.Fatalf("%d: %v", status, err)
+		if KindOf(err) != Auth || err.Error() != c.want {
+			t.Fatalf("%d: %v", c.status, err)
 		}
+	}
+}
+
+func TestMaskingAKeyLeavesOrdinaryWordsAlone(t *testing.T) {
+	s, _ := serve(t, 400, `{"error":{"message":"a task-specific model cannot use sk-abc123"}}`, nil)
+	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
+	if want := "OpenAI rejected the request (HTTP 400): a task-specific model cannot use [key]"; err == nil || err.Error() != want {
+		t.Fatalf("message %v, want %q", err, want)
 	}
 }

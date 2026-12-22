@@ -54,6 +54,7 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 			out.Status.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
 			out.LastCheckAt = out.Status.CheckedAt
 		}
+		out.RecentSkippedMore = st.SkippedMore
 		for _, k := range st.RecentSkipped {
 			out.RecentSkipped = append(out.RecentSkipped, api.SkippedMail{At: k.At.UTC().Format(time.RFC3339), From: k.From, Subject: k.Subject, Outcome: k.Outcome})
 		}

@@ -347,6 +347,7 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		Note:        r.note,
 		File:        api.FileInfo{Name: r.File, Mime: r.mime, SizeBytes: r.SizeBytes},
 		InTrash:     inTrash,
+		Waiting:     r.waiting,
 		Actions:     actions(p, inTrash, r.Status),
 	}
 	if resp.History, err = s.history(ctx, p, id); err != nil {

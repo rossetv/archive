@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	netmail "net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -35,8 +37,8 @@ var addressParser = netmail.AddressParser{WordDecoder: &mime.WordDecoder{Charset
 var (
 	angled = regexp.MustCompile(`<([^<>]*@[^<>]*)>`)
 	// oneAngled is a header that can only mean one mailbox: a name holding no
-	// other address, quote or comment, then the address.
-	oneAngled = regexp.MustCompile(`^[^<>@"(]*<([^<>]*)>\s*$`)
+	// other address or quote, then the address.
+	oneAngled = regexp.MustCompile(`^(?:[^<>@"()]|\([^<>@"()\\]*\))*<([^<>]*)>\s*$`)
 )
 
 // addresses returns the lower-cased addresses in the named header fields. A
@@ -82,7 +84,8 @@ func fromAddress(h message.Header) string {
 	if h.FieldsByKey("From").Len() > 1 {
 		return ""
 	}
-	v := h.Get("From")
+	// Names arrive in any bytes; the replacement is not one an address would hold.
+	v := strings.ToValidUTF8(h.Get("From"), "\uFFFD")
 	if list, err := addressParser.ParseList(v); err == nil {
 		if len(list) != 1 { // an empty group parses, to nobody
 			return ""
@@ -111,33 +114,33 @@ func messageID(h message.Header) string {
 }
 
 // stripComments removes parenthesised comments, which may nest, and closes up
-// quoted strings so that each value is one word.
-func stripComments(s string) string {
+// quoted strings so that each value is one word. whole is false when a comment
+// or a quoted string is never closed.
+func stripComments(s string) (out string, whole bool) {
 	var b strings.Builder
 	depth := 0
 	quoted, escaped := false, false
 	for _, r := range s {
 		switch {
+		case escaped:
+			escaped = false
+		case r == '\\' && (quoted || depth > 0):
+			escaped = true
+		case r == '"':
+			quoted = !quoted
 		case quoted:
-			if !escaped && r == '"' {
-				quoted = false
-			}
-			escaped = !escaped && r == '\\'
-			if r != ';' && !unicode.IsSpace(r) {
-				b.WriteRune(r)
-			}
-		case r == '"' && depth == 0:
-			quoted = true
-			b.WriteRune(r)
 		case r == '(':
 			depth++
+			continue
 		case r == ')' && depth > 0:
 			depth--
-		case depth == 0:
+			continue
+		}
+		if depth == 0 && (!quoted || r != ';' && !unicode.IsSpace(r)) {
 			b.WriteRune(r)
 		}
 	}
-	return b.String()
+	return b.String(), !quoted && depth == 0
 }
 
 // authenticated reports whether the receiving server vouches for the From
@@ -152,8 +155,8 @@ func stripComments(s string) string {
 func authenticated(h message.Header, trusted, from string) bool {
 	fields := h.FieldsByKey("Authentication-Results")
 	for fields.Next() {
-		id, results := authResults(fields.Value())
-		if !checksSender(results) {
+		id, results, whole := authResults(fields.Value())
+		if whole && !checksSender(results) {
 			continue
 		}
 		return (trusted == "" || within(id, trusted)) && vouches(results, from[strings.LastIndex(from, "@")+1:])
@@ -161,9 +164,14 @@ func authenticated(h message.Header, trusted, from string) bool {
 	return false
 }
 
+// spacedEquals finds the names read here when spaces surround their "=". Other
+// values may end in "=", so no other one is closed up.
+var spacedEquals = regexp.MustCompile(`(?i)(^|[\s;])(dmarc|dkim|spf|header\.(?:from|d|i))\s*=\s*`)
+
 // authResults splits a header into its authserv-id and the words of each result.
-func authResults(value string) (id string, results [][]string) {
-	segs := strings.Split(stripComments(value), ";")
+func authResults(value string) (id string, results [][]string, whole bool) {
+	text, whole := stripComments(value)
+	segs := strings.Split(spacedEquals.ReplaceAllString(text, "$1$2="), ";")
 	if f := strings.Fields(segs[0]); len(f) > 0 {
 		id, _, _ = strings.Cut(f[0], "/")
 	}
@@ -172,7 +180,7 @@ func authResults(value string) (id string, results [][]string) {
 			results = append(results, f)
 		}
 	}
-	return id, results
+	return id, results, whole
 }
 
 func checksSender(results [][]string) bool {
@@ -223,11 +231,78 @@ func aboutAnotherFrom(props []string, domain string) bool {
 			continue
 		}
 		v = strings.Trim(v, `"`)
-		if !strings.EqualFold(v[strings.LastIndex(v, "@")+1:], domain) {
+		if normalDomain(v[strings.LastIndex(v, "@")+1:]) != normalDomain(domain) {
 			return true
 		}
 	}
 	return false
+}
+
+// normalDomain is a domain in the one form two spellings of it share: lower
+// case, no trailing dot, and international labels written out.
+func normalDomain(d string) string {
+	labels := strings.Split(strings.TrimSuffix(strings.ToLower(d), "."), ".")
+	for i, l := range labels {
+		if rest, ok := strings.CutPrefix(l, "xn--"); ok {
+			if u, ok := punycode(rest); ok {
+				labels[i] = strings.ToLower(u)
+			}
+		}
+	}
+	return strings.Join(labels, ".")
+}
+
+// punycode decodes an international domain label (RFC 3492) without its
+// "xn--". A label that decodes to plain ASCII is refused: it would be a second
+// spelling of another domain.
+func punycode(s string) (string, bool) {
+	var out []rune
+	if i := strings.LastIndexByte(s, '-'); i >= 0 {
+		out, s = []rune(s[:i]), s[i+1:]
+	}
+	n, at, bias, international := 128, 0, 72, false
+	for len(s) > 0 {
+		old, weight := at, 1
+		for k := 36; ; k += 36 {
+			if len(s) == 0 {
+				return "", false
+			}
+			digit := strings.IndexByte("abcdefghijklmnopqrstuvwxyz0123456789", s[0])
+			s = s[1:]
+			if digit < 0 || digit > (math.MaxInt32-at)/weight {
+				return "", false
+			}
+			at += digit * weight
+			t := min(max(k-bias, 1), 26)
+			if digit < t {
+				break
+			}
+			if weight > math.MaxInt32/(36-t) {
+				return "", false
+			}
+			weight *= 36 - t
+		}
+		size := len(out) + 1
+		delta := (at - old) / 2
+		if old == 0 {
+			delta = (at - old) / 700
+		}
+		delta += delta / size
+		k := 0
+		for ; delta > 35*26/2; k += 36 {
+			delta /= 35
+		}
+		bias = k + 36*delta/(delta+38)
+		n += at / size
+		at %= size
+		if n > unicode.MaxRune {
+			return "", false
+		}
+		out = slices.Insert(out, at, rune(n))
+		at++
+		international = true
+	}
+	return string(out), international
 }
 
 // trustedAuthserv is the authserv-id to insist on. iCloud's is known, so it
@@ -251,7 +326,7 @@ func within(host, domain string) bool {
 // aligned is relaxed DKIM alignment: the signing domain and the From domain
 // are the same or one is a subdomain of the other.
 func aligned(d, from string) bool {
-	d, from = strings.ToLower(d), strings.ToLower(from)
+	d, from = normalDomain(d), normalDomain(from)
 	return d != "" && (d == from || strings.HasSuffix(from, "."+d) || strings.HasSuffix(d, "."+from))
 }
 
@@ -276,7 +351,7 @@ type walked struct {
 // Damage to the message is reported in the result, never as an error.
 func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error) (walked, error) {
 	var w walked
-	err := w.walk(e, 0, fn)
+	err := w.walk(e, 0, 0, fn)
 	return w, err
 }
 
@@ -284,8 +359,15 @@ func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error)
 // another.
 const maxForwardDepth = 4
 
-func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.Reader) error) error {
+// maxNesting bounds multiparts one inside another.
+const maxNesting = 32
+
+func (w *walked) walk(e *message.Entity, depth, nesting int, fn func(a attachment, r io.Reader) error) error {
 	if mr := e.MultipartReader(); mr != nil {
+		if nesting >= maxNesting {
+			w.broken = true
+			return nil
+		}
 		for {
 			p, err := mr.NextPart()
 			if errors.Is(err, io.EOF) {
@@ -295,15 +377,21 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 				w.broken = true
 				return nil
 			}
-			if err := w.walk(p, depth, fn); err != nil {
+			if err := w.walk(p, depth, nesting+1, fn); err != nil {
 				return err
 			}
 		}
 	}
 	idx := w.leaves
 	w.leaves++
-	mt, params, _ := e.Header.ContentType()
-	disp, dparams, _ := e.Header.ContentDisposition()
+	mt, params, err := e.Header.ContentType()
+	if err != nil {
+		mt = firstWord(mt)
+	}
+	disp, dparams, err := e.Header.ContentDisposition()
+	if err != nil {
+		disp = firstWord(disp)
+	}
 	body := io.Reader(&cutReader{r: e.Body, cut: &w.broken})
 	if mt == "message/rfc822" {
 		// A forwarded message: its attachments count as this message's.
@@ -316,7 +404,7 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 			w.unread++
 			return nil
 		}
-		return w.walk(inner, depth+1, fn)
+		return w.walk(inner, depth+1, nesting, fn)
 	}
 	if strings.HasPrefix(mt, "message/") || (strings.HasPrefix(mt, "text/") && disp != "attachment") {
 		return nil
@@ -330,13 +418,24 @@ func (w *walked) walk(e *message.Entity, depth int, fn func(a attachment, r io.R
 		switch {
 		case err != nil:
 			body = errReader{err} // let fn meet the error and count the part
-		case len(head) < limits.InlineImageSkipBytes && disp != "attachment":
+		case len(head) < limits.InlineImageSkipBytes && disp != "attachment" &&
+			// A named image that says nothing of how it is shown is no part of a page.
+			(name == "" || e.Header.Has("Content-Disposition") || e.Header.Has("Content-Id")):
 			return nil
 		}
 		body = io.MultiReader(bytes.NewReader(head), body)
 	}
 	w.files++
 	return fn(attachment{Index: idx, Name: name}, body)
+}
+
+// firstWord is what a header that does not parse says first.
+func firstWord(v string) string {
+	v, _, _ = strings.Cut(strings.ToLower(v), ";")
+	if f := strings.Fields(v); len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }
 
 // cutReader ends a part the message stops in the middle of, so that what did

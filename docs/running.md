@@ -32,6 +32,19 @@ The same can be given as `--data`, `--addr` and `--key`. Everything else is in t
 | `orphans/` | files no document refers to, moved here as `orphans/<ab>/<sha>`, deleted after 30 days |
 | the rest | document files |
 
+## Going back to an older version
+
+An upgrade can rebuild database tables, so going back means restoring a snapshot taken before the upgrade. Only the last three are kept: copy that one somewhere else within a day or two. Anything added or changed after the snapshot is lost.
+
+```sh
+docker stop archive
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm'
+docker rm archive
+```
+
+Then start the older image with the `docker run` command above.
+
 ## HTTPS and the public address
 
 Archive speaks plain HTTP. Put a reverse proxy in front for HTTPS, and set the public address in Settings, Sign-in. The first-run setup screen asks for it too, pre-filled from the address in your browser. It must be the exact HTTPS address people and Claude use: passkeys are tied to its hostname, and in direct mode Claude's connector signs in through it.

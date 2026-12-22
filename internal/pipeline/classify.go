@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -25,6 +27,8 @@ const namesPerKind = 200
 type ref struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on the old value of a collection entry when the document was still waiting for the rules.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 func refJSON(id sql.NullInt64, name string) any {
@@ -168,11 +172,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date                     sql.NullString
 			sender, typ, person, col sql.NullInt64
 			bits                     int64
-			unread                   bool
+			awaiting                 bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person,
-				pages > (SELECT COUNT(*) FROM pages p WHERE p.document_id = documents.id)
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.unread)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person, awaiting_rules
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.awaiting)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -251,8 +254,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		if classify.Field(cur.bits)&classify.FieldCollection == 0 {
 			target := set.Resolve(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}, res.MatchedRules)
-			if target != 0 && target != cur.col.Int64 && collectionExists(ctx, tx, target) {
-				if err := a.setCollection(cur.col, target); err != nil {
+			if target == 0 && cur.awaiting {
+				target = cur.col.Int64
+			}
+			if target != 0 && (target != cur.col.Int64 || cur.awaiting) && collectionExists(ctx, tx, target) {
+				if err := a.setCollection(cur.col, target, cur.awaiting); err != nil {
 					return err
 				}
 			}
@@ -275,8 +281,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
-		if cur.unread {
-			status, step, reason = "needs_look", fixRetry, "Some pages could not be read"
+		unread, err := unreadPages(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		if len(unread) > 0 {
+			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
 			status, step, reason, a.now, d.id); err != nil {
@@ -284,7 +294,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		// A doubt about what was read, not a missing field or a failed reading.
 		// Set on its own: the change of status above would clear it.
-		if res.NeedsLook && step == fixRetry && !cur.unread {
+		if res.NeedsLook && step == fixRetry && len(unread) == 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
 				return err
 			}
@@ -295,6 +305,46 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// unreadPages lists the document's pages that have no stored text.
+func unreadPages(ctx context.Context, tx *sql.Tx, id int64) ([]int, error) {
+	var pages int
+	if err := tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+		return nil, err
+	}
+	stored, err := storedPages(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	have := map[int]bool{}
+	for _, p := range stored {
+		have[p.Page] = true
+	}
+	var out []int
+	for n := 1; n <= pages; n++ {
+		if !have[n] {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// unreadReason names the pages that could not be read.
+func unreadReason(pages []int) string {
+	const most = 8
+	names := make([]string, 0, most+1)
+	for _, n := range pages[:min(len(pages), most)] {
+		names = append(names, strconv.Itoa(n))
+	}
+	if more := len(pages) - most; more > 0 {
+		names = append(names, strconv.Itoa(more)+" more")
+	}
+	if len(names) == 1 {
+		return "Page " + names[0] + " could not be read"
+	}
+	last := len(names) - 1
+	return "Pages " + strings.Join(names[:last], ", ") + " and " + names[last] + " could not be read"
 }
 
 // collectionExists reports whether a collection chosen from the earlier rule
@@ -373,7 +423,7 @@ func (a *applier) setRef(field, kind, table, col string, cur sql.NullInt64, name
 	return a.set(field, col, id, refJSON(cur, oldName), string(newJ))
 }
 
-func (a *applier) setCollection(cur sql.NullInt64, target int64) error {
+func (a *applier) setCollection(cur sql.NullInt64, target int64, waiting bool) error {
 	oldName, err := a.name("collections", cur)
 	if err != nil {
 		return err
@@ -383,12 +433,21 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64) error {
 		return err
 	}
 	newJ, _ := json.Marshal(ref{ID: target, Name: newName})
-	return a.set("collection", "collection_id", target, refJSON(cur, oldName), string(newJ))
+	var oldJ any
+	if cur.Valid {
+		// Unnamed when nothing moves, so the entry reads as setting the collection.
+		if cur.Int64 == target {
+			oldName = ""
+		}
+		b, _ := json.Marshal(ref{ID: cur.Int64, Name: oldName, Waiting: waiting})
+		oldJ = string(b)
+	}
+	return a.set("collection", "collection_id", target, oldJ, string(newJ))
 }
 
 func (a *applier) tags() ([]ref, error) {
 	rows, err := a.tx.QueryContext(a.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, a.id)
+		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id)
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +495,9 @@ func (a *applier) setTags(names []string) error {
 			return err
 		}
 	}
-	slices.SortFunc(next, func(x, y ref) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
+	if next, err = a.tags(); err != nil {
+		return err
+	}
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
 	return a.log("tags", string(oldJ), string(newJ))

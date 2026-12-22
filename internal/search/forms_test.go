@@ -16,7 +16,9 @@ func TestWordsAreFoundHoweverTheyWereTyped(t *testing.T) {
 			"Pay 20 to IBAN GB29 NWBK 6016 1331 9268 19",
 			"Conta PT50000201231234567890154",
 			"Reference 8501 2345 678, policy AB-1234, meter 99887766",
-			"Sainsbury's e-mail to J.P. Morgan about one statement and a bill")
+			"Sainsbury's e-mail to J.P. Morgan about one statement and a bill",
+			"Policy AB1234S, a 1990s town, car KX60CPS",
+			"Order 4417 DE89 3704 0044 0532 0130 00")
 		addDoc(t, tx, 2, 1, 1, false, "Other", "nothing of the kind")
 	})
 	for _, q := range []string{
@@ -24,6 +26,7 @@ func TestWordsAreFoundHoweverTheyWereTyped(t *testing.T) {
 		"85012345678", "8501 2345 678", "AB1234", "ab 1234", "AB-1234", "887766",
 		"sainsburys", "Sainsbury's", "email", "e-mail", "JP Morgan", "j.p.",
 		"statements", "meters", "state morg",
+		"AB1234S policy", "1990s town", "KX60CPS car", "DE89370400440532013000",
 	} {
 		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
 		if err != nil {

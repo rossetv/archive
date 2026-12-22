@@ -948,3 +948,23 @@ test.describe('the next page on a dense phone', () => {
     await expect.poll(() => natural(page, 1)).toBeGreaterThan(0);
   });
 });
+
+test('Undo after leaving Review shows on the document page', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeVisible();
+  const before = await title.inputValue();
+  // Without a reload, as the panel's Review button goes.
+  await page.evaluate(async (wanted) => {
+    const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+    openReview(navigate, wanted);
+  }, id);
+  await read_it(page);
+  await (await typeTitle(page, 'Filed in Review')).press('Enter');
+  await button(page, 'Leave review').click();
+  await expect(title).toHaveValue('Filed in Review');
+  await button(toast(page), 'Undo').click();
+  await expect(title).toHaveValue(before);
+});

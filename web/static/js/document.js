@@ -20,6 +20,7 @@ export async function render(root, params, ctx) {
   addEventListener('beforeunload', beforeUnload);
   // Asked before a session that has ended is left.
   addEventListener('archive:unsaved', beforeUnload);
+  addEventListener('archive:uploaded', reread);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
   if (st === mine) await load();
 }
@@ -30,6 +31,7 @@ export function destroy() {
   document.removeEventListener('visibilitychange', onVisibility);
   removeEventListener('beforeunload', beforeUnload);
   removeEventListener('archive:unsaved', beforeUnload);
+  removeEventListener('archive:uploaded', reread);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -85,6 +87,13 @@ function beforeUnload(e) {
 function onVisibility() {
   if (document.hidden) clearTimeout(st.timer);
   else if (st.doc) load();
+}
+
+// Something changed elsewhere in the app, such as by an Undo on a message. Read after any save on its way, whose
+// answer would otherwise have this one thrown away.
+function reread() {
+  const mine = st;
+  mine.queue.then(() => { if (st === mine && mine.doc) load(); });
 }
 
 export async function load() {

@@ -143,8 +143,14 @@ test('a date that is not one is said and kept, and a two-digit year is this cent
   test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
   const filters = await openFilters(page);
   const from = filters.getByLabel('From date');
+  // The order of the parts is the machine's: 2 and 3 show which comes first.
   await from.focus();
-  await page.keyboard.type('02312026');
+  await page.keyboard.type('02032026');
+  const dayFirst = (await from.inputValue()) === '2026-03-02';
+  await from.fill('');
+  await filters.getByLabel('To date').focus();
+  await from.focus();
+  await page.keyboard.type(dayFirst ? '31022026' : '02312026');
   await page.keyboard.press('Enter');
   await filters.getByLabel('To date').focus();
   await expect(filters.getByRole('alert')).toContainText('There is no such date.');
@@ -152,8 +158,8 @@ test('a date that is not one is said and kept, and a two-digit year is this cent
 
   await from.fill('');
   await from.focus();
-  await page.keyboard.type('030526');
-  const applied = listRequest(page, 'from=2026-03-05');
+  await page.keyboard.type('050526');
+  const applied = listRequest(page, 'from=2026-05-05');
   await page.keyboard.press('Enter');
   await applied;
   await expect(filters.getByRole('alert')).toHaveCount(0);

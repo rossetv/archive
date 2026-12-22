@@ -210,7 +210,7 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		res.Message = aiMessage(err)
 	}
 	// Listing models proves nothing about credit, so only a real call ends that warning.
-	if s.Health != nil && p.part != "" && !(res.OK && s.outOfCredit(p.part)) {
+	if s.Health != nil && p.part != "" && (!res.OK || !s.outOfCredit(p.part)) {
 		s.Health.Set(p.part, res.OK, res.Message)
 	}
 	// As saving does, so that topping up an account needs no change to save.

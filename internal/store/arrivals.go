@@ -60,7 +60,7 @@ func (s *Store) Waiting(ctx context.Context, p authz.Principal) (Waiting, error)
 		return out, ErrForbidden
 	}
 	where, args := query.Where(p, query.Filter{Which: authz.Live, Statuses: []string{"needs_look"}}, "d", query.FacetNone)
-	rows, err := s.db.R.QueryContext(ctx, "SELECT d.id, d.step, d.reason, d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.unread_retried"+
+	rows, err := s.db.R.QueryContext(ctx, "SELECT d.id, d.step, d.reason, d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.unread_retried"+ //nolint:gosec // where is built by query.Where
 		rowFrom+" WHERE "+where+" ORDER BY d.created_at DESC, d.id DESC", args...)
 	if err != nil {
 		return out, err

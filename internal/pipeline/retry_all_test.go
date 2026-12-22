@@ -14,10 +14,10 @@ func TestRetryAllLeavesOutAPageAPersonHasAlreadyHadReadAgain(t *testing.T) {
 	refuse, calls := "second", 0
 	e.onReading(t, func(w http.ResponseWriter, _, images int) bool {
 		calls++
-		switch {
-		case refuse == "second":
+		switch refuse {
+		case "second":
 			return refuseSecondPage(w, calls-1, images)
-		case refuse == "all":
+		case "all":
 			w.WriteHeader(http.StatusBadRequest)
 			return true
 		}

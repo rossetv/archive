@@ -100,15 +100,3 @@ func TestUndoAfterAReReadKeepsTheNewJudgement(t *testing.T) {
 		t.Errorf("after undo: %s", got)
 	}
 }
-
-func TestAConfirmationReadsAsOneAndCannotBeUndone(t *testing.T) {
-	s := newStore(t)
-	exec(t, s, "UPDATE documents SET status = 'needs_look' WHERE id = 1")
-	doc, err := s.Confirm(context.Background(), boss, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h := doc.History[0]; h.What != "Marked as looking right" || h.CanUndo {
-		t.Errorf("entry reads %q, can undo %v", h.What, h.CanUndo)
-	}
-}

@@ -46,7 +46,8 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	_, known := specs[field]
-	if field != fieldTrash && !known && field != "tags" {
+	// A confirmation kept without what the document was waiting for stays.
+	if field != fieldTrash && !known && field != "tags" && (field != "confirmed" || !oldV.Valid) {
 		return 0, invalid("this entry cannot be undone")
 	}
 	if !e.p.Has(perm) {
@@ -73,29 +74,78 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if later > 0 {
 		return 0, invalid("a later change replaced this one")
 	}
-	set, err := e.setBefore(doc, field, hid)
+	if field == "confirmed" {
+		err = e.unconfirm(d, hid, oldV.String)
+	} else {
+		err = e.revert(d, hid, field, oldV)
+	}
 	if err != nil {
-		return 0, err
-	}
-	if err := e.restore(d, field, oldV); err != nil {
-		return 0, err
-	}
-	if !set {
-		bit := specs[field].bit
-		if field == "tags" {
-			bit = classify.FieldTags
-		}
-		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(bit), doc); err != nil {
-			return 0, err
-		}
-	}
-	if err := e.reopen(doc, field, hid); err != nil {
 		return 0, err
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE id = ?", e.now, hid); err != nil {
 		return 0, err
 	}
 	return doc, nil
+}
+
+// revert puts back the value a change to a field replaced, along with what
+// that change settled.
+func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString) error {
+	set, err := e.setBefore(d.id, field, hid)
+	if err != nil {
+		return err
+	}
+	if err := e.restore(d, field, old); err != nil {
+		return err
+	}
+	if !set {
+		bit := specs[field].bit
+		if field == "tags" {
+			bit = classify.FieldTags
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(bit), d.id); err != nil {
+			return err
+		}
+	}
+	return e.reopen(d.id, field, hid)
+}
+
+// unconfirm puts back to needs-a-look a document a person accepted as it was,
+// unless it has been read again or corrected since.
+func (e *editor) unconfirm(d *docState, hid int64, old string) error {
+	var was confirmation
+	if err := json.Unmarshal([]byte(old), &was); err != nil {
+		return invalid("bad history entry")
+	}
+	// What a later correction could have answered: the doubt, or the missing field.
+	answers := []any{was.Step}
+	if was.Doubt {
+		answers = []any{"title", "date", "sender", "type"}
+	}
+	var later bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
+		AND (field IN ('reread', 'reclassify') OR undone_at IS NULL AND field IN (?`+strings.Repeat(", ?", len(answers)-1)+`)))`,
+		append([]any{d.id, hid}, answers...)...).Scan(&later); err != nil {
+		return err
+	}
+	if later {
+		return invalid("a later change replaced this one")
+	}
+	res, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ? AND "+reopenable,
+		was.Step, was.Reason, was.Blocked, d.id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return invalid("this document has moved on since")
+	}
+	// Set on its own: the change of status above would clear it.
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
+		return err
+	}
+	return e.finish(d)
 }
 
 // setBefore reports whether field was marked as set by a person before the

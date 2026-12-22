@@ -12,6 +12,10 @@ import (
 // hideCollections rewords a history entry that names a collection p may not
 // see, and withholds its Undo when that is the collection it would return to.
 func hideCollections(p authz.Principal, field string, oldV, newV sql.NullString, e *api.HistoryEntry) {
+	// A confirmation can be undone when it kept what the document was waiting for.
+	if field == "confirmed" {
+		e.CanUndo = p.Has(authz.Edit) && !e.Undone && oldV.Valid
+	}
 	if field != "collection" || p.AllCollections {
 		return
 	}

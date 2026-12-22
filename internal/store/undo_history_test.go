@@ -125,3 +125,74 @@ func TestUndoReopensADocumentThatHasSinceAskedForItsCollection(t *testing.T) {
 		}
 	})
 }
+
+func TestUndoingLooksRightBringsBackWhyTheDocumentWasWaiting(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct{ before, want string }{
+		"a doubt":        {"", doubtedState},
+		"a missing date": {"UPDATE documents SET step = 'date', reason = 'The date is missing' WHERE id = 1", "needs_look/date/The date is missing/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := doubted(t)
+			if c.before != "" {
+				exec(t, s, c.before)
+			}
+			doc, err := s.Confirm(ctx, boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := doc.History[0]
+			if h.What != "Marked as looking right" || !h.CanUndo {
+				t.Fatalf("entry reads %q, can undo %v", h.What, h.CanUndo)
+			}
+			if _, err := s.Undo(ctx, boss, h.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(t, s); got != c.want {
+				t.Errorf("after undo: %s", got)
+			}
+		})
+	}
+}
+
+func TestUndoingLooksRightHandsABlockedDocumentBackToTheAI(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'No key', ai_blocked = 1 WHERE id = 1")
+	doc, err := s.Confirm(ctx, boss, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, boss, doc.History[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := one[int](t, s, "SELECT ai_blocked FROM documents WHERE id = 1"); n != 1 {
+		t.Error("saving the AI settings would no longer start it again")
+	}
+}
+
+func TestLooksRightCannotBeUndoneOnceTheDocumentHasMovedOn(t *testing.T) {
+	ctx := context.Background()
+	for name, after := range map[string]string{
+		"read again":           "INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reclassify')",
+		"corrected":            `INSERT INTO history (document_id, at, user_id, field, old, new) VALUES (1, 2000, 1, 'title', '"a"', '"b"')`,
+		"being processed":      "UPDATE documents SET status = 'processing' WHERE id = 1",
+		"an entry from before": "UPDATE history SET old = NULL WHERE field = 'confirmed'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := doubted(t)
+			doc, err := s.Confirm(ctx, boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec(t, s, after)
+			before := state(t, s)
+			if _, err := s.Undo(ctx, boss, doc.History[0].ID); !errors.Is(err, ErrInvalid) {
+				t.Errorf("Undo = %v, want ErrInvalid", err)
+			}
+			if got := state(t, s); got != before {
+				t.Errorf("changed to %s", got)
+			}
+		})
+	}
+}

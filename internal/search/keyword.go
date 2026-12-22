@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
@@ -17,8 +19,8 @@ const (
 	// Private-use runes mark highlights in a snippet; they cannot occur in real text.
 	hlOpen, hlClose = '\uE000', '\uE001'
 	snippetTokens   = 24
-	// score ranks an index row; the columns are title, sender, tags, notes, text.
-	score = "bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0)"
+	// score ranks an index row; the columns are title, sender, tags, notes, text, extra.
+	score = "bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0, 2.0)"
 )
 
 // Hit is the best match of one document. Page 0 means the title, sender, tags
@@ -30,39 +32,90 @@ type Hit struct {
 	Ranges [][2]int
 }
 
-// terms turns what a person typed into safe FTS5 terms: every word quoted, the
-// last one a prefix so results follow the typing. It is empty when there is
-// nothing to search for.
-func terms(q string) []string {
-	words := strings.FieldsFunc(q, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
-	})
-	if len(words) > maxTokens {
-		words = words[:maxTokens]
+// asked is one thing typed: a word, or words that may also be written as one.
+type asked struct {
+	words  []string // FTS5 terms, each of which the document must hold
+	joined string   // the term for them written as one, if there is more than one
+}
+
+// parse turns what a person typed into safe FTS5 terms: every word quoted, and
+// a prefix when it is the one being typed or a word long enough to mean
+// something.
+// It is empty when there is nothing to search for.
+func parse(q string) []asked {
+	ws := splitWords(q)
+	if len(ws) > maxTokens {
+		ws = ws[:maxTokens]
 	}
-	for i, w := range words {
-		words[i] = `"` + w + `"`
+	var groups [][]word
+	for _, run := range chains(ws, numbered(func(string) bool { return true })) {
+		if slices.ContainsFunc(run, hasDigit) {
+			groups = append(groups, run)
+		} else {
+			groups = append(groups, chains(run, punctuated)...)
+		}
 	}
-	if len(words) > 0 {
-		words[len(words)-1] += "*"
+	var out []asked
+	n := 0
+	for _, g := range groups {
+		var a asked
+		for _, w := range g {
+			n++
+			a.words = append(a.words, term(w.text, n == len(ws)))
+		}
+		if len(g) > 1 {
+			a.joined = term(join(g), true)
+		}
+		out = append(out, a)
 	}
-	return words
+	return out
+}
+
+func term(w string, typing bool) string {
+	n := utf8.RuneCountInString(w)
+	// A plural finds the singular too.
+	if n > 3 && (strings.HasSuffix(w, "s") || strings.HasSuffix(w, "S")) {
+		w = w[:len(w)-1]
+	}
+	// Numbers take no ending, and each distinct one a prefix covers costs time.
+	if typing || n >= 3 && !strings.ContainsFunc(w, unicode.IsDigit) {
+		return `"` + w + `"*`
+	}
+	return `"` + w + `"`
 }
 
 // anyTerm matches the index rows (a page, or the details) that hold any word of
 // q; which documents hold every word is MatchClause's to say.
 func anyTerm(q string) string {
-	return strings.Join(terms(q), " OR ")
+	var all []string
+	for _, a := range parse(q) {
+		all = append(all, a.words...)
+		if a.joined != "" {
+			all = append(all, a.joined)
+		}
+	}
+	return strings.Join(all, " OR ")
 }
 
 // MatchClause is the filter clause "the document matches q", for the library
 // list and facet counts to share with search. Each word may be on any page or
 // in the details. ok is false when q has no words.
 func MatchClause(q string) (c query.Clause, ok bool) {
+	holds := func(term string) string {
+		c.Args = append(c.Args, term)
+		return fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride)
+	}
 	var all []string
-	for _, t := range terms(q) {
-		all = append(all, fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride))
-		c.Args = append(c.Args, t)
+	for _, a := range parse(q) {
+		var each []string
+		for _, w := range a.words {
+			each = append(each, holds(w))
+		}
+		cond := strings.Join(each, " AND ")
+		if a.joined != "" {
+			cond = "(" + cond + " OR " + holds(a.joined) + ")"
+		}
+		all = append(all, cond)
 	}
 	c.SQL = strings.Join(all, " AND ")
 	return c, len(all) > 0
@@ -103,8 +156,9 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 }
 
 // Snippets gives, for each of ids that holds a word of q, its best matching
-// line: from a page if any page matches, else from the details. It does not
-// check scope: the ids must come from a scoped read.
+// line: from a page if any page matches, else from the details. A document
+// found only by its type, person, date or another spelling in its details has
+// none. It does not check scope: the ids must come from a scoped read.
 func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit, error) {
 	expr := anyTerm(q)
 	if expr == "" || len(ids) == 0 {
@@ -147,7 +201,9 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	for _, b := range best {
 		sargs = append(sargs, b.rid)
 	}
-	srows, err := r.QueryContext(ctx, `SELECT rowid, snippet(fts, -1, ?, ?, '…', ?) FROM fts WHERE fts MATCH ? AND rowid IN (`+marks(len(best))+`)`, sargs...)
+	srows, err := r.QueryContext(ctx, `SELECT rowid, snippet(fts, 0, ?1, ?2, '…', ?3), snippet(fts, 1, ?1, ?2, '…', ?3),
+		snippet(fts, 2, ?1, ?2, '…', ?3), snippet(fts, 3, ?1, ?2, '…', ?3), snippet(fts, 4, ?1, ?2, '…', ?3)
+		FROM fts WHERE fts MATCH ?4 AND rowid IN (`+marks(len(best))+`)`, sargs...)
 	if err != nil {
 		return nil, fmt.Errorf("search: snippet: %w", err)
 	}
@@ -155,12 +211,23 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	hits := make(map[int64]Hit, len(best))
 	for srows.Next() {
 		var rid int64
-		var s string
-		if err := srows.Scan(&rid, &s); err != nil {
+		var cols [5]string
+		if err := srows.Scan(&rid, &cols[0], &cols[1], &cols[2], &cols[3], &cols[4]); err != nil {
 			return nil, fmt.Errorf("search: snippet: %w", err)
 		}
 		h := Hit{DocID: rid / pageStride, Page: int(rid % pageStride)}
-		h.Text, h.Ranges = splitMarks(s)
+		if h.Page > 0 {
+			h.Text, h.Ranges = splitMarks(cols[4])
+		} else {
+			for _, col := range cols[:4] {
+				if text, rg := splitMarks(col); len(rg) > len(h.Ranges) {
+					h.Text, h.Ranges = text, rg
+				}
+			}
+			if len(h.Ranges) == 0 {
+				continue
+			}
+		}
 		hits[h.DocID] = h
 	}
 	if err := srows.Err(); err != nil {
@@ -187,7 +254,11 @@ func Search(ctx context.Context, r DBTX, p authz.Principal, f query.Filter, limi
 	}
 	var hits []Hit
 	for _, id := range ids {
-		hits = append(hits, found[id])
+		h, ok := found[id]
+		if !ok {
+			h = Hit{DocID: id, Ranges: [][2]int{}}
+		}
+		hits = append(hits, h)
 	}
 	return hits, nil
 }

@@ -468,7 +468,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -478,6 +478,14 @@ func (a *App) Run(ctx context.Context) error {
 	err := a.runner.Run(ctx)
 	wg.Wait()
 	return err
+}
+
+// reindexStale brings the search index of older documents up to date. What an
+// earlier stop left is carried on at the next start.
+func (a *App) reindexStale(ctx context.Context) {
+	if err := a.Store.ReindexStale(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("could not update the search index", "err", err)
+	}
 }
 
 // Close stops pdfium and closes the database. Stop Run first.

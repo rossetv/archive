@@ -13,7 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/jobs"
-	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -257,7 +257,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				}
 			}
 		}
-		if err := a.reindex(); err != nil {
+		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
@@ -433,23 +433,4 @@ func (a *applier) setTags(names []string) error {
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
 	return a.log("tags", string(oldJ), string(newJ))
-}
-
-// reindex rewrites the page-0 search row from the document's current details.
-func (a *applier) reindex() error {
-	var title, note string
-	var sender sql.NullString
-	if err := a.tx.QueryRowContext(a.ctx, `SELECT d.title, d.note, s.name FROM documents d LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, a.id).
-		Scan(&title, &note, &sender); err != nil {
-		return err
-	}
-	tags, err := a.tags()
-	if err != nil {
-		return err
-	}
-	names := make([]string, len(tags))
-	for i, t := range tags {
-		names[i] = t.Name
-	}
-	return search.IndexMeta(a.ctx, a.tx, a.id, title, sender.String, names, note)
 }

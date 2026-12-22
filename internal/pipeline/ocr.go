@@ -137,7 +137,11 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		})
 		return texts, err
 	}
+	done := map[int]bool{}
 	store := func(nums []int, texts []string) error {
+		for _, n := range nums {
+			done[n] = true
+		}
 		return p.DB.Write(ctx, func(tx *sql.Tx) error {
 			if pl.Replace {
 				return p.stage(ctx, tx, d.id, nums, texts)
@@ -277,7 +281,14 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	return p.finishOCR(ctx, d.id, pl.Replace)
+	var missed classifyPayload
+	for _, n := range todo {
+		// A re-read leaves a page it missed with its old text.
+		if !pl.Replace && n <= src.pages && !have[n] && !done[n] {
+			missed.Unread = append(missed.Unread, n)
+		}
+	}
+	return p.finishOCR(ctx, d.id, pl.Replace, missed)
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that
@@ -297,11 +308,14 @@ func (p *Pipeline) countPages(ctx context.Context, id int64, staged bool) (n int
 	return n, err
 }
 
-// storeOCR writes the text the model read for the pages in nums.
+// storeOCR writes the text the model read for the pages in nums. A blank
+// reading leaves the typed text a page already has.
 func storeOCR(ctx context.Context, tx *sql.Tx, id int64, nums []int, texts []string) error {
 	for i, n := range nums {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'ai')
-			ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text, source = 'ai'`, id, n, texts[i]); err != nil {
+			ON CONFLICT (document_id, page) DO UPDATE SET source = 'ai', text = CASE
+				WHEN pages.source = 'layer' AND trim(excluded.text, char(9, 10, 13, 32)) = '' THEN pages.text
+				ELSE excluded.text END`, id, n, texts[i]); err != nil {
 			return err
 		}
 	}
@@ -370,7 +384,7 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 // finishOCR swaps in the pages a re-read staged, indexes the stored pages
 // and queues classification, or asks for a look when the model found no text
 // at all. A re-read that found none leaves the old pages as they were.
-func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error {
+func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, missed classifyPayload) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
 			pt, err := stagedPages(ctx, tx, id)
@@ -413,7 +427,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error 
 		if blank {
 			return p.noText(ctx, tx, id)
 		}
-		return p.next(ctx, tx, id, KindClassify, nil)
+		return p.next(ctx, tx, id, KindClassify, missed)
 	})
 	if err == nil {
 		p.Queue.Wake()

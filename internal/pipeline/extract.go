@@ -12,6 +12,12 @@ import (
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
+// classifyPayload names the pages the reading left out, which a stored typed
+// layer would otherwise hide.
+type classifyPayload struct {
+	Unread []int `json:"unread,omitempty"`
+}
+
 // ocrPayload tells the OCR job which pages to read. No pages means all of
 // them. Replace holds the new text back until every page is read, so a failed
 // re-read leaves the old text in place.
@@ -86,6 +92,10 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	for n := 1; n <= doc.Pages; n++ {
 		if pl.ForceOCR || need[n-1] || broken[n] {
 			unread = append(unread, n)
+			// Kept in case the reading comes back with nothing.
+			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {
+				layer[n] = texts[n-1]
+			}
 		} else {
 			layer[n] = texts[n-1]
 		}
@@ -93,25 +103,27 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pl.ForceOCR)
 }
 
-// finishExtract stores the pages whose text layer is good, records the page
+// finishExtract stores the typed layer of pages (all of a good page's text, and
+// what a page to be read already carries), records the page
 // count and queues OCR for the pages in unread, or classification when none
 // are left. A photo is passed with no pages and read whole. On a forced
 // re-read nothing is stored here: the old pages stay until OCR has the new ones.
 func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer map[int]string, unread []int, force bool) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if !force {
-			// Pages read as blank go too, so that a retry reads them again.
+			// With no text at all, pages read as blank go too, to be read again.
 			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ?
-				AND (page > ? OR source = 'layer' OR trim(text, char(9, 10, 13, 32)) = '')`, id, pages); err != nil {
+				AND (page > ? OR source = 'layer' OR NOT EXISTS
+				(SELECT 1 FROM pages t WHERE t.document_id = pages.document_id AND trim(t.text, char(9, 10, 13, 32)) <> ''))`, id, pages); err != nil {
 				return err
 			}
 			for n, t := range layer {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'layer')
-					ON CONFLICT (document_id, page) DO UPDATE SET text = excluded.text, source = 'layer'`, id, n, t); err != nil {
+					ON CONFLICT (document_id, page) DO NOTHING`, id, n, t); err != nil {
 					return err
 				}
 			}
-			if len(unread) == 0 && len(layer) > 0 {
+			if len(layer) > 0 {
 				if err := p.indexStored(ctx, tx, id); err != nil {
 					return err
 				}

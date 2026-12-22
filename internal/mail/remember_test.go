@@ -156,7 +156,7 @@ func TestDroppedHeldMailMovedBackToTheInboxIsHeldAgain(t *testing.T) {
 	if n := e.n(`SELECT count(*) FROM held_mail WHERE dropped_at IS NULL AND expires_at = ?`, later.Add(limits.HeldMailTTL).Unix()); n != 1 {
 		t.Fatalf("held with a fresh month to decide = %d", n)
 	}
-	if got := e.skipped(); slices.ContainsFunc(got, func(s Skipped) bool { return strings.HasPrefix(s.Outcome, "Dropped") }) {
+	if got := e.skipped(); slices.ContainsFunc(got, func(s Skipped) bool { return strings.HasPrefix(s.Outcome, "Discarded") }) {
 		t.Errorf("still listed as dropped: %+v", got)
 	}
 }
@@ -179,7 +179,7 @@ func TestHeldMailNotHeldAgainIsListedOnce(t *testing.T) {
 		e.poll()
 	}
 	// The drop is listed too.
-	got := slices.DeleteFunc(e.skipped(), func(s Skipped) bool { return strings.HasPrefix(s.Outcome, "Dropped") })
+	got := slices.DeleteFunc(e.skipped(), func(s Skipped) bool { return strings.HasPrefix(s.Outcome, "Discarded") })
 	if len(got) != 1 || got[0].Outcome != "Held before, so not held again" || got[0].From != "stranger@example.net" {
 		t.Fatalf("listed = %+v", got)
 	}

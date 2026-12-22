@@ -627,6 +627,10 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	card := func(key, title, state, summary string) api.HealthPart {
 		return api.HealthPart{Key: key, Title: title, State: state, Summary: summary, Link: "#/settings/" + key}
 	}
+	var todo []api.Todo
+	add := func(key, text, page string) {
+		todo = append(todo, api.Todo{Key: key, Text: text, Link: "#/settings/" + page})
+	}
 	mailCfg, _ := s.Store.Mail(ctx)
 	email := card("email", "Email inbox", "info", "Not set up yet")
 	var mailState mail.Status
@@ -651,16 +655,22 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 
 	aiCfg, _ := s.Store.AI(ctx)
 	var keyed []string
+	reenter := ""
 	for _, p := range []struct{ name, label string }{{"anthropic", "Anthropic"}, {"openai", "OpenAI"}} {
 		if st, err := s.Secrets.Status(ctx, providers[p.name].secret); err == nil && st.Set {
 			keyed = append(keyed, p.label)
+			if st.NeedsReentry {
+				reenter = p.label
+			}
 		}
 	}
 	aiCard := card("ai", "AI providers", "info", "No key saved")
 	working := seen(health.AIAnthropic) && last[health.AIAnthropic].OK || seen(health.AIOpenAI) && last[health.AIOpenAI].OK
 	switch {
+	case reenter != "":
+		aiCard = card("ai", "AI providers", "bad", "Enter the "+reenter+" key again.")
 	case failed(health.AIAnthropic, health.AIOpenAI) != "":
-		aiCard = card("ai", "AI providers", "bad", "Needs attention")
+		aiCard = card("ai", "AI providers", "bad", failed(health.AIAnthropic, health.AIOpenAI))
 	case len(keyed) > 0 && working:
 		aiCard = card("ai", "AI providers", "ok", "Working")
 	case len(keyed) > 0:
@@ -688,6 +698,26 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := failed(health.Connector); msg != "" {
 		claudeCard = card("claude", "Claude connector", "bad", msg)
+	}
+
+	switch {
+	case len(keyed) == 0:
+		add("ai_key", "Add an AI key, so that documents can be read and filed", "ai")
+	case aiCfg.OCR.Provider == "" || aiCfg.Classify.Provider == "":
+		add("ai_models", "Choose which models read and file documents", "ai")
+	}
+	// Only someone who holds everything may change the public address.
+	if id, _ := IdentityFrom(ctx); s.publicURL(ctx) == "" && coversEverything(&id.Principal) {
+		add("public_url", "Set the public address, so that passkeys and Claude work from anywhere", "signin")
+	}
+	switch {
+	case mailCfg.Host == "":
+		add("mail", "Set up the email inbox, to send documents in by email", "email")
+	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0:
+		add("mail_sender", "Say whose email is let in", "email")
+	}
+	if claudeCard.State == "info" {
+		add("claude", "Connect Claude, to find and file documents by asking", "claude")
 	}
 
 	people, invites := 0, 0
@@ -742,7 +772,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + k[1] + " by " + who + ", " + time.Unix(es[0].At, 0).UTC().Format("2 Jan 15:04")
+			logSummary = "Last: " + k[1] + " by " + who
 		}
 	}
 
@@ -756,7 +786,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("rules", "Classification rules", "info", strconv.Itoa(len(classify.Builtins()))+" built-in, "+strconv.Itoa(s.count(ctx, `SELECT count(*) FROM classification_rules`))+" of your own"),
 		card("taxonomy", "Tags, types and senders", "info", plural(s.count(ctx, `SELECT count(*) FROM senders`), "sender", "senders")+" · "+plural(s.count(ctx, `SELECT count(*) FROM tags`), "tag", "tags")),
 		logCard,
-	}})
+	}, Todo: todo})
 }
 
 func plural(n int, one, many string) string {

@@ -305,3 +305,25 @@ func TestAnotherAccountIsSignedInToAndComesBackToTheSameRequest(t *testing.T) {
 		t.Errorf("codes = %d %v, want none", codes, err)
 	}
 }
+
+func TestAskingForAnotherAccountOnceSignedOutStillLeadsToSignIn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	client, _ := e.register(callback)
+	f := e.sign(authzForm(client, challenge(verifier)))
+	f.Set("decision", "switch")
+	e.signed = false
+	w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base})
+	to, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusFound || err != nil || to.Host != "" || to.Path != "/" {
+		t.Fatalf("answered %d %q, want sign-in on this site: %s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	next, err := url.Parse(to.Query().Get("next"))
+	if err != nil || next.Path != "/oauth/authorize" || next.Query().Get("client_id") != client || next.Query().Get("state") != "xyz" {
+		t.Errorf("next = %q, want the same request", to.Query().Get("next"))
+	}
+	f.Set("redirect_uri", "https://elsewhere.example.com/")
+	if w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base}); w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+		t.Errorf("a spoilt request = %d %q, want it refused", w.Code, w.Header().Get("Location"))
+	}
+}

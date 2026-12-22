@@ -243,6 +243,13 @@ func (s *Server) toSignIn(w http.ResponseWriter, r *http.Request, next string) {
 	http.Redirect(w, r, path+"?next="+url.QueryEscape(next), http.StatusFound)
 }
 
+// path is the address on this site that asks for r again.
+func (r request) path() string {
+	q := url.Values{"client_id": {r.ClientID}, "redirect_uri": {r.RedirectURI}, "state": {r.State},
+		"code_challenge": {r.Challenge}, "code_challenge_method": {"S256"}, "response_type": {"code"}, "resource": {r.Resource}}
+	return "/oauth/authorize?" + q.Encode()
+}
+
 // switchAccount signs the person out and brings whoever signs in next to the same request.
 func (s *Server) switchAccount(w http.ResponseWriter, r *http.Request, userID, sessionID int64, req request) {
 	if err := s.Auth.RevokeSession(r.Context(), sessionID, userID); err != nil && !errors.Is(err, auth.ErrNotFound) {
@@ -252,12 +259,10 @@ func (s *Server) switchAccount(w http.ResponseWriter, r *http.Request, userID, s
 	if s.Log != nil {
 		_ = s.Log.Write(r.Context(), seclog.SessionEnded, &userID, s.addr(r), map[string]any{"own": true})
 	}
-	q := url.Values{"client_id": {req.ClientID}, "redirect_uri": {req.RedirectURI}, "state": {req.State},
-		"code_challenge": {req.Challenge}, "code_challenge_method": {"S256"}, "response_type": {"code"}, "resource": {req.Resource}}
 	pageHeaders(w)
 	// As signing out in the app does: a shared browser keeps none of the pictures.
 	w.Header().Set("Clear-Site-Data", `"cache"`)
-	s.toSignIn(w, r, "/oauth/authorize?"+q.Encode())
+	s.toSignIn(w, r, req.path())
 }
 
 func (s *Server) session(r *http.Request) (userID, sessionID int64, ok bool) {
@@ -324,7 +329,9 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 	}
 	const signedOut = "You are no longer signed in to Archive."
 	userID, sessionID, ok := s.session(r)
-	if !ok {
+	// Someone signed out already who asks for another account has only the signing in left to do.
+	another := r.PostForm.Get("decision") == "switch"
+	if !ok && !another {
 		refuse(w, r, http.StatusUnauthorized, signedOut)
 		return
 	}
@@ -333,11 +340,15 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !ok {
+		s.toSignIn(w, r, req.path())
+		return
+	}
 	if !s.csrfValid(userID, req, r.PostForm.Get("csrf")) {
 		refuse(w, r, http.StatusForbidden, notOurs)
 		return
 	}
-	if r.PostForm.Get("decision") == "switch" {
+	if another {
 		s.switchAccount(w, r, userID, sessionID, req)
 		return
 	}

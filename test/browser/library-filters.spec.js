@@ -218,7 +218,8 @@ test('Clear all takes a refused date and its message away too', async ({ page, b
   await page.keyboard.press('Enter');
   await filters.getByLabel('To date').focus();
   await expect(filters.getByRole('alert')).toContainText('There is no such date.');
-  await page.getByRole('button', { name: 'Clear all' }).first().click();
+  // In the sheet where there is one: the page behind it has a button of the same name.
+  await (page.viewportSize().width < 1100 ? filters : page).getByRole('button', { name: 'Clear all' }).click();
   await expect(filters.getByRole('alert')).toHaveCount(0);
   expect(await from.evaluate((el) => el.validity.badInput)).toBe(false);
 });

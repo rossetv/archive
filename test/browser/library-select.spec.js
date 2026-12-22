@@ -77,6 +77,27 @@ test('Shift ticks a range and the focus stays on the tick', async ({ page }) => 
   await expect(rows.locator('[aria-checked="true"]')).toHaveCount(3);
 });
 
+// Whether a press in the middle of el would reach it, once nothing on screen is moving.
+const onTop = (el) => el.evaluate(async (node) => {
+  await Promise.all([...document.querySelectorAll('.drop, .toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
+  const r = node.getBoundingClientRect();
+  return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+});
+
+test('a menu opens above a message, not under it', async ({ page, hasTouch }) => {
+  await open(page);
+  await selectFirst(page, hasTouch);
+  await rows.first().getByRole('checkbox').click();
+  await page.evaluate(async () => (await window.appModule('toast.js')).toast('12 documents moved to the Household collection', { undo: () => {} }));
+  for (const size of [{ width: 844, height: 390 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    await bar(page).getByRole('button', { name: 'Set' }).click();
+    for (const item of await page.getByRole('menuitem').all()) expect(await onTop(item), `${await item.textContent()} at ${size.width}`).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  }
+});
+
 test('nothing is set until a value is chosen', async ({ page, hasTouch }) => {
   await open(page);
   await selectFirst(page, hasTouch);

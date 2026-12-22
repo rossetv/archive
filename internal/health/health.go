@@ -41,6 +41,9 @@ var failMessages = map[string]string{
 // FaultPassword marks a mailbox that needs its password entered.
 const FaultPassword = "needs_password"
 
+// FaultProxy marks a mailbox that the outgoing proxy stands in the way of.
+const FaultProxy = "proxy"
+
 // The faults of an AI provider whose fix is known: an account out of credit, a
 // refused key, and a model that will not take the request.
 const (
@@ -71,11 +74,16 @@ var faultExplanations = map[string]string{
 	FaultModel:   "Documents wait, and start again once another model is saved.",
 }
 
+const proxyExplanation = "Nothing is lost; mail will be read once it gets past the proxy."
+
 // Explanation returns the second fixed sentence for a failing part: what it
 // means and what happens meanwhile. fault is the part's Status.Fault.
 func Explanation(part, fault string) string {
 	if m, ok := faultExplanations[fault]; ok && (part == AIAnthropic || part == AIOpenAI) {
 		return m
+	}
+	if part == Mail && fault == FaultProxy {
+		return proxyExplanation
 	}
 	if m, ok := explanations[part]; ok {
 		return m

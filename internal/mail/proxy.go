@@ -18,6 +18,8 @@ import (
 // maxProxyAnswer bounds what a proxy may say before the tunnel is open.
 const maxProxyAnswer = 8 << 10
 
+const orDirect = "or name the mail server in NO_PROXY to connect directly."
+
 // proxyError carries the sentence shown to an admin for a fault at the proxy.
 // Neither it nor its cause may hold the proxy's credentials.
 type proxyError struct {
@@ -37,8 +39,10 @@ func unreachableProxy(cause error) error {
 	return &proxyError{"The proxy at HTTPS_PROXY could not be reached or did not answer. Check that it is running and that HTTPS_PROXY is right.", cause}
 }
 
-// open opens a byte stream to addr, through a proxy when the environment names one for it.
-func (s *Service) open(ctx context.Context, addr string) (conn net.Conn, proxied bool, err error) {
+// open opens a byte stream to addr, through a proxy when the environment names
+// one for it. A clear stream, whose password anyone on the way could read, is not
+// sent through one.
+func (s *Service) open(ctx context.Context, addr string, clear bool) (conn net.Conn, proxied bool, err error) {
 	find := s.proxy
 	if find == nil {
 		find = http.ProxyFromEnvironment
@@ -55,8 +59,10 @@ func (s *Service) open(ctx context.Context, addr string) (conn net.Conn, proxied
 	}
 	port := u.Port()
 	switch {
+	case clear:
+		return nil, true, &proxyError{msg: "Archive does not send the mail password unencrypted through the proxy at HTTPS_PROXY. Choose TLS or STARTTLS, " + orDirect}
 	case u.Scheme != "http" && u.Scheme != "https":
-		return nil, true, &proxyError{msg: fmt.Sprintf("HTTPS_PROXY names a %s proxy, and mail can only go through an http:// or https:// one.", u.Scheme)}
+		return nil, true, &proxyError{msg: fmt.Sprintf("HTTPS_PROXY names a %s proxy, and mail needs an http:// or https:// one. Change HTTPS_PROXY, %s", u.Scheme, orDirect)}
 	case port == "" && u.Scheme == "http":
 		port = "80"
 	case port == "":
@@ -113,17 +119,19 @@ func tunnel(conn net.Conn, user *url.Userinfo, addr string) error {
 	status := fmt.Sprintf("%d %s", res.StatusCode, http.StatusText(res.StatusCode))
 	switch {
 	case res.StatusCode == http.StatusProxyAuthRequired:
-		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Put the proxy's user name and password in HTTPS_PROXY.", addr, status)}
+		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Put the proxy's user name and password in HTTPS_PROXY, %s", addr, status, orDirect)}
+	case res.StatusCode >= http.StatusBadGateway && res.StatusCode <= http.StatusGatewayTimeout:
+		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY could not connect to %s (%s). Check the server and port, %s", addr, status, orDirect)}
 	case res.StatusCode < 200 || res.StatusCode > 299:
-		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Allow that address in the proxy.", addr, status)}
+		return &proxyError{msg: fmt.Sprintf("The proxy at HTTPS_PROXY refused to connect to %s (%s). Allow that address in the proxy, %s", addr, status, orDirect)}
 	}
 	return nil
 }
 
-// cutDuringSTARTTLS tells a proxy that dropped the tunnel from a server that refused.
-func cutDuringSTARTTLS(addr string, err error) error {
+// cut puts a tunnel that was closed down to the proxy, and leaves other errors as they are.
+func cut(err error, msg string) error {
 	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, syscall.EPIPE) {
 		return err
 	}
-	return &proxyError{fmt.Sprintf("The proxy at HTTPS_PROXY closed the connection during STARTTLS. It may only allow port 993: use port 993 with TLS, or allow %s in the proxy.", addr), err}
+	return &proxyError{msg, err}
 }

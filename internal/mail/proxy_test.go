@@ -20,6 +20,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -30,7 +31,8 @@ type fakeProxy struct {
 	backend string
 	status  string // the answer's status line, "" to say nothing at all
 	early   bool   // send the server's first words together with the answer
-	cut     bool   // greet, then close at the client's first command
+	cut     bool   // answer, say greet, then close once the client speaks
+	greet   string
 
 	mu     sync.Mutex
 	target string
@@ -76,8 +78,8 @@ func (p *fakeProxy) serve(conn net.Conn) {
 	}
 	answer := []byte("HTTP/1.1 " + p.status + "\r\n\r\n")
 	if p.cut {
-		_, _ = conn.Write(append(answer, "* OK ready\r\n"...))
-		_, _ = br.ReadString('\n')
+		_, _ = conn.Write(append(answer, p.greet...))
+		_, _ = br.Read(make([]byte, 4096))
 		return
 	}
 	if !strings.HasPrefix(p.status, "200") {
@@ -176,22 +178,19 @@ func (e *env) try(ctx context.Context, host, security string, port int) error {
 }
 
 func TestMailIsReachedThroughTheProxy(t *testing.T) {
-	for _, security := range []string{"tls", "starttls", "none"} {
+	for _, security := range []string{"tls", "starttls"} {
 		for _, scheme := range []string{"http", "https"} {
 			t.Run(security+" "+scheme, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t)
 				cert, roots := testCert(t)
 				e.svc.roots = roots
-				backend, sni := e.addr, func() string { return "" }
-				if security != "none" {
-					backend, sni = secureIMAP(t, cert, security)
-				}
+				backend, sni := secureIMAP(t, cert, security)
 				var proxyTLS *tls.Config
 				if scheme == "https" {
 					proxyTLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 				}
-				p := startProxy(t, &fakeProxy{backend: backend, status: "200 Connection established", early: security != "tls"}, proxyTLS)
+				p := startProxy(t, &fakeProxy{backend: backend, status: "200 Connection established", early: security == "starttls"}, proxyTLS)
 				e.through(p)
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -201,7 +200,7 @@ func TestMailIsReachedThroughTheProxy(t *testing.T) {
 				if target, auth := p.got(); target != "mail.example.com:993" || auth != "" {
 					t.Errorf("CONNECT to %q with credentials %q", target, auth)
 				}
-				if security != "none" && sni() != "mail.example.com" {
+				if sni() != "mail.example.com" {
 					t.Errorf("server name sent was %q", sni())
 				}
 			})
@@ -235,14 +234,20 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 		url      string // in place of the fake proxy's address
 		security string
 		want     []string
+		unasked  bool // the proxy is not to be contacted
 	}{
-		"forbidden":      {proxy: &fakeProxy{status: "403 Forbidden"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "403", "Allow that address"}},
-		"wants a login":  {proxy: &fakeProxy{status: "407 Proxy Authentication Required"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "407", "password in HTTPS_PROXY"}},
+		"forbidden":      {proxy: &fakeProxy{status: "403 Forbidden"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "403", "Allow that address", "NO_PROXY"}},
+		"wants a login":  {proxy: &fakeProxy{status: "407 Proxy Authentication Required"}, want: []string{"HTTPS_PROXY refused to connect to mail.example.com:993", "407", "password in HTTPS_PROXY", "NO_PROXY"}},
+		"bad gateway":    {proxy: &fakeProxy{status: "502 Bad Gateway"}, want: []string{"could not connect to mail.example.com:993", "502", "Check the server and port", "NO_PROXY"}},
+		"unavailable":    {proxy: &fakeProxy{status: "503 Service Unavailable"}, want: []string{"could not connect to mail.example.com:993", "503"}},
+		"gateway timed":  {proxy: &fakeProxy{status: "504 Gateway Timeout"}, want: []string{"could not connect to mail.example.com:993", "504"}},
 		"endless answer": {proxy: &fakeProxy{status: "200 " + strings.Repeat("x", 20000)}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"silent":         {proxy: &fakeProxy{}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"not listening":  {url: "http://" + gone.Addr().String(), want: []string{"proxy at HTTPS_PROXY could not be reached"}},
-		"another scheme": {url: "socks5://127.0.0.1:1080", want: []string{"socks5", "http://"}},
-		"cuts STARTTLS":  {proxy: &fakeProxy{status: "200 OK", cut: true}, security: "starttls", want: []string{"HTTPS_PROXY closed the connection during STARTTLS", "port 993"}},
+		"another scheme": {url: "socks5://127.0.0.1:1080", want: []string{"socks5", "http://", "NO_PROXY"}},
+		"cuts STARTTLS":  {proxy: &fakeProxy{status: "200 OK", cut: true, greet: "* OK ready\r\n"}, security: "starttls", want: []string{"HTTPS_PROXY closed the connection during STARTTLS", "port 993"}},
+		"cuts TLS":       {proxy: &fakeProxy{status: "200 OK", cut: true}, want: []string{"proxy at HTTPS_PROXY", "closed it", "some servers or ports"}},
+		"clear text":     {proxy: &fakeProxy{status: "200 OK"}, security: "none", unasked: true, want: []string{"HTTPS_PROXY", "Choose TLS or STARTTLS", "NO_PROXY"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -278,7 +283,11 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 					t.Errorf("shows the proxy's password: %v", e)
 				}
 			}
-			if c.proxy != nil {
+			if c.unasked {
+				if target, _ := c.proxy.got(); target != "" {
+					t.Errorf("the proxy was asked for %q", target)
+				}
+			} else if c.proxy != nil {
 				if _, auth := c.proxy.got(); auth != "Basic YWxleDpsZXRtZWlu" {
 					t.Errorf("credentials sent: %q", auth)
 				}
@@ -290,6 +299,15 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 func TestAProxyRefusalIsShownInTheMailStatus(t *testing.T) {
 	e := newEnv(t)
 	e.through(startProxy(t, &fakeProxy{status: "403 Forbidden"}, nil))
+	e.svc.Health = health.New()
+	cfg, err := e.svc.Settings.Mail(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Security = "tls"
+	if err := e.svc.Settings.Put(context.Background(), settings.KeyMail, cfg); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.svc.Test(context.Background()); err == nil {
 		t.Fatal("passed")
 	}
@@ -299,6 +317,55 @@ func TestAProxyRefusalIsShownInTheMailStatus(t *testing.T) {
 	}
 	if st.State != "error" || !strings.Contains(st.Message, "proxy at HTTPS_PROXY refused") {
 		t.Errorf("status %q: %q", st.State, st.Message)
+	}
+	card := e.svc.Health.Snapshot()[0]
+	if explain := health.Explanation(health.Mail, card.Fault); card.Message != st.Message || strings.Contains(explain, "login") || !strings.Contains(explain, "proxy") {
+		t.Errorf("card says %q, then %q", card.Message, explain)
+	}
+}
+
+func TestAPortInTheServerNameIsSaidBeforeAnythingIsDialled(t *testing.T) {
+	e := newEnv(t)
+	asked := false
+	e.svc.proxy = func(*http.Request) (*url.URL, error) { asked = true; return nil, nil }
+	for _, host := range []string{"mail.example.com:993", "[2001:db8::1]:993"} {
+		err := e.try(context.Background(), host, "tls", 993)
+		if err == nil || !strings.Contains(err.Error(), "port field") {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	if asked {
+		t.Error("went on to dial")
+	}
+}
+
+func TestAConnectionThatClosesIsNotCalledARefusedLogin(t *testing.T) {
+	for name, answers := range map[string][]string{"at the login": nil, "at the folder": {"OK done"}} {
+		e := newEnv(t)
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			br := bufio.NewReader(conn)
+			_, _ = conn.Write([]byte("* OK ready\r\n"))
+			for _, a := range answers {
+				line, _ := br.ReadString('\n')
+				tag, _, _ := strings.Cut(line, " ")
+				_, _ = conn.Write([]byte(tag + " " + a + "\r\n"))
+			}
+			_, _ = br.ReadString('\n')
+		}()
+		err = e.try(context.Background(), "127.0.0.1", "none", ln.Addr().(*net.TCPAddr).Port)
+		if err == nil || !strings.Contains(err.Error(), "connection closed") || strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "folder name") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

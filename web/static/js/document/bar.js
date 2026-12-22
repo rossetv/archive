@@ -2,10 +2,17 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
-import { draw } from '../document.js';
+import { draw, canLeave } from '../document.js';
+import { replace } from '../router.js';
 import { turn, beingRead } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
+
+// The step button last pressed, for the next document's bar to give the focus back to.
+let pressed = null;
+
+// The most matches the server names at once.
+const WHOLE = 500;
 
 function actions() {
   const d = st.doc;
@@ -30,28 +37,82 @@ function place() {
   return at < 0 ? null : { list, at };
 }
 
-async function walk(by) {
+// The list with what follows its last document, each document once.
+async function longer(api, list) {
+  // A search is paged by position, which skips one when a correction moves another: its order is asked for
+  // whole, as far as the server gives it.
+  const asked = new URLSearchParams(list.query);
+  const whole = asked.has('q') && !asked.has('sort') && list.total <= WHOLE;
+  const r = await api.get(whole ? `/api/documents/ids?${list.query}` : `/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
+  const ids = [...new Set(list.ids.concat(whole ? r.ids : r.documents.map((d) => d.id)))];
+  return { ...list, ids, cursor: whole ? '' : r.next_cursor || '' };
+}
+
+// Deleted, trashed or moved out of sight since the list was made.
+async function gone(api, id) {
+  try {
+    return (await api.get(`/api/documents/${id}`)).in_trash;
+  } catch (e) {
+    if (e.status === 404 || e.status === 403) return true;
+    throw e;
+  }
+}
+
+async function walk(by, button) {
   const mine = st;
   const here = place();
-  if (!here) return;
+  if (!here || mine.walking) return;
+  mine.walking = true;
+  const { api } = mine.ctx;
   let { list } = here;
-  const to = here.at + by;
-  if (to >= list.ids.length && list.cursor) {
-    try {
-      const more = await st.ctx.api.get(`/api/documents?${list.query}&cursor=${encodeURIComponent(list.cursor)}`);
-      list = { ...list, ids: list.ids.concat(more.documents.map((d) => d.id)), cursor: more.next_cursor || '' };
+  let to = here.at + by;
+  try {
+    for (;;) {
+      if (to >= list.ids.length && list.cursor) {
+        list = await longer(api, list);
+      } else {
+        const id = list.ids[to];
+        if (id === undefined) return drawBar();
+        const passed = await gone(api, id);
+        if (st !== mine) return;
+        if (!passed) return await stepTo(id, button);
+        list = { ...list, ids: list.ids.filter((other) => other !== id), total: list.total - 1 };
+        if (by < 0) to--;
+      }
+      if (st !== mine) return;
       setList(list);
-    } catch (e) { return st === mine && fail(e); }
-    if (st !== mine) return;
+    }
+  } catch (e) {
+    if (st === mine) fail(e);
+  } finally {
+    mine.walking = false;
   }
-  if (list.ids[to] !== undefined) st.ctx.navigate(`#/doc/${list.ids[to]}${st.q ? '?q=' + encodeURIComponent(st.q) : ''}`);
+}
+
+// Puts another document in this one's place in history, so that Back returns to the list.
+async function stepTo(id, button) {
+  const mine = st;
+  if (!await canLeave() || st !== mine) return;
+  // Asked already: the router is not to ask again.
+  mine.drafts = {};
+  const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
+  pressed = { id, button };
+  replace(hash);
+  mine.ctx.navigate(hash);
 }
 
 function documents({ list, at }) {
+  // A list fetched to its end is as long as it is; before that, the count the server gave.
+  const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
   return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
-    h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous document', disabled: at <= 0, onclick: () => walk(-1) }, icon('chevron-left', 's')),
-    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${Math.max(list.total || 0, list.ids.length)}`),
-    h('button', { type: 'button', class: 'tool', 'aria-label': 'Next document', disabled: at >= list.ids.length - 1 && !list.cursor, onclick: () => walk(1) }, icon('chevron-right', 's')));
+    step('Previous document', 'chevron-left', -1, at <= 0),
+    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
+    step('Next document', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
+}
+
+// Not `disabled` at an end of the list: that would take the focus from the button just pressed.
+function step(label, glyph, by, end) {
+  return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
 }
 
 export function drawBar() {
@@ -64,7 +125,7 @@ export function drawBar() {
       here && documents(here), here && h('span', { class: 'sep' }),
       paged && h('span', { class: 'pages row-flex' },
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', disabled: st.page <= 1, onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
-        h('span', { class: 'count' }, `${st.page} of ${d.pages}`),
+        h('span', { class: 'count' }, `p. ${st.page} of ${d.pages}`),
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', disabled: st.page >= d.pages, onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
@@ -78,6 +139,17 @@ export function drawBar() {
   if (bar) update(bar, next);
   else ctx.barHost.replaceChildren(next);
   placeBar();
+  giveBack();
+}
+
+// Another document is another screen, which starts with the focus on its page.
+function giveBack() {
+  if (!pressed) return;
+  const { id, button } = pressed;
+  pressed = null;
+  if (id === Number(st.id) && [document.body, document.getElementById('page')].includes(document.activeElement)) {
+    st.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.focus({ preventScroll: true });
+  }
 }
 
 const alike = (a, b) => a.nodeName === b.nodeName && a.className === b.className && a.ariaLabel === b.ariaLabel;
@@ -91,7 +163,7 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-pressed']) {
+      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }
@@ -101,7 +173,7 @@ function update(old, next) {
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }
 
-// The bar stays inside the reader's column on wide screens.
+// The bar stays inside the reader's column on wide screens, where its controls fit there.
 export function placeBar() {
   if (!st) return;
   const bar = st.ctx.barHost.querySelector('.bar');
@@ -115,5 +187,7 @@ export function placeBar() {
     bar.style.left = r.left + r.width / 2 + 'px';
     bar.style.maxWidth = Math.max(0, r.width - 16) + 'px';
     if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    // A column too narrow for its controls even so: the bar takes what width the window allows.
+    if (bar.scrollWidth > bar.clientWidth + 1) bar.style.removeProperty('max-width');
   }
 }

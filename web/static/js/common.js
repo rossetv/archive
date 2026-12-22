@@ -1,7 +1,12 @@
 // Dates, processing steps and paper thumbnails, used by the document, activity and trash screens.
 import { h } from './dom.js';
+import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// A date box writes a year typed short as 00xx. Two digits are this century's, but one digit, 19 and 20 may
+// be a year half typed.
+export const thisCentury = (date) => (/^00(?!19|20)[1-9]/.test(date) ? '20' + date.slice(2) : date);
 
 export function fmtDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
@@ -21,7 +26,8 @@ export function when(iso) {
   if (mins < 60) return `${mins} min ago`;
   const hm = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (t.toDateString() === new Date().toDateString()) return 'Today ' + hm;
-  return `${t.getDate()} ${MONTHS[t.getMonth()]}, ${hm}`;
+  const year = t.getFullYear() === new Date().getFullYear() ? '' : ` ${t.getFullYear()}`;
+  return `${t.getDate()} ${MONTHS[t.getMonth()]}${year}, ${hm}`;
 }
 
 export function viaText(v) {
@@ -52,38 +58,45 @@ export function thumb(d, extra) {
   return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
 }
 
-// Whether the server has thumbnails at all: asked once per page load, so a server without them sees one request.
-let offered = null;
-let has = false;
-const shown = new Set(); // loaded before, so a redraw need not wait to come on screen
+const shown = new Set(); // pictures this page load has had, which come back without a fade
+const none = new Set(); // documents whose file gives no picture
 
-function offers(src) {
-  offered ||= fetch(src, { credentials: 'same-origin' }).then(
-    (res) => (has = res.status !== 404),
-    () => { offered = null; return false; }, // unreachable says nothing either way
-  );
-  return offered;
+// Whether the server answered that there is nothing to show, not that it could not be reached. A browser
+// that records no status (WebKit) records nothing at all for a lost connection.
+function noPicture(src) {
+  const seen = performance.getEntriesByName(src).pop();
+  return [200, 204, 404].includes(seen?.responseStatus ?? (seen && 204));
 }
+// A full record would drop later answers, which would then pass for lost connections.
+performance.onresourcetimingbufferfull = () => performance.clearResourceTimings();
 
-// Lays the first page over a drawn thumbnail once it has loaded; until then, and if it fails, the drawing stays.
+addEventListener('online', () => {
+  for (const el of document.querySelectorAll('.thumb[data-lost]')) showFirstPage(el, { id: el.dataset.lost });
+});
+
+// Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d) {
-  if (!d.id || d.status === 'processing') return el;
   const src = `/api/documents/${d.id}/thumb`;
-  const add = () => {
-    const img = h('img', { alt: '', loading: shown.has(src) ? null : 'lazy', src });
-    const reveal = () => { shown.add(src); el.classList.add('has-image'); };
-    img.onload = reveal;
-    img.onerror = () => img.remove();
-    el.append(img);
-    if (img.complete && img.naturalWidth) reveal();
+  if (!d.id || d.status === 'processing' || none.has(src)) return el;
+  const img = h('img', { alt: '', decoding: 'async', loading: shown.has(src) ? null : 'lazy', src });
+  const reveal = () => {
+    if (!shown.has(src)) img.classList.add('fresh');
+    shown.add(src);
+    el.classList.add('has-image');
+    el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
   };
-  if (has) add();
-  else offers(src).then((yes) => yes && add());
+  img.onload = reveal;
+  img.onerror = () => {
+    if (noPicture(img.src)) none.add(src);
+    else el.dataset.lost = d.id;
+    img.remove();
+  };
+  delete el.dataset.lost;
+  el.append(img);
+  if (img.complete && img.naturalWidth) reveal();
   return el;
 }
 
 export function addStylesheet(href) {
-  if (!document.head.querySelector(`link[href="${href}"]`)) {
-    document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
+  loadStyles(href.slice('/css/'.length, -'.css'.length));
 }

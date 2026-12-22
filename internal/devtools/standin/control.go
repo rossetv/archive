@@ -203,6 +203,18 @@ func (c *control) serve(port int) string {
 		c.a.Queue.Wake()
 		return map[string]int64{"woken": n}, nil
 	})
+	// /age makes a person's sessions two hours old, for what only a young one may do.
+	handle("POST /age", func(r *http.Request) (any, error) {
+		var q struct {
+			User string `json:"user"`
+		}
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		_, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE sessions SET created_at = created_at - 7200, fresh_until = NULL
+			WHERE user_id = (SELECT id FROM users WHERE email = ?)`, q.User+"@example.com")
+		return ok, err
+	})
 	handle("POST /mail", func(r *http.Request) (any, error) {
 		var q mailRequest
 		if err := decode(r, &q); err != nil {

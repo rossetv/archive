@@ -18,7 +18,7 @@ type Handler func(ctx context.Context, job Job) error
 type kindError struct {
 	err       error
 	permanent bool
-	// giveUpAt, when set, fails the job once this many attempts have been made.
+	// giveUpAt, when set, fails the job at its nth error that carries one.
 	giveUpAt int
 }
 
@@ -41,8 +41,9 @@ func Permanent(err error) error {
 	return &kindError{err: err, permanent: true}
 }
 
-// Limited marks err as worth a few more tries only: the job fails once it has
-// made n attempts, instead of waiting out the full retry schedule. Use it for
+// Limited marks err as worth a few more tries only: the job fails at its nth
+// such error, instead of waiting out the full retry schedule. Tries lost to
+// anything else, such as an outage, do not count. Use it for
 // errors that will not change by waiting.
 func Limited(err error, n int) error {
 	if err == nil {
@@ -177,6 +178,11 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	}
 	// The outcome is saved even when ctx ended, or the job would be lost.
 	save := context.WithoutCancel(ctx)
+	tries, wait := 0, job.Attempts
+	if giveUpAt(err) > 0 {
+		tries = job.LimitedTries() + 1
+		wait = tries
+	}
 	defer r.Queue.Wake()
 	switch {
 	case errors.Is(err, errPark):
@@ -187,13 +193,14 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	case ctx.Err() != nil && !isPermanent(err):
 		job.Attempts-- // a stop is not a failed attempt
 		r.finish(save, job, "queued", "", nil)
-	case isPermanent(err) || job.Attempts >= r.maxAttempts() || (giveUpAt(err) > 0 && job.Attempts >= giveUpAt(err)):
+	case isPermanent(err) || job.Attempts >= r.maxAttempts() || (tries > 0 && tries >= giveUpAt(err)):
 		r.finish(save, job, "failed", err.Error(), nil)
 		if r.OnFailed != nil {
 			r.OnFailed(job, err)
 		}
 	default:
-		next := r.Queue.now().Add(backoff(job.Attempts))
+		next := r.Queue.now().Add(backoff(wait))
+		job.limited = tries
 		r.finish(save, job, "queued", err.Error(), &next)
 		if r.OnRetry != nil {
 			r.OnRetry(job, err, next)
@@ -248,8 +255,9 @@ func (r *Runner) save(ctx context.Context, job Job, state, lastErr string, retry
 	return r.Queue.db.Write(ctx, func(tx *sql.Tx) error {
 		switch {
 		case retryAt != nil:
-			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-				retryAt.Unix(), lastErr, now, job.ID)
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, updated_at = ?,
+				payload = CASE WHEN ?4 > 0 THEN json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, '$.limited', ?4) ELSE payload END
+				WHERE id = ?5`, retryAt.Unix(), lastErr, now, job.limited, job.ID)
 			return err
 		case state == "failed":
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = ?, updated_at = ? WHERE id = ?`,

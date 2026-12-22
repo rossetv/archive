@@ -124,6 +124,20 @@ async function deleteForever(row) {
   }
 }
 
+export function trashSummary(n, waiting) {
+  if (!n) return 'Empty';
+  return [`${n} ${n === 1 ? 'document' : 'documents'}`, n > waiting && `${n - waiting} deleted automatically after 30 days`,
+    waiting > 0 && `${waiting} waiting for you`].filter(Boolean).join(' · ');
+}
+
+// shown is how many rows the list holds; past that the two kinds cannot be counted.
+export function emptyWords(total, shown, waiting) {
+  const all = total === 1 ? 'It and its history will be gone.' : `All ${total} and their history will be gone.`;
+  if (total > shown) return all;
+  const moved = [total > waiting && `${total - waiting} you or others moved here`, waiting > 0 && `${waiting} Claude moved here`].filter(Boolean);
+  return `${moved.join(', and ')}. ${all}`;
+}
+
 async function emptyTrash() {
   const mine = st;
   const ctx = mine.ctx;
@@ -135,7 +149,7 @@ async function emptyTrash() {
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
-    what: n > mine.rows.length ? `All ${n} and their history will be gone.` : `${n - waiting} you or others moved here, and ${waiting} Claude moved here. All ${n} and their history will be gone.`,
+    what: emptyWords(n, mine.rows.length, waiting),
     run: async (token) => {
       if (busy.size) throw new Error(RESTORING);
       deleted = (await sendStepup('POST', '/api/trash/empty', token)).count;
@@ -208,8 +222,7 @@ function update() {
     ui.emptyLabel.textContent = busy.size ? RESTORING : 'Empty Trash…';
   }
   const waiting = rows.filter((r) => r.days_left == null).length;
-  ui.sub.textContent = `${plural(rows.length)} · ${rows.length - waiting} deleted automatically after 30 days, ${waiting} waiting for you`
-    + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
+  ui.sub.textContent = trashSummary(rows.length, waiting) + (total > rows.length ? ` · showing ${rows.length} of ${total}` : '');
   const visible = shown();
   const wanted = visible.map((r) => st.els.get(r.id));
   [...ui.list.children].forEach((el) => { if (!wanted.includes(el)) el.remove(); });
@@ -288,14 +301,15 @@ function draw() {
 }
 
 function row(r) {
-  const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean).join(' · ');
+  const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   const who = r.days_left == null
     ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), `Claude, for ${r.moved_by}`), ' waits for you']
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' },
     h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
     h('a', { class: 'open', href: `#/doc/${r.id}` }, thumb({ photo: r.photo, type: r.type }),
-      h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, who))),
+      h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, who))),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
       st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete forever…')));

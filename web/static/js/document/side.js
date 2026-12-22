@@ -1,7 +1,7 @@
 // Title, details, tags, note and history.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtDate, fmtSize, when, viaText } from '../common.js';
+import { fmtDate, fmtSize, when, viaText, thisCentury } from '../common.js';
 import { draw } from '../document.js';
 import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo } from './actions.js';
@@ -9,8 +9,8 @@ import { undo } from './actions.js';
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
-// Under a field whose save failed; its value is still in the field.
-function unsaved(key) {
+// Under what could not be saved, which is kept until it is retried or discarded.
+export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
@@ -19,15 +19,17 @@ function unsaved(key) {
     draw();
   };
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
-    h('span', null, d.send ? 'Not saved' : `Not saved: ${d.failed}`),
+    h('span', null, d.send ? what : `${what}: ${d.failed}`),
     d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: retry }, 'Retry'),
-    h('button', { type: 'button', class: 'btn ghost small', onclick: () => discard(key) }, 'Discard'));
+    // A click takes the focus first, and a box sends what it holds when it is left.
+    h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => discard(key) }, 'Discard'));
 }
 
 // Title and note: saved on leaving the field, put back by Escape.
 function textField(key, el) {
   const saved = () => st.doc[key] || '';
-  el.value = value(key, saved());
+  // The default, not only the value, so that what has been typed since can be told apart.
+  el.defaultValue = value(key, saved());
   el.addEventListener('change', () => {
     const v = key === 'title' ? el.value.trim() : el.value;
     if (key === 'title' && !v) {
@@ -52,7 +54,7 @@ export function head() {
   const d = st.doc;
   let title;
   if (canEdit()) {
-    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'aria-label': 'Title' }));
+    title = textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' }));
     const fit = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
     title.addEventListener('input', fit);
     title.addEventListener('focus', fit);
@@ -83,8 +85,10 @@ function drow(f) {
   const editable = canEdit() && (f !== 'collection' || collections().length > 1);
   const v = shown(f);
   const label = FIELD_LABEL[f];
+  // A box holding something that is no date stays open: nothing else can show what was typed.
+  const open = st.editing === f || (f === 'date' && st.drafts.date?.inRow);
   let slot;
-  if (editable && st.editing === f) slot = editor(f);
+  if (editable && open) slot = editor(f);
   else if (editable) {
     slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: () => { st.editing = f; draw(); focusEditor(f); } },
       v || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
@@ -114,40 +118,73 @@ function backTo(f) {
   row(f)?.querySelector('.edit')?.focus();
 }
 
-export function setDate(v) {
+// The server takes a day from 1900 to a year from now.
+function dateProblem(v) {
+  if (!v) return '';
+  const latest = new Date();
+  latest.setUTCFullYear(latest.getUTCFullYear() + 1);
+  const year = Number(v.split('-')[0]);
+  if (year < 1000) return 'type the full year';
+  if (year < 1900 || year > latest.getUTCFullYear() || v > latest.toISOString().slice(0, 10)) return 'use a date from 1900 to a year from now';
+  return '';
+}
+
+function setDate(v) {
   const saved = st.doc.date || '';
   if (st.drafts.date?.failed && v === saved) delete st.drafts.date;
   if (v === value('date', saved)) return Promise.resolve(false);
-  if (v && Number(v.split('-')[0]) < 1000) {
-    st.drafts.date = { value: v, failed: 'type the full year' };
+  // The draft or the save holds it now: the box that asks for one must not bring it back after an undo.
+  delete st.needsDate;
+  const problem = dateProblem(v);
+  if (problem) {
+    st.drafts.date = { value: v, failed: problem };
     return Promise.resolve(false);
   }
   return patch({ date: v }, 'date', v);
 }
 
+// Saves what a date box holds, or says why it cannot. inRow is for the box in the Date row itself.
+export function takeDate(input, inRow) {
+  // A day such as 31 February, or half a date, has no value to keep: the box itself is kept.
+  if (input.validity.badInput) {
+    input.dataset.held = 'true';
+    st.drafts.date = { value: st.doc.date || '', failed: 'not a real date', inRow };
+    return Promise.resolve(false);
+  }
+  delete input.dataset.held;
+  input.dataset.done = 'true';
+  const v = thisCentury(input.value);
+  if (v !== input.value) {
+    input.value = v;
+    // The box that asks for a date is drawn again from this.
+    if (!inRow) st.needsDate = v;
+  }
+  return setDate(v);
+}
+
 function dateEditor() {
   const mine = st;
-  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'aria-label': 'Date' });
+  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'data-field': 'date', 'aria-label': 'Date' });
   // A date being typed passes through years such as 0002, so only one picked from the calendar saves at once.
   let typed = false;
   const commit = () => {
     if (st !== mine || input.dataset.done) return;
-    // A blur that the date picker or a half-typed date leaves behind has nothing to send.
-    if (!input.validity.badInput) {
-      input.dataset.done = 'true';
-      setDate(input.value);
-    }
+    takeDate(input, true);
     close('date');
   };
   input.commit = commit;
   input.addEventListener('change', () => {
-    if (!typed && Number(input.value.split('-')[0]) >= 1000) { input.dataset.done = 'true'; st.editing = null; setDate(input.value); }
+    if (typed || Number(input.value.split('-')[0]) < 1000) return;
+    st.editing = null;
+    takeDate(input, true);
+    if (st.drafts.date?.failed) draw();
   });
   input.addEventListener('blur', () => setTimeout(commit, 200));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(); row('date')?.querySelector('.edit')?.focus(); }
     else if (e.key === 'Escape') {
       input.dataset.done = 'true';
+      delete input.dataset.held;
       if (st.drafts.date?.failed) delete st.drafts.date;
       backTo('date');
     } else if (e.key !== 'Tab') typed = true;
@@ -203,7 +240,7 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
   const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
-  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'aria-label': label });
+  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'data-field': kind, 'aria-label': label });
   let known = [];
   let timer;
   const fill = async () => {
@@ -236,8 +273,10 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
 
 export function details() {
   const d = st.doc;
+  // Where the date is asked for above, what is wrong with it is said there.
+  const asked = d.status === 'needs' && d.fix === 'date' && canEdit() && !d.in_trash;
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
-    drow('date'), unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
+    drow('date'), !asked && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro' }, `${d.file} · ${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`)),
@@ -246,19 +285,15 @@ export function details() {
 
 function tagPicker() {
   const stop = () => {
-    delete st.drafts.tag;
     st.addingTag = false;
     draw();
   };
-  // Only a failed name comes back; one still on its way is not typed again.
-  const picker = namePicker('tag', st.drafts.tag?.failed ? st.drafts.tag.value : '', 'New tag', {
+  const picker = namePicker('tag', '', 'New tag', {
     pick: (name, ref) => {
-      // Left open after a failure, and left again as it was.
-      if (st.drafts.tag?.failed && name === st.drafts.tag.value) return;
       const dup = st.doc.tags.some((t) => t.id === ref.id || t.name.toLowerCase() === name.toLowerCase());
       if (!name || dup) { stop(); return; }
       st.addingTag = false;
-      patch({ add_tags: [ref] }, 'tag', name);
+      patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name);
     },
     cancel: stop,
     entered: () => draw(),
@@ -270,20 +305,23 @@ export function tags() {
   const d = st.doc;
   const edit = canEdit();
   const chips = d.tags.map((t) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }) }, icon('close', 's'))));
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name) }, icon('close', 's'))));
   let add = null;
-  if (edit && (st.addingTag || st.drafts.tag?.failed)) add = tagPicker();
+  if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
     add = h('button', { type: 'button', class: 'chip outline', onclick: () => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); } }, icon('plus', 's'), 'Add tag');
   }
+  // Each tag on its way has a draft of its own, so that one never takes another's place.
+  const failed = Object.entries(st.drafts).filter(([k]) => /^(un)?tag:/.test(k))
+    .map(([k, draft]) => unsaved(k, `“${draft.value}” not ${k.startsWith('un') ? 'removed' : 'saved'}`));
   return h('section', { 'data-key': 'tags' }, h('h2', { class: 'section-h' }, 'Tags'),
-    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), unsaved('tag'));
+    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), failed);
 }
 
 export function note() {
   const d = st.doc;
   if (!canEdit()) return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
-  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'aria-label': 'Note' }));
+  const area = textField('note', h('textarea', { class: 'field', rows: '2', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': 'Note' }));
   return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), area, unsaved('note'));
 }
 

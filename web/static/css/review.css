@@ -80,7 +80,7 @@ body.on-review #app .page { padding: 0; }
   .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-left: -6px; }
   .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
 }
-body.on-review .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
+:where(body.on-review) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
 
 .rv-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; }
 .rv-end .passkey-ring { margin-bottom: var(--space-12); }

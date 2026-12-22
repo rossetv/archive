@@ -2,6 +2,7 @@
 // (a boolean or a promise of one, asked before another page replaces it).
 import { h } from './dom.js';
 import { lost, session } from './api.js';
+import * as steps from './steps.js';
 
 const routes = [];
 const modules = new Map();
@@ -45,14 +46,13 @@ export function parse(hash = location.hash) {
   return { route: null, name: segs[0], params: {}, hash };
 }
 
-export function navigate(hash) {
-  if (location.hash === hash) go();
-  else location.hash = hash;
-}
+export const navigate = (hash) => steps.navigate(hash);
 
 // Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
 export function replace(hash) {
   history.replaceState(history.state, '', hash);
+  // Or a link back to the address as it was before would look like no change.
+  steps.heard();
   if (active?.name === parse(hash).name) active.hash = location.hash;
 }
 
@@ -63,6 +63,7 @@ export const waiting = () => h('div', { class: 'wait', role: 'status' }, h('span
 
 async function go() {
   const mine = ++token;
+  steps.heard();
   const { ctx, allow } = started;
   const next = parse();
   let entry = history.state?.n;
@@ -73,13 +74,14 @@ async function go() {
   if (!allow(next)) return;
   // Signed out, nothing can be saved, so there is nothing to ask.
   if (active?.mod.canLeave && ctx.me()) {
+    const move = steps.deciding(entry - shown);
     let ok = false;
     try { ok = await active.mod.canLeave(); } catch (e) { console.error(e); }
+    if (mine !== token) return move.drop();
+    if (!ok) return move.stay();
+    await move.leave();
     if (mine !== token) return;
-    if (!ok) {
-      if (entry !== shown) history.go(shown - entry);
-      return;
-    }
+    entry = history.state?.n ?? entry;
   }
   shown = entry;
   show(next);
@@ -113,11 +115,11 @@ async function fill(next, root) {
     leaveScreen();
     root.replaceChildren(unavailable(problem, retry));
   };
-  spinner?.remove();
-  if (!next.route) return failed('unknown');
-  const own = spinner = waiting();
-  document.body.append(own);
+  // One already showing carries on: a new one would be hidden again for a moment.
+  const own = spinner = spinner?.isConnected ? spinner : waiting();
+  if (!own.isConnected) document.body.append(own);
   try {
+    if (!next.route) return failed('unknown');
     let mod = modules.get(next.route);
     if (!mod) {
       const src = next.route.source;
@@ -148,16 +150,19 @@ async function fill(next, root) {
     if (problem) failed(problem, go);
     else session.drop('archive-reloaded');
   } finally {
-    own.remove();
+    // A later screen has taken it over, and removes it.
+    if (mine === drawn) own.remove();
   }
 }
 
+// opts.spinner: the one the first load put up, if it did.
 export function start(opts) {
   started = opts;
-  addEventListener('hashchange', () => {
+  spinner = opts.spinner;
+  steps.watch({
     // Back on the page already showing: a refused or abandoned move, not a reason to draw it again.
-    if (active && location.hash === active.hash) token++;
-    else go();
+    moved: () => { if (active && location.hash === active.hash) token++; else go(); },
+    redraw: go,
   });
   return go();
 }

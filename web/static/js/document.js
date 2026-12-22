@@ -12,10 +12,11 @@ export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
   const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: page > 1 && q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
+  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
   const mine = st;
   addEventListener('resize', placeBar);
   document.addEventListener('visibilitychange', onVisibility);
+  addEventListener('beforeunload', beforeUnload);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
   if (st === mine) await load();
 }
@@ -24,6 +25,7 @@ export function destroy() {
   if (!st) return;
   removeEventListener('resize', placeBar);
   document.removeEventListener('visibilitychange', onVisibility);
+  removeEventListener('beforeunload', beforeUnload);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -31,15 +33,38 @@ export function destroy() {
   setState(null);
 }
 
-export async function canLeave() {
+// How long leaving waits for a save before asking.
+const PATIENCE = 3000;
+
+export function canLeave() {
   const mine = st;
+  // A second click while the first is still being answered gets the same answer, not a second question.
+  mine.leaving ||= mayLeave(mine).finally(() => { mine.leaving = null; });
+  return mine.leaving;
+}
+
+async function mayLeave(mine) {
   const field = typing();
   field?.commit?.();
   field?.blur();
-  // Only what was typed is worth waiting for.
-  if (Object.values(mine.drafts).some((d) => !d.failed)) await mine.queue;
-  if (st !== mine || !Object.values(mine.drafts).some((d) => d.failed)) return true;
-  return confirm('A change was not saved. Leave and lose it?');
+  // A box the keyboard has left hands its value over a moment later, which would be too late.
+  for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
+  // Only what was typed or picked is worth waiting for, and not for ever.
+  if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
+  const left = Object.values(mine.drafts);
+  if (st !== mine || !left.length) return true;
+  return confirm(left.some((d) => d.failed) ? 'A change was not saved. Leave and lose it?' : 'A change is still being saved. Leave without waiting for it?');
+}
+
+// Typed into a box and not handed over yet. A box writes every line ending its own way.
+const typed = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].some((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
+
+// A reload or closing the tab goes past canLeave.
+function beforeUnload(e) {
+  // Not once signed out, when nothing can be saved, nor once the page has been emptied for someone else.
+  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || typed())) return;
+  e.preventDefault();
+  e.returnValue = '';
 }
 
 function onVisibility() {
@@ -97,14 +122,18 @@ export function draw() {
   const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList());
   let frame = root.querySelector('.docframe');
   const field = typing();
+  let putBack;
   // A picker stays whole: its field fills the suggestions that sit beside it.
-  if (frame) sync(frame.lastChild, side, field?.closest('.picker') || field);
-  else {
+  if (frame) {
+    putBack = holdPanel(frame.lastChild);
+    sync(frame.lastChild, side, field?.closest('.picker') || field);
+  } else {
     frame = h('div', { class: 'docframe' }, h('div', { class: 'reader' }), side);
     clear(root).append(frame);
     st.shown = '';
   }
-  const shown = JSON.stringify([st.mode, st.page, doc.status, doc.step, doc.pages, doc.photo, doc.in_trash]);
+  // Not the page: turning changes the sheet in place, and drawing it again would send the strip to its start.
+  const shown = JSON.stringify([st.mode, doc.status, doc.step, doc.pages, doc.photo, doc.in_trash]);
   if (shown !== st.shown) {
     st.shown = shown;
     if (st.observer) st.observer.disconnect();
@@ -113,6 +142,27 @@ export function draw() {
   drawBar();
   document.title = (doc.title || doc.file) + ' · Archive';
   scrollTo(0, y);
+  // After the title has been given its height.
+  if (putBack) queueMicrotask(() => putBack(frame.lastChild));
+}
+
+// Notes where the panel is being read, and returns what puts it back there once it has been drawn again.
+function holdPanel(panel) {
+  const top = panel.scrollTop;
+  const edge = panel.getBoundingClientRect().top;
+  const sections = [...panel.children];
+  const read = sections.find((el) => el.getBoundingClientRect().top >= Math.max(0, edge)) || sections.at(-1);
+  const at = read?.getBoundingClientRect().top;
+  return (now) => {
+    now.scrollTop = top;
+    // At the panel's start, what appears above is there to be seen.
+    if (!top && edge >= 0) return;
+    const same = [...now.children].find((el) => el.dataset.key === read?.dataset.key);
+    if (!same) return;
+    const moved = same.getBoundingClientRect().top - at;
+    if (top) now.scrollTop += moved;
+    else scrollBy(0, moved);
+  };
 }
 
 const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset?.key;
@@ -120,7 +170,14 @@ const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset
 // Brings old up to next, leaving alone what has not changed, so that a click in progress still lands, and
 // never touching keep, so that typing goes on.
 function sync(old, next, keep) {
-  if (old === keep) return;
+  if (old === keep) {
+    // What is typed stays, but what counts as saved moves on, or a save that ends under the cursor would
+    // leave the box looking unsent.
+    if (old.matches('textarea') && old.defaultValue !== next.defaultValue) old.defaultValue = next.defaultValue;
+    return;
+  }
+  // A box holding something that is no date has no value another could take over.
+  if (old.dataset?.held) return;
   const a = [...old.childNodes];
   const b = [...next.childNodes];
   const paired = old.nodeName === next.nodeName && a.length === b.length && a.every((n, i) => like(n, b[i]));

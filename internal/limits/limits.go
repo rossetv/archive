@@ -10,6 +10,13 @@ const (
 	MaxUploadBytes = 100 << 20
 	// MaxPages caps pages per document so a huge PDF cannot run OCR for hours.
 	MaxPages = 500
+	// MaxPageTextBytes caps the text layer kept of one page: a page set solid in
+	// 4 point type holds 55 KB, and a small file can claim a megabyte a page.
+	MaxPageTextBytes = 256 << 10
+	// MaxDocumentTextBytes caps the text kept of a whole document. A book of 1,000
+	// pages holds about 3 MB, and every one of MaxPages may still hold 16 KB, five
+	// dense printed pages.
+	MaxDocumentTextBytes = 8 << 20
 	// MaxImagePixels caps decoded image size (width x height); a decoded image
 	// costs about 4 bytes a pixel, which must fit the container's memory.
 	MaxImagePixels = 25_000_000
@@ -17,9 +24,25 @@ const (
 	// to at most 3 bytes a pixel with no working buffers beside it. An RGB
 	// one takes more than twice that, the worst peak the memory limit must allow.
 	MaxBaselineJPEGPixels = 50_000_000
+	// HEICMemory is what the HEIC decoder may use beside the picture it returns:
+	// a photo of MaxImagePixels, turned upright, takes about 300 MB.
+	HEICMemory = 400 << 20
+	// MaxHEICBytes caps a HEIC file, which the decoder copies three times: a photo
+	// of MaxImagePixels straight from a phone is 5 to 10 MB.
+	MaxHEICBytes = 32 << 20
 	// PageRenderLongSide is the long side in pixels of a rendered page image:
 	// legible for OCR while keeping provider payloads small.
 	PageRenderLongSide = 1600
+	// PageTallWidth and PageTallLargeWidth are the widths a page too tall for
+	// that long side is shown at, plain and zoomed.
+	PageTallWidth      = 1130
+	PageTallLargeWidth = 1600
+	// PageLargePixels caps a zoomed or tall page: 8 MP is about 32 MB decoded,
+	// in the server and in the browser.
+	PageLargePixels = 8_000_000
+	// ThumbWidth covers the widest tile of the grid, a phone's two columns, at
+	// three device pixels to one of CSS.
+	ThumbWidth = 480
 	// MaxPageSlices caps the pieces a tall page is cut into for reading, so one
 	// page cannot cost unbounded AI calls.
 	MaxPageSlices = 12
@@ -57,6 +80,21 @@ const (
 	// PdfiumIdleClose is how long the PDF engine stays loaded without work;
 	// closing it returns its memory when the archive is idle.
 	PdfiumIdleClose = 60 * time.Second
+	// PdfiumCallTime is how long one page may hold the PDF engine, which serves
+	// one page at a time. The slowest scan measured, a colour A4 at 600 dpi in
+	// JPEG 2000, takes 1.3 s on a fast machine; a small server gets ten times that.
+	PdfiumCallTime = 15 * time.Second
+	// PdfiumGoneTime is how much longer a page is worked on once nobody waits for
+	// it: enough to finish an ordinary one, which is then kept.
+	PdfiumGoneTime = 2 * time.Second
+	// PdfiumSlowRest is how long a page that ran out of time is refused at once:
+	// the machine may only have been busy, so it ends before a failed job's first
+	// retry, 30 s on. PdfiumSlowAgainRest is for a page that is slow again within
+	// that long.
+	PdfiumSlowRest      = 20 * time.Second
+	PdfiumSlowAgainRest = time.Hour
+	// PdfiumSlowPages is how many slow pages rest their whole file.
+	PdfiumSlowPages = 3
 
 	// UploadLinkTTL is how long a one-time upload link works.
 	UploadLinkTTL = 15 * time.Minute

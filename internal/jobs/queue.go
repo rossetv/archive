@@ -19,6 +19,8 @@ type Job struct {
 	Kind       string
 	Payload    json.RawMessage
 	Attempts   int
+
+	limited int // what LimitedTries is from now on, when it changes
 }
 
 // Queue stores jobs and wakes idle workers when one is added.
@@ -138,14 +140,22 @@ func (q *Queue) nextDue(ctx context.Context) (time.Time, bool, error) {
 	return time.Unix(at.Int64, 0), true, nil
 }
 
-// crashes is how many times the job was found running after a crash.
-func (j Job) crashes() int {
-	var p struct {
-		Crashes int `json:"crashes"`
-	}
-	_ = json.Unmarshal(j.Payload, &p)
-	return p.Crashes
+// counts are kept in the payload, beside the handler's own fields.
+type counts struct {
+	Crashes int `json:"crashes"`
+	Limited int `json:"limited"`
 }
+
+func (j Job) counts() (c counts) {
+	_ = json.Unmarshal(j.Payload, &c)
+	return c
+}
+
+// crashes is how many times the job was found running after a crash.
+func (j Job) crashes() int { return j.counts().Crashes }
+
+// LimitedTries is how many earlier tries ended in a Limited error.
+func (j Job) LimitedTries() int { return j.counts().Limited }
 
 // failedRetention is how long failed job rows are kept for inspection.
 const failedRetention = 30 * 24 * time.Hour

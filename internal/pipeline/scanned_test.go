@@ -79,7 +79,7 @@ func TestScannedPagesOfATypedDocumentAreRead(t *testing.T) {
 
 func TestAFailedScanCheckReadsThePageInsteadOfGivingUp(t *testing.T) {
 	e := newEnv(t, 0)
-	e.p.hasImage = func(context.Context, *pdf.Doc, int) (bool, error) { return false, errors.New("page object unreadable") }
+	e.p.hasImage = func(*pdf.Doc, context.Context, int) (bool, error) { return false, errors.New("page object unreadable") }
 	id := e.upload(t, "typed.pdf", mixedPDF(billText, ""))
 	e.status(t, id, "ready")
 	if n := e.ocrImages(); n != 1 {

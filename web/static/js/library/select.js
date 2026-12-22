@@ -25,6 +25,10 @@ const shownIds = () => [...new Set(rows().map((r) => Number(r.dataset.id)))];
 // The ids of every match of one query, fetched for "select all matching".
 const matched = () => (T.matched && T.matched.lib === T.lib && T.matched.query === String(filterParams()) ? T.matched : null);
 
+// The ids held answer another query, or are from before a change: nothing is acted on until load() asks again.
+export const awaitingIds = () => Boolean(T.matched && (T.matched.old || !matched()));
+const waiting = () => busy || awaitingIds();
+
 function sendable() {
   const here = new Set([...T.docs.map((d) => d.id), ...shownIds(), ...(matched()?.ids || [])]);
   return [...T.picked].filter((id) => here.has(id));
@@ -38,7 +42,7 @@ export function startSelecting() {
 
 function tool(cls, ic, label, fn) {
   const b = h('button', { type: 'button', class: ['tool', cls], 'aria-haspopup': ic === 'trash' ? null : 'menu',
-    onclick: (e) => { if (!busy && b.getAttribute('aria-disabled') !== 'true') fn(e); } }, icon(ic, 's'), h('span', { class: 'lbl' }, label));
+    onclick: (e) => { if (!waiting() && b.getAttribute('aria-disabled') !== 'true') fn(e); } }, icon(ic, 's'), h('span', { class: 'lbl' }, label));
   parts.tools.push(b);
   return b;
 }
@@ -72,7 +76,7 @@ export function selectionBar() {
   parts.hidden.textContent = `${n - can} ${filtered ? 'hidden by filters' : 'not shown'}`;
   parts.show.hidden = !filtered;
   for (const b of parts.tools) {
-    b.setAttribute('aria-disabled', String(busy || !can));
+    b.setAttribute('aria-disabled', String(waiting() || !can));
     b.setAttribute('aria-busy', String(busy));
   }
   return el;
@@ -126,6 +130,8 @@ export function endSelecting() {
 }
 
 function showHidden() {
+  // The button goes with the filters, and must not take the focus with it.
+  parts.count.parentElement.focus({ preventScroll: true });
   clearAll();
   if (S.q) clearSearch();
 }
@@ -136,22 +142,55 @@ function dropHidden() {
   redraw();
 }
 
-async function fetchMatched() {
+// sort: the list's own order, so that "first 500" are the ones on top.
+async function fetchMatched(sort) {
   const query = String(filterParams());
   const lib = T.lib;
   const params = filterParams();
-  // The list's own order, so that "first 500" are the ones on top.
-  if (S.sort) params.set('sort', S.sort);
+  if (sort) params.set('sort', sort);
   const r = await M.ctx.api.get('/api/documents/ids?' + params);
-  T.matched = { lib, query, ids: r.ids, total: r.total };
-  return T.matched;
+  return { lib, query, sort, ids: r.ids, total: r.total };
+}
+
+// For a list about to be drawn with these rows: asks again which documents match, if a tick is on none of them.
+export async function matchTicked(docs) {
+  const here = new Set(docs.map((d) => d.id));
+  if (noIds || [...T.picked].every((id) => here.has(id))) return null;
+  // The order the ticks were made under, so that a new sort does not change which are the first ones.
+  const sort = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
+  try {
+    const found = await fetchMatched(sort);
+    // Only the first ones are given: newer documents push ticks past them, and the other end still has those.
+    const other = { newest: 'oldest', oldest: 'newest' }[sort || (S.q ? '' : 'newest')];
+    if (other && found.total > found.ids.length && [...T.picked].some((id) => !here.has(id) && !found.ids.includes(id))) {
+      found.ids = found.ids.concat((await fetchMatched(other)).ids);
+    }
+    return found;
+  } catch (e) {
+    if (e.status === 404) noIds = true;
+    else M.ctx.toast(e.message, { kind: 'bad' });
+    return null;
+  }
+}
+
+// After a change the ids fetched before may name documents that have left.
+function forgetMatched() {
+  if (!T.matched) return;
+  T.matched.old = true;
+  drawBar();
 }
 
 async function selectMenu(e) {
   const at = e.currentTarget;
   let all = null;
+  const listed = T.docs;
   if (T.next && !noIds) {
-    try { all = await fetchMatched(); } catch (err) {
+    try {
+      all = await fetchMatched(S.sort);
+      // Ids for filters that have changed since would leave the actions waiting.
+      if (all.query === String(filterParams())) T.matched = all;
+      else all = null;
+    } catch (err) {
       if (err.status === 404) noIds = true;
       else M.ctx.toast(err.message, { kind: 'bad' });
     }
@@ -161,7 +200,13 @@ async function selectMenu(e) {
   M.ctx.menu(at, [
     { label: `Select all ${fmtN(n)} shown`, icon: 'check', fn: () => { add(shownIds()); redraw(); } },
     all && { label: all.total > all.ids.length ? `Select first ${fmtN(all.ids.length)} of ${fmtN(all.total)} matching` : `Select all ${fmtN(all.total)} matching`,
-      icon: 'check', fn: () => { T.picked = new Set(all.ids.slice(0, BULK_CAP)); redraw(); } },
+      icon: 'check', fn: () => {
+        T.picked = new Set(all.ids.slice(0, BULK_CAP));
+        T.matched = all;
+        // The list was loaded again under the menu, so the ids are asked again too.
+        if (T.docs !== listed) { forgetMatched(); load(); }
+        redraw();
+      } },
     { label: 'Clear selection', icon: 'close', fn: endSelecting },
   ].filter(Boolean));
 }
@@ -169,7 +214,7 @@ async function selectMenu(e) {
 // undo: whether the toast offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
 async function bulk(body, message, undo = true) {
   const ids = sendable();
-  if (busy || !ids.length) return;
+  if (waiting() || !ids.length) return;
   const lib = T.lib;
   busy = true;
   drawBar();
@@ -186,7 +231,7 @@ async function bulk(body, message, undo = true) {
             const done = left ? `${u.count ? `${fmtN(u.count)} undone` : 'Nothing undone'}, ${fmtN(left)} had changed since`
               : u.count ? `Undone for ${docs(u.count)}` : 'Nothing left to undo';
             M.ctx.toast(done, { kind: u.count ? 'ok' : '' });
-            T.matched = null;
+            forgetMatched();
             if (T.lib) load();
             M.ctx.refreshMe();
           } catch (e) { M.ctx.toast(e.message, { kind: 'bad' }); }
@@ -197,11 +242,8 @@ async function bulk(body, message, undo = true) {
     if (T.lib !== lib) return;
     if (body.op === 'trash') for (const id of ids) T.picked.delete(id);
     if (!T.picked.size) T.selecting = false;
-    // What matches may have changed with the documents.
-    const stale = matched();
-    T.matched = null;
-    if (stale) await fetchMatched().catch(() => {});
-    if (T.lib === lib) await load();
+    forgetMatched();
+    await load();
   } catch (e) {
     M.ctx.toast(e.message, { kind: 'bad' });
   } finally {
@@ -210,11 +252,19 @@ async function bulk(body, message, undo = true) {
   }
 }
 
+// Marks a list that goes on below what shows of it.
+function markMore(el) {
+  const check = () => el.classList.toggle('more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+  el.onscroll = check;
+  check();
+}
+
 function tagMenu(e) {
   const tags = list('tag').slice(0, 14);
   const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
   const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
+  const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
     { title: `Add a tag to ${docs(n)}` },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
@@ -222,7 +272,8 @@ function tagMenu(e) {
     { label: 'New tag…', icon: 'plus', fn: () => nameSheet('Add a new tag', 'Tag name', (name) => bulk({ op: 'add_tag', value: { name } }, (c) => `Tag “${name}” added to ${docs(c)}`)) },
     { sep: true },
     { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
-  ]);
+  ], marker);
+  markMore(marker.parentElement);
 }
 
 // A search box over every value of a kind, not only the ones the current view shows.
@@ -249,9 +300,10 @@ function finder(kind, heading, choose, create) {
     put(results, values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
+    markMore(results);
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
-  s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, heading)),
+  s = M.ctx.sheet(h('div', { class: 'finder' }, h('div', { class: 'panel-head' }, h('h2', null, heading)),
     h('div', { class: 'panel-body' }, input, results),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'))), { label: heading });
   fill();

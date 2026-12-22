@@ -62,6 +62,8 @@ type SettingsDeps struct {
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time
+	// Verifier checks gateway tokens; nil means none is trusted.
+	Verifier Verifier
 }
 
 type settingsAPI struct{ SettingsDeps }

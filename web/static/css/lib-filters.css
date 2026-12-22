@@ -12,3 +12,4 @@
 @media (pointer: coarse) {
   .range-f .field, .facet-group .find .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
 }
+.active-chips .chip { max-width: 100%; min-width: 0; }

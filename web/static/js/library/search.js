@@ -24,7 +24,7 @@ export function searchBar() {
 
 export function drawBarCount() {
   if (!T.input) return;
-  T.input.placeholder = `Search ${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
+  T.input.placeholder = T.base == null ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
   T.clearQ.hidden = !S.q;
   T.hint.hidden = !!S.q;
   const n = filterCount();

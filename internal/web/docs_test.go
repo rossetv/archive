@@ -440,7 +440,7 @@ func TestDocsPagesInTheTrashAreForThoseWhoMaySeeIt(t *testing.T) {
 	e := newDocsEnv(t)
 	sha := strings.Repeat("7", 64)
 	id := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", sha)
-	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+	if err := e.D.Files.CachePage(sha, 1, docsViewVariant, []byte("page")); err != nil {
 		t.Fatal(err)
 	}
 	e.trashDoc(t, id)
@@ -462,7 +462,7 @@ func TestDocsPageJPEGIsScoped(t *testing.T) {
 	e := newDocsEnv(t)
 	sha := strings.Repeat("8", 64)
 	id := e.addDoc(t, e.Alex, e.AlexCol, "Receipt", "application/pdf", sha)
-	if err := e.D.Files.CachePage(sha, 1, []byte("page")); err != nil {
+	if err := e.D.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
 		t.Fatal(err)
 	}
 	alex := authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}
@@ -589,7 +589,7 @@ func TestDocsPageImageAndDownload(t *testing.T) {
 		t.Fatalf("page: %d %s %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()[:min(8, rec.Body.Len())])
 	}
 	etag := rec.Header().Get("ETag")
-	if _, err := e.D.Files.OpenCachedPage(sha, 1); err != nil {
+	if _, err := e.D.Files.OpenCachedPage(sha, 1, docsViewVariant); err != nil {
 		t.Errorf("page not cached: %v", err)
 	}
 	if again := e.call(e.Alex, "GET", docPath(id, "/pages/1"), nil, "If-None-Match", etag); again.Code != http.StatusNotModified {

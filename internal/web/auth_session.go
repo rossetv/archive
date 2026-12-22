@@ -101,6 +101,16 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if mode.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"
+	} else if out.NeedsMethod, err = d.needsMethod(ctx, p.UserID, mode); err != nil {
+		Fail(w, err)
+		return
+	}
+	// The page sends them to set one up, so it hears this only while that would not be refused.
+	if out.NeedsMethod && !id.Fresh && !id.Recovery {
+		if out.NeedsMethod, err = d.addingFirstWay(ctx, id, mode.Passkeys); err != nil {
+			Fail(w, err)
+			return
+		}
 	}
 	if d.Health != nil && p.Admin() {
 		for _, s := range d.Health.Warnings() {

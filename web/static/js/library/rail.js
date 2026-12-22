@@ -1,8 +1,10 @@
 // The filters: the rail on wide screens, a sheet on phones.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
+import { thisCentury } from '../common.js';
 import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
+import { BACKWARDS } from './data.js';
 
 function facetItem(k, v, dot) {
   const on = S.f[k].has(v.value);
@@ -38,10 +40,23 @@ function dateRange() {
   const inputs = [['from', 'From'], ['to', 'To']].map(([key, label]) => {
     // Every digit of a typed year is a whole date to the browser, so typing waits for Enter or leaving.
     let typing = false;
-    const commit = () => {
-      const v = input.value;
-      if (!T.lib || input.validity.badInput || (v && v < '1000')) return;
+    // What was in force when a typed date was refused: what was typed stays until that changes.
+    let held = null;
+    const inForce = () => `${S[key]} ${T.cleared}`;
+    const note = h('p', { class: 'hint', role: 'alert', hidden: true });
+    const say = (text) => {
+      note.textContent = text;
+      note.hidden = !text;
+      held = text ? inForce() : null;
       typing = false;
+    };
+    const commit = () => {
+      if (!T.lib) return;
+      if (input.validity.badInput) return say('There is no such date.');
+      const v = thisCentury(input.value);
+      if (v !== input.value) input.value = v;
+      if (v && v < '1000') return say('Type the year in full.');
+      say('');
       if (v === S[key]) return;
       S[key] = v;
       changed();
@@ -58,18 +73,26 @@ function dateRange() {
       onblur: () => {
         commit();
         typing = false;
-        if (document.activeElement !== input) input.value = S[key];
+        if (note.hidden && document.activeElement !== input) input.value = S[key];
       },
     });
-    return { key, input, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input) };
+    const sync = () => {
+      if (!note.hidden && inForce() !== held) {
+        say('');
+        // Setting the value a box already reports leaves what was typed in it: another goes in first.
+        input.value = '2000-01-01';
+      }
+      if (note.hidden && document.activeElement !== input) input.value = S[key];
+    };
+    return { sync, el: h('label', { class: 'range-f' }, h('span', { class: 'fn t3' }, label), input, note) };
   });
   return {
     el: h('div', { class: 'range' }, inputs.map((i) => i.el)),
-    sync: () => inputs.forEach(({ key, input }) => { if (document.activeElement !== input) input.value = S[key]; }),
+    sync: () => inputs.forEach((i) => i.sync()),
   };
 }
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase();
 
 // The filter groups of the rail, or of the sheet on phones. Returns the function that brings them up to date.
 function facetGroups(root, inSheet) {
@@ -91,6 +114,9 @@ function facetGroups(root, inSheet) {
   }, S[flag] ? 'Fewer' : `All ${total} ${label}`);
 
   const dates = dateRange();
+  // In the sheet the foot is below its buttons, far from the two boxes at fault.
+  const backwards = inSheet && h('p', { class: 'hint', role: 'alert', hidden: true }, BACKWARDS);
+  if (backwards) dates.el.append(backwards);
   const find = h('input', {
     class: 'field', type: 'search', placeholder: 'Find a sender', value: S.senderFind, 'aria-label': 'Find a sender',
     oninput: (e) => { S.senderFind = e.target.value; drawSenders(); },
@@ -139,6 +165,11 @@ function facetGroups(root, inSheet) {
     }
     year.fill(years, true);
     dates.sync();
+    if (backwards) {
+      const was = backwards.hidden;
+      backwards.hidden = !(S.from && S.to && S.from > S.to);
+      if (was && !backwards.hidden) requestAnimationFrame(() => backwards.scrollIntoView({ block: 'nearest' }));
+    }
 
     type.fill(list('type').map((v) => item('type', v)));
     person.fill(list('person').map((v) => item('person', v)));
@@ -178,14 +209,21 @@ export function chipFor(k, v) {
 // Shown when the facet list doesn't carry the value, e.g. before it loads.
 const VALUE_NAMES = { status: { processing: 'Processing', needs: 'Needs a look', ready: 'Ready' }, added: { '7d': 'Added this week' } };
 
+// Names once seen: the counts of a search or filter leave out what has none.
+const names = new Map();
+export function learnNames(facets) {
+  for (const k of FACETS) for (const v of facets[k] || []) names.set(k + ':' + v.value, v.name);
+}
+
+const KINDS = { type: 'Type', person: 'Person', collection: 'Collection', sender: 'Sender', tag: 'Tag' };
+
 function nameOf(k, value) {
-  const v = list(k).find((x) => x.value === value);
-  return v ? v.name : VALUE_NAMES[k]?.[value] || value;
+  return names.get(k + ':' + value) || VALUE_NAMES[k]?.[value] || KINDS[k] || value;
 }
 
 export function activeChips() {
   const chips = [];
-  const chip = (text, remove) => chips.push(h('span', { class: 'chip on has-x' }, text,
+  const chip = (text, remove) => chips.push(h('span', { class: 'chip on has-x' }, h('span', { class: 't', title: text }, text),
     h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + text, onclick: remove }, icon('close', 's'))));
   for (const k of FACETS) for (const v of S.f[k]) chip(nameOf(k, v), () => toggle(k, v));
   if (S.from) chip('From ' + fmtDate(S.from), () => { S.from = ''; changed(); });
@@ -204,12 +242,15 @@ export function openFilters() {
   const fill = () => keepFocus(content, () => {
     draw();
     put(foot,
+      // The page's own message is behind the sheet.
+      T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
   });
+  // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
+  fill();
   const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
   T.onFilters = fill;
-  fill();
   // Or the sheet goes on to focus the first date field, which opens a phone's picker.
   foot.querySelector('.btn.primary').focus({ preventScroll: true });
 }

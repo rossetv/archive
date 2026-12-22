@@ -251,6 +251,29 @@ test('a failed save keeps what was typed and stays on the document', async ({ pa
   await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
 });
 
+test('leaving with something typed asks once, and staying keeps it', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('title', 'The top is cut off', null)]);
+  await page.goto(`/#/review/${id}`);
+  await button(bar(page), 'Another title').click();
+  const title = bar(page).getByRole('textbox', { name: 'Title' });
+  await title.fill('Typed, not filed');
+  const asked = [];
+  let leave = false;
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    return leave ? d.accept() : d.dismiss();
+  });
+  await button(page, 'Leave review').click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  await expect(title).toHaveValue('Typed, not filed');
+  leave = true;
+  await button(page, 'Leave review').click();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+});
+
 test('a page that could not be read can be filed as it is, and taken back', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [{ field: 'read', why: 'The scan is too blurred to read', guess: null, others: [], page: 1 }], { cause: 'unread_pages', can_retry: true });

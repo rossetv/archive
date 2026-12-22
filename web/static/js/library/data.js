@@ -4,10 +4,13 @@ import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
+import { cardRows } from './arrivals.js';
+import { learnNames } from './rail.js';
 import { setList, getPlace, setPlace } from './context.js';
+import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
-const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
+export const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
 // The most documents the server gives in one request.
 const MOST = 200;
 
@@ -54,10 +57,25 @@ export function writeAddress() {
 }
 
 export function keepPlace() {
-  if (T.lib && T.loaded) setPlace({ query: addressQuery(), count: T.docs.length, y: scrollY, current: T.current });
+  if (T.lib && T.loaded && !T.left) setPlace({ query: addressQuery(), count: T.docs.length, y: scrollY, current: T.current });
+}
+
+// Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
+export function onPopstate() {
+  if (parse().name !== 'library') {
+    keepPlace();
+    T.left = true;
+  // What could not be written while a sheet was open. Later, so that the router has heard of the change first.
+  } else if (T.unwritten) setTimeout(writeAddress);
 }
 
 /* ---------- fetching ---------- */
+
+// A page can start on a document the one before ended with, when the list changed between them.
+function joined(have, more) {
+  const seen = new Set(have.map((d) => d.id));
+  return have.concat(more.filter((d) => !seen.has(d.id)));
+}
 
 async function fetchDocs(params, count) {
   const q = new URLSearchParams(params);
@@ -67,7 +85,7 @@ async function fetchDocs(params, count) {
     q.set('limit', String(Math.min(count - out.documents.length, MOST)));
     q.set('cursor', out.next_cursor);
     const next = await M.ctx.api.get('/api/documents?' + q);
-    out.documents = out.documents.concat(next.documents);
+    out.documents = joined(out.documents, next.documents);
     out.next_cursor = next.next_cursor;
   }
   return out;
@@ -85,10 +103,21 @@ function dim(on) {
   T.main.style.opacity = on ? '.55' : '';
 }
 
+// The rows on screen answer an earlier search: what counts them is hidden (library.css).
+function setStale(on) {
+  T.stale = on;
+  T.main.toggleAttribute('data-stale', on);
+}
+
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, quiet = false } = {}) {
   if (!T.lib) return false;
+  // "Show more" asks for no ids, so while they are awaited it brings the whole list.
+  if (more && awaitingIds()) {
+    more = false;
+    count = T.docs.length + PAGE;
+  }
   const mine = ++M.seq;
   clearTimeout(M.timers.poll);
   writeAddress();
@@ -99,24 +128,32 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
   const before = same && snapshot();
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.matched, T.error]);
+  const was = quiet && answer();
+  if (!quiet) T.seen = '';
   if (!quiet) dim(true);
+  if (!quiet && !more) setStale(!same && T.docs.length > 0);
   try {
     if (S.from && S.to && S.from > S.to) throw new Error(BACKWARDS);
     if (more) {
       const dr = await M.ctx.api.get(`/api/documents?${query}&cursor=${encodeURIComponent(T.next)}`);
       if (mine !== M.seq) return false;
-      T.docs = T.docs.concat(dr.documents);
+      T.docs = joined(T.docs, dr.documents);
       T.next = dr.next_cursor;
     } else {
       const get = (path) => M.ctx.api.get(path);
       const isPlain = plain();
       const [dr, fr, ar, base] = await Promise.all([
-        fetchDocs(params, Math.max(PAGE, count, same ? T.docs.length : 0)),
+        // Rows that are ticked stay loaded.
+        fetchDocs(params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0)),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && T.base == null ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
+      const matched = await matchTicked(dr.documents);
+      if (mine !== M.seq) return false;
+      T.matched = matched;
       T.docs = dr.documents;
       T.matches = dr.total;
       T.next = dr.next_cursor;
@@ -124,26 +161,34 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;
+      if (base) learnNames(base);
+      learnNames(fr);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
     }
     T.error = '';
-    T.stale = false;
-    setList({ ids: T.docs.map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
+    setStale(false);
+    setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
   } catch (e) {
     if (mine !== M.seq) return false;
     if (quiet) {
       schedule();
       return false;
     }
+    if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
     T.error = T.noAccess ? NO_ACCESS : e.message;
     if (T.noAccess) T.docs = [];
     // After a failed "Show more" the rows still answer what was asked.
-    T.stale = !more && T.docs.length > 0;
+    setStale(!more && T.docs.length > 0);
     T.retry = e.message === BACKWARDS ? null : () => load({ more });
   }
   dim(false);
+  // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
+  if (quiet && answer() === was) {
+    schedule();
+    return true;
+  }
   T.loaded = true;
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
@@ -154,10 +199,22 @@ export async function load({ more = false, count = 0, quiet = false } = {}) {
 
 const arriving = (a) => JSON.stringify([a.processing_total, a.needs_look_total, a.processing.map((d) => d.id), a.needs_look.map((d) => d.id)]);
 
+// The plain list has the arrivals to say so; a search or filter only its own rows.
+const reading = () => (T.arrivals ? T.arrivals.processing_total > 0 : !T.stale && T.docs.some((d) => d.status === 'processing'));
+
 function schedule() {
   clearTimeout(M.timers.poll);
-  if (!T.lib || document.hidden || !T.arrivals?.processing_total) return;
+  if (!T.lib || document.hidden || !reading()) return;
   M.timers.poll = setTimeout(refresh, Date.now() - T.since < 60_000 ? 5000 : 30_000);
+}
+
+// Whether the list has to be fetched again. A search or filter has no arrivals of its own to compare with: it looks
+// at what was there last time, and for a row of its own that is no longer being read.
+function outdated(a) {
+  if (T.arrivals) return arriving(a) !== arriving(T.arrivals);
+  const moved = T.seen && arriving(a) !== T.seen;
+  T.seen = arriving(a);
+  return moved || T.docs.some((d) => d.status === 'processing' && !a.processing.some((p) => p.id === d.id));
 }
 
 async function refresh() {
@@ -170,14 +227,15 @@ async function refresh() {
     return schedule();
   }
   if (mine !== M.seq || !T.lib) return;
-  if (arriving(a) !== arriving(T.arrivals)) return load({ quiet: true });
+  if (outdated(a)) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
-  T.arrivals = a;
+  if (T.arrivals) T.arrivals = a;
   M.ctx.setActivityCount(a.activity_count);
-  T.docs = T.docs.map((d) => fresh.get(d.id) || d);
+  // Only a search's own rows say where its words were found.
+  T.docs = T.docs.map((d) => (fresh.has(d.id) ? { ...fresh.get(d.id), match: d.match } : d));
   const same = unchanged(before);
-  for (const d of fresh.values()) if (!same.has(d.id)) patchRow(d);
+  for (const d of rows()) if (!same.has(d.id)) patchRow(d);
   schedule();
 }
 
@@ -185,5 +243,5 @@ export function onVisibility() {
   clearTimeout(M.timers.poll);
   if (document.hidden) return;
   T.since = Date.now();
-  if (T.arrivals) refresh();
+  if (T.arrivals || reading()) refresh();
 }

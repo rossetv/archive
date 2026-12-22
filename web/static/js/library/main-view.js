@@ -40,6 +40,37 @@ function noMatch() {
 export function drawMain() {
   const main = T.main;
   if (!main || !T.loaded) return;
+  const refocus = holdFocus(main);
+  const chips = main.querySelector('.kinds')?.scrollLeft;
+  paint(main);
+  if (chips) main.querySelector('.kinds')?.scrollTo(chips, 0);
+  refocus();
+}
+
+// Drawing takes the focused control away: this finds the one that stands for it afterwards.
+function holdFocus(main) {
+  const at = document.activeElement;
+  if (!main.contains(at)) return () => {};
+  const all = (selector) => [...main.querySelectorAll(selector)];
+  const name = (el) => el.getAttribute('data-key') || el.getAttribute('aria-label') || el.textContent;
+  const entryId = at.closest('.entry')?.dataset.id;
+  const onCheck = at.matches('.check');
+  const onMore = at.closest('.more-row');
+  const chip = all('.active-chips button').indexOf(at);
+  const count = all('.entry').length;
+  return () => {
+    // A control kept from before loses the focus too as it moves.
+    if (at.isConnected) return at.focus({ preventScroll: true });
+    let next;
+    if (entryId) next = main.querySelector(`.entry[data-id="${entryId}"]${onCheck ? ' .check' : ''}`);
+    // With nothing more to show, on to the first of the rows that came.
+    else if (onMore) next = main.querySelector('.more-row button') || all('.entry')[count];
+    else next = all(at.tagName).find((el) => name(el) === name(at)) || (chip >= 0 && all('.active-chips button')[chip]);
+    (next || main.querySelector('.lib-tools > .btn') || main.querySelector('button'))?.focus({ preventScroll: true });
+  };
+}
+
+function paint(main) {
   if (T.error && !T.docs.length) {
     if (T.noAccess) return put(main, h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, 'No documents to show yet'), h('p', null, T.error)));
     // The chips stay, so that a filter the server refuses can still be taken off.
@@ -60,11 +91,11 @@ export function drawMain() {
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
-    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
+    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub', 'aria-live': 'polite' }, sub + scope)),
     h('div', { class: 'lib-tools' },
-      h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu }, icon('sort', 's'), SORT_LABEL[sort]),
+      sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
@@ -74,6 +105,12 @@ export function drawMain() {
   drawBarCount();
 }
 
+// The same button through every redraw: an open menu gives the focus back to it.
+function sortButton(sort) {
+  T.sortButton ||= h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', onclick: sortMenu });
+  return put(T.sortButton, icon('sort', 's'), SORT_LABEL[sort]);
+}
+
 function setView(view) {
   S.view = view;
   drawMain();
@@ -81,7 +118,7 @@ function setView(view) {
 }
 
 function failure() {
-  return h('div', { class: 'callout bad', role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
+  return h('div', { class: ['callout bad', T.stale && 'stale'], role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
     h('div', null, h('p', null, T.error, T.stale && ' What’s below is from before.'),
       T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
 }
@@ -90,27 +127,29 @@ function failure() {
 export function redrawMain(keep) {
   const main = T.main;
   const at = main.contains(document.activeElement) ? document.activeElement : null;
-  const atRow = at?.closest('.entry');
   const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
-  const anchor = scrollY > 0 && [...old.values()].find((r) => r.getBoundingClientRect().bottom > 0);
-  const top = anchor && anchor.getBoundingClientRect().top;
+  // The row the keyboard is on, else the first in view; only one that is the same as it was, or a moved or refiled
+  // document would take the page with it.
+  const seen = scrollY > 0 ? listRows(main).filter((r) => {
+    const box = r.getBoundingClientRect();
+    return keep.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+  }) : [];
+  const read = seen.find((r) => r.contains(at)) || seen[0];
+  const top = read && read.getBoundingClientRect().top;
   drawMain();
-  const row = (id) => main.querySelector(`.entry[data-id="${id}"]`);
   for (const fresh of main.querySelectorAll('.entry')) {
     const was = old.get(fresh.dataset.id);
     // A tick or the current mark may have moved since the old row was built.
     if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
   }
-  if (at) {
-    const name = (el) => el.getAttribute('aria-label') || el.textContent;
-    let next = at;
-    if (!at.isConnected && atRow) next = at === atRow ? row(atRow.dataset.id) : row(atRow.dataset.id)?.querySelector('.check');
-    else if (!at.isConnected) next = [...main.querySelectorAll(at.tagName)].find((el) => name(el) === name(at));
-    next?.focus({ preventScroll: true });
-  }
-  const moved = anchor && row(anchor.dataset.id);
-  if (moved) scrollBy(0, moved.getBoundingClientRect().top - top);
+  // An old row put back takes its focus again.
+  if (at?.isConnected) at.focus({ preventScroll: true });
+  const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);
+  if (now) scrollBy(0, now.getBoundingClientRect().top - top);
 }
+
+// The arrivals card's rows come and go on their own.
+const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
 function sortMenu(e) {
   const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; changed(); } }));

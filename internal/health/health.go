@@ -115,6 +115,13 @@ func (r *Registry) SetFailed(part, fault, message, detail string) {
 	r.state[part] = Status{Part: part, Fault: fault, Message: message, Detail: detail, At: r.now()}
 }
 
+// Forget drops what was last reported of a part, once it no longer describes it.
+func (r *Registry) Forget(part string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.state, part)
+}
+
 // Snapshot returns every reported part, sorted by name.
 func (r *Registry) Snapshot() []Status {
 	r.mu.Lock()

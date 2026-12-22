@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
 
 // The server's counts, with extra senders and whatever else a test needs.
 async function facets(page, change) {
@@ -106,4 +107,156 @@ test('a filter taken off after its search failed no longer looks pressed', async
   await bill.click();
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
   await expect(bill).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the filter sheet says a filter failed, and counts nothing', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  expectError(500, '/api/documents');
+  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(filters.getByRole('alert')).toContainText('The disk is full');
+  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
+});
+
+test('a filter that matches nothing is still named on its chip', async ({ page }) => {
+  const [sender] = (await (await page.request.get('/api/facets')).json()).sender;
+  await page.goto(`/#/library?q=zzzzzz&sender=${sender.value}`);
+  await expect(page.getByRole('button', { name: `Remove ${sender.name}` })).toBeVisible();
+});
+
+test('a long name chosen as a filter fits a phone, whole for whoever asks', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const long = { tag: 'warranty'.repeat(8), sender: 'Northwind'.repeat(7), collection: 'Household'.repeat(7) };
+  await facets(page, (f) => {
+    for (const [kind, name] of Object.entries(long)) f[kind].push({ value: '999', name, count: 1 });
+  });
+  await page.goto('/#/library?tag=999&sender=999&collection=999');
+  for (const name of Object.values(long)) {
+    await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeInViewport();
+    await expect(page.locator('#results .active-chips').getByTitle(name, { exact: true })).toHaveText(name);
+  }
+  await noSidewaysScroll(page);
+});
+
+test('a date that is not one is said and kept, and a two-digit year is this century', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const filters = await openFilters(page);
+  const from = filters.getByLabel('From date');
+  // The order of the parts is the machine's: 2 and 3 show which comes first.
+  await from.focus();
+  await page.keyboard.type('02032026');
+  const dayFirst = (await from.inputValue()) === '2026-03-02';
+  await from.fill('');
+  await filters.getByLabel('To date').focus();
+  await from.focus();
+  await page.keyboard.type(dayFirst ? '31022026' : '02312026');
+  await page.keyboard.press('Enter');
+  await filters.getByLabel('To date').focus();
+  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
+  expect(await from.evaluate((el) => el.validity.badInput)).toBe(true);
+
+  await from.fill('');
+  await from.focus();
+  await page.keyboard.type('050526');
+  const applied = listRequest(page, 'from=2026-05-05');
+  await page.keyboard.press('Enter');
+  await applied;
+  await expect(filters.getByRole('alert')).toHaveCount(0);
+});
+
+test('a sender is found whichever apostrophe is typed', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '998', name: 'O’Brien', count: 1 }, { value: '999', name: "D'Arcy", count: 1 }));
+  const filters = await openFilters(page);
+  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
+  await find.fill("o'bri");
+  await expect(filters.getByRole('button', { name: /^O’Brien/ })).toBeVisible();
+  await find.fill('d’arc');
+  await expect(filters.getByRole('button', { name: /^D'Arcy/ })).toBeVisible();
+});
+
+test('dates the wrong way round are said in the filter sheet, which counts nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await filters.getByLabel('From date').fill('2025-02-01');
+  await filters.getByLabel('To date').fill('2024-01-01');
+  await expect(filters.getByRole('alert')).toContainText('The From date is after the To date.');
+  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
+});
+
+// The sheet of a narrow window, over a list the address has already filtered.
+async function sheetOver(page, query) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/library?' + query);
+  await expect(page.locator('#results > *').first()).toBeVisible();
+  await page.locator('.bar button[aria-haspopup="dialog"]').click();
+  return page.getByRole('dialog', { name: 'Filters' });
+}
+
+for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
+  test(`opening and tabbing through the filter sheet keeps the ${label} date`, async ({ page }) => {
+    const filters = await sheetOver(page, `${key}=2025-06-01`);
+    const date = filters.getByLabel(`${label} date`);
+    await expect(date).toHaveValue('2025-06-01');
+    await date.focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(filters).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${key}=2025-06-01`));
+    await expect(page.getByRole('button', { name: `Remove ${label} 1 Jun 2025` })).toBeAttached();
+  });
+}
+
+test('Clear all takes a refused date and its message away too', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const filters = await openFilters(page);
+  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  const from = filters.getByLabel('From date');
+  await from.focus();
+  // A date left half typed is none, however the field orders its parts.
+  await page.keyboard.type('12');
+  await page.keyboard.press('Enter');
+  await filters.getByLabel('To date').focus();
+  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
+  // In the sheet where there is one: the page behind it has a button of the same name.
+  await (page.viewportSize().width < 1100 ? filters : page).getByRole('button', { name: 'Clear all' }).click();
+  await expect(filters.getByRole('alert')).toHaveCount(0);
+  expect(await from.evaluate((el) => el.validity.badInput)).toBe(false);
+});
+
+test('dates the wrong way round are said beside them in the sheet', async ({ page }) => {
+  const filters = await sheetOver(page, 'from=2025-02-01&to=2024-01-01');
+  const message = filters.locator('.range').getByRole('alert');
+  await expect(message).toContainText('The From date is after the To date.');
+  await expect(message).toBeInViewport();
+  await expect(filters.getByRole('alert')).toHaveCount(1);
+});
+
+test('the filter sheet opens at its top, and the sender finder is tabbed to above its buttons', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = await openFilters(page);
+  await expect(filters.getByRole('button', { name: /^Show \d+/ })).toBeFocused();
+  expect(await filters.evaluate((el) => el.scrollTop)).toBe(0);
+  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
+  await filters.getByLabel('From date').focus();
+  // WebKit tabs past buttons unless Option is held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  for (let i = 0; i < 60 && !(await find.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(tab);
+  await expect(find).toBeFocused();
+  const foot = await filters.locator('.panel-foot').boundingBox();
+  const box = await find.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(foot.y);
+
+  // A tablet's centred dialog has its buttons pinned too, over the chips.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await filters.evaluate((el) => { el.scrollTop = 0; el.focus(); });
+  const covered = [];
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(tab);
+    covered.push(...await filters.evaluate((panel) => {
+      const el = document.activeElement;
+      return el.matches('.panel-body .chip') && el.getBoundingClientRect().bottom > panel.querySelector('.panel-foot').getBoundingClientRect().top ? [el.textContent] : [];
+    }));
+  }
+  expect(covered).toEqual([]);
 });

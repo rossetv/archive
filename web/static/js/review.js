@@ -39,6 +39,7 @@ export async function render(root, params, ctx) {
   root.append(view);
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
+  addEventListener('beforeunload', beforeUnload);
   window.visualViewport?.addEventListener('resize', onKeyboard);
   gestures($('.rv-stage'), {
     active: () => R && !R.ended && R.pos >= 0,
@@ -59,11 +60,29 @@ export async function render(root, params, ctx) {
 export function destroy() {
   removeEventListener('keydown', onKey, true);
   removeEventListener('resize', onResize);
+  removeEventListener('beforeunload', beforeUnload);
   window.visualViewport?.removeEventListener('resize', onKeyboard);
   R?.bg?.classList.add('dim');
   document.body.style.removeProperty('--rv-bar');
   document.body.style.removeProperty('--rv-kb');
   R = null;
+}
+
+// Typed into the open answer and not filed.
+const typed = () => {
+  const input = R && $('#rv-input');
+  return !!input && input.value !== input.defaultValue;
+};
+
+export function canLeave() {
+  return !typed() || confirm('What you typed is not saved. Leave and lose it?');
+}
+
+// A reload or closing the tab goes past canLeave.
+function beforeUnload(e) {
+  if (!R.ctx.me() || !typed()) return;
+  e.preventDefault();
+  e.returnValue = '';
 }
 
 async function start(mine, wanted) {

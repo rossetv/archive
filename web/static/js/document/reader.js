@@ -45,7 +45,11 @@ export function picture(frame, box, src, alt, had, loaded) {
     frame.removeAttribute('aria-busy');
     frame.classList.toggle('ready', ok);
     clear(box).append(node);
-    if (ok) loaded?.(node);
+    if (ok) {
+      // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
+      node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
+      loaded?.(node);
+    }
   };
   if (had?.getAttribute('src') === src) { settle(true, had); return; }
   const img = h('img', { alt, decoding: 'async' });
@@ -132,7 +136,11 @@ function textReader() {
       b.body.className = 'text-body';
       clear(b.body).append(...(t.text ? mark(t.text, t.ranges) : [h('span', { class: 't3' }, 'No text on this page')]));
     } catch (e) {
-      if (st === mine) { b.body.className = 'text-body t2'; b.body.textContent = e.message; }
+      if (st === mine) {
+        const again = () => { b.body.textContent = 'Loading…'; load(b); };
+        b.body.className = 'text-body t2';
+        clear(b.body).append(e.message + ' ', h('button', { type: 'button', class: 'btn small', onclick: again }, 'Retry'));
+      }
     }
     b.el.classList.remove('loading');
   };
@@ -168,7 +176,12 @@ async function jump(target, above, load, whenSeen) {
   moved.abort();
   if (!mine.jump) return whenSeen(above.slice(n));
   mine.jump = 0;
-  (target.el.querySelector('mark') || target.el).scrollIntoView({ block: 'start', behavior: 'instant' });
+  // The first page is on screen as it is: only a match there is a reason to move.
+  const to = target.el.querySelector('mark') || (target.n > 1 && target.el);
+  if (!to) return;
+  const bars = parseFloat(getComputedStyle(to).scrollMarginTop) || 0;
+  const r = to.getBoundingClientRect();
+  if (r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 export function strip() {

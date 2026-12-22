@@ -90,7 +90,7 @@ func loginUser(t *testing.T, s *Service, c *clock, id int64) string {
 	if err != nil || url == "" {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now())); err != nil {
+	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now()), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	c.add(time.Minute) // past the confirm step
@@ -660,7 +660,7 @@ func TestANewAuthenticatorCodeClearsTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now())); err != nil {
+	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now()), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	c.add(time.Minute)

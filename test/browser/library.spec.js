@@ -50,10 +50,23 @@ test('the Activity badge follows the count that comes with the arrivals', async 
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), activity_count: count } });
   });
+  // A reload while the first load is still importing its screen fails that import, which WebKit logs.
+  await expect(entry(docs[0].title)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('7 waiting').first()).toBeVisible();
   count = 0;
   await page.reload();
   await expect(entry(docs[0].title)).toBeVisible();
   await expect(page.getByLabel(/\d+ waiting/)).toHaveCount(0);
+});
+
+test('the search box counts no documents before the count is known', async ({ page }) => {
+  await expect(entry(docs[0].title)).toBeVisible();
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route(/\/api\/facets\b/, async (route) => { await held; await route.continue(); });
+  await page.reload();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search');
+  answer();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', /^Search \d+ documents$/);
 });

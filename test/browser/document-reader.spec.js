@@ -183,6 +183,39 @@ test('zooming in by key or pinch asks for the sharper picture, and only then', a
   await expect.poll(width).toBeCloseTo(fitted, 0);
 });
 
+test('a mouse drags a zoomed page, and only a zoomed one', async ({ page, hasTouch }) => {
+  test.skip(hasTouch, 'a finger pans by itself');
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const shown = viewer(page).getByRole('img');
+  await expect(shown).toBeVisible();
+  const stage = page.locator('.viewer-stage');
+  const at = () => stage.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  const width = () => shown.evaluate((img) => img.offsetWidth);
+  const drag = async () => {
+    const { x, y, width: w, height: h } = await stage.boundingBox();
+    await page.mouse.move(x + w / 2, y + h / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + w / 2 - 100, y + h / 2 - 80, { steps: 4 });
+  };
+  const fitted = await width();
+  await expect(stage).not.toHaveCSS('cursor', 'grab');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('+');
+  await expect.poll(width).toBeGreaterThan(fitted * 3);
+  await expect(stage).toHaveCSS('cursor', 'grab');
+  const [left, top] = await at();
+  await drag();
+  await expect(stage).toHaveCSS('cursor', 'grabbing');
+  await page.mouse.up();
+  await expect(stage).toHaveCSS('cursor', 'grab');
+  expect(await at()).toEqual([left + 100, top + 80]);
+
+  // A double click that did not move still zooms back out.
+  await stage.dblclick();
+  await expect.poll(width).toBeCloseTo(fitted, 0);
+});
+
 test('a refused Back after turning pages asks only once', async ({ page, expectError }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const doc = documents.find((d) => d.pages > 1 && d.status === 'ready');

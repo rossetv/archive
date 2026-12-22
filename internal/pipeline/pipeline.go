@@ -72,6 +72,12 @@ func fileProblem(err error) error {
 	return jobs.Limited(fmt.Errorf("%w: %w", errFile, err), fileAttempts)
 }
 
+// mayPass reports whether err, from a page of a PDF, is one that the job's next
+// try may not meet, and there is one: the machine or the disk had a bad moment.
+func mayPass(err error, job jobs.Job) bool {
+	return (errors.Is(err, pdf.ErrTooSlow) || errors.Is(err, pdf.ErrUnread)) && job.LimitedTries()+1 < fileAttempts
+}
+
 // ErrBusy answers a rerun of a document that is being processed.
 var ErrBusy = errors.New("pipeline: document is being processed")
 
@@ -108,8 +114,10 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
-	// hasImage tells whether a page is a scan; a test replaces it to fail.
-	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
+	// What is asked of a PDF's page; a test replaces them to fail.
+	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
+	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
+	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
 }
 
 // New returns a pipeline over d.
@@ -120,9 +128,7 @@ func New(d Deps) *Pipeline {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Pipeline{Deps: d, hasImage: func(ctx context.Context, doc *pdf.Doc, page int) (bool, error) {
-		return doc.HasImage(ctx, page)
-	}}
+	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

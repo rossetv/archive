@@ -114,7 +114,7 @@ func (d *Docs) heldPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = os.Remove(path) }()
-	data, err := d.renderFile(r.Context(), path, mime, 1)
+	data, err := d.renderFile(r.Context(), path, mime, 1, docsViewVariant)
 	if err != nil {
 		if r.Context().Err() == nil {
 			slog.Warn("web: preview held attachment", "held", id, "err", err)
@@ -146,11 +146,7 @@ func (d *Docs) heldToDisk(ctx context.Context, id int64, n int) (path, mime stri
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
 		mime = "application/pdf"
 	} else if kind, ok := imaging.Detect(data); ok {
-		for m, k := range docsPhotoKinds {
-			if k == kind {
-				mime = m
-			}
-		}
+		mime = "image/" + string(kind)
 	}
 	if mime == "" {
 		return "", "", errNoPreview

@@ -37,6 +37,8 @@ test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 
   test('sees the pile and is offered nothing that changes it', async ({ page }) => {
+    // The made-up document has no file to picture.
+    await page.route('**/api/documents/*/thumb', (route) => route.fulfill({ status: 204 }));
     await page.route('**/api/activity', async (route) => {
       const response = await route.fetch();
       const json = await response.json();

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -21,35 +22,52 @@ type Chunk struct {
 }
 
 // Chunks cuts the pages into windows of limits.ChunkChars runes that overlap
-// by limits.ChunkOverlap, in page order. Blank windows are dropped.
-func Chunks(pages []PageText) []Chunk {
-	var all []rune
-	var starts []int // rune offset where each page begins
-	var nums []int
-	for _, p := range pages {
-		if len(all) > 0 {
-			all = append(all, '\n')
+// by limits.ChunkOverlap, in page order. Blank windows are dropped. It holds no
+// more than a page and a window at a time, and ends at the first error.
+func Chunks(pages iter.Seq2[PageText, error]) iter.Seq2[Chunk, error] {
+	const step = limits.ChunkChars - limits.ChunkOverlap
+	type start struct{ at, page int }
+	return func(yield func(Chunk, error) bool) {
+		var held []rune    // the text from the start of the next window on
+		var starts []start // where pages begin in it, its own page first
+		begun, index := false, 0
+		window := func() bool {
+			for len(starts) > 1 && starts[1].at <= 0 {
+				starts = starts[1:]
+			}
+			text := strings.TrimSpace(string(held[:min(limits.ChunkChars, len(held))]))
+			if text == "" {
+				return true
+			}
+			index++
+			return yield(Chunk{Index: index - 1, Page: starts[0].page, Text: text}, nil)
 		}
-		starts = append(starts, len(all))
-		nums = append(nums, p.Page)
-		all = append(all, []rune(p.Text)...)
+		for p, err := range pages {
+			if err != nil {
+				yield(Chunk{}, err)
+				return
+			}
+			if begun {
+				held = append(held, '\n')
+			}
+			starts = append(starts, start{len(held), p.Page})
+			held = append(held, []rune(p.Text)...)
+			begun = begun || len(held) > 0
+			for len(held) > limits.ChunkChars {
+				if !window() {
+					return
+				}
+				held = held[step:]
+				for i := range starts {
+					starts[i].at -= step
+				}
+			}
+			held = slices.Clone(held) // lets go of the page
+		}
+		if len(held) > 0 {
+			window()
+		}
 	}
-	var out []Chunk
-	step := limits.ChunkChars - limits.ChunkOverlap
-	pi := 0
-	for from := 0; from < len(all); from += step {
-		to := min(from+limits.ChunkChars, len(all))
-		for pi+1 < len(starts) && starts[pi+1] <= from {
-			pi++
-		}
-		if text := strings.TrimSpace(string(all[from:to])); text != "" {
-			out = append(out, Chunk{Index: len(out), Page: nums[pi], Text: text})
-		}
-		if to == len(all) {
-			break
-		}
-	}
-	return out
 }
 
 // StoreEmbeddings replaces a document's vectors; vecs[i] belongs to chunks[i].

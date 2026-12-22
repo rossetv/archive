@@ -26,20 +26,29 @@ const rerun = async (page) => {
   await page.getByRole('menuitem', { name: 'Classify again' }).click();
 };
 
-// Makes the list say there is more than it holds: a full first load, and a cursor to go on from.
-const moreToLoad = (page, total) => page.route(/\/api\/documents\?/, async (route) => {
-  const url = new URL(route.request().url());
-  url.searchParams.delete('cursor');
-  const json = await (await route.fetch({ url: url.href })).json();
-  if (route.request().url().includes('cursor=')) json.documents = Array(60).fill(json.documents[0]);
-  await route.fulfill({ json: { ...json, total, next_cursor: 'more' } });
-});
+// A page of three rows, so that there is more to load than the list holds, and a total of the test's choosing.
+const moreToLoad = async (page, total) => {
+  await page.route('**/library/state.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+  });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, total } });
+  });
+};
 
-test('a tick that the filters hide is said and not acted on', async ({ page }) => {
+// A touch screen shows the tick boxes only once selecting.
+const selectFirst = async (page, hasTouch) => {
+  if (hasTouch) await page.getByRole('button', { name: 'Select', exact: true }).click();
+};
+
+test('a tick that the filters hide is said and not acted on', async ({ page, hasTouch }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const bill = documents.find((d) => d.type?.name === 'Bill');
   const other = documents.find((d) => d.type && d.type.name !== 'Bill');
   await open(page);
+  await selectFirst(page, hasTouch);
   for (const d of [bill, other]) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
   await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
   if (page.viewportSize().width < 700) await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
@@ -68,8 +77,30 @@ test('Shift ticks a range and the focus stays on the tick', async ({ page }) => 
   await expect(rows.locator('[aria-checked="true"]')).toHaveCount(3);
 });
 
-test('nothing is set until a value is chosen', async ({ page }) => {
+// Whether a press in the middle of el would reach it, once nothing on screen is moving.
+const onTop = (el) => el.evaluate(async (node) => {
+  await Promise.all([...document.querySelectorAll('.drop, .toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
+  const r = node.getBoundingClientRect();
+  return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+});
+
+test('a menu opens above a message, not under it', async ({ page, hasTouch }) => {
   await open(page);
+  await selectFirst(page, hasTouch);
+  await rows.first().getByRole('checkbox').click();
+  await page.evaluate(async () => (await window.appModule('toast.js')).toast('12 documents moved to the Household collection', { undo: () => {} }));
+  for (const size of [{ width: 844, height: 390 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    await bar(page).getByRole('button', { name: 'Set' }).click();
+    for (const item of await page.getByRole('menuitem').all()) expect(await onTop(item), `${await item.textContent()} at ${size.width}`).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  }
+});
+
+test('nothing is set until a value is chosen', async ({ page, hasTouch }) => {
+  await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
 
   await bar(page).getByRole('button', { name: 'Set' }).click();
@@ -86,11 +117,12 @@ test('nothing is set until a value is chosen', async ({ page }) => {
   expect(sent[0]).toMatchObject({ op: 'set_sender', value: { id: expect.any(Number) } });
 });
 
-test('every match can be selected, not only the rows loaded', async ({ page }) => {
+test('every match can be selected, not only the rows loaded', async ({ page, hasTouch }) => {
   await moreToLoad(page, 900);
   const far = Array.from({ length: 500 }, (_, i) => 10_000 + i);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 900 } }));
   await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
   await bar(page).getByRole('button', { name: '1 selected' }).click();
   await page.getByRole('menuitem', { name: 'Select first 500 of 900 matching' }).click();
@@ -98,17 +130,22 @@ test('every match can be selected, not only the rows loaded', async ({ page }) =
   await expect(bar(page).getByText('not shown')).toBeHidden();
   await rerun(page);
   await expect.poll(() => sent[0]?.ids).toEqual(far);
+  // A request still in the route when the page closes would fail the test.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('a server that cannot list every match offers only what is shown', async ({ page, expectError }) => {
+test('a server that cannot list every match offers only what is shown', async ({ page, hasTouch, expectError }) => {
   expectError(404, '/api/documents/ids');
   await moreToLoad(page, 900);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
   await open(page);
+  await selectFirst(page, hasTouch);
   await rows.first().getByRole('checkbox').click();
   await bar(page).getByRole('button', { name: '1 selected' }).click();
   await expect(page.getByRole('menuitem', { name: /^Select all \d+ shown/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /matching/ })).toHaveCount(0);
+  // A request still in the route when the page closes would fail the test.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('the keyboard ticks the focused row, ends the selection and follows the grid', async ({ page }) => {

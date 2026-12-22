@@ -4,10 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
+	"iter"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/textcheck"
@@ -49,6 +53,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
 	}
+	pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime)
 	if strings.HasPrefix(d.mime, "image/") {
 		return p.finishExtract(ctx, d.id, 1, nil, nil, pl)
 	}
@@ -65,6 +70,10 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return p.needsLook(ctx, d.id, "Too many pages", "")
 	case errors.Is(err, pdf.ErrInvalid):
 		return p.needsLook(ctx, d.id, "Could not be read as a PDF", "")
+	case errors.Is(err, fs.ErrNotExist):
+		return p.needsLook(ctx, d.id, "This file could not be read", "")
+	case errors.Is(err, pdf.ErrFailed), errors.Is(err, pdf.ErrUnread):
+		return fileProblem(err)
 	case err != nil:
 		return err // the engine failing to start does not name the file
 	}
@@ -74,21 +83,36 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	// A page whose text cannot be got is read from its picture instead; only a
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
-	for n := 1; n <= doc.Pages; n++ {
-		if texts[n-1], err = doc.PageText(ctx, n); err != nil {
+	last, left := doc.Pages, limits.MaxDocumentTextBytes
+	for n := 1; n <= last; n++ {
+		text, err := p.pageText(doc, ctx, n)
+		if err != nil {
 			broken[n] = true
-			if ctx.Err() != nil || errors.Is(err, pdf.ErrClosed) || len(broken) == doc.Pages {
+			if ctx.Err() != nil || errors.Is(err, pdf.ErrClosed) || mayPass(err, job) || len(broken) == doc.Pages {
 				return fileProblem(err)
 			}
+			continue
+		}
+		if text.Size > len(text.Kept) {
+			slog.Warn("a page's text was cut", "document", d.id, "page", n, "bytes", text.Size, "kept", len(text.Kept))
+		}
+		texts[n-1] = textcheck.Cut(text.Kept, left)
+		if left -= len(text.Kept); left < 0 {
+			slog.Warn("a document's text was cut", "document", d.id, "page", n, "pages", doc.Pages, "limit", limits.MaxDocumentTextBytes)
+			last = n
 		}
 	}
 	layer := map[int]string{}
 	var unread []int
 	var need []bool
+	var later error
 	if !pl.ForceOCR {
-		need = textcheck.NeedsReading(texts, func(i int) bool {
-			has, err := p.hasImage(ctx, doc, i+1)
+		need = textcheck.NeedsReading(texts[:last], func(i int) bool {
+			has, err := p.hasImage(doc, ctx, i+1)
 			if err != nil {
+				if mayPass(err, job) {
+					later = err
+				}
 				// A page that cannot be checked is read, unless its text is
 				// good: the check failing says nothing is wrong with the file.
 				good, _ := textcheck.Usable(texts[i : i+1])
@@ -97,8 +121,11 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			return has
 		})
 	}
+	if later != nil {
+		return fileProblem(later)
+	}
 	for n := 1; n <= doc.Pages; n++ {
-		if pl.ForceOCR || need[n-1] || broken[n] {
+		if pl.ForceOCR || n <= last && need[n-1] || broken[n] {
 			unread = append(unread, n)
 			// Kept in case the reading comes back with nothing.
 			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {
@@ -193,36 +220,39 @@ func missUnread(ctx context.Context, tx *sql.Tx, id int64, pages int, unread []i
 
 // indexStored rebuilds the document's search rows from the stored pages.
 func (p *Pipeline) indexStored(ctx context.Context, tx *sql.Tx, id int64) error {
-	pt, err := storedPages(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	return search.IndexPages(ctx, tx, id, pt)
+	return search.IndexEach(ctx, tx, id, eachPage(ctx, tx, "pages", id))
 }
 
-// storedPages reads the document's pages in order.
-func storedPages(ctx context.Context, tx *sql.Tx, id int64) ([]search.PageText, error) {
-	return pagesFrom(ctx, tx, "pages", id)
-}
-
-// stagedPages reads the pages a re-read has staged, in order.
-func stagedPages(ctx context.Context, tx *sql.Tx, id int64) ([]search.PageText, error) {
-	return pagesFrom(ctx, tx, "reread_pages", id)
-}
-
-func pagesFrom(ctx context.Context, tx *sql.Tx, table string, id int64) ([]search.PageText, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT page, text FROM `+table+` WHERE document_id = ? ORDER BY page`, id) //nolint:gosec // table names are fixed by the callers
-	if err != nil {
-		return nil, err
-	}
-	var pt []search.PageText
-	for rows.Next() {
+// eachPage gives the document's pages from table, in order. It reads one at a
+// time: a long document's text is never held whole.
+func eachPage(ctx context.Context, r search.DBTX, table string, id int64) iter.Seq2[search.PageText, error] {
+	return func(yield func(search.PageText, error) bool) {
 		var t search.PageText
-		if err := rows.Scan(&t.Page, &t.Text); err != nil {
-			_ = rows.Close()
-			return nil, err
+		for {
+			err := r.QueryRowContext(ctx, `SELECT page, text FROM `+table+` WHERE document_id = ? AND page > ? ORDER BY page LIMIT 1`, id, t.Page).Scan(&t.Page, &t.Text) //nolint:gosec // table names are fixed by the callers
+			if errors.Is(err, sql.ErrNoRows) || !yield(t, err) || err != nil {
+				return
+			}
 		}
-		pt = append(pt, t)
 	}
-	return pt, errors.Join(rows.Err(), rows.Close())
+}
+
+// hasText reports whether any page the document has in table is not blank.
+func hasText(ctx context.Context, tx *sql.Tx, table string, id int64) (has bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE document_id = ? AND trim(text, char(9, 10, 13, 32)) <> '')`, id).Scan(&has) //nolint:gosec // table names are fixed by the callers
+	return has, err
+}
+
+// fitted is text, for page n of the document in table, cut to the room that
+// limits.MaxDocumentTextBytes leaves beside the other pages.
+func fitted(ctx context.Context, tx *sql.Tx, table string, id int64, n int, text string) (string, error) {
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(octet_length(text)), 0) FROM `+table+` WHERE document_id = ? AND page <> ?`, id, n).Scan(&others); err != nil { //nolint:gosec // table names are fixed by the callers
+		return "", err
+	}
+	kept := textcheck.Cut(text, limits.MaxDocumentTextBytes-others)
+	if len(kept) < len(text) && others < limits.MaxDocumentTextBytes {
+		slog.Warn("a document's text was cut", "document", id, "page", n, "page_bytes", len(text), "page_kept", len(kept), "limit", limits.MaxDocumentTextBytes)
+	}
+	return kept, nil
 }

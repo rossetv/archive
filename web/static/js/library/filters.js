@@ -19,7 +19,7 @@ export function toggle(k, v) {
   changed();
 }
 export function clearFacet(k) { S.f[k].clear(); changed(); }
-export function clearAll() { for (const k of FACETS) S.f[k].clear(); S.from = ''; S.to = ''; S.noDate = false; changed(); }
+export function clearAll() { T.cleared = (T.cleared || 0) + 1; for (const k of FACETS) S.f[k].clear(); S.from = ''; S.to = ''; S.noDate = false; changed(); }
 
 export function changed() {
   T.current = null;

@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
-import { setDate } from './side.js';
+import { takeDate, unsaved } from './side.js';
 import { rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { needsKey, openReview } from '../review/pile.js';
 
@@ -49,23 +49,32 @@ export function callout() {
     const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming });
     let fix;
     if (d.fix === 'date' && can('edit')) {
-      // Kept in st, so that a redraw does not empty the field.
-      const input = h('input', { class: 'field compact auto', type: 'date', value: value('date', st.needsDate || ''), 'aria-label': 'Date of the document' });
+      const input = h('input', { class: 'field compact auto', type: 'date', 'data-field': 'date', 'aria-label': 'Date of the document' });
+      // Kept in st, so that a redraw does not empty the field; set as the value, not the default, so that
+      // it counts as typed until it is saved.
+      input.value = value('date', st.needsDate || '');
+      // The date already saved is nothing waiting to be sent.
+      if (input.value === d.date) input.defaultValue = input.value;
+      const take = (box) => {
+        const mine = st;
+        takeDate(box).then((ok) => ok && mine.ctx.refreshMe());
+        draw();
+      };
+      // Also asked on leaving the page, where the button has not been pressed.
+      input.commit = () => { if (input.value || input.validity.badInput) take(input); };
       // Looked up by where the event came from: a redraw may swap the field and keep the button beside it.
       const set = (e) => {
-        const input = e.target.closest('.c-actions').querySelector('input');
-        if (!input.value || Number(input.value.split('-')[0]) < 1000) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
-        const mine = st;
-        input.dataset.done = 'true';
-        setDate(input.value).then((ok) => ok && mine.ctx.refreshMe());
+        const box = e.target.closest('.c-actions').querySelector('input');
+        if (!box.value && !box.validity.badInput) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+        take(box);
       };
-      input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; });
+      input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; delete input.dataset.held; });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(e); } });
       fix = [accept, input, h('button', { type: 'button', class: ['btn', !accept && 'primary', 'small'], onclick: set }, 'Set date'),
         !d.date && h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
     } else fix = [accept, retry(!accept && 'primary')];
     if (keep) {
-      const file = () => { const mine = st; patch({ collection: keep.id }).then((ok) => ok && mine.ctx.refreshMe()); };
+      const file = () => { const mine = st; patch({ collection: keep.id }, 'collection', String(keep.id)).then((ok) => ok && mine.ctx.refreshMe()); };
       fix = [h('button', { type: 'button', class: 'btn primary small keep', onclick: file }, icon('check', 's'), h('span', null, `Keep in ${keep.name}`)),
         retry()];
     }
@@ -80,7 +89,8 @@ export function callout() {
     }
     const any = [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
-      h('strong', null, 'Needs a look.'), ' ' + why, any && h('div', { class: 'c-actions' }, fix)));
+      h('strong', null, 'Needs a look.'), ' ' + why, any && h('div', { class: 'c-actions' }, fix),
+      d.fix === 'date' && can('edit') && unsaved('date')));
   }
   if (d.status === 'processing') {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('clock'), h('div', null,

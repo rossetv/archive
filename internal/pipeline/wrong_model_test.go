@@ -49,7 +49,7 @@ func TestATypedPageIsStillFiledWhenEveryScannedPageIsRefused(t *testing.T) {
 	id := e.upload(t, "scans.pdf", mixedPDF(pages...))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	if got := e.stoppedAs(t, id); got != "0|Pages 2, 3, 4, 5, 6, 7, 8, 9 and 4 more could not be read" {
+	if got := e.stoppedAs(t, id); got != "1|Pages 2, 3, 4, 5, 6, 7, 8, 9 and 4 more could not be read" {
 		t.Errorf("document %q, want it filed with pages missing", got)
 	}
 	if got := e.str(t, `SELECT title FROM documents WHERE id = ?`, id); got != "Electricity bill" {
@@ -79,5 +79,33 @@ func TestRetryingARefusedPageLeavesTheDocumentFiled(t *testing.T) {
 	}
 	if got := e.pageNumbers(t, id); got != "1,2,3,4,5,6,8,9,10" {
 		t.Errorf("pages with text %q, want all but the seventh", got)
+	}
+}
+
+func TestSavingTheSettingsReadsThePagesAWrongModelLeftMissing(t *testing.T) {
+	e := newEnv(t, 0)
+	e.set.OnChange = e.p.SettingsChanged
+	wrong := true
+	e.onReading(t, func(w http.ResponseWriter, _, _ int) bool {
+		if wrong {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		return wrong
+	})
+	id := e.upload(t, "scans.pdf", mixedPDF(billText, scanPage))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+
+	if got := e.stoppedAs(t, id); got != "1|Page 2 could not be read" {
+		t.Fatalf("document %q, want it filed and due a restart", got)
+	}
+
+	e.fake.mu.Lock()
+	wrong = false
+	e.fake.mu.Unlock()
+	e.save(t)
+	e.status(t, id, "ready")
+	if got := e.pageNumbers(t, id); got != "1,2" {
+		t.Errorf("pages with text %q", got)
 	}
 }

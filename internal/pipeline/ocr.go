@@ -342,7 +342,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	return p.finishOCR(ctx, d.id, pl.Replace)
+	return p.finishOCR(ctx, d.id, pl.Replace, classifyPayload{GaveUp: giveUp})
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that
@@ -467,7 +467,7 @@ func clearReread(ctx context.Context, tx *sql.Tx, id int64) error {
 // finishOCR swaps in the pages a re-read staged, indexes the stored pages
 // and queues classification, or asks for a look when the model found no text
 // at all. A re-read that found none leaves the old pages as they were.
-func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error {
+func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then classifyPayload) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if replace {
 			pt, err := stagedPages(ctx, tx, id)
@@ -513,7 +513,7 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool) error 
 		if blank {
 			return p.noText(ctx, tx, id)
 		}
-		return p.next(ctx, tx, id, KindClassify, nil)
+		return p.next(ctx, tx, id, KindClassify, then)
 	})
 	if err == nil {
 		p.Queue.Wake()

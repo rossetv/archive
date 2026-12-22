@@ -84,7 +84,9 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 	if err != nil {
 		return p.aiFailure(ctx, d.id, KindClassify, err)
 	}
-	return p.applyClassification(ctx, d, set, res)
+	var pl classifyPayload
+	payloadOf(job, &pl)
+	return p.applyClassification(ctx, d, set, res, pl.GaveUp)
 }
 
 // classifyInput gathers the text, names, rules and collection candidates. It
@@ -168,7 +170,7 @@ func (p *Pipeline) names(ctx context.Context, q string, args []any) ([]classify.
 // applyClassification writes the result in one transaction. It re-reads the
 // person-set mask there, so a field a person set while the model worked is
 // kept.
-func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result) error {
+func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result, gaveUp bool) error {
 	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
 		var cur struct {
 			title, note              string
@@ -301,8 +303,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if len(unread) > 0 {
 			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, updated_at = ? WHERE id = ?`,
-			status, step, reason, a.now, d.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, updated_at = ? WHERE id = ?`,
+			status, step, reason, gaveUp && len(unread) > 0, a.now, d.id); err != nil {
 			return err
 		}
 		return p.next(ctx, tx, d.id, KindEmbed, nil)

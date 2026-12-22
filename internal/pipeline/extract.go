@@ -13,6 +13,12 @@ import (
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
+// classifyPayload says the reading model was given up on, so the pages it left
+// are read again once the AI settings are saved.
+type classifyPayload struct {
+	GaveUp bool `json:"gave_up,omitempty"`
+}
+
 // ocrPayload tells the OCR job which pages to read. No pages means all of
 // them. Replace holds the new text back until every page is read, so a failed
 // re-read leaves the old text in place.

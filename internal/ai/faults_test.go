@@ -35,7 +35,8 @@ func TestEveryRefusalIsOneSentenceWithItsNextStep(t *testing.T) {
 	}{
 		{401, `{"error":{"message":"words from the provider"}}`, "replace it", ""},
 		{403, `{"error":{"message":"words from the provider"}}`, "choose another model", "OpenAI said: words from the provider"},
-		{400, `{}`, "choose another model", "HTTP 400"},
+		{400, `{}`, "this document", "HTTP 400"},
+		{400, `{"error":{"code":"model_not_found","message":"gone"}}`, "choose another model", "OpenAI said: gone"},
 		{404, `{"error":{"message":"no such model"}}`, "choose another model", "OpenAI said: no such model"},
 		{429, `{}`, "tries again", ""},
 	} {
@@ -65,5 +66,14 @@ func TestMaskingAKeyLeavesOrdinaryWordsAlone(t *testing.T) {
 	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
 	if want := "OpenAI said: a task-specific model cannot use [key]"; err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("message %v, want it to end %q", err, want)
+	}
+}
+
+func TestARefusedTrialRequestIsTheModelsFault(t *testing.T) {
+	s, _ := serve(t, 400, `{"error":{"message":"images are not supported"}}`, nil)
+	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).Try(context.Background(), "classify", "m")
+	var e *Error
+	if !errors.As(err, &e) || !strings.Contains(e.Summary, "choose another model") || !strings.HasSuffix(e.Message, "images are not supported") {
+		t.Fatalf("%v", err)
 	}
 }

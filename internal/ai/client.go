@@ -67,6 +67,7 @@ type Error struct {
 	RetryAfter time.Duration // set for Temporary when the provider said how long
 	// NoModel says the model itself was refused, so no request to it can work.
 	NoModel bool
+	asked   string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -154,6 +155,22 @@ func temporary(summary string) *Error {
 	return &Error{Kind: Temporary, Message: summary, Summary: summary}
 }
 
+// busy is a temporary failure of the provider's own: documents are tried again
+// by themselves, but a person who asked has to ask again.
+func busy(what string) *Error {
+	e := temporary(what + "; Archive tries again by itself.")
+	e.asked = what + "; try again in a few minutes."
+	return e
+}
+
+// ToAsker is the message for someone whose own request just failed.
+func (e *Error) ToAsker() string {
+	if e.asked != "" {
+		return e.asked
+	}
+	return e.Message
+}
+
 func (c *Client) unreachable(err error) *Error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return temporary(c.name() + " didn’t answer in time; try again in a few minutes.")
@@ -223,9 +240,9 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	case code == 403:
 		return said(Auth, health.FaultModel, c.name()+" refused this key access; allow it at "+c.name()+", or choose another model in the AI settings.")
 	case code == 429 || code == 529 || code >= 500:
-		e := temporary(c.name() + " is having trouble; Archive tries again by itself.")
+		e := busy(c.name() + " is having trouble")
 		if code == 429 {
-			e = temporary(c.name() + " is limiting requests; Archive tries again by itself.")
+			e = busy(c.name() + " is limiting requests")
 		}
 		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
 			e.RetryAfter = time.Duration(s) * time.Second
@@ -233,16 +250,24 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		return e
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
-	default:
-		if why == "" {
-			why = fmt.Sprintf("HTTP %d", code)
-		}
-		e := said(Permanent, health.FaultModel, c.name()+" refused the request for this model; choose another model in the AI settings.")
-		var r providerError
-		_ = json.Unmarshal(body, &r)
-		e.NoModel = code == 404 || r.Error.Code == "model_not_found"
+	}
+	if why == "" {
+		why = fmt.Sprintf("HTTP %d", code)
+	}
+	var r providerError
+	_ = json.Unmarshal(body, &r)
+	// Neither maker says by type or code whether a 400 was about the model or
+	// about what it was sent, so only a model that is not there is blamed.
+	if code == 404 || r.Error.Code == "model_not_found" {
+		e := said(Permanent, health.FaultModel, c.modelRefused())
+		e.NoModel = true
 		return e
 	}
+	return said(Permanent, "", c.name()+" refused this document; open it to press Retry or fill in its details.")
+}
+
+func (c *Client) modelRefused() string {
+	return c.name() + " refused the request for this model; choose another model in the AI settings."
 }
 
 // providerError is the error object both providers answer a refused request with.

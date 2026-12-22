@@ -103,8 +103,8 @@ async function restore(rows) {
   } else if (left) {
     mine.ctx.toast(done.length ? `Restored ${plural(done.length)}. ${left}.` : `${left}.`, { kind: done.length ? 'ok' : '' });
   } else {
-    const [to, label] = todo.length > 1 ? ['#/library', 'Show'] : [`#/doc/${todo[0].id}`, 'Open'];
-    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok', action: { label, fn: () => navigate(to) } });
+    const open = todo.length === 1 && mine.ctx.can('view') && { label: 'Open', fn: () => navigate(`#/doc/${todo[0].id}`) };
+    mine.ctx.toast(todo.length > 1 ? `Restored ${plural(done.length)}` : `Restored “${todo[0].title}”`, { kind: 'ok', ...(open && { action: open }) });
   }
   if (!st) return;
   // The rows may have been drawn again meanwhile, marked as busy.

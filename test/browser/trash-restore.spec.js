@@ -253,16 +253,32 @@ test('Restore selected shows only once something is ticked', async ({ page, stan
   await expect(button).toBeHidden();
 });
 
-test('the message about a restored document leads to it, and about several to the Library', async ({ page, standin }) => {
+test('the message about one restored document opens it, and about several offers nothing', async ({ page, standin }) => {
   const [one, two, three] = await addTrashed(page, standin, 3);
   await page.goto('/#/trash');
   await page.locator('.li', { hasText: one.title }).getByRole('button', { name: 'Restore' }).click();
   await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${one.id}$`));
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(one.title);
 
   await page.goto('/#/trash');
   for (const { title } of [two, three]) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
   await page.getByRole('button', { name: 'Restore 2 selected' }).click();
-  await page.locator('.toast').getByRole('button', { name: 'Show' }).click();
-  await expect(page).toHaveURL(/#\/library/);
+  const said = page.locator('.toast:not(.leaving)', { hasText: 'Restored 2 documents' });
+  await expect(said).toBeVisible();
+  await expect(said.getByRole('button')).toHaveCount(0);
+});
+
+test('someone who may restore but not view is not offered to open it', async ({ page, standin }) => {
+  const [{ title }] = await addTrashed(page, standin, 1);
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
+  });
+  await page.goto('/#/trash');
+  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Restore' }).click();
+  const said = page.locator('.toast', { hasText: 'Restored' });
+  await expect(said).toBeVisible();
+  await expect(said.getByRole('button')).toHaveCount(0);
 });

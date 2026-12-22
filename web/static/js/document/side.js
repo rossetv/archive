@@ -10,7 +10,7 @@ const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Per
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
 // Under what could not be saved, which is kept until it is retried or discarded.
-function unsaved(key, what = 'Not saved') {
+export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
@@ -84,8 +84,10 @@ function drow(f) {
   const editable = canEdit() && (f !== 'collection' || collections().length > 1);
   const v = shown(f);
   const label = FIELD_LABEL[f];
+  // A box holding something that is no date stays open: nothing else can show what was typed.
+  const open = st.editing === f || (f === 'date' && st.drafts.date?.inRow);
   let slot;
-  if (editable && st.editing === f) slot = editor(f);
+  if (editable && open) slot = editor(f);
   else if (editable) {
     slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: () => { st.editing = f; draw(); focusEditor(f); } },
       v || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
@@ -115,17 +117,42 @@ function backTo(f) {
   row(f)?.querySelector('.edit')?.focus();
 }
 
-export function setDate(v) {
+// The server takes a day from 1900 to a year from now.
+function dateProblem(v) {
+  if (!v) return '';
+  const latest = new Date();
+  latest.setUTCFullYear(latest.getUTCFullYear() + 1);
+  const year = Number(v.split('-')[0]);
+  if (year < 1000) return 'type the full year';
+  if (year < 1900 || year > latest.getUTCFullYear() || v > latest.toISOString().slice(0, 10)) return 'use a date from 1900 to a year from now';
+  return '';
+}
+
+function setDate(v) {
   const saved = st.doc.date || '';
   if (st.drafts.date?.failed && v === saved) delete st.drafts.date;
   if (v === value('date', saved)) return Promise.resolve(false);
   // The draft or the save holds it now: the box that asks for one must not bring it back after an undo.
   delete st.needsDate;
-  if (v && Number(v.split('-')[0]) < 1000) {
-    st.drafts.date = { value: v, failed: 'type the full year' };
+  const problem = dateProblem(v);
+  if (problem) {
+    st.drafts.date = { value: v, failed: problem };
     return Promise.resolve(false);
   }
   return patch({ date: v }, 'date', v);
+}
+
+// Saves what a date box holds, or says why it cannot. inRow is for the box in the Date row itself.
+export function takeDate(input, inRow) {
+  // A day such as 31 February, or half a date, has no value to keep: the box itself is kept.
+  if (input.validity.badInput) {
+    input.dataset.held = 'true';
+    st.drafts.date = { value: st.doc.date || '', failed: 'not a real date', inRow };
+    return Promise.resolve(false);
+  }
+  delete input.dataset.held;
+  input.dataset.done = 'true';
+  return setDate(input.value);
 }
 
 function dateEditor() {
@@ -135,22 +162,22 @@ function dateEditor() {
   let typed = false;
   const commit = () => {
     if (st !== mine || input.dataset.done) return;
-    // A blur that the date picker or a half-typed date leaves behind has nothing to send.
-    if (!input.validity.badInput) {
-      input.dataset.done = 'true';
-      setDate(input.value);
-    }
+    takeDate(input, true);
     close('date');
   };
   input.commit = commit;
   input.addEventListener('change', () => {
-    if (!typed && Number(input.value.split('-')[0]) >= 1000) { input.dataset.done = 'true'; st.editing = null; setDate(input.value); }
+    if (typed || Number(input.value.split('-')[0]) < 1000) return;
+    st.editing = null;
+    takeDate(input, true);
+    if (st.drafts.date?.failed) draw();
   });
   input.addEventListener('blur', () => setTimeout(commit, 200));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(); row('date')?.querySelector('.edit')?.focus(); }
     else if (e.key === 'Escape') {
       input.dataset.done = 'true';
+      delete input.dataset.held;
       if (st.drafts.date?.failed) delete st.drafts.date;
       backTo('date');
     } else if (e.key !== 'Tab') typed = true;
@@ -239,8 +266,10 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
 
 export function details() {
   const d = st.doc;
+  // Where the date is asked for above, what is wrong with it is said there.
+  const asked = d.status === 'needs' && d.fix === 'date' && canEdit() && !d.in_trash;
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
-    drow('date'), unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
+    drow('date'), !asked && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro' }, `${d.file} · ${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`)),

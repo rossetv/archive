@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
-import { setDate } from './side.js';
+import { takeDate, unsaved } from './side.js';
 import { rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 
 // The reason a document carries while its reading job waits to try the AI again.
@@ -49,20 +49,19 @@ export function callout() {
       // it counts as typed until it is saved.
       input.value = value('date', st.needsDate || '');
       const take = (box) => {
-        if (!box.value || Number(box.value.split('-')[0]) < 1000) return false;
         const mine = st;
-        box.dataset.done = 'true';
-        setDate(box.value).then((ok) => ok && mine.ctx.refreshMe());
-        return true;
+        takeDate(box).then((ok) => ok && mine.ctx.refreshMe());
+        draw();
       };
       // Also asked on leaving the page, where the button has not been pressed.
-      input.commit = () => take(input);
+      input.commit = () => { if (input.value || input.validity.badInput) take(input); };
       // Looked up by where the event came from: a redraw may swap the field and keep the button beside it.
       const set = (e) => {
         const box = e.target.closest('.c-actions').querySelector('input');
-        if (!take(box)) { box.setAttribute('aria-invalid', 'true'); box.focus(); }
+        if (!box.value && !box.validity.badInput) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+        take(box);
       };
-      input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; });
+      input.addEventListener('input', () => { st.needsDate = input.value; delete input.dataset.done; delete input.dataset.held; });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(e); } });
       fix = [accept, input, h('button', { type: 'button', class: ['btn', !accept && 'primary', 'small'], onclick: set }, 'Set date'),
         !d.date && h('button', { type: 'button', class: 'btn small', onclick: noDate }, 'It has no date')];
@@ -80,7 +79,8 @@ export function callout() {
     }
     const any = [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
-      h('strong', null, 'Needs a look.'), ' ' + why, any && h('div', { class: 'c-actions' }, fix)));
+      h('strong', null, 'Needs a look.'), ' ' + why, any && h('div', { class: 'c-actions' }, fix),
+      d.fix === 'date' && can('edit') && unsaved('date')));
   }
   if (d.status === 'processing') {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('clock'), h('div', null,

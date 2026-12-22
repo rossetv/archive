@@ -160,7 +160,8 @@ const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset
 // Brings old up to next, leaving alone what has not changed, so that a click in progress still lands, and
 // never touching keep, so that typing goes on.
 function sync(old, next, keep) {
-  if (old === keep) return;
+  // A box holding something that is no date has no value another could take over.
+  if (old === keep || old.dataset?.held) return;
   const a = [...old.childNodes];
   const b = [...next.childNodes];
   const paired = old.nodeName === next.nodeName && a.length === b.length && a.every((n, i) => like(n, b[i]));

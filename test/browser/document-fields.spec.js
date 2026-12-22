@@ -396,3 +396,83 @@ test('the scrolled panel stays put when the question comes back above it', async
   await expect(panel.locator('.callout')).toContainText('Needs a look.');
   await expect.poll(async () => Math.abs((await heading.boundingBox()).y - before)).toBeLessThan(2);
 });
+
+test('a date the server would refuse is said, kept and not offered to be sent again', async ({ page, standin }) => {
+  // A phone's calendar opens by itself and would take the keys.
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await input.dispatchEvent('keydown', { key: '1' });
+  await input.fill('1776-07-04');
+  await input.press('Enter');
+  await expect(page.getByText('Not saved: use a date from 1900 to a year from now')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Date: 4 Jul 1776. Change' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  expect(await asks(page)).toBe(true);
+  expect(patches).toBe(0);
+});
+
+// Keys for 31 February. The order of a date box's parts is the machine's, so a box of our own is asked first.
+async function noSuchDay(page) {
+  await page.evaluate(() => {
+    const box = Object.assign(document.createElement('input'), { type: 'date', id: 'probe' });
+    document.body.append(box);
+    box.focus();
+  });
+  await page.keyboard.type('02032026');
+  const dayFirst = await page.evaluate(() => {
+    const box = document.getElementById('probe');
+    box.remove();
+    return box.value === '2026-03-02';
+  });
+  return dayFirst ? '31022026' : '02312026';
+}
+
+test('a day that does not exist stays in its box, said and asked about until discarded', async ({ page, standin, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const before = (await saved(page, id)).date;
+  let patches = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  const keys = await noSuchDay(page);
+  const input = page.getByLabel('Date', { exact: true });
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await page.keyboard.type(keys);
+  await input.press('Enter');
+  const problem = page.getByText('Not saved: not a real date');
+  await expect(problem).toBeVisible();
+  await input.blur();
+  // Longer than the moment a box the keyboard has left takes to hand its value over.
+  await page.waitForTimeout(400);
+  expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
+  expect(await asks(page)).toBe(true);
+  const asked = page.waitForEvent('dialog', { timeout: 5000 });
+  await page.evaluate(() => { setTimeout(() => { location.hash = '#/library'; }); });
+  await (await asked).dismiss();
+  await expect(problem).toBeVisible();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(problem).toHaveCount(0);
+  await expect(input).toHaveCount(0);
+  expect(await asks(page)).toBe(false);
+  expect(patches).toBe(0);
+  expect((await saved(page, id)).date).toBe(before);
+});
+
+test('a day that does not exist is said at the box that asks for a date', async ({ page, standin, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  const { id } = await addDocument(page, standin);
+  await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
+  await page.goto(`/#/doc/${id}`);
+  const input = page.getByLabel('Date of the document');
+  await expect(input).toBeVisible();
+  const keys = await noSuchDay(page);
+  await input.focus();
+  await page.keyboard.type(keys);
+  await input.press('Enter');
+  await expect(page.locator('.doc-side .callout').getByText('Not saved: not a real date')).toBeVisible();
+  expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
+});

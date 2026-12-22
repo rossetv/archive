@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 )
@@ -50,6 +53,7 @@ func TestCauseSaysWhetherReadingAgainCanHelp(t *testing.T) {
 	}{
 		{"retry", "Set a model and its key in Settings", 1, false, false, "no_key", false},
 		{"retry", "OpenAI key was refused", 1, false, false, "key_refused", false},
+		{"retry", "OpenAI refused access to this model or project", 1, false, false, "key_refused", false},
 		{"retry", ReasonProviderDown, 1, false, false, "ai_down", true},
 		{"retry", "the request was too large for the AI provider", 1, false, false, "too_large", false},
 		{"retry", "Page 2 could not be read", 2, false, true, "unread_pages", true},
@@ -59,6 +63,19 @@ func TestCauseSaysWhetherReadingAgainCanHelp(t *testing.T) {
 	} {
 		if cause, retry := cause(c.step, c.reason, c.blocked, c.doubt, c.unread); cause != c.cause || retry != c.retry {
 			t.Errorf("%q: %s %v, want %s %v", c.reason, cause, retry, c.cause, c.retry)
+		}
+	}
+}
+
+func TestEachWayAProviderStopsADocumentHasItsOwnCause(t *testing.T) {
+	for status, want := range map[int]string{401: "key_refused", 402: "no_credit", 403: "key_refused", 413: "too_large"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		defer srv.Close()
+		for _, provider := range []ai.Provider{ai.Anthropic, ai.OpenAI} {
+			err := ai.New(provider, "k", ai.WithBaseURL(srv.URL)).CheckKey(context.Background())
+			if got, retry := cause("retry", err.Error(), blockedByAI, false, false); got != want || retry != (want == "no_credit") {
+				t.Errorf("%q: %s %v, want %s", err, got, retry, want)
+			}
 		}
 	}
 }

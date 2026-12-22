@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -53,13 +55,14 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 		if err != nil {
 			return out, err
 		}
-		out.Status = api.MailStatus{State: st.State, Message: st.Message, ChecksBegun: st.ChecksBegun, ChecksDone: st.ChecksDone}
+		me, _ := PrincipalFrom(ctx)
+		out.Status = api.MailStatus{State: st.State, Message: mailMessage(me, st), ChecksBegun: st.ChecksBegun, ChecksDone: st.ChecksDone}
 		if !st.CheckedAt.IsZero() {
 			out.Status.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
 			out.LastCheckAt = out.Status.CheckedAt
 		}
 		// Unfiled mail belongs to no collection yet.
-		if me, _ := PrincipalFrom(ctx); me.AllCollections {
+		if seesEverything(me) {
 			out.Status.MessagesToday, out.Status.Read = st.MessagesToday, st.Read
 			out.RecentSkippedMore = st.SkippedMore
 			for _, k := range st.RecentSkipped {
@@ -86,6 +89,20 @@ func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsRespons
 		out.Senders = append(out.Senders, a)
 	}
 	return out, rows.Err()
+}
+
+// mailMessage is the inbox's status as p may read it: whoever does not see every
+// document gets the mailbox's fault or words that count nothing.
+func mailMessage(p authz.Principal, st mail.Status) string {
+	switch {
+	case seesEverything(p):
+		return st.Message
+	case st.Fault != "":
+		return st.Fault
+	case st.State == "error":
+		return "Some email couldn't be filed and will be tried again"
+	}
+	return ""
 }
 
 func (s *settingsAPI) getMail(w http.ResponseWriter, r *http.Request) {

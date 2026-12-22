@@ -196,6 +196,7 @@ func TestAICardNeverSaysWorkingWhileAStepCannotRun(t *testing.T) {
 
 func TestMailCardWarnsWhileEmailsFailToFile(t *testing.T) {
 	e := newSettingsEnv(t)
+	grantEverything(t, e.f, e.f.Alex)
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.com","port":993,"login":"a@example.com","accept_for":"docs@example.com","password":"pw"}`)
 	e.health.Set(health.Mail, true, "checked")
 	e.mail.status = mail.Status{State: "error", Message: "2 emails couldn't be filed and will be tried again", Failing: 2}

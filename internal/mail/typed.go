@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 
 	"github.com/rossetv/archive/internal/secrets"
@@ -26,16 +25,19 @@ func (s *Service) TestConfig(ctx context.Context, cfg settings.Mail, password *s
 	} else if err != nil {
 		return "", &testError{"Enter the mail password.", err}
 	}
-	note, err = tryMailbox(ctx, cfg, pw)
+	note, err = s.tryMailbox(ctx, cfg, pw)
 	if err != nil {
 		return "", &testError{friendly(err), err}
 	}
 	return note, nil
 }
 
-func tryMailbox(ctx context.Context, cfg settings.Mail, password string) (string, error) {
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(mailPort(cfg)))
-	c, stop, err := dial(ctx, cfg.Security, addr)
+func (s *Service) tryMailbox(ctx context.Context, cfg settings.Mail, password string) (string, error) {
+	addr, err := mailAddr(cfg)
+	if err != nil {
+		return "", err
+	}
+	c, stop, err := s.dial(ctx, cfg.Security, addr)
 	if err != nil {
 		return "", &stepError{"connect", err}
 	}

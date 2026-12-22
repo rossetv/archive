@@ -235,7 +235,7 @@ func TestAPasskeyMadeForAnotherAddressIsNoWayIn(t *testing.T) {
 	givePasskeyFor(t, e, e.f.Alex, "old.example.com")
 	givePassword(t, e, e.f.Alex)
 	off := `{"mode":"own","passkeys":true,"password_code":false}`
-	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "another address") {
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "not known to work at this address") {
 		t.Errorf("refusal does not say why: %s", out)
 	}
 	// Back at its own address, the passkey is a way in again.
@@ -263,5 +263,22 @@ func TestCheckingTheSavedGatewayStillChecksTheRequest(t *testing.T) {
 	// Saving what is already saved takes nothing away, so it still needs no token.
 	if code, out := e.call(rc, "", "PUT", "/api/settings/signin", same); code != 200 {
 		t.Errorf("saving: %d %s", code, out)
+	}
+}
+
+func TestAPasskeyNotYetUsedAtAnyAddressIsNotCountedAndRefusesOnlyALoss(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePasskeyFor(t, e, e.f.Alex, "")
+	off := `{"mode":"own","passkeys":true,"password_code":false}`
+	// With no password, turning password sign-in off takes nothing from Alex.
+	e.ok(t, 200, "PUT", "/api/settings/signin", off)
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":true}`)
+	givePassword(t, e, e.f.Alex)
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "Sign in once with your passkey") {
+		t.Errorf("refusal: %s", out)
 	}
 }

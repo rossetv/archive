@@ -177,43 +177,90 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		passkeyHost = hostname(newPub)
 	}
 	id, _ := IdentityFrom(ctx)
-	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, passkeyHost)
+	// The saver first, then every other owner when the saver is not one.
+	people := []int64{id.Principal.UserID}
+	if !coversEverything(&id.Principal) {
+		owners, err := s.owners(ctx)
+		if err != nil {
+			return err
+		}
+		people = append(people, owners...)
+	}
+	ok, err := s.canSignIn(ctx, people[0], next.PasswordCode, passkeyHost)
 	if err != nil {
 		return err
 	}
-	if !ok && movedHost {
-		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
-	}
-	if !ok {
-		elsewhere := next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0
-		if elsewhere {
-			return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
+	ownerOK := len(people) == 1
+	for _, u := range people[1:] {
+		if ownerOK {
+			break
 		}
-		return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
+		if ownerOK, err = s.canSignIn(ctx, u, next.PasswordCode, passkeyHost); err != nil {
+			return err
+		}
 	}
-	if coversEverything(&id.Principal) {
+	if ok && ownerOK {
 		return nil
 	}
+	// A passkey whose host is not yet known can still be shown to work here.
+	blocked := people[:1]
+	if ok {
+		blocked = people[1:]
+	}
+	unknown := false
+	for _, u := range blocked {
+		unknown = unknown || next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE host = '' AND user_id = "+strconv.FormatInt(u, 10)) > 0
+	}
+	if unknown && cur.Mode == next.Mode && !movedHost {
+		loses := false
+		if cur.PasswordCode && !next.PasswordCode && cur.Passkeys {
+			for _, u := range people {
+				has, err := s.canSignIn(ctx, u, true, "")
+				if err != nil {
+					return err
+				}
+				loses = loses || has
+			}
+			if !loses {
+				return nil
+			}
+		}
+		if !ok {
+			return settingsBad("Sign in once with your passkey, then save again")
+		}
+		return settingsBad("someone with every permission and every collection has to sign in once with their passkey, then save again")
+	}
+	switch {
+	case ok:
+		return settingsBad("nobody with every permission and every collection would be able to sign in")
+	case movedHost:
+		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
+	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0:
+		return settingsBad("your passkey is not known to work at this address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
+	}
+	return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
+}
+
+// owners lists the enabled accounts with every permission and every collection.
+func (s *settingsAPI) owners(ctx context.Context) ([]int64, error) {
 	users, err := s.Auth.ListUsers(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []int64
 	for _, u := range users {
 		if u.Disabled {
 			continue
 		}
 		p, err := s.Auth.PrincipalFor(ctx, u.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !coversEverything(&p) {
-			continue
-		}
-		if ok, err := s.canSignIn(ctx, u.ID, next.PasswordCode, passkeyHost); ok || err != nil {
-			return err
+		if coversEverything(&p) {
+			out = append(out, u.ID)
 		}
 	}
-	return settingsBad("nobody with every permission and every collection would be able to sign in")
+	return out, nil
 }
 
 func hostname(address string) string {

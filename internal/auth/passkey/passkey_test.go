@@ -263,8 +263,8 @@ func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
 	if got := host(); got != want.Hostname() {
 		t.Fatalf("new passkey: host %q", got)
 	}
-	// As after an upgrade that found another address saved.
-	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = 'elsewhere.example.com'`); err != nil {
+	// As a passkey older than the column.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = ''`); err != nil {
 		t.Fatal(err)
 	}
 	opts, id, err := s.BeginLogin(ctx)

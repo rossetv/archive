@@ -365,9 +365,9 @@ seeded('a person with only a passkey who sets a password goes on to set up the c
   await page.getByRole('button', { name: 'Create passkey' }).click();
   await page.getByRole('button', { name: 'Create passkey' }).click();
   await expect(page).toHaveURL(/#\/library$/);
+  await page.goto('about:blank');
   await context.clearCookies();
   const { url } = await standin.control('/link', { kind: 'passkey', user: 'casey' });
-  await page.goto('about:blank');
   await page.goto(url);
   await page.getByRole('button', { name: 'Set a new password' }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);

@@ -3,7 +3,7 @@
 /* Above the messages, so that none hides a choice. */
 .drop { position: fixed; z-index: calc(var(--z-toast) + 1); min-width: var(--width-menu-min); max-width: calc(100vw - var(--space-24)); max-height: min(calc(100dvh - var(--space-24)), 520px); overflow-y: auto; padding: var(--space-6); border-radius: var(--radius-menu); transform-origin: var(--origin, top right); }
 .drop .m-title { padding: var(--space-8) var(--space-12) var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
-.drop .m-head { margin-bottom: var(--space-6); padding: var(--space-8) var(--space-12) var(--space-10); border-bottom: 1px solid var(--colour-line); }
+.drop .m-head { margin: 0 var(--space-8) var(--space-6); padding: var(--space-8) var(--space-4) var(--space-10); border-bottom: 1px solid var(--colour-line); }
 .drop .m-item { display: flex; align-items: center; gap: var(--space-10); width: 100%; min-height: var(--size-menu-item); padding: 0 var(--space-12); border-radius: var(--radius-item); font-size: var(--font-size-body); color: var(--colour-text-primary); text-align: left; }
 @media (pointer: coarse) { .drop .m-item { min-height: var(--size-touch); } }
 .drop .m-item:hover, .drop .m-item:focus-visible { background-color: var(--colour-fill-strong); outline: none; text-decoration: none; }
@@ -12,10 +12,13 @@
 .drop .m-item[aria-checked='true'] .ck { opacity: 1; }
 .drop .m-item .c { margin-left: auto; font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .drop .m-sep { height: 1px; margin: var(--space-6) var(--space-8); background: var(--colour-line); }
-.drop .m-row { display: flex; gap: var(--space-2); margin: 0 var(--space-6); padding: var(--space-2); border-radius: var(--radius-pill); background-color: var(--colour-field-bg); box-shadow: var(--edge-track); }
-.drop .m-row .m-item { flex: 1; justify-content: center; border-radius: var(--radius-pill); }
-.drop .m-row .m-item[aria-checked='true'] { background-color: var(--colour-fill-pressed); box-shadow: var(--elevation-raised); }
+.drop .m-row { position: relative; display: flex; gap: var(--space-2); margin: 0 var(--space-6); padding: var(--space-2); border-radius: var(--radius-pill); background-color: var(--colour-field-bg); box-shadow: var(--edge-track); }
+.drop .m-row .m-item { position: relative; flex: 1; justify-content: center; border-radius: var(--radius-pill); }
+/* One lit piece, under the chosen of the row's equal choices. */
+.drop .m-row::before { content: ''; position: absolute; top: var(--space-2); bottom: var(--space-2); left: var(--space-2); width: calc((100% - (var(--n) + 1) * var(--space-2)) / var(--n)); border-radius: var(--radius-pill); background-color: var(--colour-fill-pressed); box-shadow: var(--elevation-raised); translate: calc(var(--at) * (100% + var(--space-2))) 0; }
+@media (prefers-reduced-motion: no-preference) { .drop .m-row::before { transition: translate 240ms var(--easing-spring); } }
 .drop .m-row .m-item:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+::view-transition { pointer-events: none; }
 .menu-layer.scrim { position: fixed; inset: 0; z-index: var(--z-dropdown); }
 @media (width < 700px) {
   .drop.sheetable { inset: auto 0 0 0 !important; max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--space-24)); padding: var(--space-8) var(--space-12) calc(var(--safe-bottom) + var(--space-24)); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; animation: sheet-in var(--duration-sheet) var(--easing-spring) both !important; }
@@ -46,10 +49,12 @@
   .sheet-layer { place-items: end stretch; padding: 0; }
   .panel, .panel.wide { max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--space-24)); padding: var(--space-8) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; animation: sheet-in var(--duration-sheet) var(--easing-spring) both; }
   /* On the fields, not the panel: as the panel's padding it would have WebKit scroll far down to clear the foot's own buttons. */
-  .panel:has(.panel-foot) .panel-body * { scroll-margin-bottom: calc(var(--size-control-sheet) * 2 + var(--safe-bottom) + var(--space-56)); }
+  .panel:has(.panel-foot) .panel-body * { scroll-margin-bottom: calc(var(--size-control-sheet) + var(--safe-bottom) + var(--space-56)); }
   .panel .grabber { display: block; flex: none; width: var(--size-grabber-width); height: var(--size-grabber-height); margin: 0 auto var(--space-16); border-radius: var(--radius-pill); background-color: var(--colour-line-strong); }
-  .panel-foot { flex-direction: column-reverse; bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); margin: var(--space-20) calc(var(--space-20) * -1) calc((var(--safe-bottom) + var(--space-24)) * -1); padding: var(--space-16) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); }
-  .panel-foot > * { width: 100%; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
+  .panel-foot { flex-wrap: wrap; bottom: calc((var(--safe-bottom) + var(--space-24)) * -1); margin: var(--space-20) calc(var(--space-20) * -1) calc((var(--safe-bottom) + var(--space-24)) * -1); padding: var(--space-16) var(--space-20) calc(var(--safe-bottom) + var(--space-24)); }
+  .panel-foot > * { flex: 1 1 auto; min-width: 0; height: auto; min-height: var(--size-control-sheet); font-size: var(--font-size-headline); line-height: var(--line-height-snug); white-space: normal; }
+  /* The close button at the top does the same. */
+  .panel-foot > .dlg-cancel { display: none; }
 }
 /* A centred dialog pins its buttons too. Only what is tabbed to: the value finder must not be scrolled for its rows. */
 @media (width >= 700px) {

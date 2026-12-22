@@ -5,26 +5,34 @@ const { startStandin } = require('./standin');
 
 const start = (flags) => startStandin(['-docs', '12', ...flags]);
 
-// WebKit reports a module still loading as its page is left the same way as a broken one, so only the request tells
-// them apart: cancelled, with no refusal from the server, as the main frame went to another document.
+// WebKit logs a module still loading as its page is left in the same words as a broken one. It is let off only
+// where the main frame went to another document then, and no script of that page went wrong in any other way.
 const UNIMPORTED = 'TypeError: Importing a module script failed.';
 const near = (a, b) => Math.abs(a - b) < 1000;
 
 function watchLeaving(context) {
-  const cancelled = [];
-  const navigations = [];
+  const left = [];
+  const broken = [];
   context.on('page', (page) => {
-    const refused = new Set();
+    let opened = false;
+    const wrong = () => broken.push({ page, at: Date.now() });
     page.on('request', (request) => {
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations.push({ page, request, at: Date.now() });
+      if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
+      // A page's first document leaves none behind.
+      if (opened) left.push({ page, request, at: Date.now() });
+      opened = true;
     });
-    page.on('response', (r) => { if (r.status() >= 400) refused.add(r.request()); });
+    page.on('response', (r) => {
+      if (r.request().resourceType() !== 'script') return;
+      if (r.status() >= 400 || (r.status() === 200 && !/javascript/.test(r.headers()['content-type']))) wrong();
+    });
     page.on('requestfailed', (r) => {
-      if (r.resourceType() === 'script' && r.failure().errorText === 'cancelled' && !refused.has(r)) cancelled.push({ page, at: Date.now() });
+      if (r.resourceType() === 'script' && !/cancel/i.test(r.failure().errorText)) wrong();
     });
   });
-  return (p) => p.text === UNIMPORTED && cancelled.some((c) => c.page === p.page && near(c.at, p.at)
-    && navigations.some((n) => n.page === c.page && !n.request.failure() && near(n.at, c.at)));
+  return (p) => p.text === UNIMPORTED
+    && left.some((n) => n.page === p.page && !n.request.failure() && near(n.at, p.at))
+    && !broken.some((b) => b.page === p.page && near(b.at, p.at));
 }
 
 const test = base.test.extend({

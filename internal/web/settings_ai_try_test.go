@@ -195,3 +195,37 @@ func TestSomeoneAskingABusyProviderIsToldToAskAgain(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 }
+
+func TestATestClearsOnlyTheModelRefusalItsCallDisproves(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"},"embed":{"provider":"openai","model":"other"}}`)
+	e.health.SetFailed(health.AIOpenAI, health.FaultModel, "refused", "")
+	e.calls = nil
+	if res := e.post(t, "/api/settings/ai/test", `{"provider":"openai"}`); !res.OK || len(e.calls) != 1 {
+		t.Fatalf("%+v, calls %v", res, e.calls)
+	}
+	if st, _ := e.fault(health.AIOpenAI); st.Fault != health.FaultModel {
+		t.Errorf("an embedding cleared a model's refusal: %+v", st)
+	}
+}
+
+func TestABusyProviderIsOnlySaidToBeTriedAgainWhenSomethingWaits(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"}}`)
+	e.refuse = http.StatusTooManyRequests
+	test := func() health.Status {
+		t.Helper()
+		e.post(t, "/api/settings/ai/test", `{"provider":"openai"}`)
+		st, _ := e.fault(health.AIOpenAI)
+		return st
+	}
+	if st := test(); strings.Contains(st.Message+st.Detail, "by itself") {
+		t.Errorf("nothing waits: %+v", st)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE documents SET ai_blocked = 1, reason = 'AI provider unavailable, will retry' WHERE id = ?`, e.f.AlexDoc); err != nil {
+		t.Fatal(err)
+	}
+	if st := test(); !strings.Contains(st.Message, "by itself") {
+		t.Errorf("a document waits: %+v", st)
+	}
+}

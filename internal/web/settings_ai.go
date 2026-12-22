@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // provider says where a provider's key lives and how its health is named.
@@ -263,7 +264,10 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.heard(r.Context(), p, err)
+	// The one call proves one model, so a refusal of another of them stands.
+	if err != nil || !s.modelFault(p.part) || s.modelsSet(ctx, p) < 2 {
+		s.heard(r.Context(), p, err)
+	}
 	res := api.TestResult{OK: err == nil, Message: "The key works."}
 	if err != nil {
 		res.Message = aiMessage(err)
@@ -288,6 +292,21 @@ func (s *settingsAPI) tryConfigured(ctx context.Context, c *ai.Client, p provide
 		}
 	}
 	return nil
+}
+
+// modelsSet counts the different models the steps set to use p name.
+func (s *settingsAPI) modelsSet(ctx context.Context, p provider) int {
+	cfg, err := s.Store.AI(ctx)
+	if err != nil {
+		return 0
+	}
+	var seen []string
+	for _, c := range []settings.AIChoice{cfg.OCR, cfg.Classify, cfg.Embed} {
+		if c.Provider == string(p.id) && !slices.Contains(seen, c.Model) {
+			seen = append(seen, c.Model)
+		}
+	}
+	return len(seen)
 }
 
 // restartStopped starts again what stopped for p, so that putting a key or an
@@ -347,8 +366,20 @@ func (s *settingsAPI) heard(ctx context.Context, p provider, err error) {
 	fault, summary, detail := "", aiMessage(err), aiMessage(err)
 	if errors.As(err, &ae) {
 		fault, summary, detail = ae.Fault, ae.Summary, ae.Message
+		// Archive tries again by itself only what is waiting to be done.
+		if ae.Kind == ai.Temporary && !s.waiting(ctx) {
+			summary, detail = ae.ToAsker(), ae.ToAsker()
+		}
 	}
 	s.Health.SetFailed(p.part, fault, summary, detail)
+}
+
+// waiting reports whether a document waits for a provider to answer.
+func (s *settingsAPI) waiting(ctx context.Context) bool {
+	var yes bool
+	err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE ai_blocked <> 0 AND trashed_at IS NULL AND reason = ?)`,
+		store.ReasonProviderDown).Scan(&yes)
+	return err == nil && yes
 }
 
 // tryTimeout bounds a try: a person is waiting for the answer.

@@ -157,7 +157,7 @@ export function takeDate(input, inRow) {
 
 function dateEditor() {
   const mine = st;
-  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'aria-label': 'Date' });
+  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'data-field': 'date', 'aria-label': 'Date' });
   // A date being typed passes through years such as 0002, so only one picked from the calendar saves at once.
   let typed = false;
   const commit = () => {

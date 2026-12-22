@@ -19,7 +19,13 @@ export function discard(key) {
   delete st.drafts[key];
   if (key === 'date') {
     delete st.needsDate;
-    for (const box of st.root.querySelectorAll('input[data-held]')) { box.value = ''; delete box.dataset.held; }
+    // Marked as handed over: a blur still on its way would send the emptied box, clearing the saved date.
+    for (const box of st.root.querySelectorAll('[data-field="date"]')) {
+      box.dataset.done = 'true';
+      box.value = '';
+      delete box.dataset.held;
+    }
+    if (st.editing === 'date') st.editing = null;
   }
   draw();
 }

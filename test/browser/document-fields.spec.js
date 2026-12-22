@@ -509,3 +509,34 @@ test('a day that does not exist is said at the box that asks for a date', async 
   await expect(page.locator('.doc-side .callout').getByText('Not saved: not a real date')).toBeVisible();
   expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
 });
+
+// Every body sent to change a document, from now on.
+function changes(page) {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postDataJSON()); });
+  return sent;
+}
+
+
+// Long enough for a box the keyboard has left to have handed its value over.
+const handedOver = (page) => page.waitForTimeout(400);
+
+test('discarding a day that does not exist sends nothing and keeps the saved date', async ({ page, standin, browserName, hasTouch }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+  const { id } = await open(page, standin);
+  const before = (await saved(page, id)).date;
+  const sent = changes(page);
+  const keys = await noSuchDay(page);
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  await page.keyboard.type(keys);
+  await page.getByLabel('Date', { exact: true }).press('Enter');
+  const discard = page.getByRole('button', { name: 'Discard' });
+  await (hasTouch ? discard.tap() : discard.click());
+  await expect(discard).toHaveCount(0);
+  await handedOver(page);
+  expect(sent).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Date:/ })).toBeVisible();
+  expect((await saved(page, id)).date).toBe(before);
+});

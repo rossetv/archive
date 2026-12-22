@@ -29,14 +29,22 @@ test('the password then the code sign in, and a wrong code is refused', async ({
   await page.getByRole('button', { name: 'Continue' }).click();
 
   const code = page.getByLabel('Code', { exact: true });
-  await code.fill(totp(secret) === '000000' ? '111111' : '000000');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/login/code')) sent.push(r.postDataJSON().code); });
+  const wrong = totp(secret) === '000000' ? '111111' : '000000';
+  // More than six digits is not a code, and is not sent by itself.
+  await code.fill(`${wrong}9`);
+  await code.fill(wrong);
   await expect(page.getByRole('alert')).toBeVisible();
+  await code.press('Backspace');
+  await code.press('End');
+  await code.pressSequentially(wrong);
 
   // A code works once, and another test sharing this Archive may just have signed Sam in with this one.
-  await code.fill((await standin.control('/totp', { user: 'sam' })).code);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  const { code: right } = await standin.control('/totp', { user: 'sam' });
+  await code.fill(right);
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  expect(sent).toEqual([wrong, right]);
 });
 
 test('someone the gateway lets in who is not a user is told so and can sign out', async ({ page, expectError }) => {
@@ -56,4 +64,25 @@ test('behind a gateway that could not be checked, sign-in offers only a reload',
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
   await expect(page.getByLabel('Password')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /gateway/ })).toHaveCount(0);
+});
+
+test('the title stays where it is from one sign-in step to the next', async ({ page, expectError }) => {
+  expectError(401, '/api/me');
+  const top = async () => (await page.getByRole('heading', { level: 1 }).boundingBox()).y;
+  await page.goto('/#/login');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  // The step's arrival moves it for a moment.
+  await page.waitForTimeout(500);
+  const first = await top();
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in with a password' })).toBeVisible();
+  await expect.poll(top).toBe(first);
+});
+
+test('the recover command has its own row and a button to copy it', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } }));
+  await page.goto('/#/login/password');
+  await page.getByRole('button', { name: 'Copy' }).click();
+  expect(await page.evaluate(() => window.copied)).toBe(`archive recover --base ${new URL(standin.url).origin}`);
 });

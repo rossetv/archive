@@ -83,7 +83,6 @@ test.describe('an old sign-in with no password', () => {
     await page.goto(url);
     await page.getByRole('button', { name: /authenticator/i }).click();
     await page.getByLabel('Code', { exact: true }).fill('896748');
-    await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByRole('heading', { name: 'You still need a password' })).toBeVisible();
     await expect(page.getByText('recovery link')).toContainText(`archive recover --base ${new URL(standin.url).origin}`);
     await expect(page.getByText('Sign-in updated')).toHaveCount(0);

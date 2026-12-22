@@ -197,10 +197,22 @@ export const api = {
   },
 };
 
-// Disables a button while its action runs, so a double click can't send twice.
+// Holds a button while its action runs, so a double press can't send twice. Not with disabled, which would
+// take the keyboard's place with it.
 export async function busy(button, fn) {
-  button.disabled = true;
-  try { return await fn(); } finally { button.disabled = false; }
+  if (button.hasAttribute('aria-busy')) return;
+  button.setAttribute('aria-busy', 'true');
+  button.setAttribute('aria-disabled', 'true');
+  button.style.minWidth = `${button.offsetWidth}px`;
+  // A spinner only for what is slow enough to be noticed.
+  const slow = setTimeout(() => button.setAttribute('data-waiting', ''), 300);
+  try {
+    return await fn();
+  } finally {
+    clearTimeout(slow);
+    for (const name of ['aria-busy', 'aria-disabled', 'data-waiting']) button.removeAttribute(name);
+    button.style.minWidth = '';
+  }
 }
 
 /* ---------- passkeys: JSON from the API to the browser and back ---------- */

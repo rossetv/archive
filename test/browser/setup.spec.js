@@ -17,9 +17,7 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await noSidewaysScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  const key = await page.locator('.setup-key').innerText();
-  await page.getByLabel('Code', { exact: true }).fill(totp(key));
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await confirmCode(page);
   await expect(page.getByText('Step 3 of 5')).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
@@ -61,13 +59,21 @@ async function createAdmin(page, standin) {
   await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.locator('.setup-key')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Set up your code' })).toBeVisible();
 }
 
+// The key as the page shows it; on a phone it is folded away under the link that opens the app.
+async function setupKey(page) {
+  const elsewhere = page.getByText('The app is on another device');
+  await expect(page.locator('.setup-key')).toHaveCount(1);
+  if (await elsewhere.isVisible()) await elsewhere.click();
+  return page.locator('.setup-key code').innerText();
+}
+
+// The sixth digit sends the form.
 async function confirmCode(page, spaced) {
-  const code = totp(await page.locator('.setup-key').innerText());
+  const code = totp(await setupKey(page));
   await page.getByLabel('Code', { exact: true }).fill(spaced ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
-  await page.getByRole('button', { name: 'Confirm' }).click();
 }
 
 test('reloading in the middle of setup comes back to the same step', async ({ page, standin, expectError }) => {
@@ -279,7 +285,7 @@ seeded('a used invite opened by someone signed in goes to the library', async ({
   await context.addCookies([{ name: '__Host-archive', value: standin.info.alex.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
   await page.goto(standin.info.links.invite_spent);
   await expect(page).toHaveURL(/#\/library$/);
-  await expect(page.locator('.toasts').getByText('That invite was already used or has expired.')).toBeVisible();
+  await expect(page.locator('.toasts').getByText('You’re already in')).toBeVisible();
 });
 
 test('sign-in leads someone with no way to sign in again back to the unfinished step', async ({ page, standin, expectError }) => {
@@ -420,4 +426,107 @@ seeded('a person with only a passkey who sets a password goes on to set up the c
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Save password' }).click();
   await expect(page.getByRole('heading', { name: 'Set up your code' })).toBeVisible();
+});
+
+test('a step changes around the stepper, which stays and fills', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(standin.info.setup_link);
+  const stepper = page.locator('.stepper');
+  await stepper.evaluate((el) => { el.dataset.same = 'yes'; });
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(stepper).toHaveAttribute('data-same', 'yes');
+  await expect(stepper.locator('i.done')).toHaveCount(2);
+  const animation = (what) => page.locator(what).evaluate((el) => getComputedStyle(el).animationName);
+  expect(await animation('.entry-form')).toBe('fade-in, rise-in');
+  expect(await animation('.stepper')).toBe('none');
+});
+
+test('the password can be shown, and the rule counts down to a tick', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  const password = page.getByLabel('Password', { exact: true });
+  const rule = page.locator('#password-rule');
+  await expect(rule).toHaveText('At least 12 characters');
+  await password.fill('eight-ch');
+  await expect(rule).toHaveText('4 more characters');
+  await password.fill('eleven-char');
+  await expect(rule).toHaveText('1 more character');
+  await password.fill('twelve-chars');
+  await expect(rule).toHaveText('At least 12 characters');
+  await expect(rule.locator('svg')).toBeVisible();
+  await page.getByRole('button', { name: 'Show the password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide the password' }).click();
+  await expect(password).toHaveAttribute('type', 'password');
+});
+
+test('the setup key is copied whole', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } }));
+  await createAdmin(page, standin);
+  const key = await setupKey(page);
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
+  expect(await page.evaluate(() => window.copied)).toBe(key.replaceAll(' ', ''));
+});
+
+test('a slow test of the key keeps the button lit, in place and pressed only once', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  let tests = 0;
+  let answer;
+  await page.route('**/api/settings/ai/test', (route) => {
+    tests++;
+    answer = () => route.fulfill({ json: { ok: false, message: 'No.' } });
+  });
+  await page.getByLabel('API key').fill('made-up-key');
+  const save = page.getByRole('button', { name: 'Save and test' });
+  const { width } = await save.boundingBox();
+  await save.press('Enter');
+  await expect(save).toHaveAttribute('data-waiting', '');
+  await expect(save).toHaveAttribute('aria-disabled', 'true');
+  await expect(save).toBeFocused();
+  await expect(save).toHaveCSS('opacity', '1');
+  expect((await save.boundingBox()).width).toBeGreaterThanOrEqual(width);
+  await save.press('Enter');
+  await save.click({ force: true });
+  answer();
+  await expect(save).not.toHaveAttribute('aria-disabled');
+  expect(tests).toBe(1);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 640 }, hasTouch: true, isMobile: true });
+
+  test('the app is opened first, the code to scan is folded away and the main button is tall', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await createAdmin(page, standin);
+    const open = page.getByRole('link', { name: 'Open in authenticator app' });
+    const qr = page.getByRole('img', { name: 'QR code for your authenticator app' });
+    await expect(open).toBeVisible();
+    await expect(qr).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Set up your code' })).toBeFocused();
+    expect((await page.getByRole('button', { name: 'Confirm' }).boundingBox()).height).toBe(48);
+    await page.getByText('The app is on another device').click();
+    await expect(qr).toBeVisible();
+  });
+
+  test('a new step starts at the top, and a tap leaves no button lit', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await createAdmin(page, standin);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await confirmCode(page);
+    await expect(page.getByRole('heading', { name: 'How will everyone sign in?' })).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const next = page.getByRole('button', { name: 'Continue' });
+    const rest = await next.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await next.hover();
+    await page.waitForTimeout(300);
+    expect(await next.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rest);
+  });
 });

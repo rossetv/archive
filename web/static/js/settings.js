@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey } from './api.js';
-import { loadStyles } from './shell.js';
+import { loadStyles, signOut } from './shell.js';
 import { qrSvg } from './qr.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
@@ -375,7 +375,7 @@ async function account(c, ctx) {
   if (own) {
     c.append(h('div', { class: 'after' }, h('button', {
       type: 'button', class: 'btn',
-      onclick: async () => { try { await api.post('/api/logout'); } catch { /* the session may already be gone */ } await ctx.refreshMe(); ctx.navigate('#/login'); },
+      onclick: (e) => busy(e.currentTarget, () => signOut()),
     }, icon('sign-out', 's'), 'Sign out')));
   }
   await Promise.all([own && drawKeys(), !me.link_session && drawSessions()]);

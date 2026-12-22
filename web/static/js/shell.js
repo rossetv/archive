@@ -49,12 +49,12 @@ export function loadStyles(name) {
 
 /* ---------- the frame ---------- */
 
-function signOut() {
+export function signOut(then = '#/login') {
   // A session already over is signed out: no reason to ask to sign in again.
-  api.post('/api/logout', {}, { ask: false }).catch(() => {}).finally(() => {
+  return api.post('/api/logout', {}, { ask: false }).catch(() => {}).finally(() => {
     state.me = null;
     renderChrome();
-    navigate('#/login');
+    navigate(then);
   });
 }
 
@@ -69,7 +69,7 @@ function accountMenu(e) {
     { title: 'Appearance' },
     ...[['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })),
     { sep: true },
-    { label: 'Sign out', icon: 'sign-out', fn: signOut },
+    { label: 'Sign out', icon: 'sign-out', fn: () => signOut() },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));
   // A menu starts on its checked item, which here would skip past the account.
   document.querySelector('.menu .m-item').focus();

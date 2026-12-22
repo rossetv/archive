@@ -15,9 +15,9 @@ import (
 )
 
 // intercept puts a server in front of env's own that hands each request for the
-// whole of message 1 to act, with the tag of the command, in place of passing
-// it on.
-func (e *env) intercept(act func(client net.Conn, tag string)) {
+// whole of a message, of a command starting with prefix, to act with the tag of
+// the command, in place of passing it on.
+func (e *env) intercept(prefix string, act func(client net.Conn, tag string)) {
 	e.t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -43,7 +43,7 @@ func (e *env) intercept(act func(client net.Conn, tag string)) {
 				defer func() { _ = server.Close() }()
 				for r := bufio.NewReader(client); ; {
 					line, err := r.ReadString('\n')
-					if tag, cmd, _ := strings.Cut(line, " "); strings.HasPrefix(cmd, "UID FETCH 1 ") && strings.Contains(cmd, "BODY.PEEK[]") {
+					if tag, cmd, _ := strings.Cut(line, " "); strings.HasPrefix(cmd, prefix) && strings.Contains(cmd, "BODY.PEEK[]") {
 						act(client, tag)
 						continue
 					}
@@ -104,7 +104,7 @@ func (e *env) readPast(clock *time.Time) {
 
 func TestAMailThatDropsTheConnectionBacksOffAndIsListedInTheEnd(t *testing.T) {
 	e, clock := stuckFirst(t)
-	e.intercept(func(client net.Conn, _ string) { _ = client.Close() })
+	e.intercept("UID FETCH 1 ", func(client net.Conn, _ string) { _ = client.Close() })
 	e.readPast(clock)
 }
 
@@ -119,7 +119,7 @@ func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
 		mu.Unlock()
 		return ctx, c
 	}
-	e.intercept(func(net.Conn, string) {
+	e.intercept("UID FETCH 1 ", func(net.Conn, string) {
 		mu.Lock()
 		defer mu.Unlock()
 		cancel()
@@ -133,6 +133,27 @@ func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
 
 func TestAMailTheServerRefusesToSendIsListedInTheEnd(t *testing.T) {
 	e, clock := stuckFirst(t)
-	e.intercept(func(client net.Conn, tag string) { _, _ = io.WriteString(client, tag+" NO cannot\r\n") })
+	e.intercept("UID FETCH 1 ", func(client net.Conn, tag string) { _, _ = io.WriteString(client, tag+" NO cannot\r\n") })
 	e.readPast(clock)
+}
+
+func TestAServerThatDropsEveryFetchIsNotLoggedInToWithoutEnd(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"1", "2", "3", "4", "5"} {
+		e.deliver(msg("alex@example.org", acceptAddr, id+"@example.org", goodAuth, pdfAtt("a.pdf", id)))
+	}
+	e.intercept("UID FETCH ", func(client net.Conn, _ string) { _ = client.Close() })
+	checks := 0
+	for more := true; more && checks < 10; {
+		_ = e.svc.Poll(context.Background())
+		checks++
+		select {
+		case <-e.svc.wakeCh():
+		default:
+			more = false
+		}
+	}
+	if checks != 3 {
+		t.Fatalf("checks in a row = %d", checks)
+	}
 }

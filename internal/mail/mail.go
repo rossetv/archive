@@ -47,6 +47,9 @@ const (
 	dialTimeout = 30 * time.Second
 	// giveUpAfter is how long a message may keep failing before it is held.
 	giveUpAfter = 24 * time.Hour
+	// maxLostChecks is how many checks in a row may lose the connection with
+	// nothing read before the next one waits for its interval.
+	maxLostChecks = 3
 	// maxBackoff caps the wait between attempts on a failing message.
 	maxBackoff = time.Hour
 )
@@ -68,7 +71,9 @@ type Service struct {
 	// limit bounds one poll in place of pollTimeout, when set.
 	limit func(context.Context) (context.Context, context.CancelFunc)
 
-	mu      sync.Mutex // one poll at a time
+	mu sync.Mutex // one poll at a time
+	// lost counts the checks in a row that lost the connection with nothing read.
+	lost    int
 	wake    chan struct{}
 	stateMu sync.Mutex
 	checked time.Time
@@ -426,7 +431,13 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			// Time running out after other mail got through is only a backlog.
 			if parent.Err() == nil && (!expired || fresh == 0) {
 				s.unreached(context.WithoutCancel(ctx), box, uv, uid, herr)
-				if i < len(uids)-1 {
+				if fresh > 0 {
+					s.lost = 0
+				} else {
+					s.lost++
+				}
+				// A server that drops every fetch must not be logged in to over and over.
+				if i < len(uids)-1 && s.lost < maxLostChecks {
 					s.Trigger()
 				}
 			}
@@ -440,6 +451,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			}
 		}
 	}
+	s.lost = 0
 	_ = c.Logout().Wait()
 	if len(failed) > 0 {
 		return filingError{errors.Join(failed...)}

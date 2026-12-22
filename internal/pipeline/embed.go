@@ -101,7 +101,7 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', updated_at = ?
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', ai_blocked = 0, updated_at = ?
 			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			p.Now().Unix(), id, reasonProviderDown)
 		return err

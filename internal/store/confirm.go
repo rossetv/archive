@@ -55,6 +55,16 @@ func (s *Store) confirm(e *editor, d *docState) error {
 	if d.awaiting {
 		return invalid("choose a collection first")
 	}
+	// A job still retrying the provider would file it over the confirmation.
+	if d.reason == ReasonProviderDown {
+		var retrying bool
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE document_id = ? AND state IN ('queued', 'running'))", id).Scan(&retrying); err != nil {
+			return err
+		}
+		if retrying {
+			return invalid("Archive tries this again by itself; wait, or edit the details")
+		}
+	}
 	// A file with no text may never have any, but not while a job is on it.
 	var textless, reading bool
 	var blocked int // 1: the AI stopped it; 2: filed with pages left to read

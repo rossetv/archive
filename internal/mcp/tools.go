@@ -282,26 +282,13 @@ func (t *tools) listTrash(ctx context.Context, in listIn) (any, error) {
 	if !in.empty() || in.Sort != "" {
 		return nil, badInput("trash cannot be combined with filters or sort")
 	}
-	c, err := query.DecodeCursor(in.Cursor)
-	if err != nil {
-		return nil, badInput("bad cursor")
-	}
-	r, err := t.Store.Trash(ctx, t.p)
+	r, next, err := t.Store.TrashPage(ctx, t.p, in.Cursor, clampLimit(in.Limit))
 	if err != nil {
 		return nil, err
 	}
-	offset := 0
-	if c != nil {
-		offset = min(max(c.Offset, 0), len(r.Documents))
-	}
-	out := trashOut{Notice: untrustedNotice, Documents: []trashRow{}, Total: r.Total}
-	rows := r.Documents[offset:]
-	if limit := clampLimit(in.Limit); len(rows) > limit {
-		rows = rows[:limit]
-		out.NextCursor = query.Cursor{Offset: offset + limit}.Encode()
-	}
+	out := trashOut{Notice: untrustedNotice, Documents: []trashRow{}, Total: r.Total, NextCursor: next}
 	address := t.addresses(ctx)
-	for _, d := range rows {
+	for _, d := range r.Documents {
 		out.Documents = append(out.Documents, trashRow{d, address(d.ID)})
 	}
 	return out, nil

@@ -372,6 +372,45 @@ func TestTrashListingPagesWithACursor(t *testing.T) {
 	}
 }
 
+func TestTrashPagesReachEveryDocumentWhileSomeAreRestored(t *testing.T) {
+	f := newFixture(t)
+	const n = 1002 // more than the web's listing holds, trashed in only three different seconds
+	if _, err := f.DB.W.Exec(`WITH RECURSIVE i(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM i WHERE i < ?)
+		INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, pages, source, created_at, updated_at, trashed_at)
+		SELECT ?, ?, 'old bill', 'ready', 'bill.pdf', 'application/pdf', printf('%064d', i), 1, 'upload', 1, 1, 1000 + i % 3 FROM i`,
+		n, f.SamCol, f.Sam.UserID); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	seen := map[int64]bool{}
+	for cursor, page := "", 0; page == 0 || cursor != ""; page++ {
+		out := ok[trashOut](t, cs, "list_documents", m{"trash": true, "limit": 50, "cursor": cursor})
+		for _, d := range out.Documents {
+			if seen[d.ID] {
+				t.Fatalf("document %d listed twice", d.ID)
+			}
+			seen[d.ID] = true
+		}
+		// The last row of a page is what the cursor was taken from.
+		for _, d := range []int{0, len(out.Documents) - 1} {
+			ok[okOut](t, cs, "restore_from_trash", m{"id": out.Documents[d].ID})
+		}
+		cursor = out.NextCursor
+	}
+	if len(seen) != n {
+		t.Fatalf("saw %d of %d", len(seen), n)
+	}
+}
+
+func TestTrashRefusesACursorThatNamesNoDocument(t *testing.T) {
+	f := newFixture(t)
+	old := query.Cursor{Offset: 20}.Encode()
+	text, isErr := call(t, f.session(t, f.Sam), "list_documents", m{"trash": true, "cursor": old})
+	if !isErr || !strings.Contains(text, "without a cursor") {
+		t.Fatalf("%v %q", isErr, text)
+	}
+}
+
 func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)

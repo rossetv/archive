@@ -3,9 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -137,4 +143,75 @@ func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, stepUp bool) 
 		return nil
 	})
 	return n, err
+}
+
+// TrashPage lists up to limit trashed documents p may see, latest first, from
+// where cursor ends, and returns the cursor of the next page, empty on the
+// last. The cursor names the last row listed, so restoring documents between
+// pages moves no other past it.
+func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string, limit int) (api.TrashResponse, string, error) {
+	out := api.TrashResponse{Documents: []api.TrashRow{}}
+	if !canSeeTrash(p) {
+		return out, "", ErrForbidden
+	}
+	after, err := query.DecodeCursor(cursor)
+	if err != nil {
+		return out, "", invalid("bad cursor")
+	}
+	where, args := query.Where(p, query.Filter{Which: authz.InTrash}, "d", query.FacetNone)
+	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil { //nolint:gosec // where is built by query.Where
+		return out, "", err
+	}
+	if after != nil {
+		at, err := strconv.ParseInt(after.Key, 10, 64)
+		if err != nil {
+			return out, "", invalid("this cursor is no longer valid; list the Trash again without a cursor")
+		}
+		where += " AND (d.trashed_at, d.id) < (?, ?)"
+		args = append(args, at, after.ID)
+	}
+	//nolint:gosec // where is built by query.Where
+	q := `SELECT d.id, d.title, d.doc_date, d.sender_id, s.name, d.type_id, t.name,
+		d.mime, d.trashed_at, d.trashed_via_claude, COALESCE(NULLIF(u.name, ''), u.email, '')
+		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
+		LEFT JOIN users u ON u.id = d.trashed_by
+		WHERE ` + where + ` ORDER BY d.trashed_at DESC, d.id DESC LIMIT ?`
+	rs, err := s.db.R.QueryContext(ctx, q, append(args, limit+1)...)
+	if err != nil {
+		return out, "", err
+	}
+	defer func() { _ = rs.Close() }()
+	now := s.Now()
+	next, last := "", query.Cursor{}
+	for rs.Next() {
+		var (
+			r            api.TrashRow
+			date         sql.NullString
+			sID, tID     sql.NullInt64
+			sName, tName sql.NullString
+			mime         string
+			trashed      int64
+			viaClaude    bool
+		)
+		if err := rs.Scan(&r.ID, &r.Title, &date, &sID, &sName, &tID, &tName, &mime, &trashed, &viaClaude, &r.MovedBy); err != nil {
+			return out, "", err
+		}
+		if len(out.Documents) == limit {
+			next = last.Encode()
+			break
+		}
+		if r.MovedBy == "" && !viaClaude {
+			r.MovedBy = "a removed user"
+		}
+		r.Date, r.Sender, r.Type = date.String, ref(sID, sName), ref(tID, tName)
+		r.Photo, r.ByClaude, r.MovedAt = strings.HasPrefix(mime, "image/"), viaClaude, stamp(trashed)
+		if !viaClaude {
+			left := time.Unix(trashed, 0).Add(limits.TrashRetention).Sub(now)
+			days := max(int((left+24*time.Hour-1)/(24*time.Hour)), 0)
+			r.DaysLeft = &days
+		}
+		last = query.Cursor{Key: strconv.FormatInt(trashed, 10), ID: r.ID}
+		out.Documents = append(out.Documents, r)
+	}
+	return out, next, rs.Err()
 }

@@ -128,7 +128,7 @@ func TestAnOwnerWhoCanSignInAlwaysRemains(t *testing.T) {
 				h.token = h.signs("alex@example.com")
 			}
 			if c.enough != nil {
-				if code, out := c.change(t, h); code != http.StatusBadRequest || !strings.Contains(out, "Give another owner a way to sign in first") {
+				if code, out := c.change(t, h); code != http.StatusBadRequest || !strings.Contains(out, "Give another admin a way to sign in first") {
 					t.Fatalf("with nobody left who can sign in: %d %s, want a refusal", code, out)
 				}
 				c.enough(t, h)
@@ -158,7 +158,7 @@ func TestAPasskeyIsNotRemovedOnTheStrengthOfAnotherOwnersUntriedOne(t *testing.T
 		t.Fatal(err)
 	}
 	rec := e.do("DELETE", "/api/passkeys/"+itoa(id), "", e.session(t, e.Alex, auth.KindNormal, true))
-	if out := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(out, "have another owner sign in with theirs") {
+	if out := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(out, "have another admin sign in with theirs") {
 		t.Errorf("%d %s", rec.Code, out)
 	}
 }

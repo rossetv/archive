@@ -281,7 +281,7 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		}
 		return settingsBad(msg)
 	case saverOK:
-		return settingsBad("Give another owner a way to sign in first: nobody with every permission and every collection would be able to sign in")
+		return settingsBad("Give another admin a way to sign in first: nobody with every permission and every collection would be able to sign in")
 	case movedHost:
 		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
 			", and leave that method on. If Archive has already moved, run " + recoverAt(newPub) + " on the server and save the address from that link")

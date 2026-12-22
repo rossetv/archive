@@ -145,6 +145,16 @@ function step(label, glyph, by, end) {
   return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
 }
 
+async function restoreHere(e) {
+  const button = e.currentTarget;
+  if (button.ariaBusy) return;
+  button.setAttribute('aria-busy', 'true');
+  await restore();
+  button.removeAttribute('aria-busy');
+  // The button has gone with the Trash, and would take the keyboard with it.
+  if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
+}
+
 export function drawBar() {
   const { ctx, doc: d } = st;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
@@ -159,6 +169,9 @@ export function drawBar() {
         h('span', { class: 'count', role: 'status' }, `p. ${st.page} of ${d.pages}`),
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
+    // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
+    d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
+    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', onclick: restoreHere }, icon('restore', 's'), 'Restore'),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),

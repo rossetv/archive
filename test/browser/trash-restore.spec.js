@@ -575,3 +575,40 @@ test('a long name with no spaces wraps inside the question about deleting it for
       && el.scrollWidth <= el.clientWidth), `${width}x${height}`).toBe(true);
   }
 });
+
+// One row: nothing wraps and nothing runs off the side.
+const oneRow = (bar) => bar.evaluate((el) => {
+  const middles = [...el.querySelectorAll('a, button, .in-trash')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+  const box = el.getBoundingClientRect();
+  return el.scrollWidth <= el.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth && Math.max(...middles) - Math.min(...middles) < 2;
+});
+
+for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
+  test(`a trashed document says so in its bar and is restored from there, ${width} wide`, async ({ page, standin, expectError }) => {
+    const [{ id }] = await addTrashed(page, standin, 1);
+    expectError(404, `/api/documents/${id}/pages/1`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`/#/doc/${id}`);
+    const bar = page.getByRole('toolbar', { name: 'Document' });
+    await expect(bar.getByText('In Trash')).toBeInViewport();
+    expect(await oneRow(bar)).toBe(true);
+    await bar.getByRole('button', { name: 'Restore' }).click();
+    await expect(bar.getByText('In Trash')).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+    expect(await inTrash(page, id)).toBe(false);
+  });
+}
+
+test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), actions: ['view'] } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const bar = page.getByRole('toolbar', { name: 'Document' });
+  await expect(bar.getByText('In Trash')).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+});

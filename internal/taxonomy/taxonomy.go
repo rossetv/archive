@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,10 +124,6 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	return id, err
 }
 
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 // Values lists values attached to live documents p can see, most used first,
 // whose name contains q (when not empty). limit <= 0 means no limit.
 func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string, limit int) ([]Value, error) {
@@ -139,16 +136,18 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 	}
 	scope, args := authz.Visible(p, "d", authz.Live)
 	query := "SELECT v.id, v.name, COUNT(*) FROM (" + usage(k, scope) + ") u JOIN " + k.table + " v ON v.id = u.vid"
-	if q = strings.TrimSpace(q); q != "" {
-		query += ` WHERE v.name LIKE ? ESCAPE '\'`
-		args = append(args, "%"+escapeLike(q)+"%")
+	query += " GROUP BY v.id ORDER BY COUNT(*) DESC, v.name COLLATE " + db.Natural
+	all, err := s.scanValues(ctx, query, args)
+	if err != nil {
+		return nil, err
 	}
-	query += " GROUP BY v.id ORDER BY COUNT(*) DESC, v.name COLLATE NOCASE"
-	if limit > 0 {
-		query += " LIMIT ?"
-		args = append(args, limit)
+	// Matched here because SQL's LIKE cannot ignore accents.
+	want := db.Fold(strings.TrimSpace(q))
+	out := slices.DeleteFunc(all, func(v Value) bool { return !strings.Contains(db.Fold(v.Name), want) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
-	return s.scanValues(ctx, query, args)
+	return out, nil
 }
 
 // hiddenScope is a condition on documents p can see neither live nor in the
@@ -194,7 +193,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, kind string) ([]V
 	hidden, hargs := hiddenScope(p, "d")
 	args = append(args, hargs...)
 	query := "SELECT v.id, v.name, COUNT(u.did) FROM " + k.table + " v LEFT JOIN (" + usage(k, scope) +
-		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + ")) GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE NOCASE"
+		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + ")) GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE " + db.Natural
 	return s.scanValues(ctx, query, args)
 }
 
@@ -488,7 +487,7 @@ func (r ref) json() string {
 }
 
 func tagList(ctx context.Context, tx *sql.Tx, doc int64) ([]ref, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE NOCASE`, doc)
+	rows, err := tx.QueryContext(ctx, "SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE "+db.Natural, doc) //nolint:gosec // the collation is a constant
 	if err != nil {
 		return nil, err
 	}

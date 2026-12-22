@@ -480,7 +480,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps) error {
 			if kind == KindExtract {
 				// A payload here asks for a forced read that was left unfinished.
 				forced := payload != nil
-				pl := extractPayload{ForceOCR: forced}
+				pl := extractPayload{ForceOCR: forced, KeepBlank: true}
 				if d.accepted || d.blocked == pagesLeftByAI && !forced {
 					if d.was.Missed, err = missedPages(ctx, tx, d.id); err != nil {
 						return err

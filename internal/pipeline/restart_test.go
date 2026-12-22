@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -273,5 +275,43 @@ func TestOnlyASaveThatChangesWhatStoppedADocumentStartsItAgain(t *testing.T) {
 			save()
 			e.status(t, id, "ready")
 		})
+	}
+}
+
+func TestARestartDoesNotPayForBlankPagesAgain(t *testing.T) {
+	e := newEnv(t, 0)
+	var sent []int // images in each reading call
+	// The batch and the second page are refused; the first page reads as blank.
+	e.onReading(t, func(w http.ResponseWriter, call, images int) bool {
+		sent = append(sent, images)
+		if call == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+				"type": "message", "content": []any{map[string]any{"type": "output_text", "text": `{"pages":[{"page":1,"text":""}]}`}}}}})
+		} else {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+		return true
+	})
+	id := e.upload(t, "scan.pdf", pdfOf("", ""))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	calls := func() []int {
+		e.fake.mu.Lock()
+		defer e.fake.mu.Unlock()
+		return slices.Clone(sent)
+	}
+	before := len(calls())
+
+	e.p.RestartStopped(context.Background())
+	e.jobsIdle(t)
+	if got := calls()[before:]; !slices.Equal(got, []int{1}) {
+		t.Fatalf("images per call on the restart %v, want only the refused page", got)
+	}
+
+	before = len(calls())
+	e.rerun(t, id, "retry")
+	e.jobsIdle(t)
+	if got := calls()[before:]; len(got) == 0 || got[0] != 2 {
+		t.Errorf("images per call on Retry %v, want both pages", got)
 	}
 }

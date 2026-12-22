@@ -72,6 +72,16 @@ test('the drop sign shows on every page and goes with the drag', async ({ page }
   await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
 });
 
+test('the drop sign goes when a drag leaves for nowhere, however many it was told it entered', async ({ page }) => {
+  await page.goto('/#/activity');
+  await expect(account(page)).toBeVisible();
+  // A row redrawn under the pointer is entered and never left.
+  await drag(page, 'dragenter');
+  await drag(page, 'dragenter');
+  await drag(page, 'dragleave');
+  await expect(veil(page)).toHaveCount(0);
+});
+
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 

@@ -353,7 +353,9 @@ function dropSign() {
       document.body.appendChild(veil);
     }
   });
-  addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) hide(); });
+  // Leaving for nowhere is leaving the window. An element redrawn under the pointer is entered and never left, so
+  // the count alone can stay above zero.
+  addEventListener('dragleave', (e) => { if (hasFiles(e) && (--depth <= 0 || !e.relatedTarget)) hide(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
   for (const type of ['drop', 'hashchange', 'archive:signout']) addEventListener(type, hide);
 }

@@ -157,6 +157,22 @@ test.describe('after a recovery link', () => {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
+  test('the sign-in sections come first, and once one is changed the page says to sign in', async ({ page, standin, expectError }) => {
+    expectError(401, '/api/me');
+    await page.route('**/api/passkeys/1', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old laptop', added_at: '2026-01-05T12:00:00Z' }] } }));
+    await page.goto((await standin.control('/link', { kind: 'recovery' })).url);
+    await expect(page).toHaveURL(/#\/settings\/account$/);
+    const notice = page.locator('.recovering', { hasText: 'see your documents' });
+    await expect(notice).toContainText('Once you have added a way to sign in');
+    const top = async (name) => (await page.locator('.sgroup-h .ttl', { hasText: name }).boundingBox()).y;
+    expect(await top('Passkeys')).toBeLessThan(await top('Profile'));
+    expect(await top('Authenticator code')).toBeLessThan(await top('Profile'));
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await expect(notice).toContainText('You’re set. Sign out, then sign in to see your documents.');
+  });
+
   test('adding a passkey after Archive moved says where the address is changed', async ({ page, standin, expectError }) => {
     expectError(401, '/api/me');
     expectError(409, '/api/passkeys/begin');

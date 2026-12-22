@@ -42,8 +42,22 @@ function choice(title, sub, checked, onpick, badge) {
 // A radio group of choices; pick(i) is told which one was chosen.
 function choices(items, selected, pick) {
   const group = h('div', { class: 'choices', role: 'radiogroup' });
-  const paint = (at) => [...group.children].forEach((el, i) => el.setAttribute('aria-checked', String(i === at)));
+  // Only the chosen one is in the tab order; the arrows move the choice, as they do between radio buttons.
+  const paint = (at) => [...group.children].forEach((el, i) => {
+    el.setAttribute('aria-checked', String(i === at));
+    el.tabIndex = i === at ? 0 : -1;
+  });
   items.forEach((it, i) => group.append(choice(it.title, it.sub, i === selected, () => { paint(i); pick(i); }, it.badge)));
+  paint(selected);
+  group.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...group.children];
+    const next = all[(all.indexOf(e.target.closest('[role=radio]')) + step + all.length) % all.length];
+    next.focus();
+    next.click();
+  });
   return group;
 }
 
@@ -146,9 +160,17 @@ function methodForm({ submitLabel, back, onSubmit, withFields, kept = {}, on = {
         await onSubmit(method, secret.value, note);
       } catch (err) {
         note.append(alertBox(err.message));
+        // The question that was answered to get here is gone, and its button with it: on to the field the
+        // refusal names, else back to the button. The hidden email of an invite is not one to mend.
+        const field = [['email', /email/i], ['public_url', /address/i], ['password', /password/i]]
+          .map(([name, named]) => named.test(err.message) && form.querySelector(`[name=${name}]:not(.vh, :disabled)`))
+          .find(Boolean);
+        field?.setAttribute('aria-invalid', 'true');
+        (field || submit).focus();
       }
     });
   });
+  form.addEventListener('input', (e) => e.target.removeAttribute('aria-invalid'));
   return form;
 }
 
@@ -221,6 +243,8 @@ const TOO_LATE = 'It’s been too long since you signed in to do this here. Ask 
 
 // For someone signed in who has no way to sign in again: they left before finishing their passkey or code.
 async function secureIt(root, ctx, { n, done }) {
+  // A recovery session that had no way in: the account page it lands on next can say that it is set.
+  if (ctx.me().recovery) session.set('archive-secured', '1');
   const on = await methods();
   const { email } = ctx.me().user;
   // A passkey only works at the public address, which an admin can read.
@@ -762,6 +786,7 @@ async function passkeyLink(root, link, ctx) {
 
 // A recovery session may only fix sign-in, so the person lands where that is done.
 async function recover(root, token, ctx) {
+  session.drop('archive-secured');
   try {
     await api.post('/api/recovery/' + encodeURIComponent(token));
   } catch (e) {

@@ -109,13 +109,16 @@ function inFront(status) {
   return status >= 400 && status < 500 ? 'Something in front of Archive refused this file, perhaps for its size' : '';
 }
 
+// The server words its refusals in lower case; a page shows them as sentences. A name such as iCloud keeps its own.
+const asSentence = (m) => m.replace(/^[a-z](?=[a-z]*(?:[\s,.:;]|$))/, (c) => c.toUpperCase());
+
 async function failure(res) {
   let message = res.statusText || 'Something went wrong';
   let stale = false;
   let newSignIn = false;
   try {
     const body = await res.json();
-    if (body && typeof body.error === 'string') message = body.error;
+    if (body && typeof body.error === 'string') message = asSentence(body.error);
     stale = body?.stale === true;
     newSignIn = body?.new_sign_in === true;
   } catch { /* not JSON: keep the status text */ }
@@ -205,7 +208,7 @@ export const api = {
         let data = null;
         try { data = JSON.parse(xhr.responseText); } catch { /* empty or not JSON */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data && data.error) || inFront(xhr.status) || xhr.statusText || 'Upload failed';
+        let message = DOWN.has(xhr.status) ? UNREACHABLE : (data?.error && asSentence(data.error)) || inFront(xhr.status) || xhr.statusText || 'Upload failed';
         if (xhr.status === 401) {
           try {
             if (!again && await resend(sentAt)) return resolve(this.upload(path, files, { signal, onProgress }, true));

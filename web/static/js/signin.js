@@ -77,7 +77,13 @@ export async function methods() {
   } catch { return { passkeys: true, passwordCode: true }; }
 }
 
-const lostHint = () => h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link; if you are the only admin, run this on the server:', keyRow(recoverCommand()));
+// The command is of use to one person only, so it is folded away from everybody else.
+const onlyAdmin = (lede) => h('details', { class: 'only-admin hint' },
+  h('summary', null, 'Only admin?', icon('chevron-down', 's')), h('p', null, lede), keyRow(recoverCommand()));
+
+const lostHint = () => h('div', { class: 'lost' },
+  h('p', { class: 'hint centred' }, 'Lost your passkey or authenticator, or forgotten your password? Ask an admin for a recovery link.'),
+  onlyAdmin('Run this on the server for a recovery link:'));
 
 function passkeyParts(done) {
   const note = h('div', { class: 'form-note' });
@@ -183,7 +189,7 @@ function gateway(root, stranger) {
     h('h1', { class: 'entry-title' }, 'Couldn’t check your sign-in'),
     h('p', { class: 'lede' }, 'This Archive is reached through a sign-in gateway. Open it at its usual address and sign in there.'),
     h('div', { class: 'entry-form' }, again,
-      h('p', { class: 'hint centred' }, 'Locked out? Run this on the server for a one-time link:', keyRow(recoverCommand()))));
+      onlyAdmin('Locked out? Run this on the server for a one-time link:')));
   again.focus();
 }
 

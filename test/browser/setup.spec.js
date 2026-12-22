@@ -530,3 +530,44 @@ test.describe('on a phone', () => {
     expect(await next.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rest);
   });
 });
+
+test('the question about a temporary address is brought into view, and a refusal marks the field', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(400, '/api/setup');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example');
+  // As a person at the keyboard has it: the button at the foot of the screen, where the question then opens.
+  const create = page.getByRole('button', { name: 'Create passkey' });
+  await create.focus();
+  await create.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await create.press('Enter');
+  const anyway = page.getByRole('button', { name: 'Use it anyway' });
+  await expect(anyway).toBeFocused();
+  await expect(page.locator('.address-ask')).toBeInViewport({ ratio: 1 });
+  await anyway.click();
+  await expect(page.getByRole('alert')).toContainText('Check the email');
+  await expect(page.getByLabel('Email')).toBeFocused();
+  await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('Email').press('a');
+  await expect(page.getByLabel('Email')).not.toHaveAttribute('aria-invalid');
+});
+
+test('arrow keys choose between the round choices', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  const passkey = page.getByRole('radio', { name: /A passkey/ });
+  const password = page.getByRole('radio', { name: /Password \+ 6-digit code/ });
+  await passkey.focus();
+  await passkey.press('ArrowDown');
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  // Only the chosen one is in the tab order.
+  await expect(passkey).toHaveAttribute('tabindex', '-1');
+  await password.press('ArrowDown');
+  await expect(passkey).toBeFocused();
+  await expect(passkey).toHaveAttribute('aria-checked', 'true');
+});

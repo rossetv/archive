@@ -224,13 +224,12 @@ export async function account(c, ctx) {
   c.append(head('Your account'));
   // A recovery session opens settings and nothing else, which the page would not otherwise say.
   const leave = h('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.currentTarget, () => signOut()) }, icon('sign-out', 's'), 'Sign out');
-  if (me.recovery) {
-    c.append(h('div', { class: 'card rule recovering' },
-      h('div', { class: 'body' }, me.mode === 'sso'
-        ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
-        : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.'),
-      h('div', { class: 'acts' }, leave)));
-  }
+  const recovering = h('div', { class: 'body' }, me.mode === 'sso'
+    ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
+    : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.');
+  if (me.recovery) c.append(h('div', { class: 'card rule recovering' }, recovering, h('div', { class: 'acts' }, leave)));
+  // Drawn again only after something about signing in was changed here.
+  let draws = 0;
   const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
     `You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run “${recoverCommand()}” on the server.`));
   c.append(stranded);
@@ -239,13 +238,15 @@ export async function account(c, ctx) {
   const addsAWay = (n) => { adding.push(n); return n; };
   // A recovery session is refused Users and groups.
   const renames = !me.recovery && me.perms.includes('manage_users');
-  c.append(sgroup('Profile', '', [
+  const profile = sgroup('Profile', '', [
       srow('Name', h('span', null, u.name), renames ? h('a', { href: '#/settings/users' }, 'Change it under Users and groups') : 'An admin can change it.'),
       srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),
       srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
       srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
       srow('Can do', h('div', { class: 'row-flex' }, perms.map((p) => h('span', { class: 'badge accent' }, p)))),
-    ]));
+    ]);
+  // Someone on a recovery link came for the sign-in sections, so those go first.
+  if (!me.recovery) c.append(profile);
   const keys = h('div');
   const sessions = h('div');
   let keysGroup;
@@ -255,6 +256,9 @@ export async function account(c, ctx) {
   const drawKeys = async () => {
     const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
     stranded.hidden = !noWayIn;
+    if (me.recovery && me.mode !== 'sso' && !noWayIn && (draws++ || session.get('archive-secured'))) {
+      recovering.textContent = 'You’re set. Sign out, then sign in to see your documents.';
+    }
     for (const n of adding) n.hidden = Boolean(noWayIn);
     hasPassword = Boolean(password);
     setPassword.textContent = hasPassword ? 'Change password' : 'Set password';
@@ -320,6 +324,7 @@ export async function account(c, ctx) {
       h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
       h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', onclick: () => totpDialog(ctx, drawKeys, gateway) }, 'Set up'))))));
   }
+  if (me.recovery) c.append(profile);
   if (!me.link_session) c.append(sgroup('Where you’re signed in', '', sessions, elsewhere));
   const claude = h('div');
   c.append(claude);

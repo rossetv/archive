@@ -79,10 +79,26 @@ test('the title stays where it is from one sign-in step to the next', async ({ p
   await expect.poll(top).toBe(first);
 });
 
-test('the recover command has its own row and a button to copy it', async ({ page, standin, expectError }) => {
+test('the recover command is folded away, and has its own row and a button to copy it', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } }));
   await page.goto('/#/login/password');
-  await page.getByRole('button', { name: 'Copy' }).click();
+  const copy = page.getByRole('button', { name: 'Copy' });
+  await expect(page.getByText('Only admin?')).toBeVisible();
+  await expect(copy).toBeHidden();
+  await page.getByText('Only admin?').click();
+  await expect(page.locator('.setup-key code')).toHaveCSS('text-align', 'left');
+  await copy.click();
   expect(await page.evaluate(() => window.copied)).toBe(`archive recover --base ${new URL(standin.url).origin}`);
+});
+
+test('a refusal starts with a capital letter', async ({ page, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/login/code');
+  await page.goto('/#/login/password');
+  await page.getByLabel('Email').fill('nobody@example.com');
+  await page.getByLabel('Password').fill('not the password');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Code', { exact: true }).fill('000000');
+  await expect(page.getByRole('alert')).toContainText(/^Email, password or code/);
 });

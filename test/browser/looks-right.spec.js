@@ -42,7 +42,7 @@ test.describe('settling', () => {
     await page.goto(`/#/doc/${id}`);
     const { callout, button } = parts(page);
     await button.click();
-    await expect(page.locator('.toast')).toContainText('choose a collection first');
+    await expect(page.locator('.toast')).toContainText('Choose a collection first');
     await expect(callout).toContainText('Needs a look.');
     await expect(button).toBeFocused();
     await expect(button).not.toHaveAttribute('aria-busy', 'true');

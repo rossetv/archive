@@ -169,9 +169,12 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 	if cur.Mode == next.Mode && (next.Passkeys || !cur.Passkeys) && (next.PasswordCode || !cur.PasswordCode) && !movedHost {
 		return nil
 	}
-	passkeysWork := next.Passkeys && !movedHost && newPub != ""
+	passkeyHost := ""
+	if next.Passkeys {
+		passkeyHost = hostname(newPub)
+	}
 	id, _ := IdentityFrom(ctx)
-	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, passkeysWork)
+	ok, err := s.canSignIn(ctx, id.Principal.UserID, next.PasswordCode, passkeyHost)
 	if err != nil {
 		return err
 	}
@@ -179,6 +182,10 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		return settingsBad("passkeys only work at the address they were made on: add a password and 6-digit code under Your account, and leave that method on, before changing the address")
 	}
 	if !ok {
+		elsewhere := next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(id.Principal.UserID, 10)) > 0
+		if elsewhere {
+			return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
+		}
 		return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
 	}
 	if coversEverything(&id.Principal) {
@@ -199,7 +206,7 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		if !coversEverything(&p) {
 			continue
 		}
-		if ok, err := s.canSignIn(ctx, u.ID, next.PasswordCode, passkeysWork); ok || err != nil {
+		if ok, err := s.canSignIn(ctx, u.ID, next.PasswordCode, passkeyHost); ok || err != nil {
 			return err
 		}
 	}
@@ -214,8 +221,9 @@ func hostname(address string) string {
 	return strings.ToLower(u.Hostname())
 }
 
-// canSignIn says whether the person holds something one of the allowed methods accepts.
-func (s *settingsAPI) canSignIn(ctx context.Context, userID int64, passwordCode, passkeys bool) (bool, error) {
+// canSignIn says whether the person holds something one of the allowed methods
+// accepts. passkeyHost is where passkeys must work; "" counts none.
+func (s *settingsAPI) canSignIn(ctx context.Context, userID int64, passwordCode bool, passkeyHost string) (bool, error) {
 	if passwordCode {
 		u, err := s.Auth.GetUser(ctx, userID)
 		if err != nil {
@@ -227,7 +235,12 @@ func (s *settingsAPI) canSignIn(ctx context.Context, userID int64, passwordCode,
 			}
 		}
 	}
-	return passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(userID, 10)) > 0, nil
+	if passkeyHost == "" {
+		return false, nil
+	}
+	var n int
+	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = ? AND host = ?`, userID, passkeyHost).Scan(&n)
+	return n > 0, err
 }
 
 func (s *settingsAPI) putSignin(w http.ResponseWriter, r *http.Request) {

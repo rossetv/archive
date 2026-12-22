@@ -87,9 +87,19 @@ func givePassword(t *testing.T, e *settingsEnv, user int64) {
 	}
 }
 
+// givePasskey adds a passkey made for the public address as saved now.
 func givePasskey(t *testing.T, e *settingsEnv, user int64) {
 	t.Helper()
-	if _, err := e.f.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, ?, x'01', 1)`, user, "cred"+itoa(user)); err != nil {
+	pub, err := e.f.Settings.PublicURL(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	givePasskeyFor(t, e, user, hostname(pub))
+}
+
+func givePasskeyFor(t *testing.T, e *settingsEnv, user int64, host string) {
+	t.Helper()
+	if _, err := e.f.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at, host) VALUES (?, ?, x'01', 1, ?)`, user, "cred"+itoa(user), host); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -165,10 +175,10 @@ func TestLeavingTheGatewayNeedsAWayToSignIn(t *testing.T) {
 func TestAMethodIsNotTurnedOffUnderTheSaver(t *testing.T) {
 	e, _ := lockEnv(t)
 	makeOwner(t, e)
-	givePasskey(t, e, e.f.Alex)
 	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://docs.example.com"); err != nil {
 		t.Fatal(err)
 	}
+	givePasskey(t, e, e.f.Alex)
 	e.ok(t, 400, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":false,"password_code":true}`)
 	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false}`)
 }
@@ -195,10 +205,10 @@ func TestAMethodEveryOwnerDependsOnStaysOn(t *testing.T) {
 func TestTheHostNameMovesOnlyWithAPasswordAndCode(t *testing.T) {
 	e, _ := lockEnv(t)
 	makeOwner(t, e)
-	givePasskey(t, e, e.f.Alex)
 	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "http://localhost:8080"); err != nil {
 		t.Fatal(err)
 	}
+	givePasskey(t, e, e.f.Alex)
 	move := `{"mode":"own","passkeys":true,"password_code":true,"public_url":"https://docs.example.com"}`
 	e.ok(t, 400, "PUT", "/api/settings/signin", move)
 	// Another port keeps the host name, and the passkey with it.
@@ -214,4 +224,20 @@ func TestCheckingWithNoValuesChecksWhatIsSaved(t *testing.T) {
 			t.Errorf("body %q: %s", body, out)
 		}
 	}
+}
+
+func TestAPasskeyMadeForAnotherAddressIsNoWayIn(t *testing.T) {
+	e, _ := lockEnv(t)
+	makeOwner(t, e)
+	if err := e.f.Settings.Put(context.Background(), settings.KeyPublicURL, "https://docs.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	givePasskeyFor(t, e, e.f.Alex, "old.example.com")
+	givePassword(t, e, e.f.Alex)
+	off := `{"mode":"own","passkeys":true,"password_code":false}`
+	if out := e.ok(t, 400, "PUT", "/api/settings/signin", off); !strings.Contains(out, "another address") {
+		t.Errorf("refusal does not say why: %s", out)
+	}
+	// Back at its own address, the passkey is a way in again.
+	e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://old.example.com"}`)
 }

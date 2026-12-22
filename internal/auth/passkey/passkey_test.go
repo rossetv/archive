@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -244,6 +245,37 @@ func TestLoginReturnsTheUserAndRefusesReplayedCounter(t *testing.T) {
 	opts, id, _ = s.BeginLogin(ctx)
 	if _, err := s.FinishLogin(ctx, id, au.assertAt(opts.Response.Challenge.String(), au.handle, 1)); !errors.Is(err, ErrVerify) {
 		t.Fatalf("counter went back: %v", err)
+	}
+}
+
+func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	au := enroll(t, s, uid, Authorization{Fresh: true})
+	want, _ := url.Parse(origin)
+	host := func() (h string) {
+		if err := s.DB.R.QueryRowContext(ctx, `SELECT host FROM passkeys`).Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if got := host(); got != want.Hostname() {
+		t.Fatalf("new passkey: host %q", got)
+	}
+	// As after an upgrade that found another address saved.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = 'elsewhere.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	opts, id, err := s.BeginLogin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); err != nil {
+		t.Fatal(err)
+	}
+	if got := host(); got != want.Hostname() {
+		t.Errorf("after signing in: host %q", got)
 	}
 }
 

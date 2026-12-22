@@ -206,12 +206,13 @@ test('a search that fails says so, and the old rows are not passed off as its an
   const count = await rows(page).count();
   expectError(500, '/api/documents');
   let fail = true;
-  await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'The search broke.' } }) : route.continue()));
+  await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.continue()));
   const search = page.getByRole('searchbox', { name: 'Search' });
   await expect(search).toHaveAttribute('maxlength', '200');
   await search.fill('water');
   const alert = page.locator('#results').getByRole('alert');
-  await expect(alert).toContainText('The search broke. What’s below is from before.');
+  await expect(alert).toContainText('The search didn’t go through. The list below is from before.');
+  await expect(alert).not.toContainText(/internal error/i);
   await expect(rows(page)).toHaveCount(count);
   fail = false;
   await alert.getByRole('button', { name: 'Try again' }).click();
@@ -308,7 +309,7 @@ test('a failed or unfinished search counts nothing for the old rows, and says so
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
   answer();
   const alert = page.locator('#results').getByRole('alert');
-  await expect(alert).toContainText('The search broke.');
+  await expect(alert).toContainText('The search didn’t go through.');
   await expect(alert).toBeInViewport();
   await expect(page.locator('#results .page-head .sub')).toBeHidden();
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();

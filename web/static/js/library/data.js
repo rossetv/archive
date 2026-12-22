@@ -267,7 +267,9 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     }
     if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
-    T.error = T.noAccess ? NO_ACCESS : e.message;
+    // A fault of the server's own says nothing a reader can use.
+    const fault = more || plain() ? 'Something went wrong.' : 'The search didn’t go through.';
+    T.error = T.noAccess ? NO_ACCESS : e.status === 500 ? fault : e.message;
     if (T.noAccess) Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);

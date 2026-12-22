@@ -303,7 +303,8 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return nil
+		// Removing a collection removes its rules.
+		return collections.ReleaseWaiting(ctx, tx, s.now())
 	})
 	if err != nil {
 		settingsFail(w, err)
@@ -404,7 +405,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 				return err
 			}
 		}
-		return nil
+		return collections.ReleaseWaiting(ctx, tx, s.now())
 	})
 	if err != nil {
 		settingsFail(w, err)

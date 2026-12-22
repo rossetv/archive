@@ -241,12 +241,13 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   expect(asked).toBe(1);
 });
 
-// The widths of the page pictures asked for, by page.
-function widthsAsked(page) {
+// The widths of the page pictures asked for, by page. 480 wide is what the strip asks for too, so it is
+// counted only where the page itself wants it, and then only for the first page.
+function widthsAsked(page, own = (n, w) => w !== '480') {
   const asked = [];
   page.on('request', (r) => {
     const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
-    if (at) asked.push(`${at[1]}:${at[2]}`);
+    if (at && own(at[1], at[2])) asked.push(`${at[1]}:${at[2]}`);
   });
   return asked;
 }
@@ -281,7 +282,7 @@ for (const [name, viewport, deviceScaleFactor, width] of [
 test('a window made larger gets a sharper picture of the page shown, and a smaller one nothing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await longDocument(page);
-  const asked = widthsAsked(page);
+  const asked = widthsAsked(page, (n) => n === '1');
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);

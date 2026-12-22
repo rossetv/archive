@@ -26,6 +26,10 @@
 /* A sheet can be taller than the screen: what it is doing is said near its top. */
 .paper.scan .page-wait, .paper.scan .page-fail { justify-content: flex-start; padding-top: var(--space-56); }
 .paper.waiting { place-items: start center; }
+.pager-strip .thumb img { position: absolute; top: 0; left: 0; width: 100%; height: auto; opacity: 1; mix-blend-mode: multiply; }
+/* The drawing stays until the page's own picture has come. */
+.pager-strip .thumb:not(.has-page) img { opacity: 0; }
+.pager-strip .thumb.has-page::before, .pager-strip .thumb.has-page::after { display: none; }
 /* A page's shape comes with its picture, so the strip below waits for the first one. */
 .reader:has(> .paper.scan[aria-busy]:not(.ready)) > .pager-strip { visibility: hidden; }
 .reader, .text-page, .paper.text-mode mark { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }

@@ -20,11 +20,12 @@ export function reader() {
   const box = h('div');
   const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
   const first = d.photo ? 1 : st.page;
+  st.sheet = frame;
   // What was on screen before goes back at once; otherwise the sheet's width is asked for once it has one.
   if (st.img?.getAttribute('src').startsWith(pageSrc(d.id, first, ''))) show(frame, box, first);
   new ResizeObserver(() => fit(frame, box)).observe(box);
   const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: st.img, onClose: turn });
-  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('search', 's')));
+  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('expand')));
   box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
   if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
   return frame;
@@ -101,6 +102,7 @@ export function picture(frame, box, src, alt, had, loaded) {
       node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
       loaded?.(node);
     }
+    frame.dispatchEvent(new Event('settled'));
   };
   if (had?.getAttribute('src') === src) { settle(true, had); return; }
   const img = h('img', { alt, decoding: 'async' });
@@ -141,7 +143,11 @@ export function turn(n) {
   if (!sheet) return;
   sheet.setAttribute('aria-label', pageLabel());
   show(sheet, sheet.firstElementChild, page);
-  st.root.querySelectorAll('.pager-strip button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
+  const pages = st.root.querySelector('.pager-strip');
+  if (pages) {
+    pages.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
+    centre(pages, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+  }
   drawBar();
   const column = st.root.querySelector('.reader');
   if (column.getBoundingClientRect().top < parseFloat(getComputedStyle(column).scrollMarginTop)) column.scrollIntoView({ behavior: 'instant' });
@@ -239,9 +245,41 @@ async function jump(target, above, load, whenSeen) {
 export function strip() {
   const d = st.doc;
   if (st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return null;
-  return h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
+  const pages = h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
     Array.from({ length: d.pages }, (_, i) => h('button', {
       type: 'button', 'aria-current': String(st.page === i + 1), 'aria-label': `Page ${i + 1}`,
       onclick: () => turn(i + 1),
     }, thumb(d), h('div', { class: 'pn' }, i + 1))));
+  // The page itself goes first.
+  const start = () => {
+    centre(pages, 'instant');
+    showPages(pages, d.id);
+  };
+  if (st.sheet.classList.contains('ready')) queueMicrotask(start);
+  else st.sheet.addEventListener('settled', start, { once: true });
+  return pages;
+}
+
+// Brings the marked page to the middle of the strip, without moving the window.
+function centre(pages, behavior) {
+  const strip = pages.getBoundingClientRect();
+  const marked = pages.querySelector('[aria-current="true"]').getBoundingClientRect();
+  pages.scrollBy({ left: marked.left + marked.width / 2 - strip.left - strip.width / 2, behavior });
+}
+
+// Each page's picture is asked for once its button is in sight, and lies over the drawing when it has come.
+function showPages(pages, id) {
+  const buttons = [...pages.children];
+  const seen = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      seen.unobserve(target);
+      const img = h('img', { alt: '', decoding: 'async', fetchpriority: 'low' });
+      img.onload = () => img.parentNode.classList.add('has-page');
+      img.onerror = () => img.remove();
+      img.src = pageSrc(id, buttons.indexOf(target) + 1, 480);
+      target.firstElementChild.append(img);
+    }
+  });
+  buttons.forEach((b) => seen.observe(b));
 }

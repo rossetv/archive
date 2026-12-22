@@ -41,6 +41,29 @@ test.describe('on a phone', () => {
     await expect(more).toBeFocused();
   });
 
+  test('the strip shows each page, fetching what is near, and follows the page being read', async ({ page }) => {
+    const { id } = await paged(page);
+    const asked = new Set();
+    page.on('request', (r) => {
+      const at = r.url().match(/\/pages\/(\d+)\?w=480$/);
+      if (at) asked.add(Number(at[1]));
+    });
+    // Coming by the Library, whose styles for a row's picture then apply here too.
+    await page.goto('/#/library');
+    await expect(page.locator('.entry[data-id]').first()).toBeVisible();
+    await page.goto(`/#/doc/${id}`);
+    const strip = page.getByRole('group', { name: 'Pages' });
+    const last = strip.getByRole('button', { name: 'Page 12' });
+    await expect.poll(() => strip.getByRole('button', { name: 'Page 2' }).locator('img').evaluateAll((all) => all[0]?.naturalWidth || 0)).toBeGreaterThan(0);
+    await expect(strip.getByRole('button', { name: 'Page 2' }).locator('img')).toHaveCSS('opacity', '1');
+    expect(asked).not.toContain(12);
+    await expect(last.locator('img')).toHaveCount(0);
+    await expect(page.getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+    for (let n = 2; n <= 12; n++) await page.keyboard.press('ArrowRight');
+    await expect(last).toBeInViewport({ ratio: 0.9 });
+    await expect.poll(() => asked.has(12)).toBe(true);
+  });
+
   test.describe('for someone who may only view', () => {
     test.use({ user: 'robin' });
 

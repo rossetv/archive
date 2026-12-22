@@ -137,7 +137,7 @@ test('the keyboard stays on a held message’s button when its row is built anew
   });
   expectError(500, '/api/held/9001/drop');
   await page.goto('/#/activity');
-  const drop = page.getByRole('button', { name: 'Drop', exact: true });
+  const drop = page.getByRole('button', { name: 'Discard', exact: true });
   await drop.press('Enter');
   await expect(page.getByText('Partly filed')).toBeVisible();
   await expect(drop).toBeFocused();

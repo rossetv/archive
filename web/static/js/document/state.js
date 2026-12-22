@@ -78,7 +78,7 @@ export function patch(body, key, typed) {
 
 export function pill() {
   if (!st.pill) return null;
-  return h('span', { class: ['pill', st.pill] }, h('span', { class: 'dot' }), st.pill === 'saving' ? 'Saving' : 'Saved');
+  return h('span', { class: ['pill', st.pill], 'aria-hidden': st.pill === 'saving' && 'true' }, h('span', { class: 'dot' }), st.pill === 'saving' ? 'Saving' : 'Saved');
 }
 
 export function setPill(kind) {

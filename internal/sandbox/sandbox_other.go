@@ -6,8 +6,8 @@ package sandbox
 
 import "errors"
 
-// Available reports why Enter would fail here, nil if it would not.
+// Available reports why Enter would do nothing here, nil if it closes in.
 func Available() error { return errors.ErrUnsupported }
 
 // Enter does nothing here.
-func Enter() error { return errors.ErrUnsupported }
+func Enter() {}

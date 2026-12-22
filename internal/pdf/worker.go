@@ -112,9 +112,8 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 	if err != nil {
 		ready.setErr(err)
 	}
-	// Only now: loading pdfium needs the cache folder. Where it cannot be closed
-	// in the page is still wanted; the log said so at the program's start.
-	_ = sandbox.Enter()
+	// Only now: loading pdfium needs the cache folder.
+	sandbox.Enter()
 	if answers.Encode(ready) != nil || err != nil {
 		return
 	}

@@ -114,7 +114,7 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 		return err
 	}
 	if err := sandbox.Available(); err != nil {
-		slog.Warn("PDFs and photos are opened without a sandbox: Landlock is not available here", "err", err)
+		slog.Warn("PDFs and photos are opened without a sandbox: Landlock is not available here or in this build", "err", err)
 	}
 	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
 	a, err := app.New(ctx, cfg)

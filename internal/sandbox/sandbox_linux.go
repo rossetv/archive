@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"log/slog"
 	"syscall"
 	"unsafe"
 
@@ -34,7 +35,7 @@ var rulesets = []unix.LandlockRulesetAttr{
 	{Handled_access_fs: files},
 }
 
-// Available reports why Enter would fail here, nil if it would not.
+// Available reports why Enter would do nothing here, nil if it closes in.
 func Available() error {
 	// On all threads, as Enter's calls are: a program with cgo cannot do that.
 	_, _, e := syscall.AllThreadsSyscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
@@ -42,9 +43,15 @@ func Available() error {
 }
 
 // Enter refuses this process, for good, every file it does not have open yet
-// and, where the kernel can, every new TCP connection. After an error the
-// process can do what it could before.
-func Enter() error {
+// and, where the kernel can, every new TCP connection. Where that fails the
+// process goes on as it was, and the log says so unless Available does.
+func Enter() {
+	if err := enter(); err != nil && Available() == nil {
+		slog.Warn("PDFs and photos are opened without a sandbox: closing the process in failed", "err", err)
+	}
+}
+
+func enter() error {
 	var fd uintptr
 	var e syscall.Errno
 	for _, r := range rulesets {

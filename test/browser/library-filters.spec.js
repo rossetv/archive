@@ -183,3 +183,26 @@ test('dates the wrong way round are said in the filter sheet, which counts nothi
   await expect(filters.getByRole('alert')).toContainText('The From date is after the To date.');
   await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
 });
+
+// The sheet of a narrow window, over a list the address has already filtered.
+async function sheetOver(page, query) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/library?' + query);
+  await expect(page.locator('#results .page-head')).toBeVisible();
+  await page.locator('.bar button[aria-haspopup="dialog"]').click();
+  return page.getByRole('dialog', { name: 'Filters' });
+}
+
+for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
+  test(`opening and tabbing through the filter sheet keeps the ${label} date`, async ({ page }) => {
+    const filters = await sheetOver(page, `${key}=2025-06-01`);
+    const date = filters.getByLabel(`${label} date`);
+    await expect(date).toHaveValue('2025-06-01');
+    await date.focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(filters).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${key}=2025-06-01`));
+    await expect(page.getByRole('button', { name: `Remove ${label} 1 Jun 2025` })).toBeAttached();
+  });
+}

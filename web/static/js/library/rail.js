@@ -233,9 +233,10 @@ export function openFilters() {
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
       h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
   });
+  // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
+  fill();
   const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
   T.onFilters = fill;
-  fill();
   // Or the sheet goes on to focus the first date field, which opens a phone's picker.
   foot.querySelector('.btn.primary').focus({ preventScroll: true });
 }

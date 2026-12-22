@@ -1,0 +1,120 @@
+// Package health keeps the last known state of each part of the system, for
+// the health pill and warnings in the app. State lives in memory only.
+package health
+
+import (
+	"sort"
+	"sync"
+	"time"
+)
+
+// Parts that report health.
+const (
+	Mail        = "mail"
+	AIAnthropic = "ai_anthropic"
+	AIOpenAI    = "ai_openai"
+	Connector   = "connector"
+	SignIn      = "signin"
+)
+
+// Status is the last report of one part. Message is a short fixed sentence,
+// safe to show anywhere; Detail is the raw error and belongs on the part's own
+// settings page for admins only.
+type Status struct {
+	Part    string `json:"part"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+	// Fault names a failure whose fix is not "try again", so the client need not read Message.
+	Fault string    `json:"fault,omitempty"`
+	At    time.Time `json:"at"`
+}
+
+var failMessages = map[string]string{
+	Mail:        "Email inbox can't connect",
+	AIAnthropic: "The Anthropic key or service isn't working",
+	AIOpenAI:    "The OpenAI key or service isn't working",
+	Connector:   "The Claude connector isn't working",
+	SignIn:      "Sign-in needs attention",
+}
+
+// FaultPassword marks a mailbox that needs its password entered.
+const FaultPassword = "needs_password"
+
+// Message returns the fixed sentence for a failing part.
+func Message(part string) string {
+	if m, ok := failMessages[part]; ok {
+		return m
+	}
+	return "Something needs attention"
+}
+
+var explanations = map[string]string{
+	Mail:        "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.",
+	AIAnthropic: "Anthropic refused the key or can't be reached. Documents wait and are read once it works again.",
+	AIOpenAI:    "OpenAI refused the key or can't be reached. Documents wait and are read once it works again.",
+	Connector:   "Claude could not use the connection. Nothing is lost; ask the person to connect Claude again.",
+	SignIn:      "Something about signing in is not working. People already signed in are not affected.",
+}
+
+// Explanation returns the second fixed sentence for a failing part: what it
+// means and what happens meanwhile.
+func Explanation(part string) string {
+	if m, ok := explanations[part]; ok {
+		return m
+	}
+	return "Open the part's settings page to see what is wrong."
+}
+
+// Registry is safe for concurrent use.
+type Registry struct {
+	mu    sync.Mutex
+	state map[string]Status
+	now   func() time.Time
+}
+
+// New returns an empty registry.
+func New() *Registry { return &Registry{state: map[string]Status{}, now: time.Now} }
+
+// Set records the state of a part. detail is kept for the part's own page; the
+// message everyone sees is the fixed sentence for the part.
+func (r *Registry) Set(part string, ok bool, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := Status{Part: part, OK: ok, At: r.now()}
+	if !ok {
+		st.Message, st.Detail = Message(part), detail
+	}
+	r.state[part] = st
+}
+
+// SetFailed records a failing part with its own sentence instead of the part's
+// fixed one, for a fault whose fix differs from the usual; fault names it.
+func (r *Registry) SetFailed(part, fault, message, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state[part] = Status{Part: part, Fault: fault, Message: message, Detail: detail, At: r.now()}
+}
+
+// Snapshot returns every reported part, sorted by name.
+func (r *Registry) Snapshot() []Status {
+	r.mu.Lock()
+	out := make([]Status, 0, len(r.state))
+	for _, s := range r.state {
+		out = append(out, s)
+	}
+	r.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Part < out[j].Part })
+	return out
+}
+
+// Warnings returns the parts that are not OK.
+func (r *Registry) Warnings() []Status {
+	out := []Status{}
+	for _, s := range r.Snapshot() {
+		if !s.OK {
+			out = append(out, s)
+		}
+	}
+	return out
+}

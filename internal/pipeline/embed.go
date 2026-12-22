@@ -1,0 +1,202 @@
+package pipeline
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+// reembedBatch is how many documents Reembed queues per transaction.
+const reembedBatch = 200
+
+// embedModel returns the model that makes meaning-search vectors, or "" when
+// none is set (meaning search is then off and documents skip embedding).
+func embedModel(cfg settings.AI) string {
+	if cfg.Embed.Provider != string(ai.OpenAI) {
+		return ""
+	}
+	if cfg.Embed.Model == "" {
+		return ai.DefaultEmbedModel
+	}
+	return cfg.Embed.Model
+}
+
+// embed stores the document's embeddings and, last of all, marks a document
+// that was still processing as ready.
+func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
+	id := job.DocumentID
+	if _, ok, err := p.load(ctx, id); err != nil || !ok {
+		return err
+	}
+	cfg, err := p.Settings.AI(ctx)
+	if err != nil {
+		return err
+	}
+	model := embedModel(cfg)
+	if model == "" {
+		return p.finish(ctx, id, nil, nil, "")
+	}
+	c, err := p.client(ctx, settings.AIChoice{Provider: cfg.Embed.Provider, Model: model})
+	if err != nil {
+		return p.aiFailure(ctx, id, KindEmbed, err)
+	}
+	if err := p.setStep(ctx, id, stepFiling); err != nil {
+		return err
+	}
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, id)
+	if err != nil {
+		return err
+	}
+	var pt []search.PageText
+	for rows.Next() {
+		var t search.PageText
+		if err := rows.Scan(&t.Page, &t.Text); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		pt = append(pt, t)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	chunks := search.Chunks(pt)
+	texts := make([]string, len(chunks))
+	for i, ch := range chunks {
+		texts[i] = ch.Text
+	}
+	var vecs [][]float32
+	if len(texts) > 0 {
+		err = p.withLimit(ctx, cfg.Embed.Provider, func() (err error) {
+			vecs, _, err = c.Embed(ctx, model, texts)
+			return err
+		})
+		if err != nil {
+			return p.aiFailure(ctx, id, KindEmbed, err)
+		}
+	}
+	if err := p.finish(ctx, id, chunks, vecs, model); err != nil {
+		return err
+	}
+	// The model may have changed during the call, and a queued re-embed of
+	// this document was refused while this job ran.
+	if now, err := p.Settings.AI(ctx); err == nil && embedModel(now) != model {
+		return fmt.Errorf("embedding model changed while embedding")
+	}
+	return nil
+}
+
+// finish stores the vectors (when there are any to store) and marks a
+// processing document, or one waiting out a provider outage, ready.
+func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, vecs [][]float32, model string) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		if model != "" {
+			if err := search.StoreEmbeddings(ctx, tx, id, model, chunks, vecs); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', updated_at = ?
+			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
+			p.Now().Unix(), id, reasonProviderDown)
+		return err
+	})
+}
+
+// Reembed queues an embed job for every document that has text but no
+// vectors from the current embedding model, a batch at a time. It is safe to
+// call again at any time: a document already queued is not queued twice, and
+// one that is done or in the middle of a rerun chain is not picked.
+func (p *Pipeline) Reembed(ctx context.Context) error {
+	cfg, err := p.Settings.AI(ctx)
+	if err != nil {
+		return err
+	}
+	model := embedModel(cfg)
+	if model == "" {
+		return nil
+	}
+	after := int64(0)
+	for {
+		ids, err := p.pending(ctx, model, after, reembedBatch)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		err = p.DB.Write(ctx, func(tx *sql.Tx) error {
+			for _, id := range ids {
+				// A rerun chain owns the document; its own embed comes last.
+				var busy bool
+				if err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued','running'))
+					FROM documents d WHERE d.id = ?`, id).Scan(&busy); err != nil {
+					return err
+				}
+				if busy {
+					continue
+				}
+				if err := p.next(ctx, tx, id, KindEmbed, nil); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		p.Queue.Wake()
+		after = ids[len(ids)-1]
+	}
+}
+
+const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND g.text <> '')`
+const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ?)`
+
+func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int) ([]int64, error) {
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.id > ? AND `+withText+` AND NOT `+withVectors+`
+		ORDER BY d.id LIMIT ?`, after, model, n)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, errors.Join(rows.Err(), rows.Close())
+}
+
+// ReindexStatus reports the background rebuild of the meaning-search index:
+// whether embed jobs are waiting, and the share of documents with text that
+// already have vectors from the current model.
+func (p *Pipeline) ReindexStatus(ctx context.Context) (api.Reindex, error) {
+	cfg, err := p.Settings.AI(ctx)
+	if err != nil {
+		return api.Reindex{}, err
+	}
+	model := embedModel(cfg)
+	if model == "" {
+		return api.Reindex{}, nil
+	}
+	var total, done, queued int
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE `+withText, model).Scan(&total, &done)
+	if err != nil {
+		return api.Reindex{}, err
+	}
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND state IN ('queued', 'running')`, KindEmbed).Scan(&queued)
+	if err != nil {
+		return api.Reindex{}, err
+	}
+	out := api.Reindex{Running: queued > 0 && done < total, Percent: 100}
+	if total > 0 {
+		out.Percent = done * 100 / total
+	}
+	return out, nil
+}

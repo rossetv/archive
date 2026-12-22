@@ -1,0 +1,280 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+
+	"github.com/rossetv/archive/internal/authz"
+)
+
+// User is an account. Secrets are never part of it.
+type User struct {
+	ID          int64
+	Email       string
+	Name        string
+	Disabled    bool
+	HasPassword bool
+	HasTOTP     bool
+	CreatedAt   int64
+	GroupIDs    []int64
+}
+
+const userCols = `id, email, name, disabled, password_hash IS NOT NULL, totp_secret_enc IS NOT NULL, created_at`
+
+func scanUser(sc interface{ Scan(...any) error }) (User, error) {
+	var u User
+	err := sc.Scan(&u.ID, &u.Email, &u.Name, &u.Disabled, &u.HasPassword, &u.HasTOTP, &u.CreatedAt)
+	return u, err
+}
+
+func loadGroupIDs(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+}, userID int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT group_id FROM group_members WHERE user_id = ? ORDER BY group_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func createUserTx(ctx context.Context, tx *sql.Tx, email, name string, now int64) (int64, error) {
+	email = strings.TrimSpace(email)
+	if email == "" || !strings.Contains(email, "@") {
+		return 0, errBad("email is not valid")
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (email, name, created_at) VALUES (?, ?, ?)`, email, strings.TrimSpace(name), now)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// errBad marks a problem with what the caller supplied.
+type errBad string
+
+func (e errBad) Error() string { return string(e) }
+
+// CreateUser adds a user with no password and no groups.
+func (s *Service) CreateUser(ctx context.Context, email, name string) (int64, error) {
+	var id int64
+	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		id, err = createUserTx(ctx, tx, email, name, s.now().Unix())
+		return err
+	})
+	return id, err
+}
+
+func (s *Service) GetUser(ctx context.Context, id int64) (User, error) {
+	u, err := scanUser(s.DB.R.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, id))
+	if err != nil {
+		return User{}, mapNoRows(err)
+	}
+	u.GroupIDs, err = loadGroupIDs(ctx, s.DB.R, id)
+	return u, err
+}
+
+func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	u, err := scanUser(s.DB.R.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE email = ? COLLATE NOCASE`, strings.TrimSpace(email)))
+	if err != nil {
+		return User{}, mapNoRows(err)
+	}
+	u.GroupIDs, err = loadGroupIDs(ctx, s.DB.R, u.ID)
+	return u, err
+}
+
+func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].GroupIDs, err = loadGroupIDs(ctx, s.DB.R, out[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// UpdateUser changes a user's name and disabled flag. Disabling the last
+// enabled admin is refused.
+func (s *Service) UpdateUser(ctx context.Context, id int64, name string, disabled bool) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, disabled = ? WHERE id = ?`, strings.TrimSpace(name), disabled, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		if disabled {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		return guardAdmin(ctx, tx)
+	})
+}
+
+// userOwnedRows delete the rows that belong to a user and end with their access.
+var userOwnedRows = []string{
+	`DELETE FROM sessions WHERE user_id = ?`, `DELETE FROM links WHERE user_id = ?`,
+	`DELETE FROM passkeys WHERE user_id = ?`, `DELETE FROM stepup_grants WHERE user_id = ?`,
+	`DELETE FROM passkey_ceremonies WHERE user_id = ?`, `DELETE FROM upload_links WHERE user_id = ?`,
+	`DELETE FROM oauth_codes WHERE user_id = ?`, `DELETE FROM oauth_tokens WHERE user_id = ?`,
+	`DELETE FROM mail_senders WHERE user_id = ?`, `DELETE FROM group_members WHERE user_id = ?`,
+}
+
+// DeleteUser removes a user, refusing to remove the last admin. A user who
+// owns documents cannot be removed without them, so they are retired
+// instead: disabled, their credentials, sessions, tokens and groups ended and
+// their email freed, with the documents and the name kept. Retiring an
+// already retired user is ErrNotFound.
+func (s *Service) DeleteUser(ctx context.Context, id int64) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var owned int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM documents WHERE owner_id = ?`, id).Scan(&owned); err != nil {
+			return err
+		}
+		if owned > 0 {
+			return retireUser(ctx, tx, id)
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return guardAdmin(ctx, tx)
+	})
+}
+
+func retireUser(ctx context.Context, tx *sql.Tx, id int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET disabled = 1, email = 'removed-' || id || '@removed.invalid',
+		password_hash = NULL, totp_secret_enc = NULL, locked_until = NULL WHERE id = ? AND disabled = 0`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	for _, q := range userOwnedRows {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return guardAdmin(ctx, tx)
+}
+
+// SetUserGroups replaces the user's group memberships.
+func (s *Service) SetUserGroups(ctx context.Context, userID int64, groupIDs []int64) error {
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if err := setGroupsTx(ctx, tx, userID, groupIDs); err != nil {
+			return err
+		}
+		return guardAdmin(ctx, tx)
+	})
+}
+
+func setGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, groupIDs []int64) error {
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id = ?`, userID).Scan(&one); err != nil {
+		return mapNoRows(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	for _, g := range groupIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)`, g, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// guardAdmin fails with ErrLastAdmin, rolling the change back, when no enabled
+// user would be left who holds both ManageSettings and ManageUsers (possibly
+// through different groups).
+func guardAdmin(ctx context.Context, tx *sql.Tx) error {
+	var admins int
+	err := tx.QueryRowContext(ctx, adminCountSQL, int64(authz.ManageSettings), int64(authz.ManageUsers)).Scan(&admins)
+	if err != nil {
+		return err
+	}
+	if admins == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+const holdsBoth = `u.disabled = 0
+	AND EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.perms & ? != 0)
+	AND EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.perms & ? != 0)`
+
+const adminCountSQL = `SELECT COUNT(*) FROM users u WHERE ` + holdsBoth
+
+// PrincipalFor builds the acting principal from the user's groups.
+func (s *Service) PrincipalFor(ctx context.Context, userID int64) (authz.Principal, error) {
+	var disabled bool
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT disabled FROM users WHERE id = ?`, userID).Scan(&disabled); err != nil {
+		return authz.Principal{}, mapNoRows(err)
+	}
+	if disabled {
+		return authz.Principal{}, ErrDisabled
+	}
+	p := authz.Principal{UserID: userID}
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT g.id, g.perms, g.all_collections FROM groups g
+		JOIN group_members m ON m.group_id = g.id WHERE m.user_id = ?`, userID)
+	if err != nil {
+		return p, err
+	}
+	for rows.Next() {
+		var perms int64
+		var all bool
+		if err := rows.Scan(new(int64), &perms, &all); err != nil {
+			_ = rows.Close()
+			return p, err
+		}
+		p.Perms |= authz.Perm(perms)
+		p.AllCollections = p.AllCollections || all
+	}
+	if err := rows.Close(); err != nil {
+		return p, err
+	}
+	crows, err := s.DB.R.QueryContext(ctx, `SELECT DISTINCT gc.collection_id FROM group_collections gc
+		JOIN group_members m ON m.group_id = gc.group_id WHERE m.user_id = ? ORDER BY 1`, userID)
+	if err != nil {
+		return p, err
+	}
+	defer func() { _ = crows.Close() }()
+	for crows.Next() {
+		var c int64
+		if err := crows.Scan(&c); err != nil {
+			return p, err
+		}
+		p.Collections = append(p.Collections, c)
+	}
+	return p, crows.Err()
+}

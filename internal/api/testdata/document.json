@@ -1,0 +1,18 @@
+{
+  "id": 1842, "title": "Home insurance renewal 2027", "date": "2026-12-12",
+  "sender": {"id": 10, "name": "Harbour Insurance"}, "type": {"id": 5, "name": "Policy"}, "person": {"id": 2, "name": "Alex"},
+  "collection": {"id": 1, "name": "Household"},
+  "tags": [{"id": 20, "name": "house"}, {"id": 21, "name": "insurance"}, {"id": 23, "name": "2026"}],
+  "pages": 4, "status": "ready", "photo": false, "file": "renewal.pdf", "size_bytes": 421888,
+  "via": {"how": "email", "from": "alex@example.com", "subject": "Fwd: Your renewal documents"},
+  "added_at": "2026-12-12T09:15:00Z",
+  "note": "Compare quotes before 20 Dec.",
+  "file_info": {"name": "renewal.pdf", "mime": "application/pdf", "size_bytes": 421888},
+  "in_trash": false,
+  "actions": ["view", "download", "edit", "trash", "rerun"],
+  "history": [
+    {"id": 311, "kind": "edit", "field": "tags", "what": "Added tag 2026", "who": "Alex", "by_claude": true, "at": "2026-12-20T20:12:00Z", "undone": false, "can_undo": true},
+    {"id": 305, "kind": "edit", "field": "sender", "what": "Sender changed from Harbour Home to Harbour Insurance", "who": "Alex", "by_claude": false, "at": "2026-12-12T09:40:00Z", "undone": false, "can_undo": true},
+    {"id": 301, "kind": "created", "what": "Filed from email; classified by Claude Sonnet 4.5", "who": "Archive", "by_claude": false, "at": "2026-12-12T09:16:00Z", "undone": false, "can_undo": false}
+  ]
+}

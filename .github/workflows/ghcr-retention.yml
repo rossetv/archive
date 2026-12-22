@@ -1,0 +1,74 @@
+name: GHCR retention
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be deleted and delete nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    name: prune
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Keeps `latest`, the 10 newest dated tags (YYYY.MM.DD), the per-arch images
+      # those lists point at and the signatures attached to any of them. Deletes
+      # every other version, untagged or tagged per arch or per commit, once it is
+      # older than 30 days. A scheduled run deletes; a manual run only lists unless asked.
+      - name: Delete old versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          api="/users/${OWNER}/packages/container/archive/versions"
+          gh api --paginate "${api}?per_page=100" | jq -s 'add' > versions.json
+
+          # Digests of the versions to keep: the anchors and what they point at.
+          jq -r '
+            [.[] | . as $v | ($v.metadata.container.tags // []) | select(index("latest")) | $v.name] +
+            ([.[] | . as $v | ($v.metadata.container.tags // [])[] | select(test("^[0-9]{4}[.][0-9]{2}[.][0-9]{2}$")) | {t: ., d: $v.name}]
+              | sort_by(.t) | reverse | .[:10] | map(.d))
+            | unique[]' versions.json > keep.txt
+          while read -r digest; do
+            docker buildx imagetools inspect "ghcr.io/${OWNER}/archive@${digest}" --raw | jq -r '.manifests[]?.digest' >> keep.txt
+          done < <(cat keep.txt)
+          sort -u keep.txt -o keep.txt
+
+          cutoff="$(date -u -d '30 days ago' +%s)"
+          jq -r --argjson cutoff "${cutoff}" --rawfile keep keep.txt '
+            ($keep | split("\n") | map(select(length > 0))) as $kept
+            | ($kept | map("sha256-" + ltrimstr("sha256:"))) as $sigprefix
+            | .[]
+            | select((.created_at | fromdateiso8601) < $cutoff)
+            | select(.name as $n | $kept | index($n) | not)
+            | select([(.metadata.container.tags // [])[] as $t | $sigprefix[] | . as $p | select($t | startswith($p))] | length == 0)
+            | "\(.id) \(.name) \((.metadata.container.tags // []) | join(","))"' versions.json > delete.txt
+
+          echo "keeping $(wc -l < keep.txt) versions, deleting $(wc -l < delete.txt)"
+          while read -r id name tags; do
+            echo "delete ${id} ${name} [${tags:-untagged}]"
+            if [ "${DRY_RUN}" != true ]; then
+              gh api -X DELETE "${api}/${id}"
+            fi
+          done < delete.txt

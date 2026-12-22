@@ -1,0 +1,420 @@
+package maintenance
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/settings"
+)
+
+var noon = time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
+
+type env struct {
+	*Service
+	dir string
+}
+
+func newEnv(t *testing.T) env {
+	t.Helper()
+	dir := t.TempDir()
+	d, err := db.Open(context.Background(), filepath.Join(dir, "archive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	now := func() time.Time { return noon }
+	st := settings.New(d)
+	s := &Service{
+		DB: d, Files: files.New(filepath.Join(dir, "files")), Settings: st, DataDir: dir, Now: now,
+		Auth: &auth.Service{DB: d, Now: now},
+		Mail: &mail.Service{DB: d, Now: now},
+	}
+	exec(t, d, `INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 0)`)
+	exec(t, d, `INSERT INTO collections (id, name) VALUES (1, 'Household')`)
+	return env{s, dir}
+}
+
+func exec(t *testing.T, d *db.DB, q string, args ...any) {
+	t.Helper()
+	if _, err := d.W.ExecContext(context.Background(), q, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func count(t *testing.T, d *db.DB, q string) int {
+	t.Helper()
+	var n int
+	if err := d.R.QueryRowContext(context.Background(), q).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func sha(c byte) string { return strings.Repeat(string(c), 64) }
+
+func addDoc(t *testing.T, e env, id int64, blob string, trashedAt any, viaClaude int) {
+	t.Helper()
+	exec(t, e.DB, `INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, trashed_at, trashed_via_claude)
+		VALUES (?, 1, 1, ?, 'upload', 0, 0, ?, ?)`, id, blob, trashedAt, viaClaude)
+}
+
+func stepErr(r Result, name string) string {
+	for _, s := range r.Steps {
+		if s.Name == name {
+			return s.Error
+		}
+	}
+	return "missing"
+}
+
+func TestSnapshotKeepsNewestThreeAndOpensWithData(t *testing.T) {
+	e := newEnv(t)
+	addDoc(t, e, 1, sha('a'), nil, 0)
+	backup := filepath.Join(e.dir, "backup")
+	if err := os.MkdirAll(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"archive-20260610.db", "archive-20260611.db", "archive-20260612.db", "archive-20260613.db", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(backup, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	ents, _ := os.ReadDir(backup)
+	for _, en := range ents {
+		got = append(got, en.Name())
+	}
+	want := "archive-20260612.db archive-20260613.db archive-20260615.db notes.txt"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("backup dir = %v, want %s", got, want)
+	}
+	snap, err := db.Open(context.Background(), filepath.Join(backup, "archive-20260615.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	if n := count(t, snap, `SELECT count(*) FROM documents`); n != 1 {
+		t.Fatalf("snapshot holds %d documents, want 1", n)
+	}
+}
+
+func TestTrashPurgeOnlyPastRetentionAndNotClaudes(t *testing.T) {
+	e := newEnv(t)
+	old := noon.Add(-31 * 24 * time.Hour).Unix()
+	recent := noon.Add(-29 * 24 * time.Hour).Unix()
+	addDoc(t, e, 1, sha('a'), old, 0)    // purged
+	addDoc(t, e, 2, sha('b'), recent, 0) // too recent
+	addDoc(t, e, 3, sha('c'), old, 1)    // Claude's: waits for a person
+	addDoc(t, e, 4, sha('d'), nil, 0)    // live
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int
+	rows, _ := e.DB.R.Query(`SELECT id FROM documents ORDER BY id`)
+	for rows.Next() {
+		var id int
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	if len(ids) != 3 || ids[0] != 2 || ids[1] != 3 || ids[2] != 4 {
+		t.Fatalf("documents left = %v, want [2 3 4]", ids)
+	}
+}
+
+func TestTrashPurgeRunsInSeveralBatches(t *testing.T) {
+	e := newEnv(t)
+	old := noon.Add(-40 * 24 * time.Hour).Unix()
+	for i := int64(1); i <= purgeBatch+5; i++ {
+		addDoc(t, e, i, sha('a'), old, 0)
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM documents`); n != 0 {
+		t.Fatalf("%d documents left, want 0", n)
+	}
+}
+
+// putOld stores a blob and ages it to the given time.
+func putOld(t *testing.T, e env, content string, mtime time.Time) (path, sha string) {
+	t.Helper()
+	h, _, err := e.Files.Put(context.Background(), bytes.NewReader([]byte(content)), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := e.Files.Path(h)
+	if err := os.Chtimes(p, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	return p, h
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func TestOrphanSweepMovesOrphansAndKeepsReferencedBlobs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	old := noon.Add(-48 * time.Hour)
+	inDoc, docSHA := putOld(t, e, "document", old)
+	inHeld, heldSHA := putOld(t, e, "held message", old)
+	orphan, orphanSHA := putOld(t, e, "nobody", old)
+	young, _ := putOld(t, e, "just arrived", time.Now())
+	if err := e.Files.PutDerived(orphanSHA, "ai", []byte("d")); err != nil {
+		t.Fatal(err)
+	}
+	derived := filepath.Join(e.dir, "files", "derived", orphanSHA+".ai.jpg")
+	if err := os.Chtimes(derived, old, old); err != nil {
+		t.Fatal(err)
+	}
+	addDoc(t, e, 1, docSHA, nil, 0)
+	exec(t, e.DB, `INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('a@example.com', 0, ?, 1, ?)`,
+		heldSHA, noon.Add(time.Hour).Unix())
+	if _, err := e.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{inDoc: true, inHeld: true, young: true, orphan: false} {
+		if exists(p) != want {
+			t.Errorf("%s exists=%v, want %v", filepath.Base(p), exists(p), want)
+		}
+	}
+	if !strings.HasSuffix(orphan, filepath.Join("files", "files", orphanSHA[:2], orphanSHA)) {
+		t.Fatalf("blob is not where the app keeps it: %s", orphan)
+	}
+	if exists(derived) {
+		t.Error("derived file of an orphan must be deleted by the sweep")
+	}
+	if len(orphansOf(t, e.dir)) != 1 {
+		t.Errorf("orphans holds %v, want only the blob", orphansOf(t, e.dir))
+	}
+	moved := filepath.Join(e.dir, "orphans", orphanSHA[:2], orphanSHA)
+	b, err := os.ReadFile(moved)
+	if err != nil || string(b) != "nobody" {
+		t.Fatalf("orphan not moved to %s: %v", moved, err)
+	}
+}
+
+func TestQuarantinedFilesAreDeletedOnlyAfterThirtyDays(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dir := filepath.Join(e.dir, "orphans", "ab")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stale, recent := filepath.Join(dir, sha('a')), filepath.Join(dir, sha('b'))
+	for p, age := range map[string]time.Duration{stale: OrphanRetention + time.Hour, recent: OrphanRetention - time.Hour} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := noon.Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(stale) || !exists(recent) {
+		t.Errorf("stale exists=%v (want false), recent exists=%v (want true)", exists(stale), exists(recent))
+	}
+}
+
+func TestMovedOrphanStartsItsThirtyDaysWhenMoved(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// Older than the retention on disk, yet it must survive the run that moves it.
+	p, h := putOld(t, e, "old orphan", noon.Add(-OrphanRetention-24*time.Hour))
+	if _, err := e.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(p) || !exists(filepath.Join(e.dir, "orphans", h[:2], h)) {
+		t.Fatal("old orphan must be moved and kept, not deleted")
+	}
+}
+
+func TestFailingStepDoesNotStopTheOthers(t *testing.T) {
+	e := newEnv(t)
+	addDoc(t, e, 1, sha('a'), noon.Add(-40*24*time.Hour).Unix(), 0)
+	exec(t, e.DB, `INSERT INTO sessions (token_hash, user_id, created_at, last_seen, expires_at) VALUES (x'01', 1, 0, 0, ?)`, noon.Add(-time.Hour).Unix())
+	exec(t, e.DB, `DROP TABLE held_mail`) // the orphan sweep and the held-mail prune now fail
+	res, err := e.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || stepErr(res, "prune") == "" {
+		t.Fatalf("prune should have failed: %+v", res)
+	}
+	if stepErr(res, "snapshot") != "" || stepErr(res, "trash") != "" {
+		t.Fatalf("earlier steps should be fine: %+v", res)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM documents`); n != 0 {
+		t.Fatalf("trash purge did not run: %d documents", n)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM sessions`); n != 0 {
+		t.Fatalf("prune steps after the failing one did not run: %d sessions", n)
+	}
+	last, ok, err := e.Last(context.Background())
+	if err != nil || !ok || last.OK || len(last.Steps) != 4 {
+		t.Fatalf("last run not recorded: %+v %v %v", last, ok, err)
+	}
+}
+
+type fakeOAuth struct{ n int }
+
+func (f *fakeOAuth) Prune(context.Context) error { f.n++; return nil }
+
+func TestPruneKeepsUsedAndRecentlyExpiredUploadLinks(t *testing.T) {
+	e := newEnv(t)
+	link := func(b byte, used any, exp time.Time) {
+		exec(t, e.DB, `INSERT INTO upload_links (token_hash, user_id, expires_at, used_at, created_at) VALUES (?, 1, ?, ?, 0)`, []byte{b}, exp.Unix(), used)
+	}
+	link(1, nil, noon.Add(-48*time.Hour)) // long expired: removed
+	link(2, 5, noon.Add(time.Hour))       // used, mid-upload: kept
+	link(3, nil, noon.Add(-time.Minute))  // just expired: kept
+	link(4, nil, noon.Add(time.Minute))   // live: kept
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM upload_links`); n != 3 {
+		t.Fatalf("%d upload links left, want 3", n)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM upload_links WHERE token_hash = x'01'`); n != 0 {
+		t.Fatal("long-expired link kept")
+	}
+}
+
+func TestPruneSeenMailKeepsNotAddressedRows(t *testing.T) {
+	e := newEnv(t)
+	old := noon.Add(-limits.MailSeenRetention - time.Hour).Unix()
+	for i, outcome := range []string{"imported", "skipped: not addressed to us"} {
+		exec(t, e.DB, `INSERT INTO mail_seen (uidvalidity, uid, state, outcome, at) VALUES (1, ?, 'done', ?, ?)`, i+1, outcome, old)
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM mail_seen WHERE outcome LIKE 'skipped: not addressed%'`); n != 1 {
+		t.Fatalf("not-addressed row removed: %d left", n)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM mail_seen WHERE outcome = 'imported'`); n != 0 {
+		t.Fatalf("old imported row kept: %d left", n)
+	}
+}
+
+func TestPruneCallsOAuthPrune(t *testing.T) {
+	e := newEnv(t)
+	o := &fakeOAuth{}
+	e.OAuth = o
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o.n != 1 {
+		t.Fatalf("oauth pruned %d times, want 1", o.n)
+	}
+}
+
+func TestRunOnceDoesNotOverlap(t *testing.T) {
+	e := newEnv(t)
+	e.mu.Lock()
+	_, err := e.RunOnce(context.Background())
+	e.mu.Unlock()
+	if err != ErrBusy {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+}
+
+func TestNextRun(t *testing.T) {
+	before := time.Date(2026, 6, 15, 2, 0, 0, 0, time.Local)
+	after := time.Date(2026, 6, 15, 4, 0, 0, 0, time.Local)
+	if got := nextRun(before, "03:30"); !got.Equal(time.Date(2026, 6, 15, 3, 30, 0, 0, time.Local)) {
+		t.Errorf("before: %v", got)
+	}
+	if got := nextRun(after, "03:30"); !got.Equal(time.Date(2026, 6, 16, 3, 30, 0, 0, time.Local)) {
+		t.Errorf("after: %v", got)
+	}
+	if got := nextRun(before, "nonsense"); !got.Equal(time.Date(2026, 6, 15, 3, 30, 0, 0, time.Local)) {
+		t.Errorf("invalid setting should use the default: %v", got)
+	}
+}
+
+func orphansOf(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	_ = filepath.WalkDir(filepath.Join(dir, "orphans"), func(p string, d os.DirEntry, _ error) error {
+		if d != nil && !d.IsDir() {
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out
+}
+
+func TestSnapshotComesAfterPurgeAndClearsStaleTempFiles(t *testing.T) {
+	e := newEnv(t)
+	addDoc(t, e, 1, sha('a'), noon.Add(-31*24*time.Hour).Unix(), 0)
+	backup := filepath.Join(e.dir, "backup")
+	if err := os.MkdirAll(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(backup, "archive-20260101.db.tmp")
+	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale temp file kept: %v", err)
+	}
+	snap, err := db.Open(context.Background(), filepath.Join(backup, "archive-20260615.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	if n := count(t, snap, `SELECT count(*) FROM documents`); n != 0 {
+		t.Fatalf("snapshot still holds %d purged documents", n)
+	}
+}
+
+func TestPruneDropsStagedPagesOfAbandonedRereadsOnly(t *testing.T) {
+	e := newEnv(t)
+	for i, c := range []struct {
+		status  string
+		started time.Time
+	}{
+		{"needs_look", noon.Add(-31 * 24 * time.Hour)}, // abandoned: removed
+		{"needs_look", noon.Add(-24 * time.Hour)},      // recent: kept for a Retry
+		{"processing", noon.Add(-31 * 24 * time.Hour)}, // still being read: kept
+	} {
+		id := i + 1
+		exec(t, e.DB, `INSERT INTO documents (id, collection_id, owner_id, sha256, source, status, created_at, updated_at)
+			VALUES (?, 1, 1, ?, 'upload', ?, 0, 0)`, id, fmt.Sprintf("%064d", id), c.status)
+		exec(t, e.DB, `INSERT INTO reread (document_id, started_at) VALUES (?, ?)`, id, c.started.Unix())
+		exec(t, e.DB, `INSERT INTO reread_pages (document_id, page, text) VALUES (?, 1, 'staged')`, id)
+	}
+	if _, err := e.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM reread WHERE document_id = 1`) + count(t, e.DB, `SELECT count(*) FROM reread_pages WHERE document_id = 1`); n != 0 {
+		t.Fatalf("%d rows of the abandoned re-read left", n)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM reread WHERE document_id > 1`) + count(t, e.DB, `SELECT count(*) FROM reread_pages WHERE document_id > 1`); n != 4 {
+		t.Fatalf("%d rows of the other re-reads left, want 4", n)
+	}
+}

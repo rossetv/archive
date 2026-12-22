@@ -1,0 +1,12 @@
+{
+  "total": 1284,
+  "status": [{"value": "ready", "name": "Ready", "count": 1279}, {"value": "processing", "name": "Processing", "count": 2}, {"value": "needs", "name": "Needs a look", "count": 3}],
+  "year": [{"value": "2026", "name": "2026", "count": 96}, {"value": "2025", "name": "2025", "count": 141}],
+  "type": [{"value": "3", "name": "Bill", "count": 540}, {"value": "4", "name": "Statement", "count": 260}],
+  "person": [{"value": "1", "name": "Household", "count": 600}, {"value": "2", "name": "Alex", "count": 380}],
+  "sender": [{"value": "10", "name": "Harbour Insurance", "count": 14}, {"value": "11", "name": "Brightwater Energy", "count": 156}],
+  "tag": [{"value": "20", "name": "house", "count": 420}, {"value": "21", "name": "insurance", "count": 30}],
+  "no_date": 3, "collection": [{"value": "1", "name": "Household", "count": 900}, {"value": "2", "name": "Alex private", "count": 210}],
+  "first_date": "2013-01-04",
+  "last_date": "2026-12-18"
+}

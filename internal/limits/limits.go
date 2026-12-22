@@ -1,0 +1,98 @@
+// Package limits holds every numeric limit of the program as a named constant,
+// so a bound is chosen once, with its reason, and not scattered as a literal.
+package limits
+
+import "time"
+
+const (
+	// MaxUploadBytes caps one uploaded file; it bounds disk use and the memory
+	// a request can pin.
+	MaxUploadBytes = 100 << 20
+	// MaxPages caps pages per document so a huge PDF cannot run OCR for hours.
+	MaxPages = 500
+	// MaxImagePixels caps decoded image size (width x height); a decoded image
+	// costs about 4 bytes a pixel, which must fit the container's memory.
+	MaxImagePixels = 25_000_000
+	// PageRenderLongSide is the long side in pixels of a rendered page image:
+	// legible for OCR while keeping provider payloads small.
+	PageRenderLongSide = 1600
+	// OCRPagesPerCall is how many page images go into one OCR request.
+	OCRPagesPerCall = 4
+	// OCRBytesPerCall caps the image bytes in one OCR request, under provider
+	// request limits.
+	OCRBytesPerCall = 8 << 20
+
+	// HeldMailMaxBytes caps one held message, so held mail cannot fill the disk.
+	HeldMailMaxBytes = 25 << 20
+	// HeldMailMaxCount caps how many messages are held at once.
+	HeldMailMaxCount = 200
+	// HeldMailTTL is how long a held message waits for an admin before it is
+	// dropped.
+	HeldMailTTL = 30 * 24 * time.Hour
+	// InlineImageSkipBytes: inline mail images smaller than this are signatures
+	// and logos, not documents.
+	InlineImageSkipBytes = 20 << 10
+
+	// TrashRetention is how long a trashed document is kept before it is
+	// purged.
+	TrashRetention = 30 * 24 * time.Hour
+	// SecurityLogRetention is how long security log entries are kept before
+	// they are pruned, long enough to investigate a late-found incident.
+	SecurityLogRetention = 365 * 24 * time.Hour
+	// MailSeenRetention is how long seen-mail records are kept; older ones can
+	// no longer match a re-delivered message.
+	MailSeenRetention = 180 * 24 * time.Hour
+	// SnapshotsKept is how many nightly database snapshots are kept.
+	SnapshotsKept = 3
+	// OrphanMinAge protects files that are still being ingested from the
+	// orphan sweep.
+	OrphanMinAge = 24 * time.Hour
+	// PdfiumIdleClose is how long the PDF engine stays loaded without work;
+	// closing it returns its memory when the archive is idle.
+	PdfiumIdleClose = 60 * time.Second
+
+	// UploadLinkTTL is how long a one-time upload link works.
+	UploadLinkTTL = 15 * time.Minute
+	// MCPBulkCap caps ids per bulk call from Claude, which acts faster than a
+	// person can review.
+	MCPBulkCap = 100
+	// WebBulkCap caps ids per bulk call from the web app.
+	WebBulkCap = 500
+	// MCPReadChars is the default amount of document text returned per read,
+	// to keep a model's context small.
+	MCPReadChars = 20000
+
+	// StepUpTTL is how long a step-up grant for a destructive action lasts.
+	StepUpTTL = 120 * time.Second
+	// PasskeyCeremonyTTL is how long a begun passkey ceremony waits for its
+	// finish call.
+	PasskeyCeremonyTTL = 5 * time.Minute
+	// FreshSignIn is how recent a sign-in must be to add a first passkey.
+	FreshSignIn = 5 * time.Minute
+	// RecoverySessionTTL is the lifetime of a session made by the recovery
+	// command, long enough to repair access and short enough to be safe.
+	RecoverySessionTTL = time.Hour
+	// SessionTTL is the sliding lifetime of a normal session.
+	SessionTTL = 30 * 24 * time.Hour
+	// LoginFailuresBeforeLock is the password failures that lock an account.
+	LoginFailuresBeforeLock = 5
+	// ArgonConcurrency caps password hashes running at once; each holds ~19 MiB.
+	ArgonConcurrency = 2
+	// LockDuration is how long a locked account refuses sign-in.
+	LockDuration = 15 * time.Minute
+	// OAuthAccessTTL is the lifetime of an access token for Claude.
+	OAuthAccessTTL = time.Hour
+	// OAuthRefreshIdle is how long an unused refresh token stays valid.
+	OAuthRefreshIdle = 90 * 24 * time.Hour
+
+	// ClassifyHeadPages and ClassifyTailPages are the pages of text sent for
+	// classification: a document's type and sender show at its start and end.
+	ClassifyHeadPages = 3
+	ClassifyTailPages = 2
+	// EmbedDims is the embedding size; 512 keeps vectors small with little loss.
+	EmbedDims = 512
+	// ChunkChars is the text length of one embedded chunk.
+	ChunkChars = 2000
+	// ChunkOverlap keeps a sentence cut at a chunk edge present in both chunks.
+	ChunkOverlap = 256
+)

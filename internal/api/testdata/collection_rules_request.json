@@ -1,0 +1,5 @@
+{"rules": [
+  {"kind": "recipient", "value": "jo@archive.example", "collection_id": 4},
+  {"kind": "uploader", "user_id": 6, "collection_id": 1},
+  {"kind": "ai", "value": "Payslips and tax papers for Alex are private to Alex.", "collection_id": 2}
+]}

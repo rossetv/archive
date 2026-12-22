@@ -1,0 +1,223 @@
+// Package query is the one place that turns a document filter into SQL. The
+// list, the facet counts and keyword search all build their WHERE here, so
+// they always agree, and every one starts from authz.Visible so nothing
+// outside the person's scope is ever counted, listed or ranked.
+//
+// A document with no doc_date counts as dated by its creation day wherever a
+// year, a date range or a date sort is used.
+package query
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/rossetv/archive/internal/authz"
+)
+
+const (
+	maxValues = 50
+	maxQLen   = 200
+)
+
+// Facet names one filter dimension.
+type Facet int
+
+// The facets. FacetNone is the zero value and skips nothing.
+const (
+	FacetNone Facet = iota
+	FacetSender
+	FacetType
+	FacetTag
+	FacetPerson
+	FacetCollection
+	FacetStatus
+	FacetYear
+	// FacetDate is the From/To range and the no-date choice; only DateRangeSQL skips it.
+	FacetDate
+)
+
+// Filter is what the person chose. Within one facet any value matches; across
+// facets all must match; a document needs every selected tag.
+type Filter struct {
+	Q                                         string
+	Years                                     []int
+	From, To                                  string // YYYY-MM-DD
+	NoDate                                    bool   // only documents with no date of their own
+	Senders, Types, Tags, People, Collections []int64
+	Statuses                                  []string
+	Which                                     authz.Which
+}
+
+// Clause is extra SQL a caller composes into Where, such as a match against
+// the full-text index. Its SQL must use placeholders only.
+type Clause struct {
+	SQL  string
+	Args []any
+}
+
+// dateExpr is the day a document sorts by: its date, else its creation day.
+// Filters and counts use doc_date alone.
+func dateExpr(alias string) string {
+	return "COALESCE(" + alias + ".doc_date, date(" + alias + ".created_at, 'unixepoch'))"
+}
+
+// Parse reads and validates a filter from query-string values.
+func Parse(v url.Values) (Filter, error) {
+	var f Filter
+	var err error
+	f.Q = strings.TrimSpace(v.Get("q"))
+	if utf8.RuneCountInString(f.Q) > maxQLen {
+		return f, errors.New("q is too long")
+	}
+	for name, dst := range map[string]*[]int64{
+		"sender": &f.Senders, "type": &f.Types, "tag": &f.Tags,
+		"person": &f.People, "collection": &f.Collections,
+	} {
+		if *dst, err = parseIDs(name, v[name]); err != nil {
+			return f, err
+		}
+	}
+	if len(v["year"]) > maxValues {
+		return f, errors.New("too many year values")
+	}
+	for _, s := range v["year"] {
+		y, err := strconv.Atoi(s)
+		if err != nil || y < 1000 || y > 9999 {
+			return f, fmt.Errorf("bad year %q", s)
+		}
+		if !slices.Contains(f.Years, y) {
+			f.Years = append(f.Years, y)
+		}
+	}
+	if len(v["status"]) > maxValues {
+		return f, errors.New("too many status values")
+	}
+	for _, s := range v["status"] {
+		if s == "needs" { // the API's name for needs_look
+			s = "needs_look"
+		}
+		if s != "processing" && s != "ready" && s != "needs_look" {
+			return f, fmt.Errorf("bad status %q", s)
+		}
+		if !slices.Contains(f.Statuses, s) {
+			f.Statuses = append(f.Statuses, s)
+		}
+	}
+	for name, dst := range map[string]*string{"from": &f.From, "to": &f.To} {
+		s := v.Get(name)
+		if s == "" {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", s); err != nil {
+			return f, fmt.Errorf("bad %s date %q", name, s)
+		}
+		*dst = s
+	}
+	switch v.Get("date") {
+	case "":
+	case "none":
+		f.NoDate = true
+	default:
+		return f, fmt.Errorf("bad date %q", v.Get("date"))
+	}
+	if f.From != "" && f.To != "" && f.From > f.To {
+		return f, errors.New("from is after to")
+	}
+	return f, nil
+}
+
+func parseIDs(name string, vals []string) ([]int64, error) {
+	if len(vals) > maxValues {
+		return nil, fmt.Errorf("too many %s values", name)
+	}
+	var out []int64
+	for _, s := range vals {
+		id, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, fmt.Errorf("bad %s id %q", name, s)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+func marks(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+
+func ids(a []int64) []any {
+	out := make([]any, len(a))
+	for i, x := range a {
+		out[i] = x
+	}
+	return out
+}
+
+// Where returns the condition for documents (table alias alias) that p may
+// see and that match f, leaving out the selection of skip. Extra clauses are
+// ANDed on. Every value travels as an argument.
+func Where(p authz.Principal, f Filter, alias string, skip Facet, extra ...Clause) (string, []any) {
+	return where(p, f, alias, skip, extra)
+}
+
+func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause) (string, []any) {
+	sql, args := authz.Visible(p, alias, f.Which)
+	and := func(c string, a ...any) {
+		sql += " AND " + c
+		args = append(args, a...)
+	}
+	col := func(facet Facet, column string, vals []int64) {
+		if skip != facet && len(vals) > 0 {
+			and(alias+"."+column+" IN ("+marks(len(vals))+")", ids(vals)...)
+		}
+	}
+	col(FacetSender, "sender_id", f.Senders)
+	col(FacetType, "type_id", f.Types)
+	col(FacetPerson, "person_id", f.People)
+	col(FacetCollection, "collection_id", f.Collections)
+	if skip != FacetTag {
+		for _, t := range f.Tags {
+			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)
+		}
+	}
+	if skip != FacetStatus && len(f.Statuses) > 0 {
+		a := make([]any, len(f.Statuses))
+		for i, s := range f.Statuses {
+			a[i] = s
+		}
+		and(alias+".status IN ("+marks(len(a))+")", a...)
+	}
+	// Years and "No date" are one facet, so picking both selects their union.
+	noDate := skip != FacetDate && skip != FacetYear && f.NoDate
+	if skip != FacetYear && len(f.Years) > 0 {
+		a := make([]any, len(f.Years))
+		for i, y := range f.Years {
+			a[i] = strconv.Itoa(y)
+		}
+		c := "strftime('%Y', " + alias + ".doc_date) IN (" + marks(len(a)) + ")"
+		if noDate {
+			c = "(" + c + " OR " + alias + ".doc_date IS NULL)"
+		}
+		and(c, a...)
+	} else if noDate {
+		and(alias + ".doc_date IS NULL")
+	}
+	if skip != FacetDate {
+		if f.From != "" {
+			and(alias+".doc_date >= ?", f.From)
+		}
+		if f.To != "" {
+			and(alias+".doc_date <= ?", f.To)
+		}
+	}
+	for _, c := range extra {
+		and("("+c.SQL+")", c.Args...)
+	}
+	return sql, args
+}

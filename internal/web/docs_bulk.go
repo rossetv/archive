@@ -1,0 +1,80 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/pipeline"
+	"github.com/rossetv/archive/internal/store"
+)
+
+func (d *Docs) bulk(r *Registry) {
+	r.Handle("POST", "/api/bulk", 0, d.bulkDo)
+	r.Handle("POST", "/api/bulk/{batch}/undo", 0, d.bulkUndo)
+}
+
+func (d *Docs) bulkDo(w http.ResponseWriter, r *http.Request) {
+	var req api.BulkRequest
+	if !docsDecode(w, r, &req) {
+		return
+	}
+	p := docsPrincipal(r)
+	var out api.BulkResponse
+	var err error
+	if req.Op == "rerun" {
+		out, err = d.bulkRerun(r, p, req)
+	} else {
+		out, err = d.Store.Bulk(r.Context(), p, req, limits.WebBulkCap)
+	}
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// bulkRerun starts each visible, idle, live document over. It has no batch to
+// undo, which the response says; documents that cannot be rerun, or are busy, are skipped and not counted.
+func (d *Docs) bulkRerun(r *http.Request, p authz.Principal, req api.BulkRequest) (api.BulkResponse, error) {
+	if !p.Has(authz.Edit) {
+		return api.BulkResponse{}, store.ErrForbidden
+	}
+	if !docsWhat(req.What) {
+		return api.BulkResponse{}, errors.Join(store.ErrInvalid, errors.New(`what must be "text", "classify" or "retry"`))
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > limits.WebBulkCap {
+		return api.BulkResponse{}, errors.Join(store.ErrInvalid, errors.New("bad number of ids"))
+	}
+	notUndoable := false
+	out := api.BulkResponse{Undoable: &notUndoable}
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(req.IDs))) {
+		doc, err := d.Store.Get(r.Context(), p, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && (doc.InTrash || doc.Status == "processing")) {
+			continue
+		}
+		if err == nil {
+			err = d.Rerun.Rerun(r.Context(), p, id, req.What)
+		}
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) || errors.Is(err, pipeline.ErrBusy) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		out.Count++
+	}
+	return out, nil
+}
+
+func (d *Docs) bulkUndo(w http.ResponseWriter, r *http.Request) {
+	out, err := d.Store.UndoBatch(r.Context(), docsPrincipal(r), r.PathValue("batch"))
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}

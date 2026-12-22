@@ -1,0 +1,11 @@
+{
+  "title": "Home insurance renewal 2027",
+  "date": "2026-12-12",
+  "sender": {"id": 10},
+  "type": {"name": "Policy"},
+  "person": {},
+  "collection": 1,
+  "note": "Compare quotes before 20 Dec.",
+  "add_tags": [{"id": 21}, {"name": "2026"}],
+  "remove_tags": [22]
+}

@@ -1,0 +1,14 @@
+/* A scanned page or photo fills its sheet; the app's paper padding is for drawn text. */
+.paper.scan { padding: 0; aspect-ratio: auto; }
+.paper.scan { isolation: isolate; }
+.paper.scan img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
+.paper.waiting { display: grid; place-items: center; background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }
+.photo-stage img { display: block; max-width: 86%; max-height: 80vh; height: auto; box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
+.text-page + .text-page { margin-top: var(--space-4); }
+.doc-title.readonly { cursor: default; }
+.stepper-tools { gap: 2px; flex-wrap: nowrap; }
+.count-note { font-weight: var(--font-weight-regular); }
+.field.auto { width: auto; }
+.picker { display: contents; }
+.tag-add .field { width: 170px; border-radius: 999px; }
+.step-error { color: var(--colour-bad); font-size: var(--font-size-callout); }

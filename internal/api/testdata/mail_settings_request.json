@@ -1,0 +1,7 @@
+{
+  "server": "mail.example.net", "port": 993, "login": "archive@example.net", "password": "example-app-password",
+  "accept_for": "in@archive.example", "read_folder": "INBOX", "processed_folder": "Archive/Processed",
+  "require_authenticated_sender": true, "trusted_authserv_id": "mail.example.net",
+  "security": "tls", "interval_minutes": 10,
+  "senders": [{"address": "alex@example.com", "user_id": 1}, {"address": "sam@example.com", "user_id": 2}]
+}

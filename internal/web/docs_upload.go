@@ -1,0 +1,103 @@
+package web
+
+import (
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/limits"
+)
+
+// uploadMaxFiles caps the files in one upload request.
+const docsUploadMaxFiles = 50
+
+// uploadMaxBody caps a whole upload request: every file at its largest, plus
+// room for the form framing.
+const docsUploadMaxBody = docsUploadMaxFiles*limits.MaxUploadBytes + 1<<20
+
+func (d *Docs) upload(r *Registry) {
+	r.Handle("POST", "/api/documents", authz.Upload, d.uploadDo)
+}
+
+// uploadDo streams each "files" part straight into ingest, so no file is held
+// in memory. A file that is refused is reported in its own result and the rest
+// carry on; only a broken request, or a file too big to skip past, ends it
+// (the files after it are then missing from the results). Files past the
+// cap are listed as not sent.
+func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, docsUploadMaxBody)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		Error(w, http.StatusBadRequest, "expected a multipart form")
+		return
+	}
+	p := docsPrincipal(r)
+	out := api.UploadResponse{Results: []api.UploadResult{}}
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			docsUploadFail(w, err)
+			return
+		}
+		if part.FormName() != "files" || part.FileName() == "" {
+			_ = part.Close()
+			continue
+		}
+		name := part.FileName()
+		if len(out.Results) >= docsUploadMaxFiles {
+			out.Results = append(out.Results, api.UploadResult{Name: name, Error: "Not sent: too many files in one upload"})
+			continue
+		}
+		res, err := d.Ingest.Ingest(r.Context(), p, ingest.Input{Reader: part, Filename: name, Source: "upload"})
+		if msg := docsUploadRefusal(err); msg != "" {
+			out.Results = append(out.Results, api.UploadResult{Name: name, Error: msg})
+			if errors.Is(err, ingest.ErrTooLarge) {
+				break // the rest of this file is still on the wire; stop reading rather than drain it
+			}
+			continue
+		}
+		if err != nil {
+			docsUploadFail(w, err)
+			return
+		}
+		out.Results = append(out.Results, api.UploadResult{Name: name, DocumentID: res.DocumentID, Duplicate: res.Duplicate})
+	}
+	if len(out.Results) == 0 {
+		Error(w, http.StatusBadRequest, "no files in the upload")
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// docsUploadRefusal is the sentence for a file that was refused on its own
+// account, or "" when the error is not about that one file.
+func docsUploadRefusal(err error) string {
+	switch {
+	case errors.Is(err, ingest.ErrUnsupported):
+		return "only PDF, JPEG, PNG and HEIC files are accepted"
+	case errors.Is(err, ingest.ErrTooLarge):
+		return "the file is too large"
+	case errors.Is(err, ingest.ErrForbidden):
+		return "you can't upload there"
+	}
+	return ""
+}
+
+// docsUploadFail answers for an upload that broke as a whole.
+func docsUploadFail(w http.ResponseWriter, err error) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		Error(w, http.StatusRequestEntityTooLarge, "the upload is too large")
+	case errors.Is(err, ingest.ErrForbidden):
+		docsFail(w, err)
+	default:
+		Error(w, http.StatusBadRequest, "the upload could not be read")
+	}
+}

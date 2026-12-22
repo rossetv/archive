@@ -1,0 +1,23 @@
+# Archive behind Cloudflare Access
+
+In Cloudflare mode Archive checks the Access token (header `Cf-Access-Jwt-Assertion`) on every request: signature, issuer, audience and expiry. It finds the user by the token's email, so the person must already be an invited Archive user; anyone else Access lets in is refused.
+
+## Set up
+
+Create three Access applications for your hostname (here `archive.example.com`):
+
+| Application | Path | Policy | Audience used for |
+|---|---|---|---|
+| Web app | `archive.example.com` | your allow policy | web audience |
+| MCP | `archive.example.com/mcp` | your allow policy, with Managed OAuth for Claude connectors | MCP audience |
+| Upload links | `archive.example.com/drop/*` | Bypass | none |
+
+Then in Archive, Settings, Sign-in, choose Cloudflare and enter your team domain (`<team>.cloudflareaccess.com`) and the two audience tags (the application "Audience (AUD) tag" of the first two applications).
+
+The Bypass application is needed because Claude's code sandbox posts files to `/drop/*` with no Access login. The link is one-time, lasts about 15 minutes, and is the only route that works without signing in. Without the Bypass application, uploads from Claude fail.
+
+Archive must be able to reach Cloudflare's public key endpoint on `<team>.cloudflareaccess.com` to verify tokens.
+
+## Wrong audience, locked out
+
+Run `docker exec archive /archive recover`, open the printed link, and fix the setting.

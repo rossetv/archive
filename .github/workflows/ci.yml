@@ -1,0 +1,318 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Weekly rebuild of main's latest commit from scratch: no layer cache, base
+  # images pulled again. Normal builds pin base images by digest, so a base
+  # image fix would wait for Dependabot; this run builds from the plain tags
+  # instead (BASE_PIN=latest) and so picks up base-image fixes and
+  # fresh Go module and vulnerability data without waiting for a push.
+  schedule:
+    - cron: "52 4 * * 1"
+  workflow_dispatch:
+
+# A new run cancels the one in flight for the same pull request. Runs on main queue instead:
+# one cancelled between pushing the image's tags and signing them would leave an unsigned image.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least-privilege default: jobs opt in to the permissions they need.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - run: go test -tags nodynamic,wasm2go -p 4 ./...
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: gofmt
+        run: |
+          test -z "$(gofmt -l .)" || { echo "run gofmt on:"; gofmt -l .; exit 1; }
+
+      - run: go vet -tags nodynamic,wasm2go ./...
+
+      - run: go vet -tags dev,nodynamic,wasm2go ./...
+
+      # Built from source with a pinned version: the Actions allow-list does not cover the lint action.
+      - name: golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          "$(go env GOPATH)/bin/golangci-lint" run --build-tags nodynamic,wasm2go
+
+      - name: Check the page scripts
+        run: |
+          if [ -f scripts/check-dom.mjs ]; then node scripts/check-dom.mjs; fi
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          curl -fsSL --retry 3 -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz -C "${RUNNER_TEMP}" gitleaks
+          sudo install "${RUNNER_TEMP}/gitleaks" /usr/local/bin/gitleaks
+          rm gitleaks.tar.gz
+
+      - name: Look for secrets
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # A pull request checkout is a merge commit GitHub makes; skip it and scan the branch's commits.
+          if [ "$EVENT" = pull_request ]; then
+            scripts/hooks/scan "HEAD^1..HEAD^2"
+          else
+            scripts/hooks/scan
+          fi
+
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      - name: govulncheck
+        run: |
+          "$(go env GOPATH)/bin/govulncheck" -tags nodynamic,wasm2go ./...
+
+  dependency-review:
+    name: dependency-review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        # Fails the pull request when a change adds a dependency with a known
+        # moderate-or-worse advisory. Free on public repositories.
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  build:
+    name: build (${{ matrix.platform.arch }})
+    runs-on: ${{ matrix.platform.runner }}
+
+    permissions:
+      contents: read
+      # Push the per-arch images to GitHub Container Registry.
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - arch: amd64
+            runner: ubuntu-latest
+            target: linux/amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: linux/arm64
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (PR validation)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform.target }}
+          push: false
+          # Per-arch gha cache scope so the two legs don't clobber each other.
+          cache-from: type=gha,scope=${{ matrix.platform.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform.arch }}
+          # Provenance/SBOM stays off: it fetches the PR's git context from the
+          # public endpoint, which 500s on Dependabot PRs, and it complicates
+          # the digest-pinned push below.
+          provenance: false
+          sbom: false
+
+      - name: Build and push
+        id: build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform.target }}
+          # Each arch is pushed under its own readable tag so the registry lists it by name.
+          # The version tags are attached to the merged manifest list in the merge job.
+          tags: ghcr.io/rossetv/archive:sha-${{ github.sha }}-${{ matrix.platform.arch }}
+          push: true
+          # The weekly run starts from nothing: no layer cache, base images pulled again.
+          no-cache: ${{ github.event_name == 'schedule' }}
+          pull: ${{ github.event_name == 'schedule' }}
+          build-args: BASE_PIN=${{ github.event_name == 'schedule' && 'latest' || 'pinned' }}
+          cache-from: type=gha,scope=${{ matrix.platform.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform.arch }}
+          provenance: false
+          sbom: false
+
+      - name: Export digest
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: digest-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Assemble the two per-arch digests into a single multi-arch manifest list and
+  # attach the human tags. Cheap (no build): a registry-side manifest op.
+  merge:
+    name: merge
+    needs: [build, test, lint, secrets, vuln]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+          && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+          && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      # Push the manifest list and its signature to GitHub Container Registry.
+      packages: write
+      # Keyless signing: cosign swaps this job's GitHub OIDC token for a
+      # short-lived Sigstore certificate. No other job can mint one.
+      id-token: write
+
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push manifest list
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          repo="ghcr.io/rossetv/archive"
+          # Each file is named after a per-arch image digest; combine them into
+          # one manifest list under all tags so `docker pull` auto-selects the
+          # amd64 or arm64 variant per host.
+          args=()
+          for f in *; do args+=("${repo}@sha256:${f}"); done
+          docker buildx imagetools create \
+            -t "${repo}:latest" \
+            -t "${repo}:sha-${{ github.sha }}" \
+            -t "${repo}:$(date -u +%Y.%m.%d)" \
+            "${args[@]}"
+
+      - name: Inspect manifest
+        run: |
+          docker buildx imagetools inspect "ghcr.io/rossetv/archive:sha-${{ github.sha }}"
+
+      # Sign by digest, never by tag: a tag can be moved after signing, a
+      # digest cannot. The sha- tag is unique to this commit, so it resolves
+      # to the manifest list pushed above even if a later run has already
+      # moved :latest.
+      - name: Resolve manifest list digest
+        id: manifest
+        env:
+          REGISTRY_IMAGE: ghcr.io/rossetv/archive
+        run: |
+          digest="$(docker buildx imagetools inspect "${REGISTRY_IMAGE}:sha-${GITHUB_SHA}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Unexpected manifest list digest: '${digest}'" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          cosign-release: v3.1.5
+
+      # Whoever pulls the image can check that this workflow, on main, built
+      # it: cosign verify --certificate-identity
+      # https://github.com/rossetv/archive/.github/workflows/ci.yml@refs/heads/main
+      - name: Sign manifest list (keyless)
+        env:
+          REGISTRY_IMAGE: ghcr.io/rossetv/archive
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: cosign sign --yes "${REGISTRY_IMAGE}@${DIGEST}"

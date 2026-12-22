@@ -1,0 +1,186 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/query"
+)
+
+// Hit is one document found by a text search, with the line to show for it.
+type Hit struct {
+	DocumentID int64
+	Page       int
+	Text       string
+	Ranges     [][2]int
+}
+
+// SearchFunc returns the best-ranked hits for q (the implementation caps how
+// many) with each document's matching line. It only orders and annotates: the
+// store counts and facets every match itself. It should apply f before
+// ranking. List still applies scope and filter itself, so a hit outside them
+// is dropped, never shown.
+type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]Hit, error)
+
+// Store reads (and, in other files, writes) documents. Reads use only the
+// reader pool.
+type Store struct {
+	db *db.DB
+	// Search orders best-match results and supplies the matching line; counts and
+	// facets come from the store's own match clause; without it results have no
+	// ranking and no matching line.
+	Search SearchFunc
+	// Now is the clock; it defaults to time.Now.
+	Now func() time.Time
+}
+
+// New returns a Store over d.
+func New(d *db.DB) *Store { return &Store{db: d, Now: time.Now} }
+
+const (
+	defaultLimit = 50
+	maxLimit     = 200
+	// arrivalsMax caps each list of the arrivals card.
+	arrivalsMax = 50
+)
+
+// statusNeeds is the status name the API uses where the database says needs_look.
+const statusNeeds = "needs"
+
+// rowSelect lists the columns scanRow reads; callers add the key column after it.
+const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
+	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
+	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email`
+
+const rowFrom = ` FROM documents d
+	JOIN collections c ON c.id = d.collection_id
+	JOIN users o ON o.id = d.owner_id
+	LEFT JOIN senders s ON s.id = d.sender_id
+	LEFT JOIN types t ON t.id = d.type_id
+	LEFT JOIN people pe ON pe.id = d.person_id`
+
+var stepNames = []string{"arrived", "text", "classifying", "filing"}
+
+type docRow struct {
+	api.DocumentRow
+	note      string
+	mime      string
+	trashedAt sql.NullInt64
+	key       string
+}
+
+func ref(id sql.NullInt64, name sql.NullString) *api.Ref {
+	if !id.Valid {
+		return nil
+	}
+	return &api.Ref{ID: id.Int64, Name: name.String}
+}
+
+func stamp(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.RFC3339) }
+
+type scanner interface{ Scan(...any) error }
+
+// scanRow reads one row of rowSelect; withKey also reads a trailing key column.
+func scanRow(r scanner, withKey bool) (docRow, error) {
+	var (
+		out                                  docRow
+		doc                                  sql.NullString
+		status, step, reason, source, detail string
+		created                              int64
+		sID, tID, pID                        sql.NullInt64
+		sName, tName, pName                  sql.NullString
+		owner, email                         string
+	)
+	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
+		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
+		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email}
+	if withKey {
+		dst = append(dst, &out.key)
+	}
+	if err := r.Scan(dst...); err != nil {
+		return out, err
+	}
+	out.Date = doc.String
+	out.Sender, out.Type, out.Person = ref(sID, sName), ref(tID, tName), ref(pID, pName)
+	out.Photo = strings.HasPrefix(out.mime, "image/")
+	out.AddedAt = stamp(created)
+	out.Tags = []api.Ref{}
+	switch status {
+	case "needs_look":
+		out.Status, out.Reason, out.Fix = statusNeeds, reason, step
+	case "processing":
+		out.Status = status
+		n := -1
+		for i, s := range stepNames {
+			if s == step {
+				n = i
+			}
+		}
+		if v, err := strconv.Atoi(step); err == nil && v >= 0 && v < len(stepNames) {
+			n = v
+		}
+		if n >= 0 {
+			out.Step = &n
+		}
+	default:
+		out.Status = status
+	}
+	who := owner
+	if who == "" {
+		who = email
+	}
+	switch source {
+	case "email":
+		from, subject, _ := strings.Cut(detail, "\n")
+		out.Via = api.Via{How: "email", From: from, Subject: subject}
+	case "claude":
+		out.Via = api.Via{How: "claude", For: who}
+	default:
+		out.Via = api.Via{How: "upload", By: who}
+	}
+	return out, nil
+}
+
+// fillTags sets the tags of rows, sorted by name, from one query.
+func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	byID := make(map[int64]*docRow, len(rows))
+	args := make([]any, 0, len(rows))
+	for i := range rows {
+		byID[rows[i].ID] = &rows[i]
+		args = append(args, rows[i].ID)
+	}
+	//nolint:gosec // only placeholders are spliced in
+	q := `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
+		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name, t.id`
+	rs, err := s.db.R.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rs.Close() }()
+	for rs.Next() {
+		var id int64
+		var t api.Ref
+		if err := rs.Scan(&id, &t.ID, &t.Name); err != nil {
+			return err
+		}
+		byID[id].Tags = append(byID[id].Tags, t)
+	}
+	return rs.Err()
+}
+
+func apiRows(rows []docRow) []api.DocumentRow {
+	out := make([]api.DocumentRow, len(rows))
+	for i, r := range rows {
+		out[i] = r.DocumentRow
+	}
+	return out
+}

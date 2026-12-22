@@ -1,0 +1,1 @@
+ALTER TABLE mail_seen ADD COLUMN last_attempt_at INTEGER NOT NULL DEFAULT 0;

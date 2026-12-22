@@ -1,0 +1,183 @@
+// Package jobs is the durable work queue: every step on a document is a row
+// in the jobs table, so a restart never loses or repeats work.
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/rossetv/archive/internal/db"
+)
+
+// Job is a claimed unit of work.
+type Job struct {
+	ID         int64
+	DocumentID int64
+	Kind       string
+	Payload    json.RawMessage
+	Attempts   int
+}
+
+// Queue stores jobs and wakes idle workers when one is added.
+type Queue struct {
+	db  *db.DB
+	now func() time.Time
+
+	mu   sync.Mutex
+	wake chan struct{} // closed and replaced on every wake-up
+}
+
+// NewQueue returns a queue over d.
+func NewQueue(d *db.DB) *Queue {
+	return &Queue{db: d, now: time.Now, wake: make(chan struct{})}
+}
+
+// Wake rouses idle workers. Call it after committing a transaction that
+// passed through Enqueue with a non-nil tx.
+func (q *Queue) Wake() {
+	q.mu.Lock()
+	close(q.wake)
+	q.wake = make(chan struct{})
+	q.mu.Unlock()
+}
+
+func (q *Queue) waitCh() <-chan struct{} {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.wake
+}
+
+// Enqueue adds a job for the document, or returns the queued or running job of
+// the same kind. With a nil tx it runs in its own transaction and wakes
+// workers; otherwise it joins the caller's transaction and the caller calls
+// Wake after commit.
+func (q *Queue) Enqueue(ctx context.Context, tx *sql.Tx, documentID int64, kind string, payload any) (int64, error) {
+	body := []byte("{}")
+	if payload != nil {
+		var err error
+		if body, err = json.Marshal(payload); err != nil {
+			return 0, err
+		}
+	}
+	var id int64
+	if tx != nil {
+		return id, q.enqueue(ctx, tx, documentID, kind, string(body), &id)
+	}
+	err := q.db.Write(ctx, func(tx *sql.Tx) error {
+		return q.enqueue(ctx, tx, documentID, kind, string(body), &id)
+	})
+	if err == nil {
+		q.Wake()
+	}
+	return id, err
+}
+
+func (q *Queue) enqueue(ctx context.Context, tx *sql.Tx, documentID int64, kind, payload string, id *int64) error {
+	now := q.now().Unix()
+	_, err := tx.ExecContext(ctx, `INSERT INTO jobs (document_id, kind, payload, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (document_id, kind) WHERE state IN ('queued', 'running') DO NOTHING`,
+		documentID, kind, payload, now, now)
+	if err != nil {
+		return err
+	}
+	return tx.QueryRowContext(ctx, `SELECT id FROM jobs
+		WHERE document_id = ? AND kind = ? AND state IN ('queued', 'running')`, documentID, kind).Scan(id)
+}
+
+// claim atomically moves the next due job to running and counts the attempt,
+// so a job that crashes the process still uses one up. A job suspected of a
+// crash (solo) runs alone, and nothing else starts while one is due, so that a
+// further crash can be pinned on it.
+func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
+	var j Job
+	var payload string
+	now := q.now().Unix()
+	err := q.db.Write(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?
+			WHERE id = (SELECT id FROM jobs j WHERE state = 'queued' AND run_after <= ?
+				AND CASE WHEN `+soloExpr("j")+`
+					THEN NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running')
+					ELSE NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running' AND `+soloExpr("r")+`)
+						AND NOT EXISTS (SELECT 1 FROM jobs s WHERE s.state = 'queued' AND s.run_after <= ? AND `+soloExpr("s")+`)
+					END
+				ORDER BY run_after, id LIMIT 1)
+			RETURNING id, document_id, kind, payload, attempts`, now, now, now).
+			Scan(&j.ID, &j.DocumentID, &j.Kind, &payload, &j.Attempts)
+	})
+	if err == sql.ErrNoRows {
+		return Job{}, false, nil
+	}
+	j.Payload = json.RawMessage(payload)
+	return j, err == nil, err
+}
+
+// soloExpr is true for a job of alias a that must run alone.
+func soloExpr(a string) string {
+	return `(CASE WHEN json_type(` + a + `.payload) = 'object' THEN json_extract(` + a + `.payload, '$.solo') ELSE NULL END) IS NOT NULL`
+}
+
+// nextDue reports the earliest run_after among queued jobs.
+func (q *Queue) nextDue(ctx context.Context) (time.Time, bool, error) {
+	var at sql.NullInt64
+	err := q.db.R.QueryRowContext(ctx, `SELECT MIN(run_after) FROM jobs WHERE state = 'queued'`).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, false, err
+	}
+	return time.Unix(at.Int64, 0), true, nil
+}
+
+// crashes is how many times the job was found running after a crash.
+func (j Job) crashes() int {
+	var p struct {
+		Crashes int `json:"crashes"`
+	}
+	_ = json.Unmarshal(j.Payload, &p)
+	return p.Crashes
+}
+
+// failedRetention is how long failed job rows are kept for inspection.
+const failedRetention = 30 * 24 * time.Hour
+
+// Recover re-queues jobs left running by a crash. A lone job running is the
+// one that crashed, so the crash is counted on it. When several were running
+// there is no telling which stopped the process: none is counted, and each is
+// marked to run alone from now on, so the next crash is pinned on the right one.
+func (q *Queue) Recover(ctx context.Context) error {
+	err := q.db.Write(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE state = 'running'`).Scan(&n); err != nil {
+			return err
+		}
+		key, set := "$.crashes", "coalesce(json_extract(payload, '$.crashes'), 0) + 1"
+		if n > 1 {
+			key, set = "$.solo", "json('true')"
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', updated_at = ?,
+			payload = json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, '`+key+`', `+set+`)
+			WHERE state = 'running'`, q.now().Unix())
+		return err
+	})
+	if err == nil {
+		q.Wake()
+	}
+	return err
+}
+
+// PruneDone deletes done jobs older than the given age, and failed ones older
+// than thirty days, and returns how many.
+func (q *Queue) PruneDone(ctx context.Context, olderThan time.Duration) (int64, error) {
+	var n int64
+	err := q.db.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE (state = 'done' AND updated_at < ?) OR (state = 'failed' AND updated_at < ?)`,
+			q.now().Add(-olderThan).Unix(), q.now().Add(-failedRetention).Unix())
+		if err == nil {
+			n, err = res.RowsAffected()
+		}
+		return err
+	})
+	return n, err
+}

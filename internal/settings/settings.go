@@ -1,0 +1,189 @@
+// Package settings stores the app's settings as JSON values in the database.
+// Secrets (API keys, the mail password) never go here; see internal/secrets.
+package settings
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/limits"
+)
+
+// Setting keys.
+const (
+	KeyPublicURL      = "public_url"
+	KeySignIn         = "signin"
+	KeyTrustedProxies = "trusted_proxies"
+	KeyAI             = "ai"
+	KeyMail           = "mail"
+)
+
+// Store reads and writes settings.
+type Store struct {
+	DB *db.DB
+	// OnChange, if set, is called after a value is saved, with the key only.
+	// It is for the security log; it must not fail the write.
+	OnChange func(ctx context.Context, key string)
+}
+
+// New returns a Store over d.
+func New(d *db.DB) *Store { return &Store{DB: d} }
+
+// Get decodes the value of key into v. It reports false, leaving v alone, when
+// the key has never been set.
+func (s *Store) Get(ctx context.Context, key string, v any) (bool, error) {
+	var raw string
+	err := s.DB.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal([]byte(raw), v)
+}
+
+// Put saves v as the value of key.
+func (s *Store) Put(ctx context.Context, key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(b))
+		return err
+	})
+	if err == nil && s.OnChange != nil {
+		s.OnChange(ctx, key)
+	}
+	return err
+}
+
+// SignIn modes.
+const (
+	ModeCloudflare = "cloudflare"
+	ModeDirect     = "direct"
+)
+
+// SignIn says how people prove who they are.
+type SignIn struct {
+	Mode         string `json:"mode"`
+	CFTeamDomain string `json:"cf_team_domain"`
+	WebAudience  string `json:"web_audience"`
+	MCPAudience  string `json:"mcp_audience"`
+	// Passkeys and PasswordCode say which own-mode methods may sign in;
+	// SessionDays is how long an idle session lasts.
+	Passkeys     bool `json:"passkeys"`
+	PasswordCode bool `json:"password_code"`
+	SessionDays  int  `json:"session_days"`
+	// AllowLoopbackRedirects lets a Claude client on the same machine as its
+	// browser (such as Claude Code) sign in; off, only the listed callbacks work.
+	AllowLoopbackRedirects bool `json:"allow_loopback_redirects"`
+}
+
+// TrustedProxies says which peers may state the client address, and in which
+// header. Empty CIDRs means the remote address is used as is.
+type TrustedProxies struct {
+	CIDRs  []string `json:"cidrs"`
+	Header string   `json:"header"`
+}
+
+// AIChoice is the provider and model for one job.
+type AIChoice struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// AI chooses a provider and model per job.
+type AI struct {
+	OCR      AIChoice `json:"ocr"`
+	Classify AIChoice `json:"classify"`
+	Embed    AIChoice `json:"embed"`
+}
+
+// Mail holds the non-secret mail settings.
+type Mail struct {
+	Host                 string   `json:"host"`
+	Port                 int      `json:"port"`
+	Security             string   `json:"security"` // "tls", "starttls" or "none"
+	Username             string   `json:"username"`
+	AcceptAddresses      []string `json:"accept_addresses"`
+	ReadFolder           string   `json:"read_folder"`
+	ProcessedFolder      string   `json:"processed_folder"`
+	IntervalMinutes      int      `json:"interval_minutes"`
+	RequireAuthenticated bool     `json:"require_authenticated"`
+	TrustedAuthservID    string   `json:"trusted_authserv_id"`
+}
+
+// PublicURL returns the public URL, or "" when unset.
+func (s *Store) PublicURL(ctx context.Context) (string, error) {
+	var u string
+	_, err := s.Get(ctx, KeyPublicURL, &u)
+	return u, err
+}
+
+// SignIn returns the sign-in settings; unset means direct mode with both
+// methods on. Defaults apply to any key not stored.
+func (s *Store) SignIn(ctx context.Context) (SignIn, error) {
+	v := SignIn{Mode: ModeDirect, Passkeys: true, PasswordCode: true, SessionDays: int(limits.SessionTTL / (24 * time.Hour))}
+	_, err := s.Get(ctx, KeySignIn, &v)
+	return v, err
+}
+
+// TrustedProxies returns the trusted-proxy settings; unset means none.
+func (s *Store) TrustedProxies(ctx context.Context) (TrustedProxies, error) {
+	var v TrustedProxies
+	_, err := s.Get(ctx, KeyTrustedProxies, &v)
+	return v, err
+}
+
+// AI returns the AI settings.
+func (s *Store) AI(ctx context.Context) (AI, error) {
+	var v AI
+	_, err := s.Get(ctx, KeyAI, &v)
+	return v, err
+}
+
+// Mail returns the mail settings with the defaults filled in. Defaults apply
+// only when the key is unset, so an admin can turn the sender check off.
+func (s *Store) Mail(ctx context.Context) (Mail, error) {
+	v := Mail{RequireAuthenticated: true}
+	if _, err := s.Get(ctx, KeyMail, &v); err != nil {
+		return v, err
+	}
+	if v.IntervalMinutes <= 0 {
+		v.IntervalMinutes = 10
+	}
+	return v, nil
+}
+
+// ErrBadPublicURL says an address cannot be used as the public address.
+var ErrBadPublicURL = errors.New("the public address must be like https://archive.example.com, with no path (plain http only for localhost)")
+
+// NormalizePublicURL checks an address typed by a person and returns it
+// without a trailing slash: an absolute http(s) origin, no path, query or
+// credentials, and plain http only for localhost, 127.0.0.1 or [::1].
+func NormalizePublicURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		u.ForceQuery || (u.Path != "" && u.Path != "/") {
+		return "", ErrBadPublicURL
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return "", ErrBadPublicURL
+		}
+	default:
+		return "", ErrBadPublicURL
+	}
+	return u.Scheme + "://" + u.Host, nil
+}

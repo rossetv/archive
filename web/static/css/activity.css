@@ -1,0 +1,8 @@
+.count-note { font-weight: var(--font-weight-regular); }
+.field.auto { width: auto; }
+.li .t.mono { font-size: var(--font-size-body); }
+.li .s .i { display: inline; vertical-align: -3px; color: var(--colour-accent); }
+a.t { display: block; color: inherit; }
+.arriving-state { flex-direction: column; align-items: flex-end; gap: 6px; }
+.held-hint { margin-top: var(--space-8); }
+@media (width < 700px) { .arriving-state { align-items: flex-start; } }

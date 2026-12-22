@@ -1,0 +1,89 @@
+package web
+
+import (
+	"net/http"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/seclog"
+)
+
+func (d *Docs) activity(r *Registry) {
+	r.Handle("GET", "/api/activity", authz.View, d.activityGet)
+	r.Handle("POST", "/api/held/{id}/accept", authz.ManageSettings, d.heldAccept)
+	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
+	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
+}
+
+func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
+	ctx, p := r.Context(), docsPrincipal(r)
+	arr, err := d.Store.Arrivals(ctx, p)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	processing, needsLook, err := d.Store.ArrivalCounts(ctx, p)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	recent, err := d.Store.List(ctx, p, query.Filter{Which: authz.Live, Statuses: []string{"ready"}}, query.SortAdded, "", docsRecentCount)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: needsLook, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
+	if d.Mail != nil && p.Admin() {
+		held, err := d.Mail.ListHeld(ctx)
+		if err != nil {
+			docsFail(w, err)
+			return
+		}
+		for _, h := range held {
+			out.Held = append(out.Held, api.HeldMail{ID: h.ID, From: h.From, Subject: h.Subject, Files: h.Files, ReceivedAt: h.ReceivedAt.UTC().Format("2006-01-02T15:04:05Z07:00")})
+		}
+	}
+	if d.Warnings != nil {
+		if ws := d.Warnings(ctx, p); ws != nil {
+			out.Warnings = ws
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok || d.Mail == nil {
+		docsNotFound(w)
+		return
+	}
+	var req api.AcceptHeldRequest
+	if !docsDecode(w, r, &req) {
+		return
+	}
+	if req.UserID < 1 {
+		Error(w, http.StatusBadRequest, "user_id is required")
+		return
+	}
+	if _, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID); err != nil {
+		docsFail(w, err)
+		return
+	}
+	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d *Docs) heldDrop(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok || d.Mail == nil {
+		docsNotFound(w)
+		return
+	}
+	if err := d.Mail.DropHeld(r.Context(), id); err != nil {
+		docsFail(w, err)
+		return
+	}
+	d.audit(r, seclog.HeldDropped, map[string]any{"held": id})
+	w.WriteHeader(http.StatusNoContent)
+}

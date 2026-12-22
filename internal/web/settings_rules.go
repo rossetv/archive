@@ -1,0 +1,415 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/seclog"
+)
+
+// Local caps: the limits package has none for rules yet.
+const (
+	maxOwnRules        = 30
+	maxRuleText        = 1000
+	maxCollectionRules = 100
+	maxCollections     = 200
+	maxNameLen         = 200
+)
+
+func (s *settingsAPI) rulesResponse(ctx context.Context) (api.RulesResponse, error) {
+	off := map[string]bool{}
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id FROM builtin_rules WHERE enabled = 0`)
+	if err != nil {
+		return api.RulesResponse{}, err
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return api.RulesResponse{}, err
+		}
+		off[id] = true
+	}
+	if err := rows.Close(); err != nil {
+		return api.RulesResponse{}, err
+	}
+	out := api.RulesResponse{Builtin: []api.BuiltinRule{}, Own: []string{}, Max: maxOwnRules}
+	for _, b := range classify.Builtins() {
+		out.Builtin = append(out.Builtin, api.BuiltinRule{ID: b.ID, Text: b.Title, Enabled: !off[b.ID]})
+	}
+	urows, err := s.DB.R.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = urows.Close() }()
+	for urows.Next() {
+		var t string
+		if err := urows.Scan(&t); err != nil {
+			return out, err
+		}
+		out.Own = append(out.Own, t)
+	}
+	return out, urows.Err()
+}
+
+func (s *settingsAPI) getRules(w http.ResponseWriter, r *http.Request) {
+	out, err := s.rulesResponse(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
+	var req api.RulesRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	known := map[string]bool{}
+	for _, b := range classify.Builtins() {
+		known[b.ID] = true
+	}
+	for _, t := range req.Builtin {
+		if !known[t.ID] {
+			settingsFail(w, settingsBad("unknown built-in rule"))
+			return
+		}
+	}
+	own := make([]string, 0, len(req.Own))
+	for _, t := range req.Own {
+		if t = strings.TrimSpace(t); t != "" {
+			own = append(own, t)
+		}
+	}
+	if len(own) > maxOwnRules {
+		settingsFail(w, settingsBad("too many rules"))
+		return
+	}
+	for _, t := range own {
+		if len(t) > maxRuleText {
+			settingsFail(w, settingsBad("a rule is too long"))
+			return
+		}
+	}
+	err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
+		for _, t := range req.Builtin {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO builtin_rules (id, enabled) VALUES (?, ?)
+				ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled`, t.ID, t.Enabled); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM classification_rules`); err != nil {
+			return err
+		}
+		for i, t := range own {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO classification_rules (position, text) VALUES (?, ?)`, i, t); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "rules"})
+	s.getRules(w, r)
+}
+
+// visibleDocs is a condition on documents p may see, live or trashed, with its
+// arguments; alias is the documents table's alias.
+func visibleDocs(p authz.Principal, alias string) (string, []any) {
+	live, la := authz.Visible(p, alias, authz.Live)
+	trash, ta := authz.Visible(p, alias, authz.InTrash)
+	return "(" + live + " OR " + trash + ")", append(la, ta...)
+}
+
+// collectionsResponse lists the collections p may see; admins also get who sees
+// each and how many documents it holds.
+func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal) (api.CollectionsResponse, error) {
+	out := api.CollectionsResponse{Collections: []api.Collection{}}
+	seenBy := map[int64][]string{}
+	docs := map[int64]int{}
+	if p.Admin() {
+		rows, err := s.DB.R.QueryContext(ctx, `SELECT c.id, g.name FROM collections c JOIN groups g
+			ON g.all_collections = 1 OR EXISTS (SELECT 1 FROM group_collections gc WHERE gc.group_id = g.id AND gc.collection_id = c.id)
+			ORDER BY c.id, g.name COLLATE NOCASE`)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var id int64
+			var n string
+			if err := rows.Scan(&id, &n); err != nil {
+				_ = rows.Close()
+				return out, err
+			}
+			seenBy[id] = append(seenBy[id], n)
+		}
+		if err := rows.Close(); err != nil {
+			return out, err
+		}
+		vis, vargs := visibleDocs(p, "d")
+		drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		if err != nil {
+			return out, err
+		}
+		for drows.Next() {
+			var id int64
+			var n int
+			if err := drows.Scan(&id, &n); err != nil {
+				_ = drows.Close()
+				return out, err
+			}
+			docs[id] = n
+		}
+		if err := drows.Close(); err != nil {
+			return out, err
+		}
+	}
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, name, is_default FROM collections ORDER BY name COLLATE NOCASE`)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = rows.Close() }()
+	mine := map[int64]bool{}
+	for _, c := range p.Collections {
+		mine[c] = true
+	}
+	for rows.Next() {
+		var c api.Collection
+		var def bool
+		if err := rows.Scan(&c.ID, &c.Name, &def); err != nil {
+			return out, err
+		}
+		if def {
+			out.DefaultID = c.ID
+		}
+		if !p.AllCollections && !p.Admin() && !mine[c.ID] {
+			continue
+		}
+		c.SeenBy, c.Documents = seenBy[c.ID], docs[c.ID]
+		if c.SeenBy == nil {
+			c.SeenBy = []string{}
+		}
+		out.Collections = append(out.Collections, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *settingsAPI) getCollections(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	out, err := s.collectionsResponse(r.Context(), p)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
+	var req api.CollectionsRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	if len(req.Collections) == 0 || len(req.Collections) > maxCollections {
+		settingsFail(w, settingsBad("a household needs between 1 and 200 collections"))
+		return
+	}
+	names := map[string]bool{}
+	kept := map[int64]bool{}
+	for i := range req.Collections {
+		c := &req.Collections[i]
+		c.Name = strings.TrimSpace(c.Name)
+		if c.Name == "" || len(c.Name) > maxNameLen || names[strings.ToLower(c.Name)] {
+			settingsFail(w, settingsBad("each collection needs its own name"))
+			return
+		}
+		names[strings.ToLower(c.Name)] = true
+		kept[c.ID] = true
+	}
+	ctx := r.Context()
+	p, _ := PrincipalFrom(ctx)
+	vis, vargs := visibleDocs(p, "d")
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		if err != nil {
+			return err
+		}
+		existing := map[int64]int{}
+		exName := map[int64]string{}
+		for rows.Next() {
+			var id int64
+			var n string
+			var docs int
+			if err := rows.Scan(&id, &n, &docs); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			existing[id], exName[id] = docs, n
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, c := range req.Collections {
+			if _, ok := existing[c.ID]; c.ID != 0 && !ok {
+				return settingsBad("unknown collection")
+			}
+		}
+		if _, ok := existing[req.DefaultID]; !ok || !kept[req.DefaultID] {
+			return settingsBad("the default must be one of the collections")
+		}
+		for id, docs := range existing {
+			if kept[id] {
+				continue
+			}
+			if docs > 0 {
+				return settingsConflict(exName[id] + " still has documents; move them first")
+			}
+			// Only documents the caller can see are counted above; hidden ones still block the delete.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM collections WHERE id = ?`, id); err != nil {
+				if strings.Contains(err.Error(), "FOREIGN KEY") {
+					return settingsConflict(exName[id] + " cannot be removed yet")
+				}
+				return err
+			}
+		}
+		// Park names first so a swap of two names does not collide.
+		for _, c := range req.Collections {
+			if c.ID != 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = 0 WHERE id = ?`, "\x00"+strconv.FormatInt(c.ID, 10), c.ID); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE collections SET is_default = 0`); err != nil {
+			return err
+		}
+		for _, c := range req.Collections {
+			if c.ID != 0 {
+				_, err = tx.ExecContext(ctx, `UPDATE collections SET name = ?, is_default = ? WHERE id = ?`, c.Name, c.ID == req.DefaultID, c.ID)
+			} else {
+				_, err = tx.ExecContext(ctx, `INSERT INTO collections (name) VALUES (?)`, c.Name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collections"})
+	s.getCollections(w, r)
+}
+
+var ruleKinds = map[string]string{"recipient": collections.ReceivedAt, "uploader": collections.BroughtBy, "ai": collections.AI}
+
+func (s *settingsAPI) getCollectionRules(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT r.kind, r.value, c.id, c.name, COALESCE(u.id, 0), COALESCE(u.name, '')
+		FROM collection_rules r JOIN collections c ON c.id = r.collection_id
+		LEFT JOIN users u ON r.kind = 'brought_by' AND CAST(u.id AS TEXT) = r.value
+		ORDER BY r.position, r.id`)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	out := api.CollectionRulesResponse{Rules: []api.CollectionRule{}}
+	for rows.Next() {
+		var kind, value, cname, uname string
+		var cid, uid int64
+		if err := rows.Scan(&kind, &value, &cid, &cname, &uid, &uname); err != nil {
+			settingsFail(w, err)
+			return
+		}
+		cr := api.CollectionRule{Collection: api.Ref{ID: cid, Name: cname}}
+		switch kind {
+		case collections.ReceivedAt:
+			cr.Kind, cr.Value = "recipient", value
+		case collections.BroughtBy:
+			cr.Kind, cr.User = "uploader", &api.Ref{ID: uid, Name: uname}
+		default:
+			cr.Kind, cr.Value = "ai", value
+		}
+		out.Rules = append(out.Rules, cr)
+	}
+	if err := rows.Err(); err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request) {
+	var req api.CollectionRulesRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	if len(req.Rules) > maxCollectionRules {
+		settingsFail(w, settingsBad("too many rules"))
+		return
+	}
+	ctx := r.Context()
+	type row struct {
+		kind, value string
+		collection  int64
+	}
+	var rows []row
+	for _, in := range req.Rules {
+		kind, ok := ruleKinds[in.Kind]
+		if !ok {
+			settingsFail(w, settingsBad("unknown rule kind"))
+			return
+		}
+		value := strings.TrimSpace(in.Value)
+		if kind == collections.BroughtBy {
+			if u, err := s.Auth.GetUser(ctx, in.UserID); err != nil || u.Disabled {
+				settingsFail(w, settingsBad("unknown user"))
+				return
+			}
+			value = strconv.FormatInt(in.UserID, 10)
+		} else if value == "" || len(value) > maxRuleText {
+			settingsFail(w, settingsBad("a rule needs a value"))
+			return
+		}
+		if kind == collections.ReceivedAt {
+			value = strings.ToLower(value)
+		}
+		if ok, err := s.collectionsExist(ctx, []int64{in.CollectionID}); err != nil {
+			settingsFail(w, err)
+			return
+		} else if !ok {
+			settingsFail(w, settingsBad("unknown collection"))
+			return
+		}
+		rows = append(rows, row{kind, value, in.CollectionID})
+	}
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM collection_rules`); err != nil {
+			return err
+		}
+		for i, rw := range rows {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (?, ?, ?, ?)`, i, rw.kind, rw.value, rw.collection); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "collection_rules"})
+	s.getCollectionRules(w, r)
+}

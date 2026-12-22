@@ -1,0 +1,93 @@
+package mail
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/emersion/go-message"
+)
+
+const (
+	// skippedKeep is how long a skipped message stays listed.
+	skippedKeep = 7 * 24 * time.Hour
+	// skippedShown caps the list an admin sees.
+	skippedShown = 20
+)
+
+// Skipped is a message, or part of one, that was seen but not filed.
+type Skipped struct {
+	At      time.Time
+	From    string
+	Subject string
+	Outcome string
+}
+
+// noteOutcome records a message outcome nobody would otherwise see; outcomes
+// that filed or held the message need no note.
+func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header, outcome string) {
+	var text string
+	switch outcome {
+	case "skipped: message too large":
+		text = "Message too large"
+	case "skipped: unreadable message":
+		text = "Message could not be read"
+	case "dropped: too large to hold":
+		text = "From an unknown sender and too large to hold; dropped"
+	case "dropped: held mail is full":
+		text = "From an unknown sender and held mail is full; dropped"
+	default:
+		return
+	}
+	s.noteSkipped(ctx, ref, h, text)
+}
+
+// noteSkipped records one skipped item; a repeat with the same ref is ignored.
+func (s *Service) noteSkipped(ctx context.Context, ref string, h message.Header, outcome string) {
+	s.noteSkippedFrom(ctx, ref, fromAddress(h), subjectOf(h), outcome)
+}
+
+func (s *Service) noteSkippedFrom(ctx context.Context, ref, from, subject, outcome string) {
+	_, err := s.DB.W.ExecContext(ctx, `INSERT OR IGNORE INTO mail_skipped (at, from_addr, subject, outcome, ref) VALUES (?, ?, ?, ?, ?)`,
+		s.Now().Unix(), from, shorten(subject), outcome, ref)
+	if err != nil {
+		slog.Warn("skipped mail not recorded", "err", err)
+	}
+}
+
+// shorten keeps a name or subject to a length that fits a list.
+func shorten(s string) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= 120 {
+		return s
+	}
+	return string([]rune(s)[:119]) + "…"
+}
+
+// RecentSkipped returns what was left unfiled in the last week, newest first.
+func (s *Service) RecentSkipped(ctx context.Context) ([]Skipped, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT at, from_addr, subject, outcome FROM mail_skipped
+		WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?`, s.Now().Add(-skippedKeep).Unix(), skippedShown)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Skipped{}
+	for rows.Next() {
+		var k Skipped
+		var at int64
+		if err := rows.Scan(&at, &k.From, &k.Subject, &k.Outcome); err != nil {
+			return nil, err
+		}
+		k.At = time.Unix(at, 0).UTC()
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) pruneSkipped(ctx context.Context) error {
+	_, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_skipped WHERE at < ?`, s.Now().Add(-skippedKeep).Unix())
+	return err
+}

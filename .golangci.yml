@@ -1,0 +1,67 @@
+version: "2"
+run:
+  tests: true
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+    - misspell
+    - revive
+    - depguard
+    - forbidigo
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprintln
+        - fmt.Fprintf
+        - (io.Closer).Close
+        - (*database/sql.Rows).Close
+        - (*net/http.Response).Close
+        - (*github.com/rossetv/archive/internal/db.DB).Close
+    gosec:
+      excludes:
+        - G104 # unchecked errors are errcheck's job
+        - G304 # reading a path the program built itself
+        - G115 # integer conversions are bounded by limits
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+        - name: error-return
+        - name: error-strings
+        - name: if-return
+        - name: indent-error-flow
+        - name: var-naming
+        - name: unreachable-code
+    depguard:
+      rules:
+        system-principal:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/pipeline/**"
+            - "!**/internal/maintenance/**"
+            - "!**/internal/mail/**"
+            - "!**/internal/app/**"
+            - "!**/internal/authz/system/**"
+          deny:
+            - pkg: github.com/rossetv/archive/internal/authz/system
+              desc: the all-seeing principal is only for pipeline, maintenance, mail and app
+    forbidigo:
+      forbid:
+        - pattern: ^authz\.MintSystem$
+          msg: use internal/authz/system, which the linter restricts
+  exclusions:
+    rules:
+      - path: internal/authz/system/
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [gosec, errcheck]
+      - path: internal/authz/authz_test\.go
+        linters: [depguard]

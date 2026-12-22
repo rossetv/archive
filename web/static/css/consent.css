@@ -1,0 +1,9 @@
+/* The Claude connection page: one card, centred. */
+.consent { display: grid; min-height: 100vh; place-items: center; padding: var(--space-16); }
+.consent .card { width: min(100%, 460px); display: flex; flex-direction: column; gap: var(--space-16); }
+.consent h1 { font-size: var(--font-size-title-3); }
+.consent h2 { font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+.consent ul { display: flex; flex-direction: column; gap: var(--space-6); }
+.consent li { padding-left: var(--space-16); position: relative; }
+.consent li::before { content: "\2022"; position: absolute; left: 0; color: var(--colour-accent); }
+.consent .actions { display: flex; gap: var(--space-10); justify-content: flex-end; }

@@ -1,0 +1,470 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/seclog"
+)
+
+const inviteTTL = 7 * 24 * time.Hour
+
+// passkeyLinkTTL is how long an admin-issued passkey link works.
+const passkeyLinkTTL = 24 * time.Hour
+
+func initials(name, email string) string {
+	var out []rune
+	for _, w := range strings.Fields(name) {
+		out = append(out, unicode.ToUpper([]rune(w)[0]))
+		if len(out) == 2 {
+			break
+		}
+	}
+	if len(out) == 0 && email != "" {
+		out = append(out, unicode.ToUpper([]rune(email)[0]))
+	}
+	return string(out)
+}
+
+func validEmail(e string) bool {
+	return len(e) <= 254 && strings.Contains(e, "@") && !strings.ContainsAny(e, " \t\r\n")
+}
+
+func (s *settingsAPI) groupNames(r *http.Request) (map[int64]string, error) {
+	gs, err := s.Auth.ListGroups(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[int64]string, len(gs))
+	for _, g := range gs {
+		m[g.ID] = g.Name
+	}
+	return m, nil
+}
+
+// groupsExist checks the ids name groups and returns them without repeats.
+func groupsExist(names map[int64]string, ids []int64) ([]int64, error) {
+	seen := map[int64]bool{}
+	out := []int64{}
+	for _, id := range ids {
+		if _, ok := names[id]; !ok {
+			return nil, settingsBad("unknown group")
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+func (s *settingsAPI) managedUser(r *http.Request, u auth.User, names map[int64]string) (api.ManagedUser, error) {
+	ctx := r.Context()
+	m := api.ManagedUser{ID: u.ID, Name: u.Name, Email: u.Email, Initials: initials(u.Name, u.Email), Groups: []api.Ref{}, Signin: "none"}
+	for _, g := range u.GroupIDs {
+		m.Groups = append(m.Groups, api.Ref{ID: g, Name: names[g]})
+	}
+	var passkeys int
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM passkeys WHERE user_id = ?`, u.ID).Scan(&passkeys); err != nil {
+		return m, err
+	}
+	switch {
+	case passkeys > 0:
+		m.Signin = "passkey"
+	case u.HasPassword:
+		m.Signin = "password"
+	}
+	if m.Signin == "password" && u.HasTOTP {
+		ok, err := s.Auth.TOTPReadable(ctx, u.ID)
+		if err != nil {
+			return m, err
+		}
+		if !ok { // the key that sealed the code is gone: the person must set it up again
+			m.Signin = "needs_setup"
+		}
+	}
+	m.Invited = m.Signin == "none"
+	var seen *int64
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT max(last_seen) FROM sessions WHERE user_id = ?`, u.ID).Scan(&seen); err != nil {
+		return m, err
+	}
+	if seen != nil {
+		m.LastSeenAt = settingsTime(*seen)
+	}
+	return m, nil
+}
+
+func (s *settingsAPI) listUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.Auth.ListUsers(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	names, err := s.groupNames(r)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	out := api.UsersResponse{Users: []api.ManagedUser{}}
+	for _, u := range users {
+		if u.Disabled { // removed people keep their documents but are not listed
+			continue
+		}
+		m, err := s.managedUser(r, u, names)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		out.Users = append(out.Users, m)
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (s *settingsAPI) createUser(w http.ResponseWriter, r *http.Request) {
+	var req api.UserRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
+	if !validEmail(req.Email) {
+		Error(w, http.StatusBadRequest, "email is not valid")
+		return
+	}
+	names, err := s.groupNames(r)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	gids, err := groupsExist(names, req.GroupIDs)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
+		Error(w, http.StatusConflict, "someone already has that email")
+		return
+	}
+	id, err := s.Auth.CreateUser(r.Context(), req.Email, req.Name)
+	if err == nil {
+		err = s.Auth.SetUserGroups(r.Context(), id, gids)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "created", "user": id})
+	s.writeUser(w, r, id, http.StatusCreated, names)
+}
+
+func (s *settingsAPI) writeUser(w http.ResponseWriter, r *http.Request, id int64, status int, names map[int64]string) {
+	u, err := s.Auth.GetUser(r.Context(), id)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	m, err := s.managedUser(r, u, names)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, status, m)
+}
+
+func (s *settingsAPI) updateUser(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	var req api.UserRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	u, err := s.Auth.GetUser(r.Context(), id)
+	if err == nil && u.Disabled {
+		err = auth.ErrNotFound
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	// Accounts are keyed by email: the auth service cannot change it.
+	if e := strings.TrimSpace(req.Email); e != "" && !strings.EqualFold(e, u.Email) {
+		Error(w, http.StatusBadRequest, "an email cannot be changed; invite the new address instead")
+		return
+	}
+	names, err := s.groupNames(r)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	gids, err := groupsExist(names, req.GroupIDs)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if err = s.Auth.UpdateUser(r.Context(), id, name, u.Disabled); err == nil {
+		err = s.Auth.SetUserGroups(r.Context(), id, gids)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "updated", "user": id})
+	s.writeUser(w, r, id, http.StatusOK, names)
+}
+
+func (s *settingsAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	if err == nil { // a person who owns documents is disabled, and the documents stay
+		err = s.Auth.DeleteUser(r.Context(), id)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "deleted", "user": id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *settingsAPI) link(w http.ResponseWriter, r *http.Request, tok, route string, ttl time.Duration) {
+	JSON(w, http.StatusCreated, api.LinkResponse{
+		URL:       s.publicURL(r.Context()) + "/#/" + route + tok,
+		ExpiresAt: s.now().Add(ttl).UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
+	var req api.InviteRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	req.Email = strings.TrimSpace(req.Email)
+	if !validEmail(req.Email) {
+		Error(w, http.StatusBadRequest, "email is not valid")
+		return
+	}
+	if _, err := s.Auth.GetUserByEmail(r.Context(), req.Email); err == nil {
+		Error(w, http.StatusConflict, "someone already has that email")
+		return
+	}
+	names, err := s.groupNames(r)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	gids, err := groupsExist(names, req.GroupIDs)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	tok, err := s.Auth.IssueNamedInvite(r.Context(), req.Name, req.Email, gids, inviteTTL)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "invited"})
+	s.link(w, r, tok, "invite/", inviteTTL)
+}
+
+func (s *settingsAPI) passkeyLink(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	if err == nil {
+		var u auth.User
+		if u, err = s.Auth.GetUser(r.Context(), id); err == nil && u.Disabled {
+			err = auth.ErrNotFound
+		}
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	tok, err := s.Auth.IssueLink(r.Context(), auth.LinkPasskey, &id, nil, passkeyLinkTTL)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "passkey_link", "user": id})
+	s.link(w, r, tok, "setup/link/", passkeyLinkTTL)
+}
+
+func (s *settingsAPI) apiGroup(g auth.Group, colNames map[int64]string, members map[int64]int) api.Group {
+	out := api.Group{ID: g.ID, Name: g.Name, Perms: g.Perms.Names(), AllCollections: g.AllCollections, Collections: []api.Ref{}, Members: members[g.ID]}
+	for _, c := range g.Collections {
+		out.Collections = append(out.Collections, api.Ref{ID: c, Name: colNames[c]})
+	}
+	return out
+}
+
+func (s *settingsAPI) collectionNames(r *http.Request) (map[int64]string, error) {
+	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT id, name FROM collections`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	m := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var n string
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		m[id] = n
+	}
+	return m, rows.Err()
+}
+
+func (s *settingsAPI) memberCounts(r *http.Request) (map[int64]int, error) {
+	rows, err := s.DB.R.QueryContext(r.Context(), `SELECT group_id, count(*) FROM group_members GROUP BY group_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	m := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		m[id] = n
+	}
+	return m, rows.Err()
+}
+
+func (s *settingsAPI) listGroups(w http.ResponseWriter, r *http.Request) {
+	gs, err := s.Auth.ListGroups(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.writeGroups(w, r, gs)
+}
+
+func (s *settingsAPI) writeGroups(w http.ResponseWriter, r *http.Request, gs []auth.Group) {
+	cn, err := s.collectionNames(r)
+	var mc map[int64]int
+	if err == nil {
+		mc, err = s.memberCounts(r)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	out := api.GroupsResponse{Groups: []api.Group{}}
+	for _, g := range gs {
+		out.Groups = append(out.Groups, s.apiGroup(g, cn, mc))
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// groupFrom checks a group request and builds the group it describes.
+func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64) (auth.Group, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return auth.Group{}, settingsBad("a group needs a name")
+	}
+	perms, err := authz.ParsePerms(req.Perms)
+	if err != nil {
+		return auth.Group{}, settingsBad(err.Error())
+	}
+	ok, err := s.collectionsExist(r.Context(), req.CollectionIDs)
+	if err != nil {
+		return auth.Group{}, err
+	}
+	if !ok {
+		return auth.Group{}, settingsBad("unknown collection")
+	}
+	gs, err := s.Auth.ListGroups(r.Context())
+	if err != nil {
+		return auth.Group{}, err
+	}
+	for _, g := range gs {
+		if g.ID != id && strings.EqualFold(g.Name, name) {
+			return auth.Group{}, settingsConflict("a group with that name exists")
+		}
+	}
+	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs}, nil
+}
+
+func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int64, status int) {
+	gs, err := s.Auth.ListGroups(r.Context())
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	cn, err := s.collectionNames(r)
+	var mc map[int64]int
+	if err == nil {
+		mc, err = s.memberCounts(r)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	for _, g := range gs {
+		if g.ID == id {
+			JSON(w, status, s.apiGroup(g, cn, mc))
+			return
+		}
+	}
+	settingsFail(w, auth.ErrNotFound)
+}
+
+func (s *settingsAPI) createGroup(w http.ResponseWriter, r *http.Request) {
+	var req api.GroupRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	g, err := s.groupFrom(r, req, 0)
+	var id int64
+	if err == nil {
+		id, err = s.Auth.CreateGroup(r.Context(), g)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_created", "group": id})
+	s.writeGroup(w, r, id, http.StatusCreated)
+}
+
+func (s *settingsAPI) updateGroup(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	var req api.GroupRequest
+	if err == nil && !settingsDecode(w, r, &req) {
+		return
+	}
+	var g auth.Group
+	if err == nil {
+		g, err = s.groupFrom(r, req, id)
+	}
+	if err == nil {
+		err = s.Auth.UpdateGroup(r.Context(), g)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_updated", "group": id})
+	s.writeGroup(w, r, id, http.StatusOK)
+}
+
+func (s *settingsAPI) deleteGroup(w http.ResponseWriter, r *http.Request) {
+	id, err := settingsID(r, "id")
+	if err == nil {
+		err = s.Auth.DeleteGroup(r.Context(), id)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.UserChanged, map[string]any{"action": "group_deleted", "group": id})
+	w.WriteHeader(http.StatusNoContent)
+}

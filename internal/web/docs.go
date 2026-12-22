@@ -1,0 +1,148 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/mail"
+	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
+)
+
+// docsMaxJSON caps a JSON request body.
+const docsMaxJSON = 1 << 20
+
+// DocsStepUp spends a step-up grant; *passkey.Service is the real one.
+type DocsStepUp interface {
+	ConsumeStepUp(ctx context.Context, token, nonce string, userID int64, action string) error
+}
+
+// DocsRerunner starts a document over: what is "text" (read the pages again, then
+// classify) or "classify". It returns store.ErrNotFound for a document the
+// principal cannot see and store.ErrInvalid for one that cannot be rerun now.
+type DocsRerunner interface {
+	Rerun(ctx context.Context, p authz.Principal, id int64, what string) error
+}
+
+// DocsHeldMail is the mail a person with manage_settings has to decide on;
+// *mail.Service is the real one.
+type DocsHeldMail interface {
+	ListHeld(ctx context.Context) ([]mail.Held, error)
+	AcceptHeld(ctx context.Context, id, userID int64) (int, error)
+	AllowHeld(ctx context.Context, id, userID int64) (int, error)
+	DropHeld(ctx context.Context, id int64) error
+}
+
+// Docs serves the library, document, bulk, upload, values, activity and Trash
+// routes.
+type Docs struct {
+	Store    *store.Store
+	DB       *db.DB
+	Files    *files.Store
+	PDF      *pdf.Engine
+	Heavy    imaging.Heavy
+	Ingest   *ingest.Service
+	Taxonomy *taxonomy.Service
+	StepUp   DocsStepUp
+	Rerun    DocsRerunner
+	// SecLog may be nil; Trash emptied and held mail decisions are then not recorded.
+	SecLog *seclog.Log
+	// Mail may be nil; the Activity screen then shows no held mail.
+	Mail DocsHeldMail
+	// Warnings lists the health warnings to show the caller; may be nil.
+	Warnings func(ctx context.Context, p authz.Principal) []api.HealthPart
+}
+
+// Areas returns the registration of every area Docs serves; the caller adds
+// the session, auth and settings areas.
+func (d *Docs) Areas() Areas {
+	return Areas{Library: d.library, Document: d.document, Bulk: d.bulk, Upload: d.upload, Values: d.values, Activity: d.activity, Trash: d.trash}
+}
+
+// audit records an action of the caller in the security log.
+func (d *Docs) audit(r *http.Request, kind string, detail map[string]any) {
+	if d.SecLog == nil {
+		return
+	}
+	uid := docsPrincipal(r).UserID
+	if err := d.SecLog.Write(r.Context(), kind, &uid, ClientIP(r.Context()), detail); err != nil {
+		slog.Error("web: write security log", "err", err)
+	}
+}
+
+func docsPrincipal(r *http.Request) authz.Principal {
+	p, _ := PrincipalFrom(r.Context())
+	return p
+}
+
+// pathID reads a positive numeric path value; ok is false for anything else.
+func docsID(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// decode reads a JSON body into v, refusing unknown fields and big bodies.
+func docsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, docsMaxJSON))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			Error(w, http.StatusRequestEntityTooLarge, "request too large")
+		} else {
+			Error(w, http.StatusBadRequest, "invalid request body")
+		}
+		return false
+	}
+	return true
+}
+
+// fail answers for err, adding the errors of ingest, taxonomy and mail to the
+// store errors Fail knows.
+func docsFail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ingest.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden):
+		Error(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, ingest.ErrUnsupported):
+		Error(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted")
+	case errors.Is(err, ingest.ErrTooLarge):
+		Error(w, http.StatusRequestEntityTooLarge, "file is too large")
+	case errors.Is(err, taxonomy.ErrBadName), errors.Is(err, taxonomy.ErrBadKind):
+		Error(w, http.StatusBadRequest, "invalid request")
+	case errors.Is(err, mail.ErrNotFound):
+		Error(w, http.StatusNotFound, "not found")
+	case errors.Is(err, mail.ErrNoUser):
+		Error(w, http.StatusBadRequest, "choose a user who can sign in")
+	default:
+		Fail(w, err)
+	}
+}
+
+// consumeStepUp spends the caller's grant for action; it answers 403 itself
+// and returns false when there is none.
+func (d *Docs) consumeStepUp(w http.ResponseWriter, r *http.Request, p authz.Principal, action string) bool {
+	grant, nonce := StepupGrant(r)
+	err := d.StepUp.ConsumeStepUp(r.Context(), grant, nonce, p.UserID, action)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, passkey.ErrGrant):
+		Error(w, http.StatusForbidden, "confirm with your passkey first")
+	default:
+		docsFail(w, err)
+	}
+	return false
+}

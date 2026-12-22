@@ -1,0 +1,235 @@
+// Command archive is the document archive: one program, one data folder.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/rossetv/archive/internal/app"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+// devCommands holds commands only a dev build adds, such as seed.
+var devCommands = map[string]func(ctx context.Context, cfg app.Config, stdout io.Writer) error{}
+
+type config struct {
+	data, addr, key string
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	cmd := "serve"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var c config
+	fs.StringVar(&c.data, "data", envOr("ARCHIVE_DATA", "/data"), "data folder")
+	fs.StringVar(&c.addr, "addr", envOr("ARCHIVE_ADDR", ":8080"), "listen address")
+	fs.StringVar(&c.key, "key", os.Getenv("ARCHIVE_KEY"), "key file (default <data>/archive.key)")
+	var base string
+	if cmd == "recover" {
+		fs.StringVar(&base, "base", "", "base URL for the link, instead of the public URL")
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if c.key == "" {
+		c.key = filepath.Join(c.data, "archive.key")
+	}
+	switch cmd {
+	case "serve":
+		if err := serve(ctx, c, stdout); err != nil {
+			fmt.Fprintln(stderr, "archive:", err)
+			return 1
+		}
+		return 0
+	case "recover":
+		link, err := app.Recover(ctx, app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Base: base})
+		if err != nil {
+			fmt.Fprintln(stderr, "archive:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "One-time admin sign-in link (valid for one hour):")
+		fmt.Fprintln(stdout, link)
+		return 0
+	case "healthcheck":
+		if err := healthcheck(ctx, c.addr); err != nil {
+			fmt.Fprintln(stderr, "archive: unhealthy:", err)
+			return 1
+		}
+		return 0
+	default:
+		if run, ok := devCommands[cmd]; ok {
+			if err := run(ctx, app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}, stdout); err != nil {
+				fmt.Fprintln(stderr, "archive:", err)
+				return 1
+			}
+			return 0
+		}
+		fmt.Fprintf(stderr, "archive: unknown command %q (serve, recover, healthcheck)\n", cmd)
+		return 2
+	}
+}
+
+func serve(ctx context.Context, c config, stdout io.Writer) error {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(memoryLimit(cgroupMemoryLimit()))
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(gcPercent)
+	}
+	if err := os.MkdirAll(c.data, 0o700); err != nil {
+		return err
+	}
+	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
+	a, err := app.New(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	link, err := a.SetupLink(ctx, cfg)
+	if err != nil {
+		_ = a.Close()
+		return err
+	}
+	if link != "" {
+		// The link is meant for whoever reads the log; it works once.
+		slog.Info("first run: open this one-time link to create the first admin", "link", link)
+	}
+	ln, err := net.Listen("tcp", c.addr)
+	if err != nil {
+		_ = a.Close()
+		return err
+	}
+	jobsCtx, stopJobs := context.WithCancel(context.WithoutCancel(ctx))
+	jobsDone := make(chan error, 1)
+	go func() { jobsDone <- a.Run(jobsCtx) }()
+
+	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
+	serr := serveUntilDone(ctx, ln, a.Handler)
+	// Requests have drained; now let running jobs finish and go back to the queue.
+	stopJobs()
+	return errors.Join(serr, <-jobsDone, a.Close())
+}
+
+// defaultMemoryLimit is the soft heap limit outside a container with a memory
+// limit; a batch of large photos fits in it.
+const defaultMemoryLimit = 512 << 20
+
+// gcPercent lets the heap grow by half, not double, between collections: a
+// batch then peaks lower, and at idle the heap is too small for the extra
+// collections to cost anything.
+const gcPercent = 50
+
+// memoryLimit is the soft heap limit: most of the container's limit, leaving
+// room for what the Go heap does not count, or the default without one.
+func memoryLimit(cgroup int64, ok bool) int64 {
+	if !ok {
+		return defaultMemoryLimit
+	}
+	return cgroup / 10 * 8
+}
+
+// shutdownTimeout stays under Docker's default 10 s stop grace.
+const shutdownTimeout = 8 * time.Second
+
+// serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
+// get their own context, cancelled only after Shutdown returns, so in-flight
+// uploads and writes finish instead of aborting on the signal.
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelReqs()
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		// An idle keep-alive connection holds a goroutine and its buffers.
+		IdleTimeout: 2 * time.Minute,
+		BaseContext: func(net.Listener) context.Context { return reqCtx },
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	err := srv.Shutdown(shutCtx)
+	cancelReqs()
+	return err
+}
+
+// healthcheck asks the local server for /healthz, for the container's
+// HEALTHCHECK where no shell or curl exists. addr is the same --addr or
+// ARCHIVE_ADDR value serve listens on; its host part is ignored and the port is
+// dialled on 127.0.0.1.
+func healthcheck(ctx context.Context, addr string) error {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/healthz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New("status " + resp.Status)
+	}
+	return nil
+}
+
+// cgroupMemoryLimit reads the container's memory limit (cgroup v2, then v1).
+func cgroupMemoryLimit() (int64, bool) {
+	return readLimit("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+}
+
+func readLimit(paths ...string) (int64, bool) {
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		// "max" fails to parse; v1 reports a huge number when unlimited.
+		if err != nil || n <= 0 || n >= 1<<60 {
+			continue
+		}
+		return n, true
+	}
+	return 0, false
+}

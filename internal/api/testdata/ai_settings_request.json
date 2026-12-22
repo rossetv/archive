@@ -1,0 +1,7 @@
+{
+  "anthropic_key": null,
+  "openai_key": "sk-example-not-a-real-key",
+  "read": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+  "classify": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
+  "embed": {"provider": "openai", "model": "text-embedding-3-small"}
+}

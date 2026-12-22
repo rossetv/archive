@@ -1,0 +1,389 @@
+/*
+ * Design tokens: the single source of design values. Components read var(--…);
+ * Stylelint rejects literal colours, lengths and durations anywhere else.
+ *
+ * One theme, dark. British English names: --colour-*, not --color-*.
+ * Spacing, radius and size tokens are named by their pixel value or role, so
+ * `--space-16` is 16px wherever it is read.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- colour: surfaces and text ---------- */
+
+  /* Behind the app, seen only in overscroll. */
+  --colour-canvas:               #000;
+  --colour-bg:                   #0a0a0c;
+  --colour-text-strong:          #fff;
+  --colour-text-primary:         rgb(255 255 255 / 92%);
+  --colour-text-secondary:       rgb(255 255 255 / 66%);
+
+  /* The faintest text that still reads at 4.5:1 on --colour-bg. */
+  --colour-text-tertiary:        rgb(255 255 255 / 56%);
+
+  /* Hairlines between rows, and the stronger edge of an outlined control. */
+  --colour-line:                 rgb(255 255 255 / 9%);
+  --colour-line-strong:          rgb(255 255 255 / 16%);
+
+  /* White fills, from a resting card to a pressed control. */
+  --colour-fill-card:            rgb(255 255 255 / 4.5%);
+  --colour-fill-hover:           rgb(255 255 255 / 5.5%);
+  --colour-fill:                 rgb(255 255 255 / 8.5%);
+  --colour-fill-strong:          rgb(255 255 255 / 11%);
+  --colour-fill-pressed:         rgb(255 255 255 / 14%);
+  --colour-fill-knob:            #fff;
+
+  /* A text field is a well, darker than the page, with a faint edge. */
+  --colour-field-bg:             rgb(0 0 0 / 30%);
+  --colour-field-edge:           rgb(255 255 255 / 10%);
+  --colour-field-edge-hover:     rgb(255 255 255 / 18%);
+
+  /* Native <option> popups ignore translucency. */
+  --colour-option-bg:            #222226;
+  --colour-scrim:                rgb(0 0 0 / 50%);
+
+  /* ---------- colour: accent (amber) and status ---------- */
+
+  --colour-accent:               #f0b04a;
+  --colour-accent-hover:         #f2bc65;
+  --colour-on-accent:            #191204;
+  --colour-accent-wash:          rgb(240 176 74 / 16%);
+  --colour-accent-wash-strong:   rgb(240 176 74 / 30%);
+  --colour-accent-halo:          rgb(240 176 74 / 26%);
+  --colour-focus-ring:           var(--colour-accent);
+  --focus-ring:                  2px solid var(--colour-focus-ring);
+  --focus-offset:                2px;
+  --colour-ok:                   #5ccb93;
+  --colour-ok-wash:              rgb(92 203 147 / 16%);
+  --colour-bad:                  #ff8170;
+  --colour-bad-wash:             rgb(255 129 112 / 16%);
+  --colour-bad-wash-strong:      rgb(255 129 112 / 26%);
+  --colour-neutral-dot:          rgb(255 255 255 / 56%);
+
+  /* ---------- colour: the paper page ---------- */
+
+  --colour-paper:                #f3f0e8;
+  --colour-ink:                  #1e1c18;
+  --colour-ink-secondary:        #5e584e;
+  --colour-ink-line:             rgb(30 28 24 / 14%);
+
+  /* A cited passage on the paper. */
+  --colour-mark:                 #f7d88f;
+
+  /* ---------- glass: one material, three weights ---------- */
+
+  /* regular: bars and the nav over the page. dense: over the cream paper, so
+     labels keep their contrast. solid: menus, sheets and toasts, which carry text
+     to be read over text: opaque, since a browser can claim backdrop-filter and
+     still draw no blur, and a sliver of tint then shows the page's text through. */
+  --glass-tint-regular:          rgb(38 38 44 / 90%);
+  --glass-tint-dense:            rgb(24 24 28 / 94%);
+  --glass-tint-solid:            rgb(32 32 37);
+
+  /* Without backdrop-filter the tint is all there is, so it goes opaque. */
+  --glass-tint-fallback:         rgb(30 30 35);
+  --glass-filter:                blur(30px) saturate(180%);
+  --glass-edge:                  inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 0 0 1px rgb(255 255 255 / 7%);
+
+  /* ---------- elevation ---------- */
+
+  /* Anything that floats: glass bars, menus, toasts, sheets. */
+  --elevation-float:             0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px -8px rgb(0 0 0 / 55%);
+
+  /* A floating bar raised under the pointer or while typed in; the same two shadows, further down. */
+  --elevation-lifted:            0 2px 4px rgb(0 0 0 / 40%), 0 20px 44px -10px rgb(0 0 0 / 62%);
+
+  /* A selected segment or a raised chip on a track. */
+  --elevation-raised:            inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 20%);
+  --elevation-knob:              0 1px 3px rgb(0 0 0 / 40%);
+
+  /* A card's faint inner edge. */
+  --elevation-card:              inset 0 0 0 1px rgb(255 255 255 / 5%);
+
+  /* The paper page at full size, and as a thumbnail. */
+  --elevation-page:              0 0 0 0.5px rgb(0 0 0 / 50%), 0 2px 4px rgb(0 0 0 / 35%), 0 24px 60px -12px rgb(0 0 0 / 60%);
+  --elevation-thumb:             0 0 0 0.5px rgb(0 0 0 / 50%), 0 1px 2px rgb(0 0 0 / 40%), 0 5px 12px -2px rgb(0 0 0 / 45%);
+
+  /* Field edges as box-shadows, so focus adds a halo without moving layout. */
+  --edge-field:                  inset 0 0 0 1px var(--colour-field-edge);
+  --edge-field-hover:            inset 0 0 0 1px var(--colour-field-edge-hover);
+  --edge-field-focus:            inset 0 0 0 1px var(--colour-accent), 0 0 0 3px var(--colour-accent-halo);
+  --edge-field-invalid:          inset 0 0 0 1px var(--colour-bad), 0 0 0 3px var(--colour-bad-wash);
+  --edge-outline:                inset 0 0 0 1px var(--colour-line-strong);
+  --edge-track:                  inset 0 0 0 1px var(--colour-line);
+  --edge-check:                  inset 0 0 0 1.5px var(--colour-line-strong);
+
+  /* ---------- type ---------- */
+
+  --font-text:     -apple-system, blinkmacsystemfont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", helvetica, arial, sans-serif;
+  --font-display:  -apple-system, blinkmacsystemfont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", helvetica, arial, sans-serif;
+  --font-mono:     ui-monospace, "SF Mono", sfmono-regular, menlo, monospace;
+
+  /* Sizes, largest first. The idle Ask heading is the only display size. */
+  --font-size-display:           40px;
+  --font-size-title-1:           32px;
+  --font-size-title-2:           24px;
+  --font-size-title-3:           20px;
+  --font-size-headline:          17px;
+  --font-size-body:              15px;
+  --font-size-callout:           14px;
+  --font-size-footnote:          13px;
+  --font-size-caption:           12px;
+  --font-size-micro:             11px;
+
+  /* iOS zooms into any field set smaller than this, so touch fields use it. */
+  --font-size-field-touch:       16px;
+
+  /* On a phone the titles step down one notch. */
+  --font-size-display-phone:     32px;
+  --font-size-title-1-phone:     26px;
+  --font-weight-regular:         400;
+  --font-weight-medium:          500;
+  --font-weight-semibold:        600;
+  --font-weight-bold:            700;
+  --line-height-tight:           1.1;
+  --line-height-title:           1.18;
+  --line-height-snug:            1.3;
+  --line-height-body:            1.45;
+  --line-height-reading:         1.6;
+  --line-height-none:            1;
+  --letter-spacing-display:      -0.03em;
+  --letter-spacing-title:        -0.025em;
+  --letter-spacing-title-2:      -0.02em;
+  --letter-spacing-headline:     -0.015em;
+  --letter-spacing-reading:      -0.014em;
+  --letter-spacing-body:         0;
+  --letter-spacing-wide:         0.01em;
+
+  /* ---------- space ---------- */
+
+  --space-1:     1px;
+  --space-2:     2px;
+  --space-4:     4px;
+  --space-6:     6px;
+  --space-8:     8px;
+  --space-10:    10px;
+  --space-12:    12px;
+  --space-14:    14px;
+  --space-16:    16px;
+  --space-20:    20px;
+  --space-24:    24px;
+  --space-28:    28px;
+  --space-32:    32px;
+  --space-40:    40px;
+  --space-44:    44px;
+  --space-56:    56px;
+  --space-64:    64px;
+  --space-96:    96px;
+  --space-128:   128px;
+
+  /* ---------- radius ---------- */
+
+  --radius-thumb:      3px;
+  --radius-page:       4px;
+  --radius-small:      6px;
+  --radius-field:      9px;
+  --radius-item:       10px;
+  --radius-row:        12px;
+  --radius-card:       14px;
+  --radius-menu:       16px;
+  --radius-toast:      20px;
+  --radius-modal:      26px;
+  --radius-sheet:      30px;
+  --radius-pill:       999px;
+  --radius-circle:     50%;
+
+  /* ---------- sizes ---------- */
+
+  /* Every control is 44px tall under a finger, whatever it is under a mouse. */
+  --size-touch:            44px;
+  --size-control-small:    32px;
+  --size-control:          36px;
+  --size-control-large:    40px;
+  --size-control-sheet:    48px;
+  --size-bar:              56px;
+  --size-bar-phone:        52px;
+  --size-menu-item:        38px;
+  --size-icon-small:       16px;
+  --size-icon:             20px;
+  --size-icon-large:       24px;
+  --size-icon-xlarge:      32px;
+  --icon-stroke:           1.6;
+  --size-avatar:           36px;
+  --size-avatar-small:     28px;
+  --size-status-dot:       8px;
+  --size-spinner-small:    14px;
+  --size-spinner:          18px;
+  --size-spinner-large:    28px;
+  --size-spinner-stroke:   1.6px;
+  --size-check:            20px;
+  --size-skeleton-line:    12px;
+  --size-skeleton-block:   80px;
+  --size-skeleton-media:   160px;
+  --size-switch-width:     42px;
+  --size-switch-height:    26px;
+  --size-switch-knob:      22px;
+  --size-switch-travel:    16px;
+  --size-grabber-width:    36px;
+  --size-grabber-height:   5px;
+  --size-cite:             19px;
+  --size-thumb:            44px;
+  --size-separator:        22px;
+  --size-tag:              28px;
+  --size-edge-fade:        24px;
+
+  /* The reading column every screen hangs on, and the margins beside it. */
+  --width-column:          640px;
+  --width-notes:           320px;
+  --width-gutter:          170px;
+  --width-label:           136px;
+  --width-menu-min:        236px;
+  --width-modal:           440px;
+  --width-toast-max:       440px;
+  --width-tooltip-max:     260px;
+  --width-empty:           400px;
+  --height-listbox:        280px;
+
+  /* The paper page: an A4 sheet's aspect ratio. */
+  --paper-ratio:           1.4142;
+
+  /* ---------- motion ---------- */
+
+  /* Durations stay in 150-250ms for anything a person waits on; sheets and
+     pages travel further and take the longer one. */
+  --duration-quick:        150ms;
+  --duration-standard:     240ms;
+  --duration-sheet:        350ms;
+  --duration-exit:         160ms;
+  --duration-spin:         800ms;
+  --duration-pulse:        1200ms;
+  --duration-shimmer:      1600ms;
+
+  /* A loading indicator fades in only after this, so a fast load never flashes one. */
+  --delay-reveal:          300ms;
+  --easing-out:            cubic-bezier(0.2, 0.8, 0.2, 1);
+  --easing-in:             cubic-bezier(0.4, 0, 0.9, 0.5);
+  --easing-standard:       ease;
+  --easing-linear:         linear;
+
+  /* One spring for everything, critically damped: it settles and never wobbles.
+     This curve stands in where linear() is not supported. */
+  --easing-spring:         cubic-bezier(0.2, 0.9, 0.3, 1);
+
+  /* How far things travel. Reduced motion sets them to nothing, so the same
+     keyframes become fades. */
+  --motion-pop-scale:      0.72;
+  --motion-modal-scale:    0.94;
+  --motion-press-scale:    0.97;
+  --motion-rise:           10px;
+  --motion-sheet-offset:   100%;
+  --motion-sheet-fade:     1;
+
+  /* ---------- states ---------- */
+
+  --opacity-disabled:    0.4;
+
+  /* ---------- layers ---------- */
+
+  --z-base:       0;
+  --z-content:    10;
+  --z-bar:        30;
+  --z-nav:        40;
+  --z-dropdown:   50;
+  --z-modal:      60;
+  --z-toast:      70;
+  --z-tooltip:    80;
+
+  /* ---------- the phone edge ---------- */
+
+  --safe-top:     env(safe-area-inset-top, 0px);
+  --safe-bottom:  env(safe-area-inset-bottom, 0px);
+}
+
+/* The sampled spring, where the browser can follow it. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --easing-spring: linear(0, 0.0293, 0.0987, 0.1882, 0.2847, 0.3801, 0.4697, 0.5511, 0.6232, 0.6861, 0.74, 0.7859, 0.8244, 0.8566, 0.8833, 0.9053, 0.9234, 0.9382, 0.9503, 0.96, 0.968, 0.9744, 0.9795, 0.9837, 0.987, 0.9896, 0.9918, 0.9935, 0.9948, 0.9959, 0.9967, 0.9974, 0.998, 0.9984, 0.9987, 0.999, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-pop-scale:      1;
+    --motion-modal-scale:    1;
+    --motion-press-scale:    1;
+    --motion-rise:           0px;
+    --motion-sheet-offset:   0%;
+    --motion-sheet-fade:     0;
+    --easing-spring:         ease-out;
+  }
+}
+
+/* ======================================================================
+ * Archive additions. Everything above is the base token set,
+ * unchanged. Below: the few new values Archive needs, and a light theme
+ * (the base set is dark only; Archive offers both, dark stays default).
+ * ====================================================================== */
+
+:root {
+  /* Layout widths for the wider screens the base set left empty. */
+  --width-rail:            236px;
+  --width-list:            780px;
+  --width-preview:         400px;
+  --width-side:            372px;
+  --width-shell-max:       1640px;
+
+  /* A row picked by keyboard or shown in the preview pane. */
+  --colour-row-current:    rgb(255 255 255 / 7%);
+
+  /* Steps of the processing meter. */
+  --size-meter:            4px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --colour-canvas:               #e9e7e2;
+  --colour-bg:                   #f4f3ef;
+  --colour-text-strong:          #000;
+  --colour-text-primary:         rgb(0 0 0 / 88%);
+  --colour-text-secondary:       rgb(0 0 0 / 62%);
+  --colour-text-tertiary:        rgb(0 0 0 / 54%);
+  --colour-line:                 rgb(0 0 0 / 9%);
+  --colour-line-strong:          rgb(0 0 0 / 16%);
+  --colour-fill-card:            rgb(255 255 255 / 70%);
+  --colour-fill-hover:           rgb(0 0 0 / 4%);
+  --colour-fill:                 rgb(0 0 0 / 6%);
+  --colour-fill-strong:          rgb(0 0 0 / 8.5%);
+  --colour-fill-pressed:         rgb(0 0 0 / 12%);
+  --colour-field-bg:             rgb(255 255 255 / 85%);
+  --colour-field-edge:           rgb(0 0 0 / 14%);
+  --colour-field-edge-hover:     rgb(0 0 0 / 24%);
+  --colour-option-bg:            #fff;
+  --colour-scrim:                rgb(0 0 0 / 28%);
+  --colour-accent:               #a86a08;
+  --colour-accent-hover:         #925b05;
+  --colour-on-accent:            #fff;
+  --colour-accent-wash:          rgb(212 140 30 / 15%);
+  --colour-accent-wash-strong:   rgb(212 140 30 / 28%);
+  --colour-accent-halo:          rgb(212 140 30 / 24%);
+  --colour-ok:                   #1f8a55;
+  --colour-ok-wash:              rgb(31 138 85 / 13%);
+  --colour-bad:                  #c8392b;
+  --colour-bad-wash:             rgb(200 57 43 / 11%);
+  --colour-bad-wash-strong:      rgb(200 57 43 / 20%);
+  --colour-neutral-dot:          rgb(0 0 0 / 40%);
+  --colour-row-current:          rgb(0 0 0 / 5.5%);
+  --glass-tint-regular:          rgb(252 252 250 / 86%);
+  --glass-tint-dense:            rgb(252 252 250 / 94%);
+  --glass-tint-solid:            rgb(252 252 250);
+  --glass-tint-fallback:         rgb(250 250 248);
+  --glass-edge:                  inset 0 1px 0 rgb(255 255 255 / 80%), inset 0 0 0 1px rgb(0 0 0 / 8%);
+  --elevation-float:             0 1px 2px rgb(0 0 0 / 10%), 0 12px 32px -8px rgb(0 0 0 / 22%);
+  --elevation-lifted:            0 2px 4px rgb(0 0 0 / 12%), 0 20px 44px -10px rgb(0 0 0 / 26%);
+  --elevation-raised:            inset 0 1px 0 rgb(255 255 255 / 60%), 0 1px 2px rgb(0 0 0 / 14%);
+  --elevation-card:              inset 0 0 0 1px rgb(0 0 0 / 7%);
+  --elevation-page:              0 0 0 0.5px rgb(0 0 0 / 18%), 0 2px 4px rgb(0 0 0 / 8%), 0 24px 60px -12px rgb(0 0 0 / 22%);
+  --elevation-thumb:             0 0 0 0.5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 10%), 0 5px 12px -2px rgb(0 0 0 / 14%);
+  --colour-paper:                #fffdf8;
+}

@@ -1,0 +1,425 @@
+package api
+
+// All settings endpoints need manage_settings unless said otherwise; users
+// and groups need manage_users.
+
+// Gateway is the single sign-on gateway's details.
+type Gateway struct {
+	TeamName  string   `json:"team_name"`
+	Audiences []string `json:"audiences"`
+}
+
+// SigninSettings is the body of GET and PUT /api/settings/signin (the PUT
+// response is the saved value). Mode is "own" or "sso". Changing the mode
+// signs everyone else out. POST /api/settings/signin/test (no body)
+// checks the gateway and answers TestResult. PublicURL is the address people
+// reach Archive at (an origin such as https://archive.example.com); passkeys
+// and the Claude connector need it. On PUT, leaving it out keeps the saved one.
+type SigninSettings struct {
+	Mode         string  `json:"mode"`
+	Gateway      Gateway `json:"gateway"`
+	Passkeys     bool    `json:"passkeys"`
+	PasswordCode bool    `json:"password_code"`
+	SessionDays  int     `json:"session_days"`
+	PublicURL    string  `json:"public_url"`
+	// AllowLoopbackRedirects lets Claude clients that listen on this machine
+	// (Claude Code) connect; off by default.
+	AllowLoopbackRedirects bool `json:"allow_loopback_redirects"`
+}
+
+// Group is a set of permissions and collections. Perms are authz names.
+type Group struct {
+	ID             int64    `json:"id"`
+	Name           string   `json:"name"`
+	Perms          []string `json:"perms"`
+	AllCollections bool     `json:"all_collections"`
+	Collections    []Ref    `json:"collections"`
+	Members        int      `json:"members"`
+}
+
+// GroupsResponse answers GET /api/groups. POST /api/groups (GroupRequest)
+// answers Group; PATCH /api/groups/{id} (GroupRequest) answers Group;
+// DELETE /api/groups/{id} answers 204.
+type GroupsResponse struct {
+	Groups []Group `json:"groups"`
+}
+
+// GroupRequest is the body of POST and PATCH /api/groups.
+type GroupRequest struct {
+	Name           string   `json:"name"`
+	Perms          []string `json:"perms"`
+	AllCollections bool     `json:"all_collections"`
+	CollectionIDs  []int64  `json:"collection_ids"`
+}
+
+// ManagedUser is a person on the users page. Signin is "passkey",
+// "password", "needs_setup" (a password whose authenticator code can no longer
+// be read and must be set up again) or "none" (invited, not yet joined).
+type ManagedUser struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	Initials   string `json:"initials"`
+	Groups     []Ref  `json:"groups"`
+	Signin     string `json:"signin"`
+	Invited    bool   `json:"invited"`
+	LastSeenAt string `json:"last_seen_at,omitempty"`
+}
+
+// UsersResponse answers GET /api/users. POST /api/users and
+// PATCH /api/users/{id} (UserRequest) answer ManagedUser; DELETE
+// /api/users/{id} answers 204 (the last admin is refused with 409). A person
+// who owns documents is disabled instead of erased: they can no longer sign
+// in or appear in lists, and their documents stay.
+type UsersResponse struct {
+	Users []ManagedUser `json:"users"`
+}
+
+// UserRequest is the body of POST and PATCH /api/users.
+type UserRequest struct {
+	Name     string  `json:"name"`
+	Email    string  `json:"email"`
+	GroupIDs []int64 `json:"group_ids"`
+}
+
+// InviteRequest is the body of POST /api/invites.
+type InviteRequest struct {
+	Name     string  `json:"name"`
+	Email    string  `json:"email"`
+	GroupIDs []int64 `json:"group_ids"`
+}
+
+// LinkResponse answers POST /api/invites and POST /api/users/{id}/passkey-link:
+// a one-time link to hand to the person.
+type LinkResponse struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// AIStep picks the provider and model for one step.
+type AIStep struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// Reindex reports the background rebuild of the meaning-search index.
+type Reindex struct {
+	Running bool `json:"running"`
+	Percent int  `json:"percent"`
+}
+
+// AISettingsResponse answers GET /api/settings/ai and PUT /api/settings/ai.
+type AISettingsResponse struct {
+	AnthropicKey SecretStatus `json:"anthropic_key"`
+	OpenAIKey    SecretStatus `json:"openai_key"`
+	Read         AIStep       `json:"read"`
+	Classify     AIStep       `json:"classify"`
+	Embed        AIStep       `json:"embed"`
+	Reindex      Reindex      `json:"reindex"`
+}
+
+// AISettingsRequest is the body of PUT /api/settings/ai. Keys use omitzero.
+type AISettingsRequest struct {
+	AnthropicKey SecretUpdate `json:"anthropic_key,omitzero"`
+	OpenAIKey    SecretUpdate `json:"openai_key,omitzero"`
+	Read         AIStep       `json:"read"`
+	Classify     AIStep       `json:"classify"`
+	Embed        AIStep       `json:"embed"`
+}
+
+// AITestRequest is the body of POST /api/settings/ai/test; the answer is a
+// TestResult. Provider is "anthropic" or "openai".
+type AITestRequest struct {
+	Provider string `json:"provider"`
+}
+
+// Model is a model a provider offers. Purposes are read, classify, embed.
+type Model struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Purposes []string `json:"purposes"`
+}
+
+// ModelsResponse answers GET /api/ai/models?provider.
+type ModelsResponse struct {
+	Provider string  `json:"provider"`
+	Models   []Model `json:"models"`
+}
+
+// BuiltinRule is a built-in classification rule.
+type BuiltinRule struct {
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	Enabled bool   `json:"enabled"`
+}
+
+// RulesResponse answers GET /api/rules. Own are the person's plain-language
+// rules in order; Max is how many are allowed.
+type RulesResponse struct {
+	Builtin []BuiltinRule `json:"builtin"`
+	Own     []string      `json:"own"`
+	Max     int           `json:"max"`
+}
+
+// BuiltinToggle switches one built-in rule.
+type BuiltinToggle struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// RulesRequest is the body of PUT /api/rules; the answer is RulesResponse.
+type RulesRequest struct {
+	Builtin []BuiltinToggle `json:"builtin"`
+	Own     []string        `json:"own"`
+}
+
+// Collection is a collection and who sees it (group names).
+type Collection struct {
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	SeenBy    []string `json:"seen_by"`
+	Documents int      `json:"documents"`
+}
+
+// CollectionsResponse answers GET /api/collections and PUT /api/collections.
+// The collection list is open to anyone who can view (names only for their
+// own); the rest of the detail needs manage_settings.
+type CollectionsResponse struct {
+	Collections []Collection `json:"collections"`
+	DefaultID   int64        `json:"default_id"`
+}
+
+// CollectionInput is one collection in a PUT. A missing ID creates it;
+// collections left out are deleted only when empty.
+type CollectionInput struct {
+	ID   int64  `json:"id,omitempty"`
+	Name string `json:"name"`
+}
+
+// CollectionsRequest is the body of PUT /api/collections. DefaultID must be
+// an existing collection.
+type CollectionsRequest struct {
+	Collections []CollectionInput `json:"collections"`
+	DefaultID   int64             `json:"default_id"`
+}
+
+// CollectionRule sends documents to a collection. Kind is "recipient" (Value
+// is the address received at), "uploader" (User set) or "ai" (Value is the
+// plain-language rule). Rules are checked in order; the first match wins.
+type CollectionRule struct {
+	Kind       string `json:"kind"`
+	Value      string `json:"value,omitempty"`
+	User       *Ref   `json:"user,omitempty"`
+	Collection Ref    `json:"collection"`
+}
+
+// CollectionRulesResponse answers GET /api/collection-rules and
+// PUT /api/collection-rules.
+type CollectionRulesResponse struct {
+	Rules []CollectionRule `json:"rules"`
+}
+
+// CollectionRuleInput is one rule in a PUT.
+type CollectionRuleInput struct {
+	Kind         string `json:"kind"`
+	Value        string `json:"value,omitempty"`
+	UserID       int64  `json:"user_id,omitempty"`
+	CollectionID int64  `json:"collection_id"`
+}
+
+// CollectionRulesRequest is the body of PUT /api/collection-rules, in order.
+type CollectionRulesRequest struct {
+	Rules []CollectionRuleInput `json:"rules"`
+}
+
+// MailStatus is the mailbox connection state. State is "ok", "error" or
+// "unconfigured".
+type MailStatus struct {
+	State         string `json:"state"`
+	Message       string `json:"message"`
+	CheckedAt     string `json:"checked_at,omitempty"`
+	MessagesToday int    `json:"messages_today"`
+}
+
+// SkippedMail is mail the inbox saw and did not file: too large, an
+// attachment type that is not accepted, held mail that expired, and so on.
+type SkippedMail struct {
+	At      string `json:"at"`
+	From    string `json:"from"`
+	Subject string `json:"subject"`
+	Outcome string `json:"outcome"`
+}
+
+// AllowedSender is an address allowed to mail in and the user it files as.
+type AllowedSender struct {
+	Address string `json:"address"`
+	User    Ref    `json:"user"`
+}
+
+// MailSettingsResponse answers GET /api/settings/mail and PUT
+// /api/settings/mail.
+type MailSettingsResponse struct {
+	Status                     MailStatus      `json:"status"`
+	Server                     string          `json:"server"`
+	Port                       int             `json:"port"`
+	Login                      string          `json:"login"`
+	Password                   SecretStatus    `json:"password"`
+	AcceptFor                  string          `json:"accept_for"`
+	ReadFolder                 string          `json:"read_folder"`
+	ProcessedFolder            string          `json:"processed_folder"`
+	RequireAuthenticatedSender bool            `json:"require_authenticated_sender"`
+	TrustedAuthservID          string          `json:"trusted_authserv_id"`
+	Senders                    []AllowedSender `json:"senders"`
+	// Security is "tls", "starttls" or "none".
+	Security        string `json:"security"`
+	IntervalMinutes int    `json:"interval_minutes"`
+	// LastCheckAt is when the mailbox was last checked, whether or not it
+	// worked; empty before the first check.
+	LastCheckAt string `json:"last_check_at"`
+	// RecentSkipped is mail left unfiled in the last 7 days, newest first, at
+	// most 20.
+	RecentSkipped []SkippedMail `json:"recent_skipped"`
+}
+
+// AllowedSenderInput is one allow-list entry in a PUT.
+type AllowedSenderInput struct {
+	Address string `json:"address"`
+	UserID  int64  `json:"user_id"`
+}
+
+// MailSettingsRequest is the body of PUT /api/settings/mail. The sender list
+// replaces the saved one. POST /api/settings/mail/test (no body) answers
+// TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
+// mailbox now and answers 204 without waiting for it.
+type MailSettingsRequest struct {
+	Server                     string               `json:"server"`
+	Port                       int                  `json:"port"`
+	Login                      string               `json:"login"`
+	Password                   SecretUpdate         `json:"password,omitzero"`
+	AcceptFor                  string               `json:"accept_for"`
+	ReadFolder                 string               `json:"read_folder"`
+	ProcessedFolder            string               `json:"processed_folder"`
+	RequireAuthenticatedSender bool                 `json:"require_authenticated_sender"`
+	TrustedAuthservID          string               `json:"trusted_authserv_id"`
+	Senders                    []AllowedSenderInput `json:"senders"`
+	// Security is "tls", "starttls" or "none"; "none" sends the password
+	// unencrypted and is never chosen for the admin. Empty picks "starttls"
+	// for port 143 and "tls" otherwise.
+	Security string `json:"security"`
+	// IntervalMinutes is how often the mailbox is checked, 5 to 1440; 0 keeps
+	// the saved value.
+	IntervalMinutes int `json:"interval_minutes"`
+}
+
+// TaxonomyResponse answers GET /api/taxonomy/{kind} (kind sender, type, tag
+// or person; perm manage_settings), values by use, most used first.
+type TaxonomyResponse struct {
+	Kind   string  `json:"kind"`
+	Values []Value `json:"values"`
+}
+
+// ImpactResponse answers GET /api/taxonomy/{kind}/{id}/impact: what rename,
+// merge or delete would do. Samples are a few titles of affected documents.
+type ImpactResponse struct {
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Documents int      `json:"documents"`
+	Samples   []string `json:"samples"`
+}
+
+// RenameRequest is the body of POST /api/taxonomy/{kind}/{id}/rename. It
+// answers Value; a name that exists is a 409 telling to merge instead.
+type RenameRequest struct {
+	Name string `json:"name"`
+}
+
+// MergeRequest is the body of POST /api/taxonomy/{kind}/{id}/merge: the value
+// is folded into IntoID. It answers Value (the survivor).
+// DELETE /api/taxonomy/{kind}/{id} answers 204 and clears the value from
+// its documents.
+type MergeRequest struct {
+	IntoID int64 `json:"into_id"`
+}
+
+// ConnectorClient is a connected Claude. User is who it acts as.
+type ConnectorClient struct {
+	ID         int64  `json:"id"`
+	User       Ref    `json:"user"`
+	Since      string `json:"since"`
+	LastUsedAt string `json:"last_used_at,omitempty"`
+}
+
+// ConnectorActivity is one recent thing Claude did.
+type ConnectorActivity struct {
+	At   string `json:"at"`
+	What string `json:"what"`
+	For  string `json:"for"`
+}
+
+// ConnectorResponse answers GET /api/connector (perm manage_settings).
+// DELETE /api/connector/clients/{id} revokes one (204).
+type ConnectorResponse struct {
+	// URL is empty until a public address is saved; the page then offers its own origin.
+	URL      string              `json:"url"`
+	Clients  []ConnectorClient   `json:"clients"`
+	Activity []ConnectorActivity `json:"activity"`
+	// Mode is "sso" when a gateway signs Claude in; Recent then lists who used it in the last 30 days.
+	Mode   string            `json:"mode,omitempty"`
+	Recent []ConnectorRecent `json:"recent,omitempty"`
+}
+
+// ConnectorRecent is a person Claude recently acted for.
+type ConnectorRecent struct {
+	User Ref    `json:"user"`
+	At   string `json:"at"`
+}
+
+// LogEntry is one security-log line. Kind is signin, settings, users,
+// upload_links, trash or claude.
+type LogEntry struct {
+	At    string `json:"at"`
+	Who   string `json:"who"`
+	What  string `json:"what"`
+	Kind  string `json:"kind"`
+	Where string `json:"where"`
+}
+
+// SecurityLogResponse answers GET /api/security-log?kind&cursor&limit (perm
+// manage_settings), newest first.
+type SecurityLogResponse struct {
+	Entries    []LogEntry `json:"entries"`
+	NextCursor string     `json:"next_cursor"`
+}
+
+// ProxySettings is the body of GET and PUT /api/settings/proxies (perm
+// manage_settings; the PUT answer is the saved value). CIDRs are the peers
+// trusted to state the client address (prefixes such as 192.0.2.0/24 or a
+// single address), and Header names the header they send it in. Empty CIDRs
+// means the remote address is used as is, and then Header is empty too.
+type ProxySettings struct {
+	CIDRs  []string `json:"cidrs"`
+	Header string   `json:"header"`
+}
+
+// MaintenanceStep is one step of a nightly maintenance run.
+type MaintenanceStep struct {
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+	Error  string `json:"error,omitempty"`
+}
+
+// MaintenanceResponse answers GET /api/settings/maintenance (perm
+// manage_settings): the last nightly run. Ran is false, and the rest empty,
+// when none has happened yet.
+type MaintenanceResponse struct {
+	Ran   bool              `json:"ran"`
+	At    string            `json:"at,omitempty"`
+	OK    bool              `json:"ok"`
+	Steps []MaintenanceStep `json:"steps"`
+}
+
+// HealthResponse answers GET /api/health (perm manage_settings): the state of
+// each part for the settings overview.
+type HealthResponse struct {
+	Parts []HealthPart `json:"parts"`
+}

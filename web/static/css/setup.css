@@ -1,0 +1,7 @@
+/* Setup and invite only: what the shared entry styles in app.css do not cover. */
+.entry-form .form-note:empty { display: none; }
+.choices { display: grid; gap: var(--space-10); }
+.choice .s { display: block; }
+.seg.start { align-self: flex-start; }
+.setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
+textarea.field.mono { min-height: 64px; }

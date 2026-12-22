@@ -603,7 +603,7 @@ func (s *settingsAPI) groupFrom(r *http.Request, req api.GroupRequest, id int64)
 			return auth.Group{}, settingsConflict("a group with that name exists")
 		}
 	}
-	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs}, nil
+	return auth.Group{ID: id, Name: name, Perms: perms, AllCollections: req.AllCollections, Collections: req.CollectionIDs, ForInvite: req.ForInvite}, nil
 }
 
 func (s *settingsAPI) writeGroup(w http.ResponseWriter, r *http.Request, id int64, status, ended int) {

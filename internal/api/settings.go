@@ -56,6 +56,8 @@ type GroupRequest struct {
 	Perms          []string `json:"perms"`
 	AllCollections bool     `json:"all_collections"`
 	CollectionIDs  []int64  `json:"collection_ids"`
+	// ForInvite, on a new group, has it go with its invite if nobody joins it.
+	ForInvite bool `json:"for_invite,omitempty"`
 }
 
 // ManagedUser is a person on the users page. Signin is "passkey",

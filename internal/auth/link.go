@@ -230,12 +230,18 @@ func (s *Service) IssueNamedInvite(ctx context.Context, name, email string, grou
 	}
 	var plain string
 	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) (err error) {
+		replaced, err := scanInvites(ctx, tx, pendingInvites+` AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email)
+		if err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = 'invite' AND used_at IS NULL
 			AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email); err != nil {
 			return err
 		}
-		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl)
-		return err
+		if plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, replaced)
 	})
 	return plain, err
 }
@@ -300,7 +306,40 @@ func (s *Service) PendingInvite(ctx context.Context, id int64) (Invite, error) {
 
 // CancelInvite stops a pending invite's link from working.
 func (s *Service) CancelInvite(ctx context.Context, id int64, guards ...Guard) error {
-	return s.write(ctx, guards, func(tx *sql.Tx) error { return s.cancelInviteTx(ctx, tx, id) })
+	return s.write(ctx, guards, func(tx *sql.Tx) error {
+		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		if err := s.cancelInviteTx(ctx, tx, id); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, in)
+	})
+}
+
+// dropInviteGroups removes the groups made for the gone invites that have no
+// member and that no waiting invite names.
+func (s *Service) dropInviteGroups(ctx context.Context, tx *sql.Tx, gone []Invite) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	waiting, err := scanInvites(ctx, tx, pendingInvites, s.now().Unix())
+	if err != nil {
+		return err
+	}
+	for _, in := range gone {
+		for _, g := range in.GroupIDs {
+			if slices.ContainsFunc(waiting, func(w Invite) bool { return slices.Contains(w.GroupIDs, g) }) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id = ? AND for_invite = 1
+				AND NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = groups.id)`, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -591,6 +630,10 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 	now := s.now().Unix()
 	var total int64
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		expired, err := scanInvites(ctx, tx, `SELECT id, payload, expires_at FROM links WHERE kind = 'invite' AND used_at IS NULL AND expires_at <= ?`, now)
+		if err != nil {
+			return err
+		}
 		for _, q := range []struct {
 			sql string
 			arg int64
@@ -606,7 +649,7 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 			n, _ := res.RowsAffected()
 			total += n
 		}
-		return nil
+		return s.dropInviteGroups(ctx, tx, expired)
 	})
 	return total, err
 }

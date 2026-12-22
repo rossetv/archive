@@ -40,6 +40,7 @@ test('an invite can name what its person sees, and can be renewed and cancelled'
   await page.getByRole('button', { name: 'Cancel the invite for Nora' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel invite' }).click();
   await expect(page.getByRole('button', { name: 'Renew the invite for Nora' })).toHaveCount(0);
+  expect((await (await page.request.get('/api/groups')).json()).groups.map((g) => g.name)).not.toContain('Shared with Nora');
 });
 
 test('a refused invite leaves no group behind', async ({ page, expectError }) => {

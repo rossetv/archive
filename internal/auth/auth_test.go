@@ -733,3 +733,63 @@ func TestAnInviteWorksWhileItsMakerMayGrantWhatItGives(t *testing.T) {
 		t.Errorf("groups = %v, %v", u.GroupIDs, err)
 	}
 }
+
+func TestAGroupMadeForAnInviteGoesWithItOnceNobodyIsInIt(t *testing.T) {
+	s, c := newSvc(t)
+	adminSetup(t, s)
+	group := func(name string, forInvite bool) int64 {
+		id, err := s.CreateGroup(ctx, Group{Name: name, Perms: authz.View, ForInvite: forInvite})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	invite := func(email string, groups ...int64) int64 {
+		if _, err := s.IssueNamedInvite(ctx, "Sam", email, groups, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		in, err := s.Invites(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in[len(in)-1].ID
+	}
+	exists := func(id int64) bool {
+		var n int
+		if err := s.DB.R.QueryRow(`SELECT count(*) FROM groups WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+
+	own, plain, joined, shared := group("Own", true), group("Plain", false), group("Joined", true), group("Shared", true)
+	if _, err := s.AddUser(ctx, "kim@example.com", "Kim", []int64{joined}); err != nil {
+		t.Fatal(err)
+	}
+	invite("robin@example.com", shared)
+	if err := s.CancelInvite(ctx, invite("sam@example.com", own, plain, joined, shared)); err != nil {
+		t.Fatal(err)
+	}
+	if exists(own) || !exists(plain) || !exists(joined) || !exists(shared) {
+		t.Errorf("after cancelling: own %v, plain %v, joined %v, shared %v", exists(own), exists(plain), exists(joined), exists(shared))
+	}
+
+	replaced := group("Replaced", true)
+	invite("noor@example.com", replaced)
+	later := group("Later", true)
+	renewed := invite("noor@example.com", later)
+	if _, err := s.RenewInvite(ctx, renewed, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if exists(replaced) || !exists(later) {
+		t.Errorf("after replacing and renewing: replaced %v, later %v", exists(replaced), exists(later))
+	}
+
+	c.t = c.t.Add(2 * time.Hour)
+	if _, err := s.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(later) || exists(shared) || !exists(plain) {
+		t.Errorf("after expiry: later %v, shared %v, plain %v", exists(later), exists(shared), exists(plain))
+	}
+}

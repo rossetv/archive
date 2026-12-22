@@ -108,7 +108,7 @@ function inviteDialog(ctx, { groups, collections, draw }) {
     const { note, btn } = submitter('Create invite link', async () => {
       const who = name.value.trim() || email.value.trim();
       const only = ticked(picks);
-      const own = only.length ? await api.post('/api/groups', { name: ownGroupName(groups, who), perms: ['view'], all_collections: false, collection_ids: only }) : null;
+      const own = only.length ? await api.post('/api/groups', { name: ownGroupName(groups, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true }) : null;
       let link;
       try {
         link = await api.post('/api/invites', { name: name.value.trim(), email: email.value.trim(), group_ids: [...ticked(boxes), ...(own ? [own.id] : [])] });

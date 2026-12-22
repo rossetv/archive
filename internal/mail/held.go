@@ -213,7 +213,8 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 }
 
 // fileHeldFrom files what is held from a newly allowed sender and passes the
-// sender check. A message that fails here stays held for the admin to see.
+// sender check. A message that fails here, or gives no document, stays held for
+// the admin to see.
 func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg settings.Mail, from string) int {
 	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, blob_sha256 FROM held_mail WHERE from_addr = ? COLLATE NOCASE ORDER BY id`, from)
 	if err != nil {
@@ -252,7 +253,7 @@ func (s *Service) fileHeldFrom(ctx context.Context, p authz.Principal, cfg setti
 			continue
 		}
 		n, err := s.file(ctx, p, raw, cfg.AcceptAddresses, "held/"+m.sha)
-		if err == nil {
+		if err == nil && n > 0 {
 			total += n
 			err = s.DropHeld(ctx, m.id)
 		}

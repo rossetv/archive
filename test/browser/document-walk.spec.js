@@ -73,6 +73,18 @@ for (const [name, query, total] of [['searched', 'q=a', 4], ['sorted', 'sort=new
   });
 }
 
+test('a dialog over a walked list on a phone is not squeezed out by the messages', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [a, b] = await seeded(page);
+  await walkList(page, { ids: [a, b], query: '', cursor: '', total: 2 });
+  await page.evaluate(async () => {
+    const tall = document.createElement('div');
+    tall.append(Object.assign(document.createElement('div'), { style: 'height: 300px' }), Object.assign(document.createElement('p'), { textContent: 'The end' }));
+    (await window.appModule('sheet.js')).sheet(tall, { label: 'Note' });
+  });
+  await expect(page.getByRole('dialog', { name: 'Note' }).getByText('The end')).toBeInViewport();
+});
+
 test('a document that has gone is passed over', async ({ page, expectError }) => {
   const [a, b] = await seeded(page);
   expectError(404, '/api/documents/999999');

@@ -19,7 +19,8 @@
   .toasts { bottom: calc(var(--safe-bottom) + 150px); }
   .on-doc .toasts { bottom: calc(var(--safe-bottom) + 84px); }
 }
-/* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. */
+/* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. A screen that
+   lifts the messages over its own bar keeps its selector weak with :where(), or they stretch the whole height. */
 html:has(.overlay) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }
 html:has(.overlay) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
 @media (width < 700px) {

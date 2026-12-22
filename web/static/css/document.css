@@ -58,7 +58,7 @@
   .bar.doc .walk { display: flex; flex-wrap: wrap; flex-basis: 100%; order: -1; justify-content: center; }
   .bar.doc .count { padding: 0 var(--space-4); }
   .on-doc .page:has(~ #barhost .walk) { padding-bottom: calc(var(--safe-bottom) + 96px + var(--size-touch)); }
-  .on-doc:has(#barhost .walk) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }
+  .on-doc:where(:has(#barhost .walk)) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }
 }
 .callout > div, .btn.keep { min-width: 0; }
 .btn.keep { flex: 0 1 auto; }

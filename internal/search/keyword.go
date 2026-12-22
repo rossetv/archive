@@ -19,8 +19,10 @@ const (
 	// Private-use runes mark highlights in a snippet; they cannot occur in real text.
 	hlOpen, hlClose = '\uE000', '\uE001'
 	snippetTokens   = 24
-	// score ranks an index row; the columns are title, sender, tags, notes, text, extra.
-	score = "bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0, 2.0)"
+	// matches is every index row that matches, in either table, with its score;
+	// the columns of fts are title, sender, tags, notes and text.
+	matches = `SELECT rowid AS rid, bm25(fts, 10.0, 4.0, 4.0, 3.0, 1.0) AS score FROM fts WHERE fts MATCH ?
+		UNION ALL SELECT rowid, bm25(fts_extra, 2.0) FROM fts_extra WHERE fts_extra MATCH ?`
 )
 
 // Hit is the best match of one document. Page 0 means the title, sender, tags
@@ -111,8 +113,9 @@ func anyTerm(q string) string {
 // in the details. ok is false when q has no words.
 func MatchClause(q string) (c query.Clause, ok bool) {
 	holds := func(term string) string {
-		c.Args = append(c.Args, term)
-		return fmt.Sprintf("d.id IN (SELECT rowid / %d FROM fts WHERE fts MATCH ?)", pageStride)
+		c.Args = append(c.Args, term, term)
+		return fmt.Sprintf(`d.id IN (SELECT rowid / %[1]d FROM fts WHERE fts MATCH ?
+			UNION ALL SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
 	}
 	var all []string
 	for _, a := range parse(q) {
@@ -139,13 +142,12 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
-		WITH m AS MATERIALIZED (
-			SELECT rowid / %d AS did, %s AS score FROM fts WHERE fts MATCH ?),
-		g AS MATERIALIZED (SELECT did, MIN(score) AS score FROM m GROUP BY did)
+		WITH m AS MATERIALIZED (SELECT rid, SUM(score) AS score FROM (%s) GROUP BY rid),
+		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY g.score, d.id`, pageStride, score, where), append([]any{anyTerm(f.Q)}, args...)...)
+		ORDER BY g.score, d.id`, matches, pageStride, where), append([]any{anyTerm(f.Q), anyTerm(f.Q)}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
 	}
@@ -173,12 +175,12 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	if expr == "" || len(ids) == 0 {
 		return nil, nil
 	}
-	args := []any{expr}
+	args := []any{expr, expr}
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rowid, %s FROM fts WHERE fts MATCH ? AND rowid / %d IN (%s)`,
-		score, pageStride, marks(len(ids))), args...)
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, SUM(score) FROM (%s) WHERE rid / %d IN (%s) GROUP BY rid`,
+		matches, pageStride, marks(len(ids))), args...)
 	if err != nil {
 		return nil, fmt.Errorf("search: best row: %w", err)
 	}

@@ -16,8 +16,8 @@ import (
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
-// the title, sender, tags and notes, pages 1 and up hold the text. The extra
-// column of either holds other spellings to be found by; it is never shown.
+// the title, sender, tags and notes, pages 1 and up hold the text. fts_extra
+// holds, under the same rowid, other spellings to be found by; never shown.
 const pageStride = 100000
 
 // DBTX is what reads need; both *sql.DB and *sql.Tx satisfy it.
@@ -49,8 +49,10 @@ func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender strin
 // IndexDetails writes (or replaces) the page-0 row of a document.
 func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	rid := docID * pageStride
-	if _, err := tx.ExecContext(ctx, `DELETE FROM fts WHERE rowid = ?`, rid); err != nil {
-		return fmt.Errorf("search: clear meta: %w", err)
+	for _, q := range []string{`DELETE FROM fts WHERE rowid = ?`, `DELETE FROM fts_extra WHERE rowid = ?`} {
+		if _, err := tx.ExecContext(ctx, q, rid); err != nil {
+			return fmt.Errorf("search: clear meta: %w", err)
+		}
 	}
 	tags := strings.Join(m.Tags, " ")
 	// One field a line: words are only ever joined within a line.
@@ -58,10 +60,19 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		extra = append(extra, d.Format("2006 01 1 January 02 2"))
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text, extra) VALUES (?,?,?,?,?,'',?)`,
-		rid, m.Title, m.Sender, tags, m.Notes, strings.Join(extra, " "))
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,?,?,?,?,'')`,
+		rid, m.Title, m.Sender, tags, m.Notes); err != nil {
 		return fmt.Errorf("search: write meta: %w", err)
+	}
+	return writeExtra(ctx, tx, rid, strings.Join(extra, " "))
+}
+
+func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error {
+	if strings.TrimSpace(extra) == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fts_extra (rowid, extra) VALUES (?,?)`, rid, extra); err != nil {
+		return fmt.Errorf("search: write spellings: %w", err)
 	}
 	return nil
 }
@@ -69,28 +80,33 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 // IndexPages replaces all text rows (pages 1 and up) of a document.
 func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) error {
 	base := docID * pageStride
-	if _, err := tx.ExecContext(ctx, `DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
-		return fmt.Errorf("search: clear pages: %w", err)
+	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
+		if _, err := tx.ExecContext(ctx, q, base+1, base+pageStride-1); err != nil {
+			return fmt.Errorf("search: clear pages: %w", err)
+		}
 	}
 	for _, p := range pages {
 		if p.Page < 1 || p.Page >= pageStride {
 			return fmt.Errorf("search: page %d out of range", p.Page)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text, extra) VALUES (?,'','','','',?,?)`,
-			base+int64(p.Page), p.Text, spellings(p.Text)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,'','','','',?)`,
+			base+int64(p.Page), p.Text); err != nil {
 			return fmt.Errorf("search: write page: %w", err)
+		}
+		if err := writeExtra(ctx, tx, base+int64(p.Page), spellings(p.Text)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // RespellPages rewrites the other spellings of a document's indexed pages from
-// their text.
-func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
+// their text and reports how many pages it has.
+func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) (int, error) {
 	base := docID * pageStride
 	rows, err := tx.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1)
 	if err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
+		return 0, fmt.Errorf("search: read pages: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	extra := map[int64]string{}
@@ -98,45 +114,31 @@ func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 		var rid int64
 		var text string
 		if err := rows.Scan(&rid, &text); err != nil {
-			return fmt.Errorf("search: read pages: %w", err)
+			return 0, fmt.Errorf("search: read pages: %w", err)
 		}
-		if x := spellings(text); x != "" {
-			extra[rid] = x
-		}
+		extra[rid] = spellings(text)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
+		return 0, fmt.Errorf("search: read pages: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
+		return 0, fmt.Errorf("search: respell pages: %w", err)
 	}
 	for rid, x := range extra {
-		if _, err := tx.ExecContext(ctx, `UPDATE fts SET extra = ? WHERE rowid = ?`, x, rid); err != nil {
-			return fmt.Errorf("search: respell page: %w", err)
+		if err := writeExtra(ctx, tx, rid, x); err != nil {
+			return 0, err
 		}
 	}
-	return nil
-}
-
-// Merge does one bounded step of tidying the keyword index after many rows were
-// rewritten, which slows searches until then. A negative pages starts a full
-// merge, a positive one carries it on; more is false when nothing is left.
-func Merge(ctx context.Context, tx *sql.Tx, pages int) (more bool, err error) {
-	var before, after int
-	if err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&before); err != nil {
-		return false, fmt.Errorf("search: merge: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fts (fts, rank) VALUES ('merge', ?)`, pages); err != nil {
-		return false, fmt.Errorf("search: merge: %w", err)
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT total_changes()`).Scan(&after); err != nil {
-		return false, fmt.Errorf("search: merge: %w", err)
-	}
-	return after-before >= 2, nil
+	return len(extra), nil
 }
 
 // Remove deletes every FTS row and every embedding of a document.
 func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
-	if _, err := tx.ExecContext(ctx, `DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, base, base+pageStride-1); err != nil {
-		return fmt.Errorf("search: remove: %w", err)
+	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
+		if _, err := tx.ExecContext(ctx, q, base, base+pageStride-1); err != nil {
+			return fmt.Errorf("search: remove: %w", err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE document_id = ?`, docID); err != nil {
 		return fmt.Errorf("search: remove embeddings: %w", err)
@@ -219,6 +221,21 @@ func ibanStart(s string) bool {
 		s[2] >= '0' && s[2] <= '9' && s[3] >= '0' && s[3] <= '9'
 }
 
+// reference reports whether run is written as account and reference numbers
+// are, and not as a date or an amount: an IBAN, or numbers of three digits or
+// more each.
+func reference(run []word) bool {
+	return ibanStart(run[0].text) || !slices.ContainsFunc(run, func(w word) bool {
+		n := 0
+		for _, r := range w.text {
+			if unicode.IsDigit(r) {
+				n++
+			}
+		}
+		return n == 1 || n == 2
+	})
+}
+
 // spellings lists the other ways text may be typed: punctuated words and the
 // groups of a number written as one, and the endings of long numbers.
 func spellings(text string) string {
@@ -253,7 +270,9 @@ func spellings(text string) string {
 		if len(run) > 1 {
 			s := join(run)
 			add(s)
-			endings(s)
+			if reference(run) {
+				endings(s)
+			}
 		}
 	}
 	for _, w := range ws {

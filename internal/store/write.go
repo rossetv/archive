@@ -330,14 +330,13 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 	return search.IndexDetails(ctx, tx, id, m)
 }
 
-// One write brings staleBatch documents up to date, or merges mergePages of the
-// index, so that other writes get their turn.
-const staleBatch, mergePages = 10, 200
+// One write brings at most staleBatch documents up to date, and stops early
+// once they make stalePages pages, so that other writes get their turn.
+const staleBatch, stalePages = 10, 50
 
 // ReindexStale indexes again the documents whose search rows were written
 // before the index held what it holds now, until none is left or ctx ends.
 func (s *Store) ReindexStale(ctx context.Context) error {
-	worked := false
 	for done := false; !done; {
 		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
 			rows, err := tx.QueryContext(ctx, `SELECT document_id FROM fts_stale LIMIT ?`, staleBatch)
@@ -356,28 +355,24 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return err
 			}
+			pages := 0
 			for _, id := range ids {
 				if err := reindex(ctx, tx, id); err != nil {
 					return err
 				}
-				if err := search.RespellPages(ctx, tx, id); err != nil {
+				n, err := search.RespellPages(ctx, tx, id)
+				if err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, `DELETE FROM fts_stale WHERE document_id = ?`, id); err != nil {
 					return err
 				}
+				if pages += n; pages >= stalePages {
+					break
+				}
 			}
-			done = len(ids) < staleBatch
-			worked = worked || len(ids) > 0
+			done = len(ids) == 0
 			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	for pages, more := -mergePages, worked; more; pages = mergePages {
-		if err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-			more, err = search.Merge(ctx, tx, pages)
-			return err
 		}); err != nil {
 			return err
 		}

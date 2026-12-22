@@ -183,8 +183,10 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
 
+	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,
+		Verifier:  verifier,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
 	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy,
 		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings}
@@ -203,9 +205,9 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 
 	reg := web.Routes(areas)
 	a.mountPublic(reg)
-	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: cfaccess.NewVerifier(), SecLog: seclogs, Static: staticFS(), Now: a.now}, reg)
+	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now}, reg)
 
-	a.mcpAuth = &mcpVerifier{a: a, cf: cfaccess.NewVerifier(), log: seclogs}
+	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
 		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()

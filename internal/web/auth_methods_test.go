@@ -3,11 +3,13 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -110,4 +112,49 @@ func TestMeSaysWhenYouCouldNotSignInAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("a passkey", false)
+}
+
+func TestLoginNextNamesTheGatewayAddressOnlyOfAVerifiedStranger(t *testing.T) {
+	e := newAuthEnv(t)
+	ctx := context.Background()
+	v := tokenVerifier{token: "good", email: "robin@example.com"}
+	e.h = New(Deps{Auth: e.auth, Settings: e.st, Verifier: v, Static: testShell()},
+		Routes(Areas{Auth: AuthArea(AuthDeps{Auth: e.auth, Settings: e.st, Verifier: v})}))
+	next := func(header, value string) string {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/login/next", nil)
+		r.Header.Set(header, value)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		authWantStatus(t, rec, 200)
+		return rec.Body.String()
+	}
+	const named = `"gateway_email":"robin@example.com"`
+	if body := next(cfaccess.Header, "good"); !strings.Contains(body, `"mode":"own"`) || strings.Contains(body, "gateway_email") {
+		t.Fatalf("own mode: %s", body)
+	}
+	if err := e.st.Put(ctx, settings.KeySignIn, settings.SignIn{Mode: settings.ModeCloudflare, SessionDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	if body := next(cfaccess.Header, "good"); !strings.Contains(body, `"mode":"sso"`) || !strings.Contains(body, named) {
+		t.Fatalf("a stranger: %s", body)
+	}
+	for _, h := range [][2]string{{cfaccess.Header, "forged"}, {"Cf-Access-Authenticated-User-Email", "robin@example.com"}} {
+		if body := next(h[0], h[1]); strings.Contains(body, "gateway_email") {
+			t.Fatalf("unverified %s: %s", h[0], body)
+		}
+	}
+	uid, err := e.auth.CreateUser(ctx, "robin@example.com", "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := next(cfaccess.Header, "good"); strings.Contains(body, "gateway_email") {
+		t.Fatalf("a user: %s", body)
+	}
+	if _, err := e.db.W.ExecContext(ctx, `UPDATE users SET disabled = 1 WHERE id = ?`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if body := next(cfaccess.Header, "good"); !strings.Contains(body, named) {
+		t.Fatalf("a disabled user: %s", body)
+	}
 }

@@ -19,8 +19,8 @@ function actions() {
   const items = [];
   if (!d.in_trash) {
     if (can('rerun')) {
-      items.push({ label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') },
-        { label: 'Work out the details again', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Classifying again') });
+      items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
+        { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
     }
     if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {

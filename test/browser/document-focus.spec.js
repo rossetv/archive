@@ -89,7 +89,7 @@ test('the bar keeps the keyboard when an action of its menu changes what it hold
   await page.goto(`/#/doc/${doc.id}`);
   const more = bar(page).getByRole('button', { name: 'More actions' });
   await more.press('Enter');
-  await page.getByRole('menuitem', { name: 'Work out the details again' }).press('Enter');
+  await page.getByRole('menuitem', { name: 'File again with AI' }).press('Enter');
   await expect(bar(page).getByRole('status')).toHaveCount(0);
   await expect(more).toBeFocused();
 });

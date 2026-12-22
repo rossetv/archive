@@ -145,6 +145,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
 	a.Store = store.New(d)
+	a.Store.Wake = a.Queue.Wake
 	a.Store.Search, a.Store.Snippet = searchFunc(d), snippetFunc(d)
 	a.Taxonomy = &taxonomy.Service{DB: d, Now: a.now, Reindex: store.Reindex}
 

@@ -2,6 +2,7 @@ package health
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,10 +42,24 @@ func TestConcurrentUse(t *testing.T) {
 func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	seen := map[string]bool{}
 	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn} {
-		e := Explanation(p)
-		if e == Explanation("nothing") || seen[e] {
+		e := Explanation(p, "")
+		if e == Explanation("nothing", "") || seen[e] {
 			t.Errorf("%s has no sentence of its own: %q", p, e)
 		}
 		seen[e] = true
+	}
+}
+
+func TestAnAIExplanationNamesTheFaultAndSaysToPressTest(t *testing.T) {
+	for _, part := range []string{AIAnthropic, AIOpenAI} {
+		billing, other := Explanation(part, FaultBilling), Explanation(part, "")
+		if !strings.Contains(billing, "credit") || strings.Contains(other, "credit") {
+			t.Errorf("%s: billing %q, other %q", part, billing, other)
+		}
+		for _, e := range []string{billing, other} {
+			if !strings.Contains(e, "press Test") {
+				t.Errorf("%s: %q does not say how to start the documents again", part, e)
+			}
+		}
 	}
 }

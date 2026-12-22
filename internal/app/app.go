@@ -465,7 +465,7 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	}
 	var out []api.HealthPart
 	for _, s := range a.Health.Warnings() {
-		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part), Fault: s.Fault, Link: "#/settings"})
+		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part, s.Fault), Fault: s.Fault, Link: "#/settings"})
 	}
 	return out
 }

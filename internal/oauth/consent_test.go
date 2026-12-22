@@ -3,10 +3,70 @@ package oauth
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/auth"
 )
+
+func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
+	t.Parallel()
+	const planted = "planted-value"
+	for name, tc := range map[string]struct {
+		method string
+		status int
+		spoil  func(*env, url.Values)
+	}{
+		"broken link":   {"GET", 400, func(_ *env, f url.Values) { f.Set("client_id", planted) }},
+		"broken form":   {"POST", 400, func(_ *env, f url.Values) { f.Set("redirect_uri", "https://"+planted+".example.com/") }},
+		"signed out":    {"POST", 401, func(e *env, _ url.Values) { e.signed = false }},
+		"expired":       {"POST", 403, func(e *env, _ url.Values) { e.now = e.now.Add(csrfTTL + time.Minute) }},
+		"tampered form": {"POST", 403, func(_ *env, f url.Values) { f.Set("state", planted) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			client, _ := e.register(callback)
+			f := e.sign(authzForm(client, challenge(verifier)))
+			tc.spoil(e, f)
+			path := "/oauth/authorize"
+			if tc.method == "GET" {
+				path += "?" + f.Encode()
+			}
+			w := e.do(tc.method, path, f, map[string]string{"Origin": base})
+			body := w.Body.String()
+			if w.Code != tc.status {
+				t.Fatalf("status = %d, want %d: %s", w.Code, tc.status, body)
+			}
+			if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") ||
+				!strings.Contains(body, "Go back to Claude and connect again") || !strings.Contains(body, "/css/consent.css") {
+				t.Errorf("not the styled page: %s", body)
+			}
+			if strings.Contains(body, planted) || strings.Contains(body, client) {
+				t.Errorf("page echoes the request: %s", body)
+			}
+			if !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") || w.Header().Get("Location") != "" {
+				t.Errorf("headers = %v", w.Header())
+			}
+		})
+	}
+}
+
+func TestTheConsentPageMayRunOnlyItsOwnScripts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	client, _ := e.register(callback)
+	w := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil)
+	const want = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+	if got := w.Header().Get("Content-Security-Policy"); got != want {
+		t.Errorf("CSP = %q", got)
+	}
+	if !strings.Contains(w.Body.String(), `<script src="/js/consent-theme.js"></script>`) {
+		t.Errorf("no theme script: %s", w.Body)
+	}
+}
 
 func TestRevokingOnePersonsConnectionLeavesTheOthers(t *testing.T) {
 	t.Parallel()

@@ -102,26 +102,40 @@ func validChallenge(c string) bool {
 func pageHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	if errors.Is(err, errBadRequest) {
-		http.Error(w, "Invalid authorization request.", http.StatusBadRequest)
+		refuse(w, http.StatusBadRequest, "This connection request is not valid.")
 		return
 	}
-	http.Error(w, "Server error.", http.StatusInternalServerError)
+	refuse(w, http.StatusInternalServerError, "Archive could not complete the request.")
 }
 
-var consent = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>Connect to Archive</title>
+// refuse shows why a consent request stops here. It takes nothing from the request.
+func refuse(w http.ResponseWriter, status int, why string) {
+	pageHeaders(w)
+	w.WriteHeader(status)
+	_ = refused.Execute(w, why)
+}
+
+const pageTop = `<!doctype html>
+<html lang="en-GB" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light"><title>Connect to Archive</title>
+<script src="/js/consent-theme.js"></script>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/consent.css">
 </head>
 <body><main class="consent"><div class="card pad">
-<h1>Connect {{.Client}} to Archive?</h1>
+`
+
+var refused = template.Must(template.New("refused").Parse(pageTop + `<h1>Go back to Claude and connect again</h1>
+<p>{{.}}</p>
+</div></main></body></html>`))
+
+var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect {{.Client}} to Archive?</h1>
 <p>{{.Client}} will act as you, with the access you have.</p>
 <div><h2>It can</h2><ul>
 <li>Search and read your documents</li>
@@ -132,7 +146,7 @@ var consent = template.Must(template.New("consent").Parse(`<!doctype html>
 <li>Empty Trash or delete anything for good</li>
 <li>Change settings, users or sign-in</li>
 </ul></div>
-<p class="hint">You can disconnect it at any time in Settings.</p>
+<p class="hint">You can disconnect it at any time under your account.</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="client_id" value="{{.R.ClientID}}">
 <input type="hidden" name="redirect_uri" value="{{.R.RedirectURI}}">
@@ -226,13 +240,14 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, errBadRequest)
 		return
 	}
+	const notOurs = "This page has expired or did not come from Archive."
 	if s.crossSite(r) {
-		http.Error(w, "Forbidden.", http.StatusForbidden)
+		refuse(w, http.StatusForbidden, notOurs)
 		return
 	}
 	userID, ok := s.session(r)
 	if !ok {
-		http.Error(w, "Not signed in.", http.StatusUnauthorized)
+		refuse(w, http.StatusUnauthorized, "You are no longer signed in to Archive.")
 		return
 	}
 	req, err := s.parse(r, r.PostForm)
@@ -241,7 +256,7 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.csrfValid(userID, req, r.PostForm.Get("csrf")) {
-		http.Error(w, "Forbidden.", http.StatusForbidden)
+		refuse(w, http.StatusForbidden, notOurs)
 		return
 	}
 	dest, _ := url.Parse(req.RedirectURI)

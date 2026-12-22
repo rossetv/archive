@@ -77,8 +77,8 @@ func stuckFirst(t *testing.T) (*env, *time.Time) {
 	return e, &clock
 }
 
-// readPast polls until the message behind the stuck one is filed, then a day
-// on, and requires the stuck one to be listed and no longer tried.
+// readPast polls until the message behind the stuck one is filed, then over a
+// day on, and requires the stuck one to stay where it is and be tried hourly.
 func (e *env) readPast(clock *time.Time) {
 	e.t.Helper()
 	ctx := context.Background()
@@ -87,28 +87,29 @@ func (e *env) readPast(clock *time.Time) {
 	if e.n(`SELECT count(*) FROM documents WHERE filename = 'later.pdf'`) != 1 {
 		e.t.Fatal("the mail behind was not read")
 	}
-	if len(e.skipped()) != 0 {
-		e.t.Fatal("given up on at once")
+	tries := func() int { return e.n(`SELECT attempts FROM mail_seen WHERE state = 'pending'`) }
+	for range 2 {
+		before := tries()
+		*clock = clock.Add(giveUpAfter + time.Minute)
+		_ = e.svc.Poll(ctx)
+		_ = e.svc.Poll(ctx)
+		if got := tries(); got != before+1 {
+			e.t.Fatalf("tries = %d after %d", got, before)
+		}
 	}
-	*clock = clock.Add(giveUpAfter + time.Minute)
-	_ = e.svc.Poll(ctx)
-	_ = e.svc.Poll(ctx)
-	got := e.skipped()
-	if len(got) != 1 || got[0].Outcome != "Message could not be read" || got[0].From != "alex@example.org" {
-		e.t.Fatalf("listed = %+v", got)
-	}
-	if e.count("INBOX") != 0 || e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done'`) != 2 {
-		e.t.Fatalf("inbox = %d", e.count("INBOX"))
+	st, err := e.svc.Status(ctx)
+	if err != nil || st.Failing != 1 || len(st.RecentSkipped) != 0 || e.count("INBOX") != 1 {
+		e.t.Fatalf("status = %+v, %v, inbox = %d", st, err, e.count("INBOX"))
 	}
 }
 
-func TestAMailThatDropsTheConnectionBacksOffAndIsListedInTheEnd(t *testing.T) {
+func TestAMailThatDropsTheConnectionBacksOffAndIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
 	e.intercept("UID FETCH 1 ", func(client net.Conn, _ string) { _ = client.Close() })
 	e.readPast(clock)
 }
 
-func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
+func TestAMailThatOutlastsTheCheckBacksOffAndIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
 	var mu sync.Mutex
 	cancel := context.CancelFunc(func() {})
@@ -131,7 +132,7 @@ func TestAMailThatOutlastsTheCheckBacksOffAndIsListedInTheEnd(t *testing.T) {
 	e.readPast(clock)
 }
 
-func TestAMailTheServerRefusesToSendIsListedInTheEnd(t *testing.T) {
+func TestAMailTheServerRefusesToSendIsKept(t *testing.T) {
 	e, clock := stuckFirst(t)
 	e.intercept("UID FETCH 1 ", func(client net.Conn, tag string) { _, _ = io.WriteString(client, tag+" NO cannot\r\n") })
 	e.readPast(clock)

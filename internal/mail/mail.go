@@ -430,7 +430,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			// A message no check gets past must back off, or nothing behind it is read.
 			// Time running out after other mail got through is only a backlog.
 			if parent.Err() == nil && (!expired || fresh == 0) {
-				s.unreached(context.WithoutCancel(ctx), box, uv, uid, herr)
+				s.attempt(context.WithoutCancel(ctx), box, uv, uid, herr)
 				if fresh > 0 {
 					s.lost = 0
 				} else {
@@ -525,18 +525,6 @@ func (s *Service) fail(ctx context.Context, c *imapclient.Client, cfg settings.M
 	}
 }
 
-// unreached records an attempt that ended with the connection or the check's
-// time. Past giveUpAfter the message is set aside, as nothing can be asked of
-// the server to hold it.
-func (s *Service) unreached(ctx context.Context, box string, uv uint32, uid imap.UID, cause error) {
-	if !s.attempt(ctx, box, uv, uid, cause) {
-		return
-	}
-	if err := s.setAside(ctx, box, uv, uid, headerOf(cause)); err != nil {
-		slog.Warn("mail message could not be set aside", "uid", uid, "err", err)
-	}
-}
-
 // attempt counts a failure against a message and reports whether it has failed
 // long enough to be given up on.
 func (s *Service) attempt(ctx context.Context, box string, uv uint32, uid imap.UID, cause error) (overdue bool) {
@@ -577,24 +565,17 @@ func headerOf(err error) message.Header {
 }
 
 // giveUp turns a message that keeps failing into held mail and moves it. One
-// that cannot be downloaded or read is set aside instead.
+// that cannot be read is set aside instead. One that cannot be downloaded is
+// left where it is, to be tried again.
 func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings.Mail, uv uint32, uid imap.UID, h message.Header) error {
 	box := mailboxKey(cfg)
 	sec := &imap.FetchItemBodySection{Peek: true}
 	m, err := s.fetch(c, uid, sec)
-	// A connection lost here is the next attempt's to judge.
-	if err != nil && c.Noop().Wait() != nil {
+	if err != nil || m == nil {
 		return err
 	}
-	var raw []byte
-	var e *message.Entity
-	if err == nil {
-		if m == nil {
-			return nil
-		}
-		raw = m.FindBodySection(sec)
-		e, err = readEntity(raw)
-	}
+	raw := m.FindBodySection(sec)
+	e, err := readEntity(raw)
 	if err != nil {
 		if err := s.setAside(ctx, box, uv, uid, h); err != nil {
 			return err

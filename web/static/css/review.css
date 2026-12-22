@@ -25,7 +25,7 @@ body.on-review #app .page { padding: 0; }
 .rv-sheet.leaving { pointer-events: none; }
 .rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); width: min(700px, 100% - 2 * var(--space-24)); margin-inline: auto; transform-origin: 0 0; }
 @media (width >= 1600px) { .rv-pages { width: 820px; } }
-.rv-page { position: relative; flex: none; margin: 0; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
+.rv-page { position: relative; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
 .rv-page img { display: block; width: 100%; height: auto; user-select: none; }
 .rv-page.loading, .rv-page.failed { aspect-ratio: 1 / var(--paper-ratio); }
 .rv-nopage { padding: var(--space-24); color: var(--colour-ink-secondary); text-align: center; }
@@ -36,7 +36,7 @@ body.on-review #app .page { padding: 0; }
 
 /* Documents held up by one thing, answered once. */
 .rv-fan { position: relative; width: min(420px, 66vw); aspect-ratio: 1 / var(--paper-ratio); margin: var(--space-24) auto 0; }
-.rv-fan .paper { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); transform-origin: 50% 110%; }
+.rv-fan .paper { position: absolute; inset: 0; padding: 0; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); transform-origin: 50% 110%; }
 .rv-fan img { display: block; width: 100%; }
 .rv-fan .paper:nth-child(1) { z-index: 2; transform: rotate(-3.2deg); }
 .rv-fan .paper:nth-child(2) { z-index: 1; transform: rotate(3.4deg); }

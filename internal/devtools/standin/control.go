@@ -187,9 +187,9 @@ func (c *control) serve(port int) string {
 			q.DelayMs = 20000
 		}
 		switch q.Mode {
-		case "ok", "slow", "error500", "error400", "badkey", "hang":
+		case "ok", "slow", "doubt", "error500", "error400", "badkey", "hang":
 		default:
-			return nil, errors.New("mode must be ok, slow, error500, error400, badkey or hang")
+			return nil, errors.New("mode must be ok, slow, doubt, error500, error400, badkey or hang")
 		}
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil

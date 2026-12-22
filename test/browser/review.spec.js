@@ -39,6 +39,57 @@ async function rows(page, change) {
   });
 }
 
+// The one-page sample with its page turned or cut, added as an incremental update so that it stays a real PDF.
+function samplePDF(standin, keys) {
+  const sample = newPDF(standin);
+  const text = sample.buffer.toString('latin1');
+  const [, object] = text.match(/4 0 obj\n(<< \/Type \/Page .*) >>\nendobj/);
+  const size = Number(text.match(/\/Size (\d+)/)[1]);
+  const previous = text.match(/startxref\n(\d+)/)[1];
+  const page = `\n4 0 obj\n${object} ${keys} >>\nendobj\n`;
+  const xref = `xref\n4 1\n${String(sample.buffer.length + 1).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${size} /Root 1 0 R /Prev ${previous} >>\nstartxref\n${sample.buffer.length + page.length}\n%%EOF\n`;
+  return { ...sample, buffer: Buffer.concat([sample.buffer, Buffer.from(page + xref, 'latin1')]) };
+}
+
+// Where a point of the sample's A4 page, in points from its bottom left, shows on it: fractions from the top left.
+const PAGES = {
+  ordinary: { keys: '', at: (x, y) => [x / 595, (842 - y) / 842] },
+  rotated: { keys: '/Rotate 90', at: (x, y) => [y / 842, x / 595] },
+  cropped: { keys: '/CropBox [28 100 567 820]', at: (x, y) => [(x - 28) / 539, (820 - y) / 720] },
+};
+
+// The sender stands first on the page, in 20pt type from 56pt across and 780pt up.
+async function expectBoxOnSender(page, at) {
+  const picture = page.locator('.rv-sheet:not(.leaving) .rv-page img');
+  await expect.poll(() => picture.evaluate((img) => img.complete && img.naturalWidth > 0 && !img.parentNode.classList.contains('loading'))).toBe(true);
+  const frame = await picture.boundingBox();
+  const mark = await page.locator('.rv-mark.cur').boundingBox();
+  const box = { l: (mark.x - frame.x) / frame.width, t: (mark.y - frame.y) / frame.height, r: (mark.x + mark.width - frame.x) / frame.width, b: (mark.y + mark.height - frame.y) / frame.height };
+  for (const [x, y] of [[60, 785], [90, 785]]) {
+    const [px, py] = at(x, y);
+    expect(px > box.l && px < box.r && py > box.t && py < box.b, `the box ${JSON.stringify(box)} covers ${px}, ${py}`).toBe(true);
+  }
+  // Nothing before the first letter, over the line above it or far below it.
+  for (const [x, y] of [[48, 785], [60, 803], [60, 764]]) {
+    const [px, py] = at(x, y);
+    expect(px > box.l && px < box.r && py > box.t && py < box.b, `the box ${JSON.stringify(box)} stops short of ${px}, ${py}`).toBe(false);
+  }
+}
+
+for (const [name, { keys, at }] of Object.entries(PAGES)) {
+  test(`the box stands on the words, page ${name}, also after the window changes size`, async ({ page, standin }) => {
+    await standin.control('/ai', { mode: 'doubt' });
+    const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: samplePDF(standin, keys) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    expect((await filed(page, id)).status).toBe('needs');
+    await page.goto(`/#/review/${id}`);
+    await expect(bar(page)).toContainText('Someone else may have sent it');
+    await expectBoxOnSender(page, at);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expectBoxOnSender(page, at);
+  });
+}
+
 test('a pile is gone through with a yes, another value, a skip and an undo', async ({ page, standin }) => {
   const [first, second, third] = await waiting(page, standin, 3);
   await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });

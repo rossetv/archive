@@ -78,7 +78,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
 	for n := 1; n <= doc.Pages; n++ {
-		if texts[n-1], err = doc.PageText(ctx, n); err != nil {
+		if texts[n-1], err = p.pageText(doc, ctx, n); err != nil {
 			broken[n] = true
 			if ctx.Err() != nil || errors.Is(err, pdf.ErrClosed) || len(broken) == doc.Pages {
 				return fileProblem(err)
@@ -90,7 +90,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	var need []bool
 	if !pl.ForceOCR {
 		need = textcheck.NeedsReading(texts, func(i int) bool {
-			has, err := p.hasImage(ctx, doc, i+1)
+			has, err := p.hasImage(doc, ctx, i+1)
 			if err != nil {
 				// A page that cannot be checked is read, unless its text is
 				// good: the check failing says nothing is wrong with the file.

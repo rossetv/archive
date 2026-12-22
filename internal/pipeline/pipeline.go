@@ -108,8 +108,10 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
-	// hasImage tells whether a page is a scan; a test replaces it to fail.
-	hasImage func(ctx context.Context, doc *pdf.Doc, page int) (bool, error)
+	// What is asked of a PDF's page; a test replaces them to fail.
+	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
+	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (string, error)
+	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
 }
 
 // New returns a pipeline over d.
@@ -120,9 +122,7 @@ func New(d Deps) *Pipeline {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Pipeline{Deps: d, hasImage: func(ctx context.Context, doc *pdf.Doc, page int) (bool, error) {
-		return doc.HasImage(ctx, page)
-	}}
+	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

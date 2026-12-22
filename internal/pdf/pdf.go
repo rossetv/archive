@@ -41,6 +41,8 @@ type Engine struct {
 	cacheDir string
 	sem      imaging.Heavy // held for every pdfium call: one heavy decode at a time
 
+	start func(cacheDir string) (*child, error) // startChild, or a test's stand-in
+
 	// Fields below are guarded by holding sem.
 	child  *child
 	slow   map[page]time.Time // pages that ran too long, refused until then
@@ -78,7 +80,7 @@ func WithHeavy(h imaging.Heavy) Option {
 
 // New returns an engine that has not started pdfium yet.
 func New(opts ...Option) *Engine {
-	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), slow: map[page]time.Time{}}
+	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, slow: map[page]time.Time{}}
 	if dir, err := os.UserCacheDir(); err == nil {
 		e.cacheDir = filepath.Join(dir, "archive-pdfium")
 	}
@@ -125,7 +127,7 @@ func (e *Engine) Running() bool {
 func (e *Engine) stop() {
 	e.timer.Stop()
 	if e.child != nil {
-		e.child.kill()
+		e.child.end()
 		e.child = nil
 	}
 }
@@ -136,22 +138,30 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	if e.refused(p) {
 		return answer{}, ErrTooSlow
 	}
-	if e.child == nil {
-		c, err := startChild(e.cacheDir)
-		if err != nil {
-			return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)
+	for {
+		fresh := e.child == nil
+		if fresh {
+			c, err := e.start(e.cacheDir)
+			if err != nil {
+				return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)
+			}
+			e.child = c
 		}
-		e.child = c
-	}
-	began := time.Now()
-	a, err := e.child.ask(ctx, q)
-	if e.child.broken {
-		e.stop()
-		if time.Since(began) > limits.PdfiumCallTime/2 {
+		c, began := e.child, time.Now()
+		a, err := c.ask(ctx, q)
+		if c.broken {
+			e.stop()
+		}
+		long := time.Since(began) > limits.PdfiumCallTime/2
+		if c.broken && long {
 			e.slow[p] = time.Now().Add(limits.PdfiumSlowRest)
 		}
+		// Something else may have ended the process, while it was idle even.
+		if c.lost && !fresh && !long && ctx.Err() == nil {
+			continue
+		}
+		return a, err
 	}
-	return a, err
 }
 
 // refused reports whether p, or enough of its file, ran too long lately. The

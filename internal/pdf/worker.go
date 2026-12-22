@@ -12,11 +12,10 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -88,12 +87,22 @@ func (m *memory) Reallocate(size uint64) []byte {
 
 func (m *memory) Free() { m.buf = nil }
 
-// work answers requests until in ends or pdfium breaks.
+// work answers requests until in ends, which ends the process even in the
+// middle of a page: the parent is gone. It also ends once pdfium breaks.
 func work(cacheDir string, in io.Reader, out io.Writer) {
-	// A Ctrl-C reaches the child too: its parent decides when it ends.
-	signal.Ignore(os.Interrupt, syscall.SIGTERM)
+	// pdfium holds its thread until it is done with a page.
+	runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0)))
 	debug.SetMemoryLimit(goMemoryLimit)
-	requests, answers := gob.NewDecoder(in), gob.NewEncoder(out)
+	requests, answers := make(chan request), gob.NewEncoder(out)
+	go func() {
+		for dec := gob.NewDecoder(in); ; {
+			var q request
+			if dec.Decode(&q) != nil {
+				os.Exit(0)
+			}
+			requests <- q
+		}
+	}()
 	var w worker
 	var ready answer
 	err := w.start(cacheDir)
@@ -103,11 +112,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 	if answers.Encode(ready) != nil || err != nil {
 		return
 	}
-	for {
-		var q request
-		if requests.Decode(&q) != nil {
-			return
-		}
+	for q := range requests {
 		a, err := w.do(q)
 		if err != nil {
 			a = answer{}
@@ -116,6 +121,9 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 		if answers.Encode(a) != nil || errors.Is(err, ErrFailed) {
 			return
 		}
+		// A collection that began by itself would stop the watch on in too, until
+		// pdfium is done with the next page.
+		runtime.GC()
 	}
 }
 

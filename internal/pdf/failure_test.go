@@ -3,9 +3,11 @@ package pdf
 import (
 	"bytes"
 	"context"
+	"encoding/gob"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +42,35 @@ func (f failing) RenderPageInPixels(r *requests.RenderPageInPixels) (*responses.
 	return f.Pdfium.RenderPageInPixels(r)
 }
 
+// fakeChild answers by reply; where that returns false it never does.
+func fakeChild(reply func(request) (answer, bool)) *child {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go func() {
+		dec, enc := gob.NewDecoder(inR), gob.NewEncoder(outW)
+		for {
+			var q request
+			if dec.Decode(&q) != nil {
+				return
+			}
+			if a, ok := reply(q); ok && enc.Encode(a) != nil {
+				return
+			}
+		}
+	}()
+	return &child{in: gob.NewEncoder(inW), out: gob.NewDecoder(outR), end: func() {
+		_ = errors.Join(inR.Close(), inW.Close(), outR.Close(), outW.Close())
+	}}
+}
+
+// brokenChild fails at whatever it is asked.
+func brokenChild() *child {
+	return fakeChild(func(request) (a answer, ok bool) {
+		a.setErr(ErrFailed)
+		return a, true
+	})
+}
+
 func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -53,7 +84,8 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = e.child.cmd.Process.Kill()
+	e.child.end()
+	e.child = brokenChild()
 
 	if _, _, _, err = hit.RenderPage(ctx, 1); !errors.Is(err, ErrFailed) {
 		t.Fatalf("err = %v, want ErrFailed", err)
@@ -71,6 +103,61 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	}
 	if _, err := hit.PageText(ctx, 1); !errors.Is(err, ErrClosed) {
 		t.Errorf("a closed document: %v, want ErrClosed", err)
+	}
+}
+
+func TestAPageIsDrawnThoughTheIdleProcessWasEndedFromOutside(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEngine(t, time.Minute)
+	d, err := e.Open(ctx, write(t, textPDF("hello")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.child.end()
+	if data, _, _, err := d.RenderPage(ctx, 1); err != nil || len(data) == 0 {
+		t.Errorf("%d bytes, %v", len(data), err)
+	}
+}
+
+func TestTheProcessEndsWithItsParent(t *testing.T) {
+	t.Parallel()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = []string{childEnv + "=" + New().cacheDir}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	var ready answer
+	if err := gob.NewDecoder(out).Decode(&ready); err != nil || ready.err() != nil {
+		t.Fatal(err, ready.err())
+	}
+	// The answer is too long for the pipe and nobody reads it, so the request is
+	// never done.
+	path := write(t, textPDF(longText(200_000)))
+	if err := gob.NewEncoder(in).Encode(request{Op: opText, Path: path, Page: 1}); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = cmd.Process.Wait(); close(ended) }()
+	select {
+	case <-ended:
+		t.Fatal("it ended with its parent there")
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = in.Close()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("still running with its parent gone")
 	}
 }
 
@@ -121,7 +208,8 @@ func (s *sabotaged) Open(ctx context.Context, path string) (*Doc, error) {
 		if s.closed {
 			_ = s.e.Close()
 		} else {
-			_ = s.e.child.cmd.Process.Kill()
+			s.e.child.end()
+			s.e.child = brokenChild()
 		}
 	}
 	return d, err

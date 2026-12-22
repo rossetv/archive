@@ -54,6 +54,13 @@ func textPDF(pages ...string) []byte {
 	return build(objs, "")
 }
 
+// longText is at least n bytes for textPDF, shown a piece at a time as pdfium
+// cuts a longer one.
+func longText(n int) string {
+	piece := strings.Repeat("words ", 1000)
+	return strings.Repeat(piece+") Tj (", n/len(piece)+1)
+}
+
 // imagePDF is one page with a 2x2 grey image and no text, of the given size.
 func imagePDF(w, h int) []byte {
 	return build([]string{

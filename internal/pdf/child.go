@@ -5,7 +5,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -83,10 +82,11 @@ func (a answer) err() error {
 
 // child is a running copy of this program that does pdfium's work.
 type child struct {
-	cmd    *exec.Cmd
 	in     *gob.Encoder
 	out    *gob.Decoder
-	broken bool // it was killed, or can no longer be used
+	end    func() // ends the process at once, whatever it is doing
+	broken bool   // it was ended, or can no longer be used
+	lost   bool   // it ended by itself, without an answer
 }
 
 func startChild(cacheDir string) (*child, error) {
@@ -108,7 +108,10 @@ func startChild(cacheDir string) (*child, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &child{cmd: cmd, in: gob.NewEncoder(in), out: gob.NewDecoder(out)}
+	c := &child{in: gob.NewEncoder(in), out: gob.NewDecoder(out), end: func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}}
 	// It answers once unasked, when pdfium is loaded.
 	stuck := time.AfterFunc(startWait, func() { _ = cmd.Process.Kill() })
 	defer stuck.Stop()
@@ -117,16 +120,10 @@ func startChild(cacheDir string) (*child, error) {
 		err = ready.err()
 	}
 	if err != nil {
-		c.kill()
+		c.end()
 		return nil, err
 	}
 	return c, nil
-}
-
-// kill ends the process at once, whatever it is doing, and its memory with it.
-func (c *child) kill() {
-	_ = c.cmd.Process.Kill()
-	_ = c.cmd.Wait()
 }
 
 // ask waits for the answer to q. A page that takes too long, or that nobody
@@ -152,10 +149,9 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 		case r := <-got:
 			if r.err == nil {
 				r.err = r.answer.err()
-			} else if errors.Is(r.err, io.EOF) {
-				r.err = fmt.Errorf("%w: its process ended", ErrFailed)
 			} else {
-				r.err = fmt.Errorf("%w: %v", ErrFailed, r.err)
+				c.lost = true
+				r.err = fmt.Errorf("%w: its process ended: %v", ErrFailed, r.err)
 			}
 			c.broken = errors.Is(r.err, ErrFailed)
 			return r.answer, r.err
@@ -164,7 +160,7 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 			late.Reset(limits.PdfiumGoneTime)
 		case <-late.C:
 			c.broken = true
-			_ = c.cmd.Process.Kill()
+			c.end()
 			<-got
 			if ctx.Err() != nil {
 				return answer{}, ctx.Err()

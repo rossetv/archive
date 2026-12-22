@@ -77,13 +77,13 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
 		typed: func(ctx context.Context, n int) string {
 			// A page whose text cannot be got has none stored either.
-			if text, err := doc.PageText(ctx, n); err == nil && textcheck.Typed(text) {
+			if text, err := p.pageText(doc, ctx, n); err == nil && textcheck.Typed(text) {
 				return text
 			}
 			return ""
 		},
 		render: func(ctx context.Context, n int) ([][]byte, error) {
-			data, err := doc.PageJPEGs(ctx, n)
+			data, err := p.pageImages(doc, ctx, n)
 			if err != nil {
 				return nil, fileProblem(err)
 			}

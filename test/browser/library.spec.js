@@ -50,6 +50,8 @@ test('the Activity badge follows the count that comes with the arrivals', async 
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), activity_count: count } });
   });
+  // A reload while the first load is still importing its screen fails that import, which WebKit logs.
+  await expect(entry(docs[0].title)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('7 waiting').first()).toBeVisible();
   count = 0;

@@ -67,6 +67,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 		return nil, "Too many pages", nil
 	case errors.Is(err, pdf.ErrInvalid):
 		return nil, "Could not be read as a PDF", nil
+	case errors.Is(err, pdf.ErrFailed):
+		return nil, "", fileProblem(err)
 	case err != nil:
 		return nil, "", err // the engine failing to start does not name the file
 	}

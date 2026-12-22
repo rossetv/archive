@@ -65,6 +65,8 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return p.needsLook(ctx, d.id, "Too many pages", "")
 	case errors.Is(err, pdf.ErrInvalid):
 		return p.needsLook(ctx, d.id, "Could not be read as a PDF", "")
+	case errors.Is(err, pdf.ErrFailed):
+		return fileProblem(err)
 	case err != nil:
 		return err // the engine failing to start does not name the file
 	}

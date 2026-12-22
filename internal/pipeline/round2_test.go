@@ -367,3 +367,30 @@ func TestStaleRereadMarkerDoesNotMakeALaterRetryReadByAI(t *testing.T) {
 		})
 	}
 }
+
+type failingEngine struct{}
+
+func (failingEngine) Open(context.Context, string) (*pdf.Doc, error) {
+	return nil, pdf.ErrFailed
+}
+
+// Unlike an engine that will not start, one that breaks down on a file is the
+// file's doing, so reading and OCR give up after a few tries.
+func TestEngineFailingOnAFileIsGivenUpByReadingAndOCR(t *testing.T) {
+	e := newEnvWith(t, 0, failingEngine{})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	if _, err := e.p.Queue.Enqueue(context.Background(), nil, id, KindOCR, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{KindExtract, KindOCR} {
+		q := `SELECT state || ':' || attempts FROM jobs WHERE kind = ?`
+		var got string
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && got != "failed:3"; time.Sleep(10 * time.Millisecond) {
+			e.wake(t)
+			got = e.str(t, q, kind)
+		}
+		if got != "failed:3" {
+			t.Errorf("%s job: %s, want it given up after three tries", kind, got)
+		}
+	}
+}

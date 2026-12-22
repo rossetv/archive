@@ -3,6 +3,7 @@ package pdf
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"log/slog"
 	"math"
@@ -22,8 +23,9 @@ type Opener interface {
 }
 
 // SaveThumbnail keeps a picture of the top of the first page of the blob sha, a
-// PDF or a photo. A file that can never give one gets an empty picture, so it is
-// not tried again. It is best effort: a failure is only logged.
+// PDF or a photo. A file that can never give one, one whose first page will not
+// draw on a new engine either among them, gets an empty picture, so it is not
+// tried again. It is best effort: a failure is only logged.
 func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, store *files.Store, sha, mime string) {
 	if f, err := store.OpenDerived(sha, ThumbVariant); err == nil {
 		_ = f.Close()
@@ -39,6 +41,14 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 			data, err = imaging.Thumbnail(ctx, heavy, path, kind)
 		} else if mime == "application/pdf" {
 			data, err = pageThumbnail(ctx, engine, path)
+			// The failure dropped the engine, so this second try is on a new one.
+			if errors.Is(err, ErrFailed) {
+				data, err = pageThumbnail(ctx, engine, path)
+			}
+			if errors.Is(err, ErrFailed) {
+				slog.Warn("pdf: thumbnail", "sha", sha, "err", err)
+				data, err = nil, nil
+			}
 		}
 	}
 	for _, permanent := range []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, imaging.ErrTooLarge, imaging.ErrBroken} {
@@ -78,5 +88,9 @@ func pageThumbnail(ctx context.Context, engine Opener, path string) (data []byte
 		data, err = imaging.EncodeThumb(img)
 		return err
 	})
+	// The engine is sound, so a page it will not draw never will be.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrClosed) && !errors.Is(err, ErrFailed) {
+		err = fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	return data, err
 }

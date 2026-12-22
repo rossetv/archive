@@ -150,10 +150,12 @@ test.describe('a grid that narrows before its pictures have all come', () => {
     await page.goto('/#/library?view=grid');
     await showAll(page, 100);
     await page.setViewportSize({ width: 320, height: 700 });
-    const last = page.locator('#results .cards .entry[data-id="1099"]');
-    await last.scrollIntoViewIfNeeded();
-    await expect(last.locator('.thumb')).toHaveClass(/has-image/);
-    await expect(last.locator('.thumb img')).toHaveCSS('opacity', '1');
+    // One from the middle, which no scroll had come near: it had no picture yet.
+    const far = page.locator('#results .cards .entry[data-id="1030"]');
+    await far.scrollIntoViewIfNeeded();
+    await expect(far.locator('.thumb')).toHaveClass(/has-image/);
+    await expect(far.locator('.thumb img')).toHaveCount(1);
+    await expect(far.locator('.thumb img')).toHaveCSS('opacity', '1');
     // The tiles never scrolled to are not asked about.
     expect(thumbs(asked).filter((u) => u.endsWith('/thumb')).length).toBeLessThan(60);
   });

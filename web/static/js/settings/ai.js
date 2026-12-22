@@ -116,6 +116,8 @@ export async function ai(c, ctx) {
     const fill = async () => {
       const p = steps[k].provider;
       const list = (await modelsFor(p)).filter((m) => m.purposes.includes(k));
+      // Another provider may have been chosen while this list was on its way.
+      if (p !== steps[k].provider) return;
       if (!steps[k].model && list[0]) steps[k].model = list[0].id;
       const options = list.map((m) => [m.id, m.recommended ? `${m.name} (recommended)` : m.name]);
       if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);

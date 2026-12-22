@@ -54,3 +54,32 @@ test('a key has one status line, and search off says what to do with the saved k
   await expect(page.getByText('Choose OpenAI for it above to turn it on.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try it: Search by meaning' })).toBeHidden();
 });
+
+test('a model list that arrives after the provider changed again is dropped', async ({ page }) => {
+  // Each provider offers one model, and the lists are answered only when the test says so.
+  const held = {};
+  await page.route('**/api/ai/models?provider=*', (route) => {
+    const provider = new URL(route.request().url()).searchParams.get('provider');
+    held[provider] = () => route.fulfill({ json: { models: [{ id: `${provider}-only`, name: `${provider}-only`, purposes: ['read', 'classify'] }] } });
+  });
+  await page.route('**/api/settings/ai', async (route) => {
+    const res = await route.fetch();
+    const s = await res.json();
+    await route.fulfill({ response: res, json: { ...s, anthropic_key: { set: true }, openai_key: { set: true }, read: { provider: '', model: '' }, classify: { provider: '', model: '' }, embed: { provider: '', model: '' } } });
+  });
+  await page.goto('/#/settings/ai');
+  const provider = page.getByRole('combobox', { name: 'Classifying: provider' });
+  const model = page.getByRole('combobox', { name: 'Classifying: model' });
+  await provider.selectOption('anthropic');
+  await provider.selectOption('openai');
+  await expect.poll(() => Object.keys(held).sort().join()).toBe('anthropic,openai');
+  await held.openai();
+  await expect(model).toHaveValue('openai-only');
+  const late = page.waitForResponse((r) => r.url().endsWith('provider=anthropic'));
+  await held.anthropic();
+  await (await late).finished();
+  // One more turn of the page's event loop, for the answer to be acted on.
+  await page.evaluate(() => new Promise((r) => setTimeout(r)));
+  await expect(model).toHaveValue('openai-only');
+  await expect(model.getByRole('option')).toHaveText(['openai-only']);
+});

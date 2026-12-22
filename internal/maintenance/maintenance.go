@@ -117,6 +117,11 @@ func (s *Service) Last(ctx context.Context) (Result, bool, error) {
 // RunOnce runs every step, each independent of the others' failures, and
 // records the result. It returns ErrBusy if a run is already going.
 func (s *Service) RunOnce(ctx context.Context) (Result, error) {
+	return s.run(ctx, false)
+}
+
+// run is RunOnce; at start-up it leaves today's snapshot, if any, as it is.
+func (s *Service) run(ctx context.Context, startUp bool) (Result, error) {
 	if !s.mu.TryLock() {
 		return Result{}, ErrBusy
 	}
@@ -129,7 +134,7 @@ func (s *Service) RunOnce(ctx context.Context) (Result, error) {
 	steps := []step{
 		{"trash", s.purgeTrash},
 		{"orphans", s.sweepOrphans},
-		{"snapshot", s.snapshot},
+		{"snapshot", func(ctx context.Context) (string, error) { return s.snapshot(ctx, startUp) }},
 		{"prune", s.prune},
 	}
 	res := Result{At: s.now().UTC(), OK: true}
@@ -157,7 +162,10 @@ func (s *Service) RunOnce(ctx context.Context) (Result, error) {
 
 var snapshotRe = regexp.MustCompile(`^archive-\d{8}\.db$`)
 
-func (s *Service) snapshot(ctx context.Context) (string, error) {
+// snapshot writes today's copy of the database and drops the oldest. With
+// keep, an existing copy from today is not replaced: a restart after damage
+// must not overwrite the good one.
+func (s *Service) snapshot(ctx context.Context, keep bool) (string, error) {
 	dir := filepath.Join(s.DataDir, "backup")
 	name := "archive-" + s.now().Local().Format("20060102") + ".db"
 	// A snapshot that died half-way leaves a .tmp under its own date, which no later run overwrites.
@@ -165,7 +173,15 @@ func (s *Service) snapshot(ctx context.Context) (string, error) {
 	for _, p := range stale {
 		_ = os.Remove(p)
 	}
-	if err := s.DB.Snapshot(ctx, filepath.Join(dir, name)); err != nil {
+	dest := filepath.Join(dir, name)
+	done := "wrote " + name
+	_, err := os.Stat(dest)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if keep && err == nil {
+		done = "kept " + name
+	} else if err := s.DB.Snapshot(ctx, dest); err != nil {
 		return "", err
 	}
 	entries, err := os.ReadDir(dir)
@@ -186,7 +202,7 @@ func (s *Service) snapshot(ctx context.Context) (string, error) {
 		}
 		removed++
 	}
-	return fmt.Sprintf("wrote %s, removed %d old", name, removed), nil
+	return fmt.Sprintf("%s, removed %d old", done, removed), nil
 }
 
 // purgeTrash deletes for good what a person trashed before the retention.

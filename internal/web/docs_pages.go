@@ -137,7 +137,7 @@ func (d *Docs) thumbImage(w http.ResponseWriter, r *http.Request) {
 	pdf.SaveThumbnail(r.Context(), d.PDF, d.Heavy, d.Files, sha, mime)
 	// A document from before there were two has only the larger.
 	if variant == pdf.SmallThumbVariant {
-		pdf.SaveSmallThumbnail(r.Context(), d.Heavy, d.Files, sha)
+		pdf.SaveSmallThumbnail(r.Context(), d.Files, sha)
 	}
 	var data []byte
 	f, err := d.Files.OpenDerived(sha, variant)
@@ -206,12 +206,10 @@ func (d *Docs) render(ctx context.Context, b docsBlob, n int, variant string) ([
 	if err != nil {
 		return nil, err
 	}
-	var data []byte
-	err = pdf.Photo(d.Files, b.sha, pdf.SlowMark, func() (err error) {
-		data, err = d.renderFile(ctx, path, b.mime, n, variant)
-		return err
-	})
-	return data, err
+	if pdf.GivenUp(d.Files, b.sha) {
+		return nil, imaging.ErrTooSlow
+	}
+	return d.renderFile(ctx, path, b.mime, n, variant)
 }
 
 func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant string) ([]byte, error) {

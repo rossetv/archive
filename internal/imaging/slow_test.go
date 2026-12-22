@@ -44,19 +44,23 @@ func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T
 	once := func(what string, err error, ran int) {
 		t.Helper()
 		if !errors.Is(err, ErrTooSlow) || errors.Is(err, ErrGivenUp) || starts() != ran {
-			t.Fatalf("%s: %v after %d runs, want a first refusal after %d", what, err, starts(), ran)
+			t.Fatalf("%s: %v after %d runs, want a plain refusal after %d", what, err, starts(), ran)
 		}
 	}
+	view := func() error { _, err := ViewJPEG(ctx, heavy, photo, JPEG, false); return err }
+	// Looking rests the photo but never gives it up, and uses up none of the
+	// reading's tries.
 	once("thumbnail", thumbnail(), 1)
-	once("reading after the thumbnail", read(), 2)
-	once("reading while it rests", read(), 2)
+	once("view", view(), 2)
+	endRests()
+	once("second thumbnail", thumbnail(), 3)
+	once("second view", view(), 4)
+	once("reading", read(), 5)
+	once("reading while it rests", read(), 5)
 	endRests()
 	if err := read(); !errors.Is(err, ErrGivenUp) {
 		t.Errorf("second reading: %v", err)
 	}
-	if err := thumbnail(); !errors.Is(err, ErrGivenUp) {
-		t.Errorf("second thumbnail: %v", err)
-	}
 	heavy.Forget(photo)
-	once("after forgetting", read(), 5)
+	once("after forgetting", read(), 7)
 }

@@ -14,7 +14,7 @@ func TestAPhotoGivenUpOnIsNotDecodedAgainUntilForgotten(t *testing.T) {
 	store, sha := files.New(t.TempDir()), strings.Repeat("ab", 32)
 	ran := 0
 	try := func(result error) error {
-		return Photo(store, sha, SlowMark, func() error { ran++; return result })
+		return Photo(store, sha, func() error { ran++; return result })
 	}
 	if err := try(imaging.ErrTooSlow); !errors.Is(err, imaging.ErrTooSlow) || try(nil) != nil || ran != 2 {
 		t.Fatalf("slow once: %v, ran %d", err, ran)

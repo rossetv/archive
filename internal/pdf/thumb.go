@@ -34,9 +34,9 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 		_ = f.Close()
 		return
 	}
-	// Neither is tried for a photo already given up on: opening it must not
-	// spend the time limit again.
-	if marked(store, sha, SlowMark) || marked(store, sha, slowThumbMark) {
+	// Not tried for a photo already given up on: opening it must not spend the
+	// time limit again.
+	if GivenUp(store, sha) {
 		return
 	}
 	path, err := store.Path(sha)
@@ -46,10 +46,7 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 	var data []byte
 	if err == nil {
 		if kind, ok := imaging.KindOfMIME(mime); ok {
-			err = Photo(store, sha, slowThumbMark, func() (err error) {
-				data, err = imaging.Thumbnail(ctx, heavy, path, kind)
-				return err
-			})
+			data, err = imaging.Thumbnail(ctx, heavy, path, kind)
 		} else if mime == "application/pdf" {
 			data, err = pageThumbnail(ctx, engine, path)
 			// The failure dropped the engine, so this second try is on a new one.
@@ -77,13 +74,13 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 		}
 		return
 	}
-	SaveSmallThumbnail(ctx, heavy, store, sha)
+	SaveSmallThumbnail(ctx, store, sha)
 }
 
 // SaveSmallThumbnail keeps the small picture of the blob sha, made from the
 // larger one, or an empty one beside an empty one. Without the larger it does
 // nothing. It is best effort, like SaveThumbnail.
-func SaveSmallThumbnail(ctx context.Context, heavy imaging.Heavy, store *files.Store, sha string) {
+func SaveSmallThumbnail(ctx context.Context, store *files.Store, sha string) {
 	if f, err := store.OpenDerived(sha, SmallThumbVariant); err == nil {
 		_ = f.Close()
 		return
@@ -95,7 +92,7 @@ func SaveSmallThumbnail(ctx context.Context, heavy imaging.Heavy, store *files.S
 	data, err := io.ReadAll(f)
 	_ = f.Close()
 	if err == nil && len(data) > 0 {
-		data, err = imaging.Shrink(ctx, heavy, data, SmallThumbWidth)
+		data, err = imaging.Shrink(ctx, data, SmallThumbWidth)
 	}
 	if err == nil {
 		err = store.PutDerived(sha, SmallThumbVariant, data)

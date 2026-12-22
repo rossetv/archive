@@ -160,8 +160,12 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 		return ask(ctx, f, kind, j)
 	}
 	key := path
-	if j == jobThumb {
+	switch j {
+	case jobRead:
+	case jobThumb:
 		key += thumbKey
+	default:
+		key += lookKey
 	}
 	if heavy.resting(key) {
 		return answer{}, ErrTooSlow
@@ -170,7 +174,8 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 		heavy.beforePhoto()
 	}
 	a, err := ask(ctx, f, kind, j)
-	if errors.Is(err, ErrTooSlow) && heavy.rest(key) > 1 {
+	// Only the reading gives a photo up: looking at one must not switch it off.
+	if errors.Is(err, ErrTooSlow) && heavy.rest(key) > 1 && j == jobRead {
 		err = ErrGivenUp
 	}
 	return a, err

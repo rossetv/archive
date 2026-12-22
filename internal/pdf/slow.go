@@ -8,22 +8,28 @@ import (
 	"github.com/rossetv/archive/internal/imaging"
 )
 
-// The marks of a photo given up on, among a blob's derived files: an empty
-// file each.
-const (
-	SlowMark      = "slow"      // reading and showing it
-	slowThumbMark = "slowthumb" // making its thumbnail
-)
+// SlowMark is the mark of a photo whose reading was given up on: an empty
+// derived file.
+const SlowMark = "slow"
 
-// Photo runs decode on the photo sha, unless it carries mark, and gives it that
-// mark when decode gives up. A marked photo is imaging.ErrTooSlow.
-func Photo(store *files.Store, sha, mark string, decode func() error) error {
-	if marked(store, sha, mark) {
+// GivenUp reports whether the photo sha carries SlowMark.
+func GivenUp(store *files.Store, sha string) bool {
+	f, err := store.OpenDerived(sha, SlowMark)
+	if err == nil {
+		_ = f.Close()
+	}
+	return err == nil
+}
+
+// Photo runs the reading of the photo sha, unless it was given up on, and marks
+// it when read gives up. A marked photo is imaging.ErrTooSlow.
+func Photo(store *files.Store, sha string, read func() error) error {
+	if GivenUp(store, sha) {
 		return imaging.ErrTooSlow
 	}
-	err := decode()
+	err := read()
 	if errors.Is(err, imaging.ErrGivenUp) {
-		if perr := store.PutDerived(sha, mark, nil); perr != nil {
+		if perr := store.PutDerived(sha, SlowMark, nil); perr != nil {
 			slog.Warn("pdf: could not mark a slow photo", "sha", sha, "err", perr)
 		}
 	}
@@ -37,13 +43,5 @@ func ForgetSlow(store *files.Store, heavy imaging.Heavy, sha string) error {
 		return err
 	}
 	heavy.Forget(path)
-	return errors.Join(store.RemoveDerived(sha, SlowMark), store.RemoveDerived(sha, slowThumbMark))
-}
-
-func marked(store *files.Store, sha, mark string) bool {
-	f, err := store.OpenDerived(sha, mark)
-	if err == nil {
-		_ = f.Close()
-	}
-	return err == nil
+	return store.RemoveDerived(sha, SlowMark)
 }

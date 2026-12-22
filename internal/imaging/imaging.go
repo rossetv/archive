@@ -50,8 +50,8 @@ var ErrBroken = errors.New("imaging: broken image")
 // that rests because it did so lately.
 var ErrTooSlow = errors.New("imaging: the photo takes too long")
 
-// ErrGivenUp is the ErrTooSlow of a photo that has now run past its time twice,
-// so is not worth another try unless a person asks.
+// ErrGivenUp is the ErrTooSlow of a photo whose reading has now run past its
+// time twice, so is not worth another try unless a person asks.
 var ErrGivenUp = fmt.Errorf("%w, twice over", ErrTooSlow)
 
 // Detect recognises a photo format from the first bytes of a file (32 suffice,
@@ -163,9 +163,12 @@ func (h *Slot) Release() {
 	}
 }
 
-// A thumbnail's tries are counted apart, so that they do not use up those of
-// the reading.
-const thumbKey = "\x00thumb"
+// Thumbnails' tries and those of looking at a photo are counted apart, so that
+// they do not use up those of the reading.
+const (
+	thumbKey = "\x00thumb"
+	lookKey  = "\x00look"
+)
 
 // resting reports whether the work under key is refused now.
 func (h *Slot) resting(key string) bool {
@@ -200,6 +203,7 @@ func (h *Slot) Forget(path string) {
 	defer h.mu.Unlock()
 	delete(h.slow, path)
 	delete(h.slow, path+thumbKey)
+	delete(h.slow, path+lookKey)
 }
 
 // Rest is how work that ran out of time is refused for a while.
@@ -320,13 +324,18 @@ func Thumbnail(ctx context.Context, heavy Heavy, path string, kind Kind) ([]byte
 // ThumbHeight is the height of a sheet of paper w wide.
 func ThumbHeight(w int) int { return max(1, w*1414/1000) }
 
-// Shrink makes a thumbnail width wide from one of our own, holding a slot of
-// heavy while it does.
-func Shrink(ctx context.Context, heavy Heavy, data []byte, width int) ([]byte, error) {
-	if err := heavy.Acquire(ctx); err != nil {
-		return nil, err
+// shrinking is Shrink's own limit. A thumbnail decodes to under 2 MB, so it
+// need not wait behind the heavy slot, which a photo may hold for a minute.
+var shrinking = make(chan struct{}, 1)
+
+// Shrink makes a thumbnail width wide from one of our own.
+func Shrink(ctx context.Context, data []byte, width int) ([]byte, error) {
+	select {
+	case shrinking <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	defer heavy.Release()
+	defer func() { <-shrinking }()
 	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("imaging: decode: %w", err)

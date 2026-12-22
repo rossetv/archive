@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/pdf"
 )
 
@@ -203,5 +205,36 @@ func TestAPhotoGivenUpOnHasNoPictureAndIsNotDecoded(t *testing.T) {
 		if rec := e.call(e.Alex, "GET", docPath(id, path), nil); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
+	}
+}
+
+func TestASmallThumbDoesNotWaitForTheHeavySlot(t *testing.T) {
+	e := newDocsEnv(t)
+	e.D.Heavy = imaging.NewHeavy()
+	id := e.addFile(t, "application/pdf", onePagePDF(200, 280))
+	imageSize(t, e.call(e.Alex, "GET", docPath(id, "/thumb"), nil))
+	var sha string
+	if err := e.D.DB.R.QueryRow(`SELECT sha256 FROM documents WHERE id = ?`, id).Scan(&sha); err != nil {
+		t.Fatal(err)
+	}
+	// As a document filed before there were two has it.
+	if err := e.D.Files.RemoveDerived(sha, pdf.SmallThumbVariant); err != nil {
+		t.Fatal(err)
+	}
+	if !e.D.Heavy.TryAcquire() {
+		t.Fatal("slot taken")
+	}
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- e.call(e.Alex, "GET", docPath(id, "/thumb?w=240"), nil) }()
+	select {
+	case rec := <-answered:
+		e.D.Heavy.Release()
+		if w, _ := imageSize(t, rec); w != 240 {
+			t.Errorf("width %d", w)
+		}
+	case <-time.After(5 * time.Second):
+		e.D.Heavy.Release()
+		<-answered
+		t.Error("it waited for the slot")
 	}
 }

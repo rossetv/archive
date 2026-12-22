@@ -50,7 +50,7 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return nil, "This kind of image is not supported", nil
 		}
 		var data [][]byte
-		err = pdf.Photo(p.Files, d.sha, pdf.SlowMark, func() (err error) {
+		err = pdf.Photo(p.Files, d.sha, func() (err error) {
 			data, err = imaging.PageJPEGs(ctx, p.Heavy, path, kind)
 			return err
 		})

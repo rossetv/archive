@@ -174,7 +174,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		OnFailed: a.Pipeline.OnFailed,
 	}
 
-	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now}
+	a.Mail = &mail.Service{DB: d, Files: a.Files, Ingest: a.Ingest, Secrets: a.Secrets, Settings: a.Settings, Auth: a.Auth, Health: a.Health, SecLog: seclogs, Now: a.now, Heavy: a.Heavy}
 	if err := a.Mail.Claim(ctx); err != nil {
 		return nil, err
 	}

@@ -133,8 +133,8 @@ func (d *Docs) heldPreview(w http.ResponseWriter, r *http.Request) {
 var errNoPreview = errors.New("not a file that can be drawn")
 
 // heldToDisk writes attachment n to a temporary file and names its type, which
-// comes from its first bytes and never from the message. The whole message is
-// in memory meanwhile, so it takes the heavy slot.
+// comes from its first bytes and never from the message. The attachment is in
+// memory meanwhile, so it takes the heavy slot.
 func (d *Docs) heldToDisk(ctx context.Context, id int64, n int) (path, mime string, err error) {
 	if err := d.Heavy.Acquire(ctx); err != nil {
 		return "", "", err

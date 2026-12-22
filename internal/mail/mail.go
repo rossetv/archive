@@ -39,6 +39,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
@@ -75,12 +76,16 @@ type Service struct {
 	Health *health.Registry
 	SecLog *seclog.Log
 	Now    func() time.Time
+	// Heavy, when set, is taken while held mail is filed.
+	Heavy imaging.Heavy
 
 	// limit bounds one poll in place of pollTimeout, when set.
 	limit func(context.Context) (context.Context, context.CancelFunc)
 	// proxy stands in for http.ProxyFromEnvironment and roots for the system's certificates, when set.
 	proxy func(*http.Request) (*url.URL, error)
 	roots *x509.CertPool
+	// stored wraps a stored message as it is read, when set.
+	stored func(io.Reader) io.Reader
 
 	mu sync.Mutex // one poll at a time
 	// lost counts the checks in a row that lost the connection with nothing read.
@@ -1049,6 +1054,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 		if held != nil && held.filed > 0 {
 			// Partly filed before: what is in already is not filed again. One attachment is read whole, never the message.
 			data, err := io.ReadAll(tr)
+			if held.read.err != nil {
+				return held.read.err
+			}
 			if err != nil {
 				unread++
 				return nil
@@ -1070,6 +1078,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
+		case held != nil && held.read.err != nil:
+			return held.read.err
 		case errors.Is(err, ingest.ErrUnsupported):
 			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Unsupported file type: "+shorten(name))
 			return nil
@@ -1088,6 +1098,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 		}
 		return nil
 	})
+	if err == nil && held != nil {
+		err = held.read.err
+	}
 	if err == nil {
 		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
 	}

@@ -65,7 +65,7 @@ body.on-review #app .page { padding: 0; }
 .rv-chips .chip .t { overflow: hidden; line-height: var(--line-height-body); text-overflow: ellipsis; white-space: nowrap; }
 .rv-acts { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
 .rv-acts .btn.primary { min-width: 132px; height: var(--size-control-large); margin-left: var(--space-4); }
-.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips { opacity: var(--opacity-disabled); }
+.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips, .rv-acts .btn[aria-busy] { opacity: var(--opacity-disabled); }
 .rv-swap { animation: fade-in var(--duration-quick) var(--easing-out) both; }
 @media (width >= 1100px) {
   .rv-bar { grid-template: 'q chips acts' auto / minmax(0, auto) minmax(0, 1fr) auto; column-gap: var(--space-28); width: min(1060px, 100% - 2 * var(--space-24)); min-height: 76px; }

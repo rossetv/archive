@@ -49,7 +49,7 @@ export const barParts = (args) => ({ name: nameLine(args), ...answers(args) });
 
 function answers({ step, data, edit, previous, on, me }) {
   const back = previous && h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous document', onclick: on.back }, icon('chevron-left'));
-  const skip = button('Skip', on.skip, 'ghost');
+  const skip = button('Skip', on.skip, 'ghost rv-skip');
   if (step.done) {
     const again = step.done === 'again';
     const gone = step.done === 'gone';

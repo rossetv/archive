@@ -851,3 +851,69 @@ test.describe('the pictures of a page', () => {
     });
   });
 });
+
+// Two documents waiting, the first on show and the second read ahead of it.
+async function readAhead(page, standin, second = ONE_FIELD) {
+  const ids = await waiting(page, standin, 2);
+  await doubts(page, ids[0], ONE_FIELD);
+  await doubts(page, ids[1], second);
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id)));
+  const read_ = page.waitForResponse((r) => r.url().endsWith(`/api/documents/${ids[1]}`));
+  await page.goto(`/#/review/${ids[0]}`);
+  await (await read_).finished();
+  return ids;
+}
+
+const NEXT = [doubt('title', 'The bottom is cut off', null)];
+
+test('Skip shows the document read ahead without waiting for the server', async ({ page, standin }) => {
+  const [, second] = await readAhead(page, standin, NEXT);
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('The bottom is cut off');
+  release();
+});
+
+test('Skip is marked busy while the next document has not been read', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  await doubts(page, first, ONE_FIELD);
+  await doubts(page, second, NEXT);
+  await rows(page, (docs) => docs.filter((d) => [first, second].includes(d.id)));
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await page.goto(`/#/review/${first}`);
+  await button(bar(page), 'Skip').click();
+  await expect(button(bar(page), 'Skip')).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(bar(page)).toContainText('The bottom is cut off');
+});
+
+test('a document changed since it was read ahead is drawn again', async ({ page, standin }) => {
+  const [, second] = await readAhead(page, standin);
+  await page.request.patch(`/api/documents/${second}`, { headers: headers(standin), data: { title: 'Theirs' } });
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page).locator('.rv-name')).toContainText('Theirs');
+  await expect(toast(page)).toContainText('changed meanwhile');
+});
+
+test('a document settled since it was read ahead is passed over', async ({ page, standin }) => {
+  const [first, second] = await readAhead(page, standin, NEXT);
+  await page.request.post(`/api/documents/${second}/confirm`, { headers: headers(standin) });
+  await button(bar(page), 'Skip').click();
+  await expect(toast(page)).toContainText('was already sorted out');
+  await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+});
+
+test('an answer to what was read ahead files nothing that has changed since', async ({ page, standin, expectError }) => {
+  const [, second] = await readAhead(page, standin, [doubt('none', 'Is it right?', null)]);
+  await page.request.patch(`/api/documents/${second}`, { headers: headers(standin), data: { date: '2024-01-02' } });
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  expectError(409, `/api/documents/${second}`);
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('Is it right?');
+  await read_it(page);
+  // The check is still on its way, and so is the read before the save; both come at once.
+  await button(bar(page), 'Looks right').click();
+  release();
+  await expect(toast(page)).toContainText('changed meanwhile');
+  expect((await read(page, second)).status).toBe('needs');
+});

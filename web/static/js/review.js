@@ -7,7 +7,7 @@ import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey } from './review/pile.js';
-import { current, file, plural, read, said, shown, takeBack } from './review/step.js';
+import { asAsked, current, file, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -151,7 +151,10 @@ async function visit(step, how) {
     mine.pos = mine.trail.length - 1;
   }
   Object.assign(mine, { edit: false, ended: false, loading: true });
-  if (!step.done && !step.key) {
+  // One read before is shown at once, and looked at again afterwards.
+  const known = !step.done && !step.key && step.data;
+  if (!step.done && !step.key && !known) {
+    $('.rv-bar .rv-skip')?.setAttribute('aria-busy', 'true');
     $('#rv-input')?.setAttribute('readonly', '');
     const slow = setTimeout(() => { if (current()) $('.rv-stage').append(waiting()); }, 400);
     let data, problem;
@@ -162,13 +165,41 @@ async function visit(step, how) {
     mine.loading = false;
     if (problem) return unread(step, problem);
     if (!data) return passOver(step, data === false);
-    Object.assign(step, { data, accepts: settles(data.doc), at: Math.min(step.at, data.doubts.length - 1) });
+    take(step, data);
   }
   mine.loading = false;
   if (!step.key) replace('#/review/' + step.docs[0].id);
   draw(how);
   const next = nextOpen(step);
-  if (next && !next.key) fetchAhead(next.docs[0].id);
+  if (next && !next.key) readAhead(next);
+  if (known) check(step, current);
+}
+
+const take = (step, data) => Object.assign(step, { data, accepts: settles(data.doc), at: Math.min(step.at, data.doubts.length - 1) });
+
+function readAhead(step) {
+  fetchAhead(step.docs[0].id);
+  // A failure is left for the visit, which reads it then.
+  if (!step.data) read(step.docs[0].id).then((data) => { if (data && !step.data && !step.done) take(step, data); }, () => {});
+}
+
+// What is on show may have changed or gone since it was read.
+async function check(step, stillHere) {
+  const before = step.data;
+  let data;
+  // With no answer from the server, what is shown stays; saving it says what is wrong.
+  try { data = await read(step.docs[0].id); } catch { return; }
+  // A save on its way finds out for itself.
+  if (!stillHere() || R.saving || step.data !== before) return;
+  if (!data) return passOver(step, data === false);
+  if (asAsked(data) === asAsked(before)) return;
+  const touched = unsent() || Object.keys(step.picks).length > 0;
+  const typedNow = unsent() && { [doubt().field]: $('#rv-input').value };
+  fresh(step, { ...Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])), ...typedNow });
+  take(step, data);
+  R.edit = false;
+  draw();
+  R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
@@ -189,7 +220,7 @@ function unread(step, problem) {
   bar.hidden = false;
   $('.rv-info').hidden = true;
   clear(bar).append(h('div', { class: 'rv-acts' },
-    h('button', { type: 'button', class: 'btn ghost', onclick: () => forward('next') }, 'Skip'),
+    h('button', { type: 'button', class: 'btn ghost rv-skip', onclick: () => forward('next') }, 'Skip'),
     h('button', { type: 'button', class: 'btn primary', 'data-main': true, onclick: () => visit(step) }, 'Try again')));
   measure();
   progress();
@@ -311,11 +342,12 @@ function answer(value, byHand) {
     const title = nameOf(step);
     let result;
     try {
-      // With nothing picked, what the person accepts is the document under its title.
-      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : { title: step.data.doc.title || '' });
+      // With nothing picked, what the person accepts is all they were shown.
+      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc));
     } catch (e) {
       if (e.status !== 409) throw e;
       fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
+      step.data = null;
       if (stillHere()) await visit(step);
       if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
       return;
@@ -328,6 +360,7 @@ function answer(value, byHand) {
     if (!result.done) {
       // One more thing to ask, such as which collection it goes to.
       fresh(step);
+      step.data = null;
       if (here) await visit(step);
       return;
     }
@@ -354,6 +387,7 @@ function toastFiled(step, ctx, text) {
 async function undo(step, ctx) {
   await takeBack(step.undo);
   step.done = null;
+  step.data = null;
   fresh(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {

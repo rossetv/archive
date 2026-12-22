@@ -40,6 +40,12 @@ export function current(doc, field) {
   return doc[field]?.name || null;
 }
 
+// Everything about a document that was on screen, which a save that only accepts it must still find.
+export const onScreen = (doc) => Object.fromEntries(['title', 'date', 'sender', 'type', 'person', 'collection'].map((f) => [f, current(doc, f) ?? '']));
+
+// What a step asks and shows: the same for two readings that look no different.
+export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts]);
+
 export function shown(field, value) {
   if (field === 'date') return value ? longDate(value) : 'No date';
   if (value) return value;

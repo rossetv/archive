@@ -431,8 +431,8 @@ func (e *editor) restoreDate(d *docState, old sql.NullString) error {
 	return err
 }
 
-// follow returns what a recorded value was renamed or merged into, if the
-// caller may see that value, else the value as recorded.
+// follow returns what a recorded value was renamed or merged into, if that
+// value is the caller's to choose, else the value as recorded.
 func (e *editor) follow(table string, t nameRef) (nameRef, error) {
 	if t.Now == nil {
 		return t, nil
@@ -445,7 +445,7 @@ func (e *editor) follow(table string, t nameRef) (nameRef, error) {
 	if err != nil {
 		return nameRef{}, err
 	}
-	ok, err := e.usable(table, t.Now.ID)
+	ok, err := e.pickable(table, t.Now.ID)
 	if err != nil || !ok {
 		return t, err
 	}

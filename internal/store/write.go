@@ -159,8 +159,8 @@ func usageOf(table string) string {
 	return ""
 }
 
-// pickable reports whether the caller may give the value id of table in a
-// request: any for one who sees every file, else one on a document they can see.
+// pickable reports whether the value id of table is the caller's to choose: any
+// for one who views every collection, else one on a document they can see.
 func (e *editor) pickable(table string, id int64) (bool, error) {
 	usage := usageOf(table)
 	if usage == "" || e.p.AllCollections && e.p.Has(authz.View) {
@@ -178,28 +178,9 @@ func (e *editor) pickable(table string, id int64) (bool, error) {
 	return ok, err
 }
 
-// usable reports whether a value the server recorded on a change may be put
-// back or followed: it is unused, or used on a document the caller can see.
-func (e *editor) usable(table string, id int64) (bool, error) {
-	usage := usageOf(table)
-	if usage == "" {
-		return true, nil
-	}
-	live, la := authz.Visible(e.p, "v", authz.Live)
-	trash, ta := authz.Visible(e.p, "v", authz.InTrash)
-	var used, seen bool
-	err := e.tx.QueryRowContext(e.ctx, //nolint:gosec // usage and scope come from fixed text
-		"SELECT COUNT(*) > 0, COALESCE(SUM("+live+" OR "+trash+"), 0) > 0 FROM ("+usage+") u LEFT JOIN documents v ON v.id = u.did",
-		append(append(la, ta...), id)...).Scan(&used, &seen)
-	return !used || seen, err
-}
-
 // resolve finds the value r names in table. A value passed by id must exist
 // and be pickable (see pickable), else it is refused like a missing one. A value
-// passed by name is reused when it exists and created when not, and no usage
-// is returned either way; the older id and stored spelling it hands back do
-// reveal that the name is used somewhere, even only on documents the caller
-// cannot see, but nothing about which documents use it.
+// passed by name is reused when it exists and created when not.
 func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
 	if r.ID != 0 {
 		out := nameRef{ID: r.ID}

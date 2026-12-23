@@ -198,6 +198,9 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
+// What is said of a save given up on unanswered, which the server may yet have made.
+const DOUBT = 'No answer came back, so it may or may not have been saved.';
+
 // A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
 // has said so itself.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
@@ -213,8 +216,8 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
       const said = await fn();
       if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
-      const why = e.stale ? CHANGED : e.message;
-      if (dismissed()) { tell('bad', 'Not done', why); return; }
+      const why = (e.stale && CHANGED) || (e.timedOut && DOUBT) || e.message;
+      if (dismissed()) { tell('bad', e.timedOut ? 'No answer' : 'Not done', why); return; }
       note.append(notice(why));
       if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
       // Centred, so that buttons pinned to the foot of a sheet do not cover it.
@@ -241,6 +244,8 @@ export function showLink(ctx, title, desc, link) {
 /* ---------- unsaved changes ---------- */
 
 const REFUSED = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
+// The change may be the person's own, from the save that was given up on.
+const REFUSED_AFTER_DOUBT = 'This has changed since you opened it, perhaps by your own save that got no answer. Reloading shows what Archive holds and drops what is typed here.';
 
 let cleanup = [];
 
@@ -305,6 +310,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
   let changed = null;
   // A save that failed may have stored part of what was changed, so putting it back is then a change too.
   let tried = false;
+  // A save was given up on, so the server may hold it.
+  let doubt = false;
   // Takes back what the bar says of a save that failed.
   let unsay = () => {};
   const visit = { ctx, dirty: () => now() !== before, sending: false, question: null, leave: null };
@@ -359,7 +366,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
       const refused = (on) => {
         theirs.hidden = later.hidden = !on;
         save.hidden = discard.hidden = on;
-        tell(on && REFUSED);
+        tell(on && (doubt ? REFUSED_AFTER_DOUBT : REFUSED));
       };
       unsay = () => { if (theirs.hidden) tell(); };
       theirs.addEventListener('click', (e) => {
@@ -423,10 +430,12 @@ export function savebar(ctx, onSave, onDiscard, state) {
           // A save made of two may have stored the first: saved names that, rest what did not follow.
           const not = (why) => (e.saved ? `${e.saved}, ${e.rest} were not: ${why}` : sentence(why));
           if (e.timedOut || e.name === 'TimeoutError') {
-            tellAway(`No answer: ${title}. ${e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : 'It may or may not have been saved.'}`);
-            // What the server holds now is not known here: the page is read again.
-            remove();
-            if (!gone && !leaving) reload(ctx);
+            doubt = true;
+            const unsent = e.unsent ? ` ${sentence(e.unsent)} were not sent.` : '';
+            const what = e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : `It may or may not have been saved.${unsent}`;
+            if (gone || leaving) tellAway(`No answer: ${title}. ${what}`);
+            // What was typed stays. Discard shows what the server holds.
+            else tell(`No answer came back. ${what} What you typed is still here; Discard shows what Archive holds.`);
           } else if (gone || leaving) {
             const why = e.stale ? (e.saved ? 'someone else changed them while you were here, so yours were dropped.' : 'someone else changed it while you were here, so yours was dropped.') : e.message;
             tellAway(`${e.saved ? 'Partly saved' : 'Not saved'}: ${title}. ${not(why)}`);

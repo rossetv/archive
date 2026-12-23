@@ -375,3 +375,25 @@ for (const { button, path, answer } of [
     expect(gate.asked).toBe(1);
   });
 }
+
+test('a password whose save got no answer may have been saved', async ({ page, expectError }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  expectError(0, '/api/password');
+  await page.route('**/api/password', () => {});
+  await open(page);
+  await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New password').fill('a long enough password');
+  const sent = page.waitForRequest('**/api/password');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await sent;
+  await page.clock.runFor(61_000);
+  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
+});

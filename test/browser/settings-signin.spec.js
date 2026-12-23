@@ -250,3 +250,48 @@ test.describe('saving after a warning', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   });
 });
+
+// Saves give up after a minute by the test's clock; the browser's own time limit does not follow it.
+async function testClock(page) {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+}
+
+// Never answers the saves to a path.
+const unanswered = (page, path) => page.route(path, (route) => (route.request().method() === 'PUT' ? undefined : route.fallback()));
+
+test('proxies that got no answer leave both parts typed, and say sign-in was not sent', async ({ page, expectError }) => {
+  await testClock(page);
+  expectError(0, '/api/settings/proxies');
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true } }));
+  await unanswered(page, '**/api/settings/proxies');
+  await page.goto('/#/settings/signin');
+  await page.getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.1');
+  await page.getByRole('textbox', { name: 'Public address' }).fill('https://archive.example.com');
+  const sent = page.waitForRequest((r) => r.method() === 'PUT');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const move = page.getByRole('dialog').getByRole('button', { name: 'Move' });
+  if (await move.isVisible()) await move.click();
+  await sent;
+  await page.clock.runFor(61_000);
+  await expect(page.locator('.savebar')).toContainText(/the sign-in settings were not sent/i);
+  await expect(page.getByRole('textbox', { name: 'Public address' })).toHaveValue('https://archive.example.com');
+});
+
+test('a change of sign-in mode is done although who is signed in is never answered', async ({ page }) => {
+  await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true } }));
+  await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.goto('/#/settings/signin');
+  await page.getByRole('radio', { name: /A gateway/ }).click();
+  await page.getByRole('textbox', { name: 'Team domain' }).fill('example');
+  await page.route('**/api/me', () => {});
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Change it' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
+});

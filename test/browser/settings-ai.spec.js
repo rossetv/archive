@@ -157,3 +157,36 @@ test('a save is done although who is signed in is never answered', async ({ page
   await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
   await expect(page.locator('.spage')).not.toHaveAttribute('inert');
 });
+
+// Saves give up after a minute by the test's clock; the browser's own time limit does not follow it.
+async function testClock(page) {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+}
+
+// Never answers the saves to a path.
+const unanswered = (page, path) => page.route(path, (route) => (route.request().method() === 'PUT' ? undefined : route.fallback()));
+
+test('a key whose save got no answer may have been saved, and stays typed', async ({ page, expectError }) => {
+  await testClock(page);
+  expectError(0, '/api/settings/ai');
+  await unanswered(page, '**/api/settings/ai');
+  await page.goto('/#/settings/ai');
+  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('API key').fill('made-up');
+  const sent = page.waitForRequest((r) => r.method() === 'PUT');
+  await dialog.getByRole('button', { name: 'Save and test' }).click();
+  await sent;
+  const read = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/api/settings/ai'));
+  await page.clock.runFor(61_000);
+  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
+  await expect(dialog.getByLabel('API key')).toHaveValue('made-up');
+  await read;
+});

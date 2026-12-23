@@ -1,7 +1,7 @@
 // The pages or the text of the document.
 import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
-import { draw, atSection } from '../document.js';
+import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { sayPage, showPage } from './bar.js';
 import { layer } from './keys.js';
@@ -112,40 +112,16 @@ export function startPages() {
   if (!st.scroll || st.scroll.started) return;
   st.scroll.started = true;
   const { pages, find } = st.scroll;
-  const { page, jump, details, spot } = st;
+  const { page, jump, spot } = st;
   st.spot = null;
   st.jump = 0;
-  st.details = null;
   pages.resize();
-  const read = details?.find(({ key }) => st.root.querySelector(`.doc-side > [data-key="${key}"]`));
-  if (read) {
-    const { n, ...to } = atSection(read.key, read.y);
-    pages.go(n, { jump: true, ...to });
-    return;
-  }
   if (spot?.at) pages.go(spot.at.n, { jump: true, spot: spot.at });
   else if (page > 1 || scrollY > 1) pages.go(page, { jump: true });
   if (jump && st.mode === 'text') find?.land(jump);
 }
 
-// On a narrow window the details follow the pages. Whoever is reading them as the pages are built anew is kept at
-// their section, so it is noted while the old ones still stand.
-function noteDetails() {
-  const box = st?.root.querySelector('.docframe > .reader');
-  if (!box?.firstChild) return;
-  const panel = box.parentElement.querySelector(':scope > .doc-side');
-  const { top } = panel.getBoundingClientRect();
-  st.details = null;
-  // Beside the pages rather than after them, or not yet up to the line the eyes are on.
-  if (scrollY <= 1 || top < box.getBoundingClientRect().bottom - 1 || top > innerHeight * 0.35) return;
-  const sections = [...panel.children].filter((el) => el.dataset.key);
-  const first = sections.findIndex((el) => el.getBoundingClientRect().top >= 0);
-  // From the first that starts on screen: one of them may be gone once drawn anew, as word of the reading is.
-  st.details = sections.slice(first).map((el) => ({ key: el.dataset.key, y: el.getBoundingClientRect().top }));
-}
-
 export function endPages() {
-  noteDetails();
   if (!st?.scroll) return;
   st.scroll.keys();
   st.scroll.find?.end();

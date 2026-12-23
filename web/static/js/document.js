@@ -240,12 +240,12 @@ export function draw() {
   const fresh = !frame;
   if (fresh) {
     frame = h('div', { class: 'docframe one' }, h('div', { class: 'doc-gutter' }), h('div', { class: 'doc-top' }), h('div', { class: 'reader' }), side);
-    clear(root).append(frame, h('div', { class: 'doc-closeup' }));
+    clear(root).append(frame);
     st.shown = '';
   }
   const panel = () => frame.querySelector(':scope > .doc-side');
   drawReader(frame.querySelector(':scope > .reader'));
-  const mounted = mountParts({ line: frame.firstChild, head: frame.querySelector(':scope > .doc-top'), closeup: root.querySelector('.doc-closeup') });
+  const mounted = mountParts({ line: frame.firstChild, head: frame.querySelector(':scope > .doc-top') });
   // Only pages on screen have a place to keep.
   const scroll = st.scroll?.started ? st.scroll.pages : null;
   const change = () => {
@@ -258,7 +258,7 @@ export function draw() {
     document.title = (doc.title || doc.file) + ' · Archive';
     if (!mounted) st.parts.drawn.forEach((fn) => fn());
   };
-  if (scroll) scroll.hold(change, fresh ? undefined : inPanel(panel(), scroll));
+  if (scroll) scroll.hold(change);
   else change();
   // The boxes of a page drawn for the first time, too, before anyone is put at what is below them.
   fitBoxes(panel());
@@ -286,36 +286,6 @@ function sectionRead(panel) {
   const edge = Math.max(0, panel.getBoundingClientRect().top);
   const sections = [...panel.children];
   return sections.find((el) => el.getBoundingClientRect().top >= edge) || sections.at(-1);
-}
-
-// A section of the details as a place for the scroll to keep, y down the window: found anew each time, as a redraw
-// replaces it.
-export function atSection(key, y) {
-  const { root } = st;
-  return {
-    n: Math.max(1, st.doc.pages),
-    y,
-    el() {
-      const now = root.querySelector(`.doc-side > [data-key="${key}"]`);
-      // A section that has gone leaves the reader at the foot of the last page.
-      if (!now) this.fy ??= 1;
-      return now;
-    },
-  };
-}
-
-// On a narrow window the details follow the pages: whoever reads them there is kept at their section, not at a page.
-function inPanel(panel, scroll) {
-  if (wide.matches || scroll.el.getBoundingClientRect().bottom > innerHeight * 0.35) return undefined;
-  const read = sectionRead(panel);
-  const { key } = read?.dataset ?? {};
-  // At the panel's start, what appears above is there to be seen.
-  if (!key || panel.getBoundingClientRect().top >= 0) return undefined;
-  let y = read.getBoundingClientRect().top;
-  // Within a pixel it has not moved: noted afresh each time, the rounding of the scroll would add up.
-  if (st.read?.key === key && Math.abs(st.read.y - y) <= 1) y = st.read.y;
-  st.read = { key, y };
-  return atSection(key, y);
 }
 
 // Notes where the panel is being read, and returns what puts it back there once it has been drawn again. The window

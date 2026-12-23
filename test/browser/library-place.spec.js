@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
 
 const rows = (page) => page.locator('#results .entry');
@@ -93,7 +94,7 @@ const search = (page) => page.getByRole('searchbox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');
-  await search(page).fill('water');
+  await (await searchBox(page)).fill('water');
   await expect(page).toHaveURL(/q=water/);
 }
 
@@ -132,7 +133,7 @@ test.describe('signing in after a session expired', () => {
       await page.reload();
       await page.getByRole('link', { name: 'Use email and password' }).click();
       await signIn(page, standin, who);
-      await expect(search(page)).toHaveValue(q);
+      await expect(page.locator('#q')).toHaveValue(q);
       await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
     });
   }
@@ -145,7 +146,7 @@ test('a link opened by someone signed out still leads there after signing in', a
   await page.goto('/#/library?q=water');
   await page.getByRole('link', { name: 'Use email and password' }).click();
   await signIn(page, standin, 'sam');
-  await expect(search(page)).toHaveValue('water');
+  await expect(page.locator('#q')).toHaveValue('water');
 });
 
 test('coming back finds the pages loaded and the place in them, also after a reload', async ({ page }) => {
@@ -212,7 +213,7 @@ test('a search that fails says so, and the old rows are not passed off as its an
   expectError(500, '/api/documents');
   let fail = true;
   await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.continue()));
-  const search = page.getByRole('searchbox', { name: 'Search' });
+  const search = await searchBox(page);
   await expect(search).toHaveAttribute('maxlength', '200');
   await search.fill('water');
   const alert = page.locator('#results').getByRole('alert');
@@ -230,7 +231,7 @@ test('a refusal with no full stop does not run into the next sentence', async ({
   await expect(rows(page).first()).toBeVisible();
   expectError(400, '/api/documents');
   await page.route(/\/api\/documents\?.*q=/, (route) => route.fulfill({ status: 400, json: { error: 'no such filter (year)' } }));
-  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await (await searchBox(page)).fill('water');
   await expect(page.locator('#results').getByRole('alert')).toContainText('No such filter (year). The list below is from before.');
 });
 
@@ -345,7 +346,7 @@ test('a failed or unfinished search counts nothing for the old rows, and says so
   await showAll(page);
   await expect(page.locator('#results .page-head .sub')).toBeVisible();
   await page.evaluate(() => scrollTo(0, 3000));
-  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await (await searchBox(page)).fill('water');
   await expect(page.locator('#results .page-head .sub')).toBeHidden();
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
   answer();

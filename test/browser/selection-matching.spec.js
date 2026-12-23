@@ -23,7 +23,7 @@ async function openTagged(page, standin) {
 }
 
 async function selectAllMatching(page, total) {
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
   await expect(bar(page)).toContainText(`${total} selected`);
@@ -83,7 +83,7 @@ test('a new sort keeps the ticks past the first page', async ({ page, standin })
   await openTagged(page, standin);
   await page.locator('.more-row button').click();
   await expect.poll(() => rows(page).count()).toBeGreaterThan(60);
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   for (const n of [0, 60, 61]) await rows(page).nth(n).getByRole('checkbox').click();
   await sortBy(page, 'Newest', 'Oldest first');
   await expect(page).toHaveURL(/sort=oldest/);
@@ -126,7 +126,7 @@ const newTag = async (page, name) => {
 
 test('a reload while the selection menu is open leaves "all matching" whole', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   const all = page.getByRole('menuitem', { name: `Select all ${ids.length} matching` });
   await expect(all).toBeVisible();
@@ -177,7 +177,7 @@ test('a tick pushed past the most ids given by an arrival still counts', async (
     const newer = arrived && !route.request().url().includes('sort=oldest') ? [999999] : [];
     await route.fulfill({ json: { ids: newer.concat(json.ids).slice(0, 65), total: json.total + newer.length } });
   });
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select first 65 of ${ids.length} matching` }).click();
   arrived = true;
@@ -212,7 +212,7 @@ test('ticks on documents the arrivals card leaves out still count', async ({ pag
 
 test('ids that arrive after the filters have changed leave the actions usable', async ({ page, standin }) => {
   await openTagged(page, standin);
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   await rows(page).nth(0).getByRole('checkbox').click();
   const held = await holdIds(page);
   await bar(page).getByRole('button', { name: '1 selected' }).click();

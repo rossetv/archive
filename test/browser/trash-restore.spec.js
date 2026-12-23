@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, openPage } = require('./support/helpers');
 
 async function addTrashed(page, standin, count) {
   const docs = [];
@@ -86,7 +86,7 @@ test('Empty Trash waits for a running restore, also after leaving and coming bac
   await noSidewaysScroll(page);
   await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await openPage(page, 'Trash');
   await expect(row.getByRole('button', { name: 'Restore' })).toHaveAttribute('aria-busy', 'true');
   await expect(empty).toBeDisabled();
   await expect(row.getByText('Restoring…')).toBeVisible();
@@ -105,7 +105,7 @@ test('a restore that fails after coming back leaves its row ready to press', asy
   await restore.click();
   await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole('navigation').getByRole('link', { name: 'Trash' }).click();
+  await openPage(page, 'Trash');
   await expect(restore).toHaveAttribute('aria-busy', 'true');
   release();
   await expect(page.locator('.toasts')).toContainText('Something broke');

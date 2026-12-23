@@ -61,7 +61,7 @@ test('a kept list is not shown for another search', async ({ page }) => {
   await leave(page);
   const server = await holdList(page);
   await page.evaluate(() => { location.hash = '#/library?q=zzzz'; });
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('zzzz');
+  await expect(page.locator('#q')).toHaveValue('zzzz');
   await expect(rows(page)).toHaveCount(0);
   server.answer();
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
@@ -83,7 +83,7 @@ test('a refused refresh takes the kept list away and forgets it', async ({ page,
   await page.unroute(LIST);
   await holdList(page);
   await page.goBack();
-  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.locator('#q')).toBeAttached();
   await expect(rows(page)).toHaveCount(0);
 });
 
@@ -162,7 +162,7 @@ test('a list refused as signed out is not kept for later', async ({ page, expect
   await page.unroute(LIST);
   await holdList(page);
   await page.goBack();
-  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.locator('#q')).toBeAttached();
   await expect(rows(page)).toHaveCount(0);
 });
 
@@ -205,7 +205,7 @@ test('a search gone Back to after signing out is not kept for whoever signs in n
   await expect(page).toHaveURL(/#\/login$/);
   await page.getByRole('link', { name: 'Use email and password' }).click();
   await signIn(page, standin, 'sam');
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(page.locator('#q')).toBeAttached();
   await expect(page).toHaveURL(/#\/library$/);
 });
 
@@ -220,7 +220,7 @@ async function backToRejected(page, standin, then) {
   await expect(async () => expect(await position(page)).toBe(then)).toPass();
   await page.getByRole('link', { name: 'Use email and password' }).click();
   await signIn(page, standin, 'alex');
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(page.locator('#q')).toBeAttached();
   await expect(page).toHaveURL(/#\/library$/);
 }
 

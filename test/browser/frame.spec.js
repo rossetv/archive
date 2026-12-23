@@ -1,6 +1,7 @@
 // The frame and the way through: moving between pages, the account menu and undoing from a message.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
+const { openPage } = require('./support/helpers');
 
 // Keeps every read of one document waiting until the returned function is called.
 async function holdDocument(page, id) {
@@ -290,16 +291,103 @@ test('without View there is no Activity tab, its address says why, and nothing o
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity isn’t available to you' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Library' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Activity' })).toHaveCount(0);
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
   await expect(page.locator('.toast:not(.leaving) .msg')).toContainText('own.pdf added');
-  await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toHaveCount(0);
+  const open = page.locator('.toasts').getByRole('button', { name: /^Open/ }).or(page.locator('.toasts').getByRole('link'));
+  await expect(open).toHaveCount(0);
   // The list of what happened to each file offers no way in either.
   await page.route('**/api/documents', async (route) => { await route.fallback(); refuse = !refuse; });
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['x'], 'a.pdf'), new File(['x'], 'b.pdf')] } })));
-  const report = page.getByRole('dialog');
+  const report = page.getByRole('region', { name: 'Files being added' });
   await expect(report).toContainText('Not a PDF');
   await expect(report).toContainText('Added');
-  await expect(report.getByRole('link')).toHaveCount(0);
+  await expect(open).toHaveCount(0);
+});
+
+test.describe('the one bar at the foot of a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  const bar = (page) => page.getByRole('navigation', { name: 'Main' });
+  const box = (page) => page.getByRole('searchbox', { name: 'Search' });
+
+  test('Search on another page opens the Library with the keyboard in its box', async ({ page }) => {
+    await page.goto('/#/activity');
+    await bar(page).getByRole('button', { name: 'Search' }).click();
+    await expect(page).toHaveURL(/#\/library/);
+    await expect(box(page)).toBeFocused();
+    await expect(bar(page)).toBeHidden();
+  });
+
+  test('Trash and Settings are under the initials, which say when one is shown', async ({ page }) => {
+    await page.goto('/#/library');
+    const account = page.getByRole('button', { name: /^Account/ });
+    await expect(bar(page).getByRole('link')).toHaveText([/^Library/, /^Activity/]);
+    await expect(account).not.toHaveAttribute('aria-current');
+    await openPage(page, 'Trash');
+    await expect(page).toHaveURL(/#\/trash/);
+    await expect(account).toHaveAttribute('aria-current', 'page');
+    await openPage(page, 'Settings');
+    await expect(page).toHaveURL(/#\/settings/);
+  });
+
+  test('Add opens the file picker', async ({ page }) => {
+    await page.goto('/#/library');
+    const chooser = page.waitForEvent('filechooser');
+    await bar(page).getByRole('button', { name: 'Add' }).click();
+    await chooser;
+  });
+
+  test('the search box rides on the keyboard, and goes with it', async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.locator('.entry').first()).toBeVisible();
+    await bar(page).getByRole('button', { name: 'Search' }).click();
+    // No test can raise a phone's keyboard, so what it covers is told to the page.
+    const keyboard = (covered) => page.evaluate((px) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - px });
+      visualViewport.dispatchEvent(new Event('resize'));
+    }, covered);
+    const search = page.getByRole('search');
+    await keyboard(300);
+    await expect.poll(async () => { const r = await search.boundingBox(); return r.y + r.height; }).toBeLessThanOrEqual(844 - 300);
+    await keyboard(0);
+    await expect(search).toBeHidden();
+    await expect(bar(page)).toBeVisible();
+  });
+
+  test('choosing from the middle of a search shows the selection’s bar', async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.locator('.entry').first()).toBeVisible();
+    await bar(page).getByRole('button', { name: 'Search' }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Select' }).click();
+    await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+  });
+
+  test('the narrowest phone still reaches Search while choosing', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/#/library');
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'None yet' }).click();
+    await page.getByRole('menuitem', { name: 'Search' }).click();
+    await expect(box(page)).toBeFocused();
+  });
+
+  test('the Filters chip has the focus again when its sheet has changed the list', async ({ page }) => {
+    await page.goto('/#/library');
+    await page.getByRole('button', { name: 'Filters' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Filters' });
+    await sheet.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+    await expect(page.locator('.filters-chip')).toHaveAccessibleName('Filters, 1 on');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.filters-chip')).toBeFocused();
+  });
+
+  test('Clear all takes off the search that is shown as a chip', async ({ page }) => {
+    await page.goto('/#/library?q=water');
+    await page.locator('.kinds').getByRole('button', { name: /^Bill/ }).click();
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/library$/);
+  });
 });

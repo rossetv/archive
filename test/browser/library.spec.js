@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, searchBox } = require('./support/helpers');
 
 let docs;
 let entry;
@@ -18,7 +18,7 @@ test('the documents are listed', async ({ page }) => {
 test('search finds a document and leaves out the rest', async ({ page }) => {
   const wanted = docs.find((d) => d.sender && d.sender.name === 'Initech Insurance');
   const other = docs.find((d) => d.sender && d.sender.name === 'Globex Water');
-  await page.getByRole('searchbox', { name: 'Search' }).fill(wanted.title);
+  await (await searchBox(page)).fill(wanted.title);
   await expect(page.getByText('Best matches')).toBeVisible();
   await expect(entry(wanted.title)).toBeVisible();
   await expect(entry(other.title)).toHaveCount(0);
@@ -30,7 +30,7 @@ test('the words searched for are marked letter for letter, however they are type
   await page.route('**/api/documents?q=*', (route) => route.fulfill({ json: { documents: [made], total: 1, next_cursor: '' } }));
   const marks = page.locator('#results .entry mark');
   for (const [typed, marked] of [['soren lodz cafe strasse', ['Søren', 'Łódź', 'Cafe\u0301', 'Straße']], ['lod stras 5', ['Łód', 'Straß', '5']]]) {
-    await page.getByRole('searchbox', { name: 'Search' }).fill(typed);
+    await (await searchBox(page)).fill(typed);
     await expect(marks).toHaveText(marked);
   }
 });
@@ -79,16 +79,16 @@ test('the search box counts no documents before the count is known', async ({ pa
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route(/\/api\/facets\b/, async (route) => { await held; await route.continue(); });
   await page.reload();
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search');
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search');
   answer();
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', /^Search \d+ documents$/);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search \d+ documents$/);
 });
 
 test('Best match for one search leaves the order the person chose', async ({ page }) => {
   await page.goto('/#/library');
   await page.getByRole('button', { name: /^Sort: / }).click();
   await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = await searchBox(page);
   await box.fill('water');
   await expect(page.getByText('Best matches')).toBeVisible();
   await page.getByRole('button', { name: 'Sort: Title' }).click();

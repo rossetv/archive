@@ -34,7 +34,11 @@
 @media (width < 700px) {
   .lib .page-head .noun, .lib .page-head .mid { display: none; }
   .lib .page-head .scope { display: block; }
-  .lib .lib-tools .sort { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
+  /* Beside the count, clear of the account button over them. */
+  .lib .page-head { margin-bottom: var(--space-12); }
+  .lib .page-head .sub { display: flex; flex-direction: column; justify-content: center; min-height: var(--size-touch); margin-top: var(--space-10); }
+  .lib.selecting .select { visibility: hidden; }
+  .lib .lib-tools :is(.sort, .select) { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
   .lib .lib-tools .sort .lbl { display: none; }
 }
 

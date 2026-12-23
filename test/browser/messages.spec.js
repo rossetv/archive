@@ -5,11 +5,14 @@ const { addDocument } = require('./support/documents');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
+const tray = (page) => page.getByRole('region', { name: 'Files being added' });
 
 async function library(page) {
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
 }
+// Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
+const addButton = (page) => page.getByRole('button', { name: /^(Upload|Add)$/ }).first();
 const uploads = (page, handler) => page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? handler(route) : route.fallback()));
 const nameIn = (route) => route.request().postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1];
 const pick = (page, names) => page.evaluate(async (list) => {
@@ -129,8 +132,8 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
   await expect.poll(() => asked).toBe(2);
   expect(await warns()).toBe(true);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(message(page)).toContainText('Upload cancelled. 1 of 3 files were sent');
-  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(message(page)).toContainText('2 not added, 1 already here');
+  await expect(page.getByRole('button', { name: 'Retry 2 files' })).toBeVisible();
   // The files not sent exist only in this page.
   expect(await warns()).toBe(true);
   await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -152,12 +155,11 @@ test('cancelling after a file was refused still names it, and Retry sends it wit
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect.poll(() => asked.length).toBe(2);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toContainText('That file is damaged');
+  await expect(tray(page)).toContainText('That file is damaged');
   down = false;
   asked.length = 0;
-  await report.getByRole('button', { name: 'Retry 2 files' }).click();
-  await expect(message(page)).toContainText('2 already in the archive');
+  await tray(page).getByRole('button', { name: 'Retry 2 files' }).click();
+  await expect(message(page)).toContainText('2 already here');
   expect(asked).toEqual(['a.pdf', 'b.pdf']);
 });
 
@@ -174,18 +176,17 @@ test('a file deleted after it was picked is named, and the others are still sent
     return route.fulfill(results({ document_id: id, duplicate: true }));
   });
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await addButton(page).click();
   await (await chooser).setFiles(paths);
   await expect.poll(() => asked).toBe(1);
   fs.rmSync(paths[1]);
   // WebKit alone also logs its failed read of the file.
   expectError(0, 'blob:');
   release();
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('read');
-  await expect(report.getByRole('listitem').filter({ hasText: 'c.pdf' })).toContainText('Already in the archive');
+  await expect(tray(page).getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('Couldn’t be read');
+  await expect(tray(page).getByRole('listitem').filter({ hasText: 'c.pdf' })).toContainText('Already in the archive');
   // Nothing is left that sending again could help.
-  await expect(report.getByRole('button', { name: /^Retry/ })).toHaveCount(0);
+  await expect(tray(page).getByRole('button', { name: /^Retry/ })).toHaveCount(0);
   expect(asked).toBe(2);
 });
 
@@ -194,7 +195,7 @@ test('an upload refused while the server restarts says the archive cannot be rea
   await uploads(page, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
   expectError(502, '/api/documents');
   await pick(page, ['a.pdf']);
-  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('Can’t reach the archive.');
+  await expect(tray(page)).toContainText('Can’t reach the archive.');
 });
 
 test('a message never covers an open sheet, and its Undo stays reachable', async ({ page }) => {
@@ -233,16 +234,16 @@ test('files that could not be sent are kept, and only those are retried', async 
   });
   expectError(500, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf', 'c.pdf']);
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report.getByRole('button', { name: 'Retry 2 files' })).toBeVisible();
+  const again = tray(page).getByRole('button', { name: 'Retry 2 files' });
+  await expect(again).toBeVisible();
 
-  // Closed by accident, the files are still there.
-  await report.getByRole('button', { name: 'Close' }).last().click();
-  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  // Another screen folds the list, and the files are still there.
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
   down = false;
   asked.length = 0;
-  await report.getByRole('button', { name: 'Retry 2 files' }).click();
-  await expect(message(page)).toContainText('2 already in the archive');
+  await again.click();
+  await expect(message(page)).toContainText('3 already here');
   expect(asked).toEqual(['b.pdf', 'c.pdf']);
 });
 
@@ -261,10 +262,10 @@ test('a dropped folder uploads what it holds and names what was skipped', async 
     const { dropFiles } = await window.appModule('upload.js');
     dropFiles({ items: [{ webkitGetAsEntry: () => tree }], files: [] });
   });
-  await expect(message(page)).toContainText('2 already in the archive, 1 skipped');
+  await expect(message(page)).toContainText('2 already here, 1 skipped');
   expect(asked).toEqual(['a.pdf', 'b.JPG']);
-  await page.getByRole('button', { name: 'Details' }).click();
-  await expect(page.getByRole('dialog')).toContainText('notes.txt');
+  await tray(page).getByRole('button', { name: /1 skipped/ }).click();
+  await expect(tray(page).getByRole('listitem').filter({ hasText: 'notes.txt' })).toBeVisible();
 });
 
 test('a filed document is announced by its title, asking only while the page is visible', async ({ page }) => {
@@ -278,14 +279,14 @@ test('a filed document is announced by its title, asking only while the page is 
     document.dispatchEvent(new Event('visibilitychange'));
   }, value);
   await pick(page, ['a.pdf']);
-  await expect(message(page)).toHaveText('a.pdf added');
+  await expect(message(page)).toHaveText('Reading a.pdf…');
   await hidden(true);
   await page.clock.runFor(60_000);
   expect(asked).toBe(0);
   await hidden(false);
   await expect.poll(() => asked).toBe(1);
   await comesTo(page, 'Filed: Water bill');
-  await expect(page.getByRole('button', { name: 'Open' })).toBeVisible();
+  await expect(tray(page).getByRole('link', { name: 'Open Water bill' })).toBeVisible();
 });
 
 test('the app stops asking about files that are never filed', async ({ page }) => {
@@ -299,8 +300,8 @@ test('the app stops asking about files that are never filed', async ({ page }) =
     return route.fulfill({ json: { documents: [101, 102].map((d) => ({ id: d, status: 'processing' })) } });
   });
   await pick(page, ['a.pdf', 'b.pdf']);
-  await expect(message(page)).toHaveText('2 files added');
-  await comesTo(page, '2 still being read');
+  await expect(message(page)).toHaveText('Reading 2 files…');
+  await comesTo(page, '2 files still being read');
   expect(asked).toBe(6);
   await page.clock.runFor(300_000);
   expect(asked).toBe(6);
@@ -317,10 +318,32 @@ test('documents that are filed are reported while others are still being read', 
   // With one left it is asked for by itself.
   await page.route('**/api/documents/202', (route) => route.fulfill({ json: { id: 202, status: 'processing' } }));
   await pick(page, ['a.pdf', 'b.pdf']);
-  await expect(message(page)).toHaveText('2 files added');
-  await comesTo(page, '1 filed, 1 still being read');
-  await page.getByRole('button', { name: 'Activity' }).last().click();
-  await expect(page).toHaveURL(/#\/activity/);
+  await expect(message(page)).toHaveText('Reading 2 files…');
+  await comesTo(page, 'Reading 1 file…');
+  await expect(tray(page).locator('.tray-list li.filed')).toHaveCount(1);
+});
+
+test('a screen reader is told when files start on their way', async ({ page }) => {
+  await library(page);
+  await uploads(page, () => undefined);
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(page.locator('body > .vh[role="status"]')).toHaveText('Uploading 2 files…');
+});
+
+test('a file still being read is seen to be filed when Activity next looks', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let status = 'processing';
+  await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
+  await page.route('**/api/documents/9001', (route) => route.fulfill({ json: { id: 9001, status, title: 'Water bill' } }));
+  await pick(page, ['a.pdf']);
+  await comesTo(page, 'a.pdf is still being read');
+  const asked = page.waitForResponse('**/api/documents/9001');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await asked;
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+  status = 'ready';
+  await comesTo(page, 'Filed: Water bill');
 });
 
 test('signing out asks first about files still uploading or not sent', async ({ page, expectError, isMobile }) => {
@@ -330,7 +353,7 @@ test('signing out asks first about files still uploading or not sent', async ({ 
   await uploads(page, (route) => (fails ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : undefined));
   expectError(500, '/api/documents');
   await pick(page, ['lost.pdf']);
-  await page.getByRole('dialog', { name: 'Upload results' }).getByRole('button', { name: 'Close' }).last().click();
+  await expect(tray(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   fails = false;
   await pick(page, ['going.pdf']);
   await endsSession(page);
@@ -388,36 +411,31 @@ test('a leaving message fades where it was, and the one that stays moves into it
   expect(calm.atOnce).toBeCloseTo(calm.inTheEnd, 0);
 });
 
-test('on a short screen messages take one row over a sheet, and wait their turn', async ({ page, expectError }) => {
+test('on a short screen messages take one row over a sheet, and wait their turn', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await library(page);
-  await uploads(page, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
-  expectError(502, '/api/documents');
-  await pick(page, ['a.pdf']);
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report).toBeVisible();
   await page.evaluate(async () => {
+    const { sheet } = await window.appModule('sheet.js');
     const { toast } = await window.appModule('toast.js');
+    const content = document.createRange().createContextualFragment('<div class="panel-body"></div><div class="panel-foot"><button type="button" class="btn">Keep</button></div>');
+    sheet(content, { label: 'Tall' });
     window.offered = toast('Moved', { undo: () => {} });
     toast('b.pdf added', { action: { label: 'Open', fn: () => {} } });
     window.stuck = toast('Upload stopped', { sticky: true });
     toast('Copied');
   });
+  const panel = page.getByRole('dialog', { name: 'Tall' });
   const shown = page.locator('.toast:not(.leaving):visible');
   for (const [width, height] of [[667, 375], [844, 390]]) {
     await page.setViewportSize({ width, height });
     await expect(shown).toHaveCount(1);
-    for (const name of ['Retry', 'Close']) await expect(report.locator('.panel-foot').getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('button', { name: 'Keep' })).toBeInViewport({ ratio: 1 });
   }
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
   // Once the Undo is gone the next one has its turn, and none has been lost.
   await page.evaluate(() => window.offered.close());
   await expect(shown).toHaveText('Copied');
-  await page.keyboard.press('Escape');
-  await expect(report).toHaveCount(0);
-  // The report's own message is the newest, so it is in front until it is dismissed.
-  await shown.filter({ hasText: 'wasn’t sent' }).getByRole('button', { name: 'Dismiss' }).click();
-  await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
+  await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toHaveCount(1);
 });
 
 test('on a short screen a failure comes before a waiting Undo, which is still there after it', async ({ page }) => {
@@ -485,9 +503,11 @@ test('a file over the limit is named with its size and the limit before anything
     Object.defineProperty(big, 'size', { value: 120 * 1024 * 1024 });
     uploadFiles([big, new File(['%PDF a'], 'a.pdf', { type: 'application/pdf' })]);
   });
-  await expect(message(page).filter({ hasText: 'big.pdf, 120.0 MB' })).toContainText('100 MB');
+  const row = tray(page).locator('.tray-list li').filter({ hasText: 'big.pdf' });
+  await expect(row).toContainText('Too large: 120.0 MB. The limit is 100 MB');
   release();
-  await expect(page.getByRole('dialog', { name: 'Upload results' }).getByRole('listitem').filter({ hasText: 'big.pdf' })).toContainText('120.0 MB');
+  // The reason comes into sight without a press.
+  await expect(row).toBeVisible();
 });
 
 test('a file too large for something in front of Archive is called so, and only the others are offered again', async ({ page, expectError }) => {
@@ -498,14 +518,14 @@ test('a file too large for something in front of Archive is called so, and only 
   expectError(413, '/api/documents');
   expectError(400, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf']);
-  const report = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(report.getByRole('listitem').filter({ hasText: 'a.pdf' })).toContainText('Too large');
-  await expect(report.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  const rows = tray(page).getByRole('listitem');
+  await expect(rows.filter({ hasText: 'a.pdf' })).toContainText('Too large');
+  await expect(tray(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   const sent = [];
   page.on('request', (r) => { if (r.method() === 'POST') sent.push(r.postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1]); });
   expectError(400, '/api/documents');
-  await report.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(report.getByRole('listitem').filter({ hasText: 'b.pdf' })).toContainText('damaged');
+  await tray(page).getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(rows.filter({ hasText: 'b.pdf' })).toContainText('damaged');
   expect(sent).toEqual(['b.pdf']);
 });
 
@@ -519,9 +539,12 @@ test('a document moved to Trash while watched is no longer called still being re
   await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
     json: { documents: (asked++ ? [302] : [301, 302]).map((d) => ({ id: d, status: 'processing' })) },
   }));
+  await page.route('**/api/documents/301', (route) => route.fulfill({ json: { id: 301, status: 'processing', in_trash: true } }));
+  await page.route('**/api/documents/302', (route) => route.fulfill({ json: { id: 302, status: 'processing' } }));
   await pick(page, ['a.pdf', 'b.pdf']);
-  await expect(message(page)).toHaveText('2 files added');
-  await comesTo(page, '2 not confirmed yet');
+  await expect(message(page)).toHaveText('Reading 2 files…');
+  await comesTo(page, 'b.pdf is still being read');
+  await expect(tray(page).locator('.tray-list li')).toHaveCount(1);
 });
 
 test('the message saying files were added becomes the one saying they were filed', async ({ page }) => {
@@ -533,11 +556,11 @@ test('the message saying files were added becomes the one saying they were filed
     json: { documents: [401, 402].map((d) => ({ id: d, status: 'ready' })) },
   }));
   await pick(page, ['a.pdf', 'b.pdf']);
-  await expect(message(page)).toHaveText('2 files added');
+  await expect(message(page)).toHaveText('Reading 2 files…');
   const box = await page.locator('.toast:not(.leaving)').elementHandle();
   await page.clock.runFor(2000);
-  await expect(message(page)).toHaveText('2 documents filed');
-  expect(await box.evaluate((el) => el.textContent)).toContain('2 documents filed');
+  await expect(message(page)).toHaveText('2 filed');
+  expect(await box.evaluate((el) => el.textContent)).toContain('2 filed');
   // One with a button stays longer than the plain one it took over.
   await page.clock.runFor(5000);
   await expect(page.getByRole('button', { name: 'Show', exact: true })).toBeVisible();
@@ -548,10 +571,8 @@ test('the results say how many were left out once, and which were never sent', a
   await uploads(page, (route) => route.fulfill({ status: 500, json: { error: 'disk full' } }));
   expectError(500, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf']);
-  const sheet = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(sheet.getByRole('heading')).toHaveText('2 files weren’t added');
-  await expect(sheet.locator('.upload-report .fn')).toHaveText(['Disk full', 'Not sent yet']);
-  await expect(sheet).not.toContainText('not added');
+  await expect(message(page)).toHaveText('2 not added');
+  await expect(tray(page).locator('.tray-list .fn')).toHaveText(['Disk full', 'Not sent yet']);
 });
 
 test('undoing a move to Trash says which document, in the message that offered it', async ({ page, standin }) => {

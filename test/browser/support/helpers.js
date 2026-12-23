@@ -19,4 +19,22 @@ async function showText(page) {
   return page.getByRole('menuitem', { name: 'Show text' }).click();
 }
 
-module.exports = { noSidewaysScroll, settled, showText };
+// A phone keeps its search box out of sight until a Search is pressed.
+async function searchBox(page) {
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  // The foot bar's, or the selection bar's while choosing.
+  const press = page.getByRole('button', { name: 'Search', exact: true });
+  await box.or(press).first().waitFor();
+  // Last, as the bar that the selection's replaces fades out for a moment.
+  if (!await box.isVisible()) await press.last().click();
+  return box;
+}
+
+// A phone's bar has no room for Trash and Settings: the account menu holds them.
+async function openPage(page, name) {
+  if (page.viewportSize().width >= 700) return page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+  await page.getByRole('button', { name: /^Account/ }).click();
+  return page.getByRole('menuitem', { name }).click();
+}
+
+module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage };

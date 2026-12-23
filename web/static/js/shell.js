@@ -11,7 +11,8 @@ import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
 
-const state = { me: null, route: { name: '' }, waiting: 0 };
+const state = { me: null, route: { name: '' }, waiting: 0, searching: null };
+const phone = matchMedia('(width < 700px)');
 const parts = {};
 
 /* ---------- who may do what ---------- */
@@ -121,7 +122,14 @@ function accountMenu(e) {
   const u = state.me.user || {};
   const t = theme();
   const recovering = Boolean(state.me.recovery);
+  // A phone's bar has no room for these.
+  const rare = phone.matches && !recovering ? [
+    mayTrash() && { label: 'Trash', icon: 'trash', fn: () => navigate('#/trash') },
+    { label: 'Settings', icon: 'settings', fn: () => navigate('#/settings') },
+    { sep: true },
+  ] : [];
   openMenu(e.currentTarget, [
+    ...rare,
     { label: 'Your account', icon: 'user', fn: () => navigate('#/settings/account') },
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
     { sep: true },
@@ -149,11 +157,36 @@ function healthPill() {
     h('span', { class: 'dot' }), h('span', { class: 'lbl health-lbl' }, text), h('span', { class: 'vh' }, text));
 }
 
+const mayTrash = () => can('view') && (can('restore') || can('empty_trash'));
+
+// The Library with the keyboard in its search box, from any page.
+function openSearch() {
+  if (state.route.name === 'library') {
+    dispatchEvent(new CustomEvent('archive:search'));
+    return;
+  }
+  // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.
+  const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0;font-size:16px' });
+  hold.addEventListener('blur', () => { state.searching = null; hold.remove(); });
+  document.body.append(hold);
+  state.searching = hold;
+  hold.focus({ preventScroll: true });
+  navigate('#/library');
+}
+
+// Whether the Library is being opened to search it.
+export const searchAsked = () => state.searching !== null;
+
 // One button for the life of the page: an open menu hangs from it across redraws.
 function accountButton(u) {
   parts.account ||= h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: accountMenu });
   parts.account.setAttribute('aria-label', 'Account: ' + (u.name || ''));
   parts.account.textContent = initials(u);
+  const on = ['trash', 'settings'].includes(state.route.name);
+  parts.account.classList.toggle('on', on);
+  // A phone's bar has no link to these, so the button that leads there says it is the current one.
+  if (on && phone.matches) parts.account.setAttribute('aria-current', 'page');
+  else parts.account.removeAttribute('aria-current');
   return parts.account;
 }
 
@@ -174,22 +207,27 @@ function renderChrome() {
   topbar.append(h('a', { class: 'brand', href: recovering ? '#/settings/account' : '#/library' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Archive'));
   topbar.append(h('div', { class: 'top-end' },
     !recovering && healthPill(),
-    !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
+    !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass add', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
     accountButton(u)));
 
   // A recovery session may fix sign-in and nothing else.
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library']];
   if (!recovering && can('view')) tabs.push(['activity', 'Activity']);
-  if (!recovering && can('view') && (can('restore') || can('empty_trash'))) tabs.push(['trash', 'Trash']);
+  if (!recovering && can('view')) tabs.push(['search', 'Search', openSearch]);
+  if (!recovering && can('upload')) tabs.push(['plus', 'Add', openPicker]);
+  if (!recovering && mayTrash()) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
   drawNav(nav, tabs, route === 'doc' ? 'library' : route);
 }
 
+// On a phone the buttons take the place of the pages seldom opened, which the account menu then holds.
 // The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
 function drawNav(nav, tabs, on) {
   if (nav.dataset.tabs !== tabs.join()) {
     nav.dataset.tabs = tabs.join();
-    const links = tabs.map(([k, label]) => h('a', { href: '#/' + k, 'data-tab': k }, icon(k), h('span', null, label)));
+    const rare = tabs.length > 1 ? ['trash', 'settings'] : [];
+    const links = tabs.map(([k, label, fn]) => (fn ? h('button', { type: 'button', class: 'phone-only', onclick: fn }, icon(k), h('span', null, label))
+      : h('a', { href: '#/' + k, 'data-tab': k, class: rare.includes(k) && 'wide-only' }, icon(k), h('span', null, label))));
     clear(nav).append(parts.lit, ...links);
     // Their sizes change with the window's width and the arrival of a font.
     for (const a of links) parts.sizes.observe(a);
@@ -225,6 +263,8 @@ function light() {
 }
 
 export function setActivityCount(n) {
+  // Said by a page that has just asked the server what is new.
+  dispatchEvent(new Event('archive:count'));
   // A redraw on every poll would be for nothing.
   if (n === state.waiting) return;
   state.waiting = n;
@@ -257,7 +297,7 @@ export function routeChanged(r) {
   if (!keep) closeMenu();
   closeSheetOnMove();
   renderChrome();
-  if (!keep && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
+  if (!keep && !searchAsked() && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 
@@ -270,6 +310,19 @@ function onKey(e) {
     e.preventDefault();
     dispatchEvent(new CustomEvent('archive:search'));
   }
+}
+
+// The on-screen keyboard covers the foot of the page: the bar goes from under it and the search box rides on it.
+function onKeyboard() {
+  const v = window.visualViewport;
+  // A zoom shortens what is seen too, and pans it, neither of which is a keyboard.
+  const covered = v.scale < 1.01 ? Math.max(0, Math.round(innerHeight - v.height - v.offsetTop)) : 0;
+  const root = document.documentElement;
+  const up = v.scale < 1.01 && innerHeight - v.height > 100;
+  root.style.setProperty('--keyboard', `${covered}px`);
+  // Put away without a word to the page, as by Back on some phones, it takes the search box along.
+  if (root.classList.contains('typing') && !up && v.scale < 1.01) document.querySelector('.bar.finding input:focus')?.blur();
+  root.classList.toggle('typing', up);
 }
 
 // Builds the frame inside #app. Returns the element screens render into and the host for their floating bars.
@@ -292,6 +345,8 @@ export function mount(app) {
   const scrolled = () => document.documentElement.classList.toggle('scrolled', scrollY > 6);
   addEventListener('scroll', scrolled, { passive: true });
   scrolled();
+  for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, onKeyboard);
+  phone.addEventListener('change', renderChrome);
   listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };

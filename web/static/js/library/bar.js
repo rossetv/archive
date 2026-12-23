@@ -2,7 +2,7 @@
 import { clear } from '../dom.js';
 import { leave } from '../sheet.js';
 import { T, selectionOn, filterCount } from './state.js';
-import { drawBarCount } from './search.js';
+import { drawBarCount, nothingToSearch } from './search.js';
 import { selectionBar } from './select.js';
 
 export function drawBar() {
@@ -10,7 +10,10 @@ export function drawBar() {
   // A phone gives the navigation's room to the choosing.
   document.getElementById('app').classList.toggle('choosing', !T.empty && selectionOn());
   if (T.empty) {
+    // A search asked for before the list had answered holds the keyboard.
+    const searching = T.searchEl.contains(document.activeElement);
     clear(T.barHost);
+    if (searching) nothingToSearch();
     return placeBar();
   }
   // Never taken out and put back: that would drop the focus and replay the entrance.

@@ -8,7 +8,8 @@ import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
-import { list, chipFor, activeChips } from './rail.js';
+import { list, chipFor, activeChips, openFilters } from './rail.js';
+import { startSelecting } from './select.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
 import { placeBar } from './bar.js';
@@ -28,7 +29,7 @@ export function emptyArchive() {
     icon('upload', 'l'), h('strong', { class: 'dz-title' }, touch ? 'Add your first document' : 'Drop PDFs or photos here'),
     h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files, or paste one'), input),
     h('div', { class: 'welcome' },
-      upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
+      upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Add opens the camera. Letters, receipts and certificates all work.')),
       h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), M.ctx.can('manage_settings')
         ? h('p', { class: 'cl t2' }, h('a', { href: '#/settings/email' }, 'Set up the email inbox'), ', then send attachments to it from an address listed under Who may send in.')
         : h('p', { class: 'cl t2' }, 'Ask an admin which address to send attachments to.')),
@@ -97,15 +98,22 @@ function holdFocus(main) {
     // With nothing more to show, on to the first of the rows that came.
     else if (onMore) next = main.querySelector('.more-row button') || all('.entry')[count];
     else next = all(at.tagName).find((el) => name(el) === name(at)) || (chip >= 0 && all('.active-chips button')[chip]);
-    (next || main.querySelector('.lib-tools > .btn') || main.querySelector('button'))?.focus({ preventScroll: true });
+    (next || main.querySelector('.lib-tools > .sort') || main.querySelector('button'))?.focus({ preventScroll: true });
   };
+}
+
+// A phone has its Filters above the list.
+function filtersChip() {
+  return h('button', {
+    type: 'button', class: ['chip phone-only filters-chip', filterCount() && 'on'], 'data-key': 'filters', 'aria-haspopup': 'dialog', 'aria-label': filterCount() ? `Filters, ${filterCount()} on` : 'Filters', onclick: openFilters,
+  }, icon('filter', 's'), filterCount() > 0 && filterCount());
 }
 
 function paint(main) {
   if (T.error && !T.docs.length) {
     if (T.noAccess) return put(main, noAccess());
     // The chips stay, so that a filter the server refuses can still be taken off.
-    return put(main, activeChips(), h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
+    return put(main, h('div', { class: 'kinds phone-only' }, filtersChip()), activeChips(), h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
       T.retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again'))));
   }
   const arrivals = plain() ? arrivalsCard() : null;
@@ -114,6 +122,7 @@ function paint(main) {
   const nothing = foundNothing();
   // With a type chosen the row stays: it is where the choice is taken off.
   const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+    filtersChip(),
     h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
@@ -130,6 +139,7 @@ function paint(main) {
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
     !nothing && h('div', { class: 'lib-tools' },
+      M.ctx.can('edit') && h('button', { type: 'button', class: 'btn ghost small select phone-only', 'aria-label': 'Select', onclick: startSelecting }, icon('check', 's')),
       sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),

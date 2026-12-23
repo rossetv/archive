@@ -2,7 +2,9 @@
 
 ## Add
 
-Press **Upload**, drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. A PDF of more than 500 pages is kept but not read.
+Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. A PDF of more than 500 pages is kept but not read.
+
+On a phone, **Trash** and **Settings** are under your initials.
 
 ## Check
 

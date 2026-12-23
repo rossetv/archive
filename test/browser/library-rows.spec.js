@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
 
 let docs;
 
@@ -141,7 +142,7 @@ test('a document with no picture is asked for once, however often its row is dra
 
 test('a search in the grid shows where the words were found', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid' }).click();
-  await page.getByRole('searchbox', { name: 'Search' }).fill(docs[0].title);
+  await (await searchBox(page)).fill(docs[0].title);
   await expect(page.locator('#results .cards .match').first()).toBeVisible();
 });
 

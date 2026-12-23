@@ -25,9 +25,16 @@ export function searchBar() {
 
 // Where only one bar fits, the search stands in for the selection's while it has the keyboard.
 export function focusSearch() {
+  if (T.empty) return nothingToSearch();
   if (!T.input?.isConnected) return;
   T.searchEl.classList.add('finding');
   T.input.focus();
+}
+
+// An empty archive has no search box: the press is answered, and the keyboard is not left on nothing.
+export function nothingToSearch() {
+  M.ctx.toast('Nothing to search yet');
+  if (document.activeElement === document.body) document.getElementById('page').focus({ preventScroll: true });
 }
 
 function leaveSearch(e) {

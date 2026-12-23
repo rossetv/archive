@@ -82,7 +82,13 @@ const test = base.test.extend({
       next.catch(() => {});
       return mine;
     });
-    if (next) await (await next.catch(() => null))?.stop();
+    if (!next) return;
+    // One still making its data is not waited for, which can outlast the teardown on a loaded machine: should it not
+    // be ready soon, leaving the worker kills it.
+    const stopped = next.then((standin) => standin.stop(), () => {});
+    let timer;
+    await Promise.race([stopped, new Promise((resolve) => { timer = setTimeout(resolve, 5_000); })]);
+    clearTimeout(timer);
   }, { scope: 'worker' }],
 
   // Once in each worker's browser, before its first test. An empty Archive has nothing to draw.

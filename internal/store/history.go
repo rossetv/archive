@@ -13,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // fieldTrash is the history field of a move to the Trash.
@@ -648,23 +649,28 @@ func (e *editor) again(table string, t nameRef) (nameRef, error) {
 		return nameRef{}, err
 	}
 	if t.ByList {
-		err = e.tx.QueryRowContext(e.ctx, "SELECT id FROM "+table+" WHERE name = ? COLLATE BINARY", t.Name).Scan(&t.ID) //nolint:gosec // tables come from a fixed map
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nameRef{ID: t.ID, Name: t.Name}, err
-		}
-		// Ignored only for a name differing in ASCII case, which is the same value.
-		r, err := e.tx.ExecContext(e.ctx, "INSERT OR IGNORE INTO "+table+" (name) VALUES (?)", t.Name) //nolint:gosec // tables come from a fixed map
-		if err != nil {
-			return nameRef{}, err
-		}
-		if n, err := r.RowsAffected(); err != nil {
-			return nameRef{}, err
-		} else if n > 0 {
-			id, err := r.LastInsertId()
-			return nameRef{ID: id, Name: t.Name}, err
-		}
+		return e.sameOrNew(table, t.Name)
 	}
 	return e.upsert(table, t.Name)
+}
+
+// sameOrNew finds the value spelt so, capitals aside, or makes it.
+func (e *editor) sameOrNew(table, name string) (nameRef, error) {
+	id, err := db.Named(e.ctx, e.tx, table, name, 0)
+	if err == nil {
+		var out nameRef
+		if out, err = e.refFor(table, sql.NullInt64{Int64: id, Valid: true}); err != nil || db.SameName(out.Name, name) {
+			return out, err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nameRef{}, err
+	}
+	r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
+	if err != nil {
+		return nameRef{}, err
+	}
+	id, err = r.LastInsertId()
+	return nameRef{ID: id, Name: name}, err
 }
 
 // Undo reverses one edit from a document's history and returns the document, or

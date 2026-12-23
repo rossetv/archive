@@ -924,3 +924,21 @@ func TestUndoingTagMergesHoldsWhenTheTargetIsSpeltInOtherCapitalsSince(t *testin
 	undo(t, s, admin, second)
 	want(t, d, "1:Acme:bills,paid 2:Acme:bills,TAX 3:Acme: 4:Zed:bills")
 }
+
+// SQLite ignores the case of ASCII letters only.
+func TestUndoingAListChangeFromADocumentsHistoryReusesANonASCIINameInOtherCapitals(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `INSERT INTO senders (id, name) VALUES (8, 'Águas'); UPDATE documents SET sender_id = 8 WHERE id = 1`)
+	merge(t, s, taxonomy.Sender, 8, 2)
+	var id int64
+	if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	run(t, d, `INSERT INTO senders (id, name) VALUES (9, 'águas')`)
+	if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := values(t, d); got != "águas/bills" {
+		t.Errorf("got %q", got)
+	}
+}

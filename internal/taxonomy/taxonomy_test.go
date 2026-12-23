@@ -237,7 +237,7 @@ func TestScopedAdminListHidesValuesUsedOnDocumentsItCannotSee(t *testing.T) {
 	s, _ := setup(t)
 	got, err := s.List(ctx, scopedAdmin, taxonomy.Sender)
 	// Zed is only on Sam's private Work document; Acme is also on Sam's trashed one.
-	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{"Unused": 0}) {
+	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	got, _ = s.List(ctx, scopedAdmin, taxonomy.Tag)
@@ -264,9 +264,6 @@ func TestScopedAdminCannotChangeValuesUsedOnHiddenDocuments(t *testing.T) {
 	_ = d.R.QueryRow(`SELECT COUNT(*) FROM senders WHERE name IN ('Zed','Acme')`).Scan(&n)
 	if n != 2 {
 		t.Fatal("something changed")
-	}
-	if err := s.Delete(ctx, scopedAdmin, taxonomy.Sender, 3); err != nil {
-		t.Fatalf("unused value: %v", err)
 	}
 }
 

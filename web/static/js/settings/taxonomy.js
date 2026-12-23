@@ -85,8 +85,10 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
+  const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
   // Those in Trash change too.
   const affected = (i) => {
+    if (!seesTrash) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
     if (!i.in_trash) return docs(i.documents);
     return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
   };

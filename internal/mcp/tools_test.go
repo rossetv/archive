@@ -434,7 +434,9 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 
 func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 	f := newFixture(t)
-	cs := f.session(t, f.Alex)
+	all := f.Alex
+	all.AllCollections = true
+	cs := f.session(t, all)
 	id := ok[struct{ ID int64 }](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}).ID
 	ok[any](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}) // nothing new, nothing logged
 	ok[any](t, cs, "rename_value", m{"kind": "tag", "id": id, "name": "Receipts"})

@@ -8,33 +8,70 @@ import (
 	"unicode/utf8"
 )
 
-// Line returns s as one trimmed line of at most max runes: each run of spaces
-// and line breaks is one space, and control, format (bidi marks, zero-width
-// characters) and broken characters are left out.
+// The joiners that Persian and Indic spelling and joined emoji are written with.
+const (
+	nonJoiner = '\u200c'
+	joiner    = '\u200d'
+)
+
+// The only RGI emoji written with tag characters: the flags of England,
+// Scotland and Wales. Any other tags would be text nobody sees.
+var tagFlags = []string{
+	"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
+	"\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F",
+	"\U0001F3F4\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F",
+}
+
+// Line returns s as one trimmed line of at most max runes, each run of spaces
+// and line breaks written as one space. Control, format and broken characters
+// are left out, except a zero-width joiner or non-joiner directly between two
+// visible characters (the first of a run of them) and the tag characters of the
+// England, Scotland and Wales flags.
 func Line(s string, max int) string {
+	line, _ := Cut(s, max)
+	return line
+}
+
+// Cut is Line, and also reports whether the limit left out anything that Line
+// would otherwise have kept.
+func Cut(s string, max int) (line string, cut bool) {
 	var b strings.Builder
-	n, space := 0, false
-	for _, r := range s {
+	n, space, join := 0, false, rune(0)
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		unit := s[i : i+size]
+		for _, flag := range tagFlags {
+			if strings.HasPrefix(s[i:], flag) {
+				unit = flag
+			}
+		}
+		i += len(unit)
 		switch {
 		case unicode.IsSpace(r):
-			space = n > 0
+			space, join = n > 0, 0
+			continue
+		case r == nonJoiner || r == joiner:
+			if n > 0 && !space && join == 0 {
+				join = r
+			}
 			continue
 		case r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf):
 			continue
 		}
-		need := 1
-		if space {
-			need = 2
+		need := utf8.RuneCountInString(unit)
+		if space || join != 0 {
+			need++
 		}
 		if n+need > max {
-			break
+			return b.String(), true
 		}
 		if space {
 			b.WriteByte(' ')
-			space = false
+		} else if join != 0 {
+			b.WriteRune(join)
 		}
-		b.WriteRune(r)
-		n += need
+		b.WriteString(unit)
+		n, space, join = n+need, false, 0
 	}
-	return b.String()
+	return b.String(), false
 }

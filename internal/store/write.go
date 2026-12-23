@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/search"
 )
@@ -205,10 +206,18 @@ func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
 
 func (e *editor) upsert(table, name string) (nameRef, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
-		return nameRef{}, invalid("bad name")
+	id, err := int64(0), sql.ErrNoRows
+	// As written first: a value stored before names were cleaned must still be found.
+	if utf8.RuneCountInString(name) <= maxNameRunes {
+		id, err = db.Named(e.ctx, e.tx, table, name, 0)
 	}
-	id, err := db.Named(e.ctx, e.tx, table, name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		name = cleantext.Line(name, maxNameRunes+1)
+		if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
+			return nameRef{}, invalid("bad name")
+		}
+		id, err = db.Named(e.ctx, e.tx, table, name, 0)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
 		if err != nil {

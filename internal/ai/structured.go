@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -29,7 +30,7 @@ func (c *Client) Classify(ctx context.Context, model, system, rules, user string
 func (c *Client) anthropicStructured(ctx context.Context, model string, system, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
 	// Output that broke the schema is thrown away; asking once more usually works.
 	raw, u, broken, err := c.anthropicCall(ctx, model, system, content, schema)
-	if ask, ok := ctx.Value(askAgainKey{}).(func() bool); broken && (!ok || ask()) {
+	if broken && mayAskAgain(ctx) {
 		var again Usage
 		raw, again, _, err = c.anthropicCall(ctx, model, system, content, schema)
 		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
@@ -88,14 +89,20 @@ func (c *Client) anthropicCall(ctx context.Context, model string, system, conten
 }
 
 func (c *Client) openAIStructured(ctx context.Context, model, instructions string, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
-	body, err := c.do(ctx, "POST", "/v1/responses", map[string]any{
+	req := map[string]any{
 		"model":             model,
 		"instructions":      instructions,
 		"max_output_tokens": maxOpenAIOutput,
 		"input":             []any{map[string]any{"role": "user", "content": content}},
 		"text": map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "answer", "schema": schema, "strict": true}},
-	})
+	}
+	body, err := c.do(ctx, "POST", "/v1/responses", req)
+	var refusal *Error
+	if errors.As(err, &refusal) && refusal.overCap && mayAskAgain(ctx) {
+		req["max_output_tokens"] = smallerOpenAIOutput
+		body, err = c.do(ctx, "POST", "/v1/responses", req)
+	}
 	if err != nil {
 		return nil, Usage{}, err
 	}
@@ -151,5 +158,13 @@ func WithAskAgain(ctx context.Context, ask func() bool) context.Context {
 	return context.WithValue(ctx, askAgainKey{}, ask)
 }
 
+func mayAskAgain(ctx context.Context) bool {
+	ask, ok := ctx.Value(askAgainKey{}).(func() bool)
+	return !ok || ask()
+}
+
 // maxOpenAIOutput bounds one answer, reasoning included.
 const maxOpenAIOutput = 32000
+
+// smallerOpenAIOutput is for models that refuse the bound above: some take 16,384 at most.
+const smallerOpenAIOutput = 16000

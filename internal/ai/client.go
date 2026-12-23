@@ -75,6 +75,8 @@ type Error struct {
 	// NoModel says the model itself was refused, so no request to it can work.
 	NoModel bool
 	asked   string
+	// overCap says the request was refused for the answer length it allowed.
+	overCap bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -270,7 +272,9 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		e.NoModel = true
 		return e
 	}
-	return said(Permanent, "", c.name()+" refused this document.")
+	e := said(Permanent, "", c.name()+" refused this document.")
+	e.overCap = code == 400 && (r.Error.Param == "max_output_tokens" || strings.Contains(r.Error.Message, "max_output_tokens"))
+	return e
 }
 
 func (c *Client) modelRefused() string {
@@ -282,6 +286,7 @@ type providerError struct {
 	Error struct {
 		Type    string `json:"type"`
 		Code    any    `json:"code"`
+		Param   string `json:"param"`
 		Message string `json:"message"`
 	} `json:"error"`
 }

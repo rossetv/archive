@@ -53,6 +53,8 @@ type Store struct {
 
 	// FreeSpace gives the bytes a new file in dir may still take.
 	FreeSpace func(dir string) (uint64, error)
+	// FolderMustExist stops Put making the folder of originals, so that an upload cannot hide its loss.
+	FolderMustExist bool
 
 	rename     func(oldpath, newpath string) error // os.Rename; replaced in tests
 	beforeMove func()                              // called before Quarantine takes blobMu; set in tests
@@ -105,8 +107,10 @@ func (s *Store) Path(sha string) (string, error) {
 // A blob that already exists is kept, and touched so a sweep does not take it before its row exists.
 func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, size int64, err error) {
 	dir := filepath.Join(s.root, "files")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", 0, noSpace(err)
+	if !s.FolderMustExist {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return "", 0, noSpace(err)
+		}
 	}
 	// Free space that cannot be read does not stop an upload.
 	if free, ferr := s.FreeSpace(dir); ferr == nil && free < uint64(limits.MinFreeDiskBytes+max) { //nolint:gosec // both are positive

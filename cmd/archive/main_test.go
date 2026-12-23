@@ -398,3 +398,48 @@ func TestAFullDiskIsNotAReasonToRestart(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestAStartDoesNotHideThatTheStoredFilesAreGone(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	a, err := app.New(ctx, app.Config{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.DB.W.Exec(`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1);
+		INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, source, created_at, updated_at)
+		SELECT id, 1, 'Bill', 'b.pdf', 'application/pdf', printf('%064d', 1), 'upload', 1, 1 FROM collections WHERE is_default`)
+	_ = a.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan int, 1)
+	var out, errb bytes.Buffer
+	go func() { done <- run(ctx, []string{"serve", "--data", data, "--addr", addr}, &out, &errb) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var herr error
+	for range 100 {
+		// Until the server answers at all.
+		if herr = healthcheck(ctx, addr); herr == nil || strings.Contains(herr.Error(), "status") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if herr == nil || !strings.Contains(herr.Error(), "503") {
+		t.Errorf("healthcheck = %v", herr)
+	}
+	if _, err := os.Stat(filepath.Join(data, "files", "files")); err == nil {
+		t.Error("the start made the folder again")
+	}
+}

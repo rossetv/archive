@@ -119,17 +119,16 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return err
 	}
-	// Made now, so that the health check can tell it has gone; the first upload would make it otherwise.
-	files := filepath.Join(c.data, "files", "files")
-	if err := os.MkdirAll(files, 0o750); err != nil {
-		return err
-	}
 	for _, missing := range sandbox.Status() {
 		slog.Warn(missing)
 	}
 	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
 	a, err := app.New(ctx, cfg)
 	if err != nil {
+		return err
+	}
+	if err := keepStoredFiles(ctx, a, c.data); err != nil {
+		_ = a.Close()
 		return err
 	}
 	link, err := a.SetupLink(ctx, cfg)
@@ -156,6 +155,20 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())
+}
+
+// keepStoredFiles makes the folder of originals only while no document needs
+// it, so that a lost one is not hidden by an empty one, by a start or an upload.
+func keepStoredFiles(ctx context.Context, a *app.App, data string) error {
+	var documents bool
+	if err := a.DB.R.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents)`).Scan(&documents); err != nil {
+		return err
+	}
+	a.Files.FolderMustExist = true
+	if documents {
+		return nil
+	}
+	return os.MkdirAll(filepath.Join(data, "files", "files"), 0o750)
 }
 
 // defaultMemoryLimit is the soft heap limit outside a container with a memory

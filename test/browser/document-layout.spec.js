@@ -8,6 +8,8 @@ const counter = (page) => page.locator('.bar.doc .at .count');
 const open = (page, id, n) => page.goto(`/#/doc/${id}${n ? `?page=${n}` : ''}`, { waitUntil: 'commit' });
 const topOf = (page, n, of) => leaf(page, n, of).evaluate((el) => el.getBoundingClientRect().top);
 const wide = (page) => page.viewportSize().width >= 1060 && page.viewportSize().height >= 500;
+// On Linux and Windows the window's scroll bar takes width from the page; on a Mac it lies over it.
+const scrollBar = (page) => page.evaluate(() => innerWidth - document.documentElement.clientWidth);
 
 // Page 17 with its picture, a little way down it, as someone reading it would stand.
 async function readingPage17(page, id) {
@@ -87,7 +89,8 @@ for (const [width, height] of [[1280, 800], [1728, 1000]]) {
     const boxes = () => Promise.all([side, leaf(page, 17)].map((l) => l.boundingBox()));
     const [details, paper] = await boxes();
     expect(details.x).toBeGreaterThanOrEqual(paper.x + paper.width);
-    expect(paper.width).toBe(width === 1280 ? 748 : 880);
+    // The paper has what the panel and the line leave of the window, up to 880.
+    expect(paper.width).toBe(Math.min(880, width - 532 - await scrollBar(page)));
     await expect(page.locator('.doc-title')).toBeInViewport();
     const y = await page.evaluate(() => scrollY);
     // The panel scrolls by itself, down to its last line, and the paper stays.
@@ -287,8 +290,10 @@ for (const [width, height, paperWidth] of [[320, 640, 288], [844, 390, 760]]) {
     await page.setViewportSize({ width, height });
     await open(page, samples.bill);
     await expect(page.getByRole('img', { name: 'Page 1 of 3', exact: true })).toBeAttached();
-    expect((await leaf(page, 1, 3).boundingBox()).width).toBe(paperWidth);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    const paper = (await leaf(page, 1, 3).boundingBox()).width;
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    // Together, so that a failure says both.
+    expect({ paper, over }).toEqual({ paper: Math.min(paperWidth, width - 32 - await scrollBar(page)), over: 0 });
     expect(wide(page)).toBe(false);
     await expect(page.getByRole('button', { name: /All details$/ })).toBeAttached();
   });

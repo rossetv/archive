@@ -56,13 +56,20 @@ test.describe('on a wide window', () => {
     await expect(peek).toBeHidden();
   });
 
-  test('the small picture of the first page stays below the header', async ({ page, samples }) => {
+  test('the small picture stays below the header and above the fade at the foot', async ({ page, samples }) => {
     await open(page, samples.agreement);
     const at = await spot(page, 1, 48);
     await page.mouse.move(at.x, at.y);
     await expect(page.locator('.line-peek img')).toBeVisible();
     const header = await page.locator('.top:visible').first().boundingBox();
     expect((await page.locator('.line-peek').boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+
+    const last = await spot(page, 48, 48);
+    await page.mouse.move(last.x, last.y);
+    await expect(page.locator('.line-peek')).toHaveText('Page 48');
+    const fade = await page.locator('.fade-bottom:visible').first().boundingBox();
+    const peek = await page.locator('.line-peek').boundingBox();
+    expect(peek.y + peek.height).toBeLessThanOrEqual(fade.y);
   });
 
   test('dragging along the line moves through the document under the pointer', async ({ page, samples }) => {

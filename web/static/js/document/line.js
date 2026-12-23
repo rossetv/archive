@@ -120,7 +120,10 @@ function rail({ scroll, pages, total, box }) {
     const top = el.getBoundingClientRect().top;
     const half = peek.offsetHeight / 2;
     const header = parseFloat(getComputedStyle(scroll.el.closest('.reader')).scrollMarginTop) || 0;
-    peek.style.top = `${clamp(((n - 0.5) / total) * high, header + half + 8 - top, innerHeight - half - 8 - top)}px`;
+    const fade = document.querySelector('.fade-bottom')?.getBoundingClientRect().top ?? innerHeight;
+    // In a window too short for both, the header's limit wins.
+    const at = Math.min(((n - 0.5) / total) * high, fade - half - top);
+    peek.style.top = `${Math.max(at, header + half + 8 - top)}px`;
   }
   function away() {
     hovered = 0;

@@ -276,13 +276,14 @@ function attend(bar) {
   };
 }
 
-// Below the last page, the way on to the next document of the list.
+// Below the last page, the way on to the next document of the list. Out of the Tab order: it stands ahead of the
+// details, and focusing it would throw the reader to the end. The arrows above the title and N do the same.
 function nextBelow() {
   const after = st.root.querySelector('.after');
   const here = place();
   const more = here && !beingRead(st.doc) && (here.at < here.list.ids.length - 1 || here.list.cursor);
   if (!after || Boolean(more) === Boolean(after.firstChild)) return;
-  after.replaceChildren(...(more ? [h('button', { type: 'button', class: 'btn', onclick: () => walk(1, 'Next document') }, 'Next document', icon('chevron-right', 's'))] : []));
+  after.replaceChildren(...(more ? [h('button', { type: 'button', class: 'btn', tabindex: '-1', onclick: () => walk(1, 'Next document') }, 'Next document', icon('chevron-right', 's'))] : []));
 }
 
 // Only the page on screen is printed, as a picture or as text, and the paper says so. A page listener, as browsers print by many routes.

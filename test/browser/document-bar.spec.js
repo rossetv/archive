@@ -353,3 +353,26 @@ test('under a finger, every control of the page is at least 44 px', async ({ pag
 
   expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
 });
+
+test('tabbing from the paper into the details leaves the reader on their page', async ({ page, hasTouch }) => {
+  test.skip(hasTouch, 'no Tab key, and WebKit does not tab to buttons');
+  // Or the page is still on its way to page 3 as the keys are pressed.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/library');
+  await page.locator('#results .entry', { hasText: 'Tenancy agreement' }).press('Enter');
+  await goTo(page).click();
+  await box(page).fill('3');
+  await box(page).press('Enter');
+  await expect(counter(page)).toHaveText('3 of 48');
+  // The one below the last page is what would be tabbed to.
+  await expect(page.locator('.after button')).toHaveCount(1);
+  const at = await page.evaluate(() => scrollY);
+  await page.locator('#page').focus();
+  const inDetails = () => page.evaluate(() => Boolean(document.activeElement.closest('.doc-side')));
+  for (let i = 0; i < 30 && !await inDetails(); i += 1) await page.keyboard.press('Tab');
+  for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
+  expect(await inDetails()).toBe(true);
+  // A frame or two after a jump, the counter would say so.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await page.evaluate(() => scrollY)).toBe(at);
+});

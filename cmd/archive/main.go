@@ -147,7 +147,7 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 
 	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
 	h := healthz(a.Handler, a.DB.R, filepath.Join(c.data, "archive.db"), time.Now)
-	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline)
+	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline, a.StopUploads)
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())
@@ -176,10 +176,14 @@ func memoryLimit(cgroup int64, ok bool) int64 {
 // well under Docker's default 10 s stop grace.
 const shutdownTimeout = 5 * time.Second
 
+// uploadCut is when an upload still arriving is cut off, early enough to answer its sender.
+const uploadCut = shutdownTimeout - 2*time.Second
+
 // serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
 // get their own context, cancelled only after Shutdown returns, so in-flight
-// uploads and writes finish instead of aborting on the signal.
-func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration) error {
+// uploads and writes finish instead of aborting on the signal. cutUploads is
+// called if requests are still running after uploadCut.
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration, cutUploads func()) error {
 	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelReqs()
 	srv := &http.Server{
@@ -208,6 +212,7 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWa
 	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	defer time.AfterFunc(uploadCut, cutUploads).Stop()
 	err := srv.Shutdown(shutCtx)
 	cancelReqs()
 	return err

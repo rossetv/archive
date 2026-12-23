@@ -96,6 +96,8 @@ type App struct {
 	Maintenance *maintenance.Service
 	OAuth       *oauth.Server
 	Uploads     *uploadlink.Service
+	// StopUploads cuts off what upload links are still being sent, for when the program stops.
+	StopUploads context.CancelFunc
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
 
@@ -193,6 +195,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
+	a.Uploads.Stopping, a.StopUploads = context.WithCancel(context.Background())
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}

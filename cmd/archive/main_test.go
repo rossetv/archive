@@ -119,7 +119,7 @@ func TestShutdownLetsInFlightRequestFinish(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute) }()
+	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute, func() {}) }()
 
 	type result struct {
 		code int
@@ -142,6 +142,38 @@ func TestShutdownLetsInFlightRequestFinish(t *testing.T) {
 	if r.err != nil || r.code != http.StatusOK {
 		t.Fatalf("in-flight request: code=%d err=%v", r.code, r.err)
 	}
+	if err := <-served; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+}
+
+func TestARequestStillRunningIsToldToCutItsUploadInTimeToAnswer(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, cut := make(chan struct{}), make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		select {
+		case <-cut:
+		case <-time.After(2 * shutdownTimeout):
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute, func() { close(cut) }) }()
+	go func() {
+		<-started
+		cancel()
+	}()
+	resp, err := http.Get("http://" + ln.Addr().String())
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	_ = resp.Body.Close()
 	if err := <-served; err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -179,7 +211,7 @@ func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler(), time.Minute) }()
+	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler(), time.Minute, func() {}) }()
 	defer func() {
 		cancel()
 		<-served
@@ -208,7 +240,7 @@ func served(t *testing.T, h http.Handler, bodyWait time.Duration) (net.Conn, *bu
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serveUntilDone(ctx, ln, h, bodyWait) }()
+	go func() { done <- serveUntilDone(ctx, ln, h, bodyWait, func() {}) }()
 	c, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)

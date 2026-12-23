@@ -46,6 +46,8 @@ type Service struct {
 	MaxBytes int64
 	// Log is the security log; nil records nothing.
 	Log *seclog.Log
+	// Stopping ends when the program is about to stop, cutting off what is still being sent; nil never does.
+	Stopping context.Context
 
 	running atomic.Int32 // uploads under way
 }
@@ -134,6 +136,7 @@ const (
 	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
 	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
 
+	stopping  = "Archive is stopping"
 	brokenOff = "the file did not arrive whole"
 	asForm    = "the file was sent as a form"
 
@@ -169,6 +172,7 @@ const (
 	busy         = "too many uploads at once"
 	notChecked   = "link could not be checked"
 	senderGone   = "the sender hung up"
+	stoppedMid   = "Archive stopped during the upload"
 )
 
 // live tells, without taking the writer, whether token names a link that can be claimed.
@@ -304,9 +308,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	readWithin(w, limits.UploadDeadline)
+	if s.Stopping != nil {
+		// After the line above, so that a stop already under way is not undone by it.
+		unhook := context.AfterFunc(s.Stopping, func() { readWithin(w, 0) })
+		defer unhook()
+	}
 
 	res, p, err := s.ingest(w, r, token, c, max)
-	if err != nil {
+	if err != nil && !s.stopped() {
 		// The server reads on through what is left of the body before it answers.
 		readWithin(w, limits.DropReadDeadline)
 	}
@@ -332,7 +341,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 			problem, again = asForm, sendAsBody
 		}
 		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
-		ours := reason == noRoom || reason == uploadFailed
+		ours := reason == noRoom || reason == uploadFailed || reason == stoppedMid
 		if !stored {
 			// A refused file does not burn the link, so Claude can send the right one.
 			s.release(token, ours)
@@ -467,12 +476,21 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	// Once the file is stored it is past what the sender can break.
 	if err != nil && !errors.Is(err, ingest.ErrNotRecorded) && !errors.Is(err, context.DeadlineExceeded) &&
 		(body.err != nil || r.Context().Err() != nil) {
-		err = fmt.Errorf("%w: %w", errHungUp, err)
+		cause := errHungUp
+		if s.stopped() {
+			cause = errStopped
+		}
+		err = fmt.Errorf("%w: %w", cause, err)
 	}
 	return res, p, err
 }
 
-var errHungUp = errors.New("uploadlink: the sender hung up")
+var (
+	errHungUp  = errors.New("uploadlink: the sender hung up")
+	errStopped = errors.New("uploadlink: stopped during the upload")
+)
+
+func (s *Service) stopped() bool { return s.Stopping != nil && s.Stopping.Err() != nil }
 
 // sent keeps a failure to read what was sent, to tell it from a failure to store it.
 type sent struct {
@@ -493,6 +511,9 @@ func (s *sent) Read(b []byte) (int, error) {
 func refusal(err error) (status int, problem, again, reason string) {
 	var tooBig *http.MaxBytesError
 	switch {
+	// First: the cut-off reaches the read as a deadline that has passed.
+	case errors.Is(err, errStopped):
+		return http.StatusServiceUnavailable, stopping, sameLink, stoppedMid
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
 		return http.StatusRequestEntityTooLarge, tooLarge, sendSmaller, overSize
 	case errors.Is(err, ingest.ErrUnsupported):

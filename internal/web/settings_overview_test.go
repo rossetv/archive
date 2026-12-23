@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -62,8 +63,8 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(overview), &h); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.Parts) != 9 {
-		t.Fatalf("%d cards, want 9", len(h.Parts))
+	if len(h.Parts) != 10 {
+		t.Fatalf("%d cards, want 10", len(h.Parts))
 	}
 	for _, p := range h.Parts {
 		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email inbox can't connect") {
@@ -294,5 +295,30 @@ func TestTheCountOfUnknownFilesIsOnlyForFullAccessAndAFailedCleanUpIsSaid(t *tes
 	}
 	if page := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(page, `"key":"clean_up"`) {
 		t.Errorf("the overview does not say the clean-up failed: %s", page)
+	}
+}
+
+func TestHealthSaysWhetherFilesAreOpenedClosedOff(t *testing.T) {
+	e := newSettingsEnv(t)
+	var h api.HealthResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &h); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(h.Parts, func(p api.HealthPart) bool { return p.Key == "files" })
+	if i < 0 {
+		t.Fatal("no card for opening files")
+	}
+	// What is missing depends on the machine the test runs on.
+	missing, want := sandbox.Status(), "ok"
+	if len(missing) > 0 {
+		want = "warn"
+	}
+	if h.Parts[i].State != want {
+		t.Errorf("state = %q, want %q", h.Parts[i].State, want)
+	}
+	for _, m := range missing {
+		if !strings.Contains(h.Parts[i].Summary, m) {
+			t.Errorf("%q does not say %q", h.Parts[i].Summary, m)
+		}
 	}
 }

@@ -41,7 +41,8 @@ type Deps struct {
 	Static fs.FS
 	// DropLimit wraps everything at or under /drop; nil means no limit.
 	DropLimit func(http.Handler) http.Handler
-	// DropReadDeadline is zero outside tests, meaning limits.DropReadDeadline.
+	// DropReadDeadline is the time a body without a sign-in has to arrive; zero,
+	// as outside tests, means limits.DropReadDeadline.
 	DropReadDeadline time.Duration
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
@@ -81,7 +82,10 @@ func New(d Deps, reg *Registry) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	s.mux.HandleFunc("/", s.fallback)
-	return s.protect(dropDoor(d, compress(s.mux)))
+	if d.DropReadDeadline == 0 {
+		d.DropReadDeadline = limits.DropReadDeadline
+	}
+	return ReadWithin(d.DropReadDeadline, s.protect(dropDoor(d, compress(s.mux))))
 }
 
 // UnderDrop says whether a request is for /drop or anything below it, in any
@@ -98,10 +102,6 @@ func UnderDrop(u *url.URL) bool {
 // dropDoor lets only POST /drop/{token} through to next, and keeps everything
 // else under /drop from reaching the shell or being redirected to it.
 func dropDoor(d Deps, next http.Handler) http.Handler {
-	deadline := d.DropReadDeadline
-	if deadline == 0 {
-		deadline = limits.DropReadDeadline
-	}
 	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The escaped path is what the mux matches.
 		token, ok := strings.CutPrefix(r.URL.EscapedPath(), "/drop/")
@@ -123,13 +123,33 @@ func dropDoor(d Deps, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The link is the whole of the permission: a cookie sent along must not sign anyone in.
+		r.Header.Del("Cookie")
 		// The upload handler gives itself longer once a link is claimed.
-		err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(deadline))
-		if err != nil && !errors.Is(err, http.ErrNotSupported) {
-			slog.Error("web: set read deadline", "err", err)
-		}
 		route.ServeHTTP(w, r)
 	})
+}
+
+// ReadWithin gives every body a short time to arrive, so that an unknown sender
+// cannot hold a connection. It is lifted for someone signed in.
+func ReadWithin(d time.Duration, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// With no body the server is already reading for a hang-up, and a deadline would look like one.
+		if r.ContentLength != 0 {
+			setReadDeadline(w, time.Now().Add(d))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// LiftReadDeadline lets the rest of a body take as long as it needs.
+func LiftReadDeadline(w http.ResponseWriter) { setReadDeadline(w, time.Time{}) }
+
+func setReadDeadline(w http.ResponseWriter, t time.Time) {
+	err := http.NewResponseController(w).SetReadDeadline(t)
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Error("web: set read deadline", "err", err)
+	}
 }
 
 // fallback answers what no route claimed: a JSON 404 under /api, the shell for

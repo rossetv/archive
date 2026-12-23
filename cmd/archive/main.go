@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,10 +17,15 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/sandbox"
 )
 
@@ -113,8 +119,8 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return err
 	}
-	if err := sandbox.Available(); err != nil {
-		slog.Warn("PDFs and photos are opened without a sandbox: Landlock is not available here or in this build", "err", err)
+	for _, missing := range sandbox.Status() {
+		slog.Warn(missing)
 	}
 	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
 	a, err := app.New(ctx, cfg)
@@ -140,7 +146,8 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	go func() { jobsDone <- a.Run(jobsCtx) }()
 
 	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
-	serr := serveUntilDone(ctx, ln, a.Handler)
+	h := healthz(a.Handler, a.DB.R, filepath.Join(c.data, "archive.db"), time.Now)
+	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline)
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())
@@ -172,7 +179,7 @@ const shutdownTimeout = 5 * time.Second
 // serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
 // get their own context, cancelled only after Shutdown returns, so in-flight
 // uploads and writes finish instead of aborting on the signal.
-func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration) error {
 	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelReqs()
 	srv := &http.Server{
@@ -183,6 +190,14 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error 
 		// No ReadTimeout or WriteTimeout: they would cut long uploads, downloads and streams.
 		MaxHeaderBytes: 64 << 10,
 		BaseContext:    func(net.Listener) context.Context { return reqCtx },
+		// "OPTIONS *" goes to h, under its time limit, not to net/http's own answer.
+		DisableGeneralOptionsHandler: true,
+		// net/http refuses some requests before any handler, then still reads their body.
+		ConnState: func(c net.Conn, s http.ConnState) {
+			if s == http.StateActive {
+				_ = c.SetReadDeadline(time.Now().Add(bodyWait))
+			}
+		},
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -196,6 +211,80 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error 
 	err := srv.Shutdown(shutCtx)
 	cancelReqs()
 	return err
+}
+
+const (
+	// healthWait is well inside the time healthcheck allows the whole answer.
+	healthWait = 2 * time.Second
+	// healthSilence is how long reads may go on timing out before the program
+	// counts as unhealthy: heavy work and a slow disk pass, and a restart costs them.
+	healthSilence = 5 * time.Minute
+	// healthLogEvery is how often the reason is logged.
+	healthLogEvery = time.Minute
+)
+
+// healthz answers /healthz as unhealthy when the database file is gone or does
+// not answer a read; next answers everything else.
+func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Time) http.Handler {
+	var mu sync.Mutex
+	answered := now()
+	var logged time.Time
+	check := func(ctx context.Context) error {
+		if _, err := os.Stat(dbFile); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, healthWait)
+		defer cancel()
+		var n int
+		// The read pool: a writer at work does not hold it up.
+		err := read.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&n)
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case err == nil:
+			answered = now()
+		case restartWouldNotHelp(err), ctx.Err() != nil && now().Sub(answered) < healthSilence:
+		default:
+			return err
+		}
+		return nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			if err := check(r.Context()); err != nil {
+				mu.Lock()
+				say := now().Sub(logged) >= healthLogEvery
+				if say {
+					logged = now()
+				}
+				mu.Unlock()
+				if say {
+					slog.Error("unhealthy: the database cannot be read", "err", err)
+				}
+				http.Error(w, "unhealthy", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// restartWouldNotHelp says whether an SQLite error is a busy database or a disk
+// with no room.
+func restartWouldNotHelp(err error) bool {
+	var e *sqlite.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Code() {
+	case sqlite3.SQLITE_IOERR_WRITE, sqlite3.SQLITE_IOERR_TRUNCATE, sqlite3.SQLITE_IOERR_SHMSIZE, sqlite3.SQLITE_IOERR_SHMMAP:
+		return true
+	}
+	switch e.Code() & 0xff {
+	case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_NOMEM, sqlite3.SQLITE_FULL:
+		return true
+	}
+	return false
 }
 
 // healthcheck asks the local server for /healthz, for the container's

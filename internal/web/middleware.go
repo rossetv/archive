@@ -259,6 +259,9 @@ func (s *Server) guard(rt Route) http.Handler {
 			Error(w, http.StatusForbidden, "not allowed")
 			return
 		}
+		if ok && !rt.Public && r.ContentLength != 0 {
+			setReadDeadline(w, time.Time{})
+		}
 		rt.Handler(w, r.WithContext(ctx))
 	})
 }

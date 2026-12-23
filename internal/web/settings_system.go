@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -561,7 +562,7 @@ var logKinds = map[string][2]string{
 	seclog.UserChanged:      {"users", "Changed a user or group"},
 	seclog.UploadLinkIssued: {"upload_links", "Made an upload link"},
 	seclog.UploadLinkUsed:   {"upload_links", "Used an upload link"},
-	seclog.UploadRefused:    {"upload_links", "Refused an upload"},
+	seclog.UploadRefused:    {"upload_links", "An upload was refused"},
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Discarded held mail"},
@@ -633,6 +634,10 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 		if last, ok := e.Detail["last"].(float64); ok {
 			line.LastAt = settingsTime(int64(last))
 		}
+		// The row holds the first address only.
+		if e.Detail["many_addresses"] == true {
+			line.Where = ""
+		}
 		out.Entries = append(out.Entries, line)
 	}
 	if next != 0 {
@@ -653,6 +658,9 @@ func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) string {
 		return email
 	}
 	switch {
+	// Whoever sends to an upload link shows no sign-in.
+	case e.Kind == seclog.UploadRefused:
+		return "Not signed in"
 	case e.Detail["actor"] == "system/CLI":
 		return "The recover command"
 	case e.Detail["expired"] == true:
@@ -948,12 +956,21 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
 			_, what := logWords(es[0])
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + what + " by " + s.logWho(ctx, es[0])
+			logSummary = "Last: " + what
+			// Whoever is named on a refusal did not do the refusing.
+			if k := es[0].Kind; k != seclog.UploadRefused && k != seclog.SignInFailed {
+				logSummary += " by " + s.logWho(ctx, es[0])
+			}
 		}
 	}
 
 	logCard := card("log", "Security log", "info", logSummary)
 	logCard.At = logAt
+	// It has no settings page: there is nothing here to set.
+	filesCard := api.HealthPart{Key: "files", Title: "Opening files", State: "ok", Summary: "PDFs and photos are opened closed off from the rest"}
+	if missing := sandbox.Status(); len(missing) > 0 {
+		filesCard.State, filesCard.Summary = "warn", strings.Join(missing, " ")
+	}
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
@@ -962,6 +979,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("rules", "Classification rules", "info", rules),
 		card("taxonomy", "Tags, types and senders", "info", taxonomy),
 		logCard,
+		filesCard,
 	}, Todo: todo})
 }
 

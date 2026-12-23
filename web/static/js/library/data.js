@@ -262,6 +262,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       T.covered = covers;
     }
     T.error = '';
+    T.noAccess = false;
     T.unchecked = false;
     setStale(false);
     setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });

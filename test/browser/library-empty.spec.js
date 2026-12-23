@@ -62,3 +62,39 @@ test('somebody who may add files but not view them is told so, and that an uploa
   await expect(page.getByRole('heading', { name: 'Your upload arrived' })).toBeVisible();
   await expect(page.getByText('Ask an admin')).toHaveCount(0);
 });
+
+test('search comes back once the Library may be seen again', async ({ page, expectError }) => {
+  let refused = true;
+  for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(403, path);
+  // Real documents: an archive with nothing in it has no search bar anyway.
+  await page.unrouteAll();
+  await page.route(/\/api\/(documents|facets|arrivals)(\?|$)/, (route) => (refused ? route.fulfill({ status: 403, json: { error: 'forbidden' } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { name: 'No documents to show yet' }).or(page.getByRole('heading', { name: 'You can add files here' }))).toBeVisible();
+  await expect(page.getByRole('search')).toBeHidden();
+  // The right to view is given while the page is open, and the list is asked for again.
+  refused = false;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.getByRole('search')).toBeVisible();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test('messages keep their usual place where there is no search bar', async ({ page, expectError }) => {
+    await page.route('**/api/me', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), perms: ['upload'] } });
+    });
+    for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(403, path);
+    await page.route(/\/api\/(documents|facets|arrivals)(\?|$)/, (route) => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+    await page.goto('/#/library');
+    await expect(page.getByRole('heading', { name: 'You can add files here' })).toBeVisible();
+    await page.evaluate(async () => {
+      const { toast } = await window.appModule('toast.js');
+      toast('Copied');
+    });
+    await expect(page.locator('.toasts')).toHaveCSS('bottom', '82px');
+  });
+});

@@ -31,8 +31,8 @@ export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
-    const { value: typed, send } = st.drafts[key];
-    const saved = save(key, typed, send);
+    const { value: typed, send, held } = st.drafts[key];
+    const saved = save(key, typed, send, held);
     draw();
     return saved;
   };

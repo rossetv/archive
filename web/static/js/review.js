@@ -415,6 +415,12 @@ function answer(value, byHand) {
     step.seen[q.field] = current(step.data.doc, q.field) ?? '';
     step.typed[byHand ? 'add' : 'delete'](q.field);
     delete step.kept[q.field];
+    const input = $('#rv-input');
+    // A suggestion taken with the field open is what the field says from here on, and is not something typed.
+    if (input && !byHand) {
+      input.value = input.defaultValue = value ?? '';
+      delete input.dataset.changed;
+    }
   }
   if (step.at < step.data.doubts.length - 1) {
     step.at++;

@@ -115,9 +115,9 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 	}
 	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(h.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.pending, g.undone
+		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone
 		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
-				SUM(h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)) AS pending,
+				'[' || COALESCE(group_concat(CASE WHEN h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL) THEN h.id END), '') || ']' AS open,
 				SUM(h.undone_at IS NOT NULL) AS undone
 			FROM history h CROSS JOIN documents d ON d.id = h.document_id
 			WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
@@ -131,32 +131,44 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 	}
 	defer func() { _ = rows.Close() }()
 	var out []claudeChange
+	var open [][]int64 // of each row, the entries neither undone nor replaced
 	for rows.Next() {
 		var id, at, user int64
 		var batch, field, who, title string
 		var old, now sql.NullString
-		var docs, pending, undone int
-		if err := rows.Scan(&id, &batch, &field, &at, &user, &who, &old, &now, &title, &docs, &pending, &undone); err != nil {
+		var list string
+		var docs, undone int
+		if err := rows.Scan(&id, &batch, &field, &at, &user, &who, &old, &now, &title, &docs, &list, &undone); err != nil {
+			return nil, err
+		}
+		var pending []int64
+		if err := json.Unmarshal([]byte(list), &pending); err != nil {
 			return nil, err
 		}
 		row := claudeChange{ID: batch, At: settingsTime(at), What: documentWords(p, field, old.String, now.String, title, docs),
-			Documents: docs, Who: who, Trash: field == "trash", Undone: pending == 0 && undone > 0, Replaced: pending == 0 && undone == 0, user: user}
-		undo := "/api/bulk/" + batch + "/undo"
+			Documents: docs, Who: who, Trash: field == "trash", Undone: len(pending) == 0 && undone > 0, Replaced: len(pending) == 0 && undone == 0, user: user}
+		row.Undo = "/api/bulk/" + batch + "/undo"
 		if batch == "" {
-			// id is that of the newest entry too: a group without a batch has only one.
+			// A group without a batch has only one entry.
 			row.ID = "h" + strconv.FormatInt(id, 10)
-			undo = "/api/history/" + strconv.FormatInt(id, 10) + "/undo"
+			row.Undo = "/api/history/" + strconv.FormatInt(id, 10) + "/undo"
 		}
-		need := authz.Edit
-		if row.Trash {
-			need = authz.Restore
-		}
-		if pending > 0 && p.Has(need) {
-			row.Undo = undo
-		}
-		out = append(out, row)
+		out, open = append(out, row), append(open, pending)
 	}
-	return out, rows.Err()
+	// Closed first: what follows reads on the same pool.
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		offered, err := d.Store.OffersUndo(ctx, p, open[i])
+		if err != nil {
+			return nil, err
+		}
+		if !offered {
+			out[i].Undo = ""
+		}
+	}
+	return out, nil
 }
 
 // claudeNewest picks the newest limit changes among the entries where keeps,

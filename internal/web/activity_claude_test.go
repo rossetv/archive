@@ -279,3 +279,41 @@ func TestActivityShowsNothingOfTheTrashToAReaderWithoutTrashRights(t *testing.T)
 		t.Errorf("someone who may only edit: %+v %v", got, err)
 	}
 }
+
+func TestActivityOffersUndoOnlyWhereTheDocumentsHistoryWould(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	bulk := func(doc int64, op string, value api.SetRef) {
+		t.Helper()
+		if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{doc}, Op: op, Value: &value}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offered := func(p authz.Principal) bool {
+		t.Helper()
+		got, err := e.D.claudeChanged(ctx, p, 0)
+		if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].Replaced {
+			t.Fatalf("rows: %+v %v", got, err)
+		}
+		return got.Rows[0].Undo != ""
+	}
+	bulk(e.AlexDoc, "set_collection", api.SetRef{ID: e.SamCol})
+	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
+	both := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol, e.SamCol}}
+	if offered(editor) || !offered(both) {
+		t.Error("a move back is offered only to those who see the collection it goes back to")
+	}
+	e.exec(t, `DELETE FROM history`)
+	bulk(e.AlexDoc, "add_tag", api.SetRef{Name: "tax"})
+	if !offered(both) {
+		t.Error("no undo of a bulk edit")
+	}
+	if err := e.D.Store.MoveToTrash(ctx, authz.Principal{UserID: e.Alex, Perms: claude.Perms, Collections: claude.Collections}, e.AlexDoc); err != nil {
+		t.Fatal(err)
+	}
+	all := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	if offered(all) {
+		t.Error("undo offered for an edit of a document in the Trash")
+	}
+}

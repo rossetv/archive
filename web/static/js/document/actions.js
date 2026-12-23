@@ -1,7 +1,7 @@
 // What can be done to the open document.
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
-import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
+import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt } from './state.js';
 import { DOUBT, late, ran } from '../review/pile.js';
 
@@ -120,8 +120,7 @@ export async function deleteForever() {
       try {
         await sendDelete(token, (opts) => ctx.api.del(path, undefined, opts));
       } catch (e) {
-        // Restored meanwhile is a "not found" too, and that one is still here.
-        gone = e.status === 404 && await isGone(ctx.api, d.id);
+        gone = await isGone(ctx.api, d.id, e);
         if (gone) return;
         lost ||= e.lost;
         failed = true;
@@ -132,8 +131,7 @@ export async function deleteForever() {
   if (done) {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
-    // Deleted, or hidden from this person since: both are true of "no longer here".
-    ctx.toast(!gone ? 'Deleted for good' : lost ? ALREADY : 'This document is no longer here', { kind: 'ok' });
+    ctx.toast(deletedWords(gone, lost), { kind: 'ok' });
   } else if (failed && st === mine) await load();
 }
 

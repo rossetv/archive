@@ -20,11 +20,14 @@ export const deletePending = () => deleting;
 // One not answered in this time is given up on, so that it cannot hold up every other.
 const DELETE_TIMEOUT = 60_000;
 const UNSURE = 'No answer came back, so it may or may not have been deleted.';
-export const ALREADY = 'Already deleted: the first try went through.';
+const ALREADY = 'Already deleted: the first try went through.';
+// A hidden document answers as a deleted one does, and these words are true of both.
+const NOT_HERE = 'This document is no longer here';
 // What a gateway answers when it lost Archive's own answer, or gave up waiting for it.
 const GATEWAY = [502, 503, 504];
-// Asked after a lost answer and a "not found": a document restored meanwhile is refused like that too.
-export const isGone = (api, id) => api.get(`/api/documents/${id}`).then(() => false, (e) => e.status === 404);
+// Whether a delete was refused for want of a document. One restored meanwhile is "not found" too, and is still here.
+export const isGone = async (api, id, e) => e.status === 404 && api.get(`/api/documents/${id}`).then(() => false, (now) => now.status === 404);
+export const deletedWords = (gone, lost) => (!gone ? 'Deleted for good' : lost ? ALREADY : NOT_HERE);
 
 // Sends one delete, once. send(opts) hands opts to its request.
 export async function sendDelete(token, send) {
@@ -158,7 +161,7 @@ async function deleteForever(row) {
   if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
   let lost = false;
-  let already = false;
+  let gone = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
@@ -168,8 +171,8 @@ async function deleteForever(row) {
       try {
         await sendDelete(token, (opts) => ctx.api.del(`/api/documents/${row.id}`, undefined, opts));
       } catch (e) {
-        already = lost && e.status === 404 && await isGone(ctx.api, row.id);
-        if (already) return;
+        gone = await isGone(ctx.api, row.id, e);
+        if (gone) return;
         lost ||= e.lost;
         // The list may no longer be as it shows.
         if (st) load();
@@ -179,7 +182,7 @@ async function deleteForever(row) {
   });
   mine.asking = false;
   if (!done) return;
-  ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+  ctx.toast(deletedWords(gone, lost), { kind: 'ok' });
   if (st === mine) await leave([row.id]);
   // Another visit to the Trash may still list it.
   else if (st) await load();

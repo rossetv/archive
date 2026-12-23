@@ -96,6 +96,7 @@ type App struct {
 	Handler http.Handler
 
 	runner  *jobs.Runner
+	seclog  *seclog.Log
 	mcpAuth *mcpVerifier
 	now     func() time.Time
 }
@@ -150,6 +151,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		return nil, err
 	}
 	seclogs := seclog.New(d)
+	a.seclog = seclogs
 	a.Auth = &auth.Service{DB: d, Sealer: sealer, Now: a.now}
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
@@ -558,9 +560,19 @@ func (a *App) reindexStale(ctx context.Context) {
 	}
 }
 
-// Close stops pdfium and closes the database. Stop Run first.
+// flushWait bounds the last write of the security log: it comes after the
+// requests have drained, within what is left of the stop grace.
+const flushWait = time.Second
+
+// Close writes what the security log still counts, stops pdfium and closes the
+// database. Stop Run first.
 func (a *App) Close() error {
 	a.mcpAuth.writes.Wait()
+	ctx, cancel := context.WithTimeout(context.Background(), flushWait)
+	defer cancel()
+	if err := a.seclog.Flush(ctx); err != nil {
+		slog.Warn("app: write security log", "err", err)
+	}
 	return errors.Join(a.PDF.Close(), a.DB.Close())
 }
 

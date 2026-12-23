@@ -771,6 +771,30 @@ func TestARenameCanBeUndoneOnceTheNewValueOfItsOldNameIsOutOfTheWay(t *testing.T
 	}
 }
 
+func TestUndoingAListChangeFromADocumentsHistoryMakesTheLookAlikeAgain(t *testing.T) {
+	for kind, attach := range map[string]string{
+		taxonomy.Sender: `INSERT INTO senders (id, name) VALUES (8, 'Sam''s'), (9, 'Sam’s'); UPDATE documents SET sender_id = 8 WHERE id = 1`,
+		taxonomy.Tag:    `INSERT INTO tags (id, name) VALUES (8, 'Sam''s'), (9, 'Sam’s'); INSERT INTO document_tags VALUES (1, 8)`,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			s, d := setup(t)
+			run(t, d, attach)
+			before := values(t, d)
+			merge(t, s, kind, 8, 9)
+			var id int64
+			if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = 1`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+				t.Fatal(err)
+			}
+			if got := values(t, d); got != before {
+				t.Errorf("got %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 // reuse deletes a value, has a newly filed document make it again in other
 // capitals, and undoes the delete.
 func reuse(t *testing.T, s *taxonomy.Service, d *db.DB, kind string, id int64, name string) {

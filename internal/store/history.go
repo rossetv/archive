@@ -636,7 +636,8 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, field, key string, change func
 
 // again finds a value by its stored id when that id still carries the recorded
 // name, else by the recorded name as an edit would: a reused id must not point
-// at some other value.
+// at some other value. A value a list change took off comes back spelt exactly,
+// not as a look-alike.
 func (e *editor) again(table string, t nameRef) (nameRef, error) {
 	var name string
 	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
@@ -645,6 +646,23 @@ func (e *editor) again(table string, t nameRef) (nameRef, error) {
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nameRef{}, err
+	}
+	if t.ByList {
+		err = e.tx.QueryRowContext(e.ctx, "SELECT id FROM "+table+" WHERE name = ? COLLATE BINARY", t.Name).Scan(&t.ID) //nolint:gosec // tables come from a fixed map
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nameRef{ID: t.ID, Name: t.Name}, err
+		}
+		// Ignored only for a name differing in ASCII case, which is the same value.
+		r, err := e.tx.ExecContext(e.ctx, "INSERT OR IGNORE INTO "+table+" (name) VALUES (?)", t.Name) //nolint:gosec // tables come from a fixed map
+		if err != nil {
+			return nameRef{}, err
+		}
+		if n, err := r.RowsAffected(); err != nil {
+			return nameRef{}, err
+		} else if n > 0 {
+			id, err := r.LastInsertId()
+			return nameRef{ID: id, Name: t.Name}, err
+		}
 	}
 	return e.upsert(table, t.Name)
 }

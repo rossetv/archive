@@ -95,7 +95,7 @@ func TestAnEngineFailureStartsAfreshAndKeepsOpenDocumentsWorking(t *testing.T) {
 	if _, _, _, err = hit.RenderPage(ctx, 1); !errors.Is(err, ErrFailed) {
 		t.Fatalf("err = %v, want ErrFailed", err)
 	}
-	if e.Running() {
+	if e.child != nil {
 		t.Fatal("the failed process is still held")
 	}
 	for _, d := range []*Doc{beside, hit} {

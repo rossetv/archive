@@ -296,5 +296,31 @@ for (const { name, path, press } of [
     await (await answered).finished();
     await quiet(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.toasts .msg').filter({ hasText: /The link for .+ wasn’t shown/ })).toBeVisible();
   });
 }
+
+test('an invite made as the page is left says its link was not shown, and is listed on coming back', async ({ page }) => {
+  let release;
+  const open = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/invites', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await open;
+    await route.continue();
+  });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('Robin Late');
+  await dialog.getByLabel('Email', { exact: true }).fill('late@example.com');
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/invites'));
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await asked;
+  await page.evaluate(() => { location.hash = '#/settings/claude'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Claude connector' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/settings/users'; });
+  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
+  release();
+  await expect(page.locator('.toasts .msg')).toHaveText('The link for Robin Late wasn’t shown. Use Renew link under Users and groups.');
+  await expect(page.getByRole('button', { name: 'Renew the invite for Robin Late' })).toBeVisible();
+});

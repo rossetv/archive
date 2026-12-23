@@ -4,6 +4,14 @@ import { api, busy } from '../api.js';
 import { when, midSentence, plural, holdHere, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, permBadges, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
+// Draws the list of the Users page opened last.
+let redraw;
+
+// A link is shown once: one that arrives after its place has gone must not be dropped in silence.
+function notShown(ctx, who, button) {
+  ctx.toast(`The link for ${who} wasn’t shown. Use ${button} under Users and groups.`, { kind: 'bad', sticky: true, dismiss: () => {} });
+  redraw();
+}
 
 export async function users(c, ctx) {
   const tabs = () => h('div', { class: 'tabs', role: 'tablist' }, [['people', 'People'], ['groups', 'Groups']].map(([k, l]) => h('button', {
@@ -34,6 +42,7 @@ export async function users(c, ctx) {
       : h('button', { type: 'button', class: 'btn primary', onclick: () => groupDialog(ctx, null, all) }, icon('plus', 's'), 'New group');
     c.replaceChildren(top(action), tabs(), ...(usersTab === 'people' ? [peopleTable(ctx, all), inviteList(ctx, all)] : [groupList(ctx, all)]));
   };
+  redraw = draw;
   await draw();
 }
 
@@ -103,7 +112,7 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
       const page = renew.closest('.spage');
       try {
         const link = await api.post(`/api/invites/${i.id}/renew`);
-        if (!page.isConnected) return;
+        if (!page.isConnected) return notShown(ctx, who, 'Renew link');
         showLink(ctx, `New invite link for ${who}`, `${sendIt(ctx)} The old one no longer works.`, link);
         await draw();
       } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
@@ -152,7 +161,12 @@ function inviteDialog(ctx, { groups, collections, draw }) {
         throw e;
       }
       close();
-      if (page.isConnected) showLink(ctx, 'Invite link', sendIt(ctx), link);
+      if (!page.isConnected) {
+        notShown(ctx, who, 'Renew link');
+        // Told already, so the dialog gone with the page says no more.
+        return true;
+      }
+      showLink(ctx, 'Invite link', sendIt(ctx), link);
       await draw();
     });
     return {
@@ -206,7 +220,7 @@ function userDialog(ctx, p, { groups, collections, invites, draw }) {
       try {
         const l = await api.post(`/api/users/${p.id}/passkey-link`);
         // Dismissed, or its page left: nothing more is opened.
-        if (!link.isConnected || link.closest('.leaving')) return;
+        if (!link.isConnected || link.closest('.leaving')) return notShown(ctx, who, 'Recovery link');
         close();
         showLink(ctx, `Recovery link for ${who}`, 'Send this link yourself. For a lost passkey or authenticator, or a forgotten password: it lets them add a passkey, set up a new authenticator and set a new password.', l);
       } catch (e) {

@@ -41,3 +41,17 @@ test('an undo that leaves a document says so', async ({ page, standin }) => {
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('status').getByText('1 undone, 1 had changed since')).toBeVisible();
 });
+
+test('the selection goes with the right to see the documents', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await page.locator('#results .entry[data-id]').first().waitFor();
+  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  const selection = page.getByRole('toolbar', { name: 'Selection' });
+  await page.locator('#results .entry[data-id] .check').first().click();
+  await expect(selection).toContainText('1 selected');
+  for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(403, path);
+  await page.route(/\/api\/(documents|facets|arrivals)(\?|$)/, (route) => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(page.getByRole('heading', { name: 'No documents to show yet' })).toBeVisible();
+  await expect(selection).toHaveCount(0);
+});

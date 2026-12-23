@@ -20,6 +20,26 @@ export const LEFT_IN_DOUBT = 'What you changed on this page may not have been sa
 // A gateway that gave up waiting, which says nothing of what the server goes on to do.
 export const late = (e) => e.status >= 502 && e.status <= 504;
 
+// How long leaving waits for a save before asking.
+const PATIENCE = 3000;
+export const patiently = (saved) => Promise.race([saved, new Promise((done) => setTimeout(done, PATIENCE))]);
+
+// The question about leaving, asked while saved is on its way. Once it is over, said() words what would still be
+// lost: with nothing to lose the question goes, as answered with Leave, and went is told; else it says that.
+export function askOn({ answer, leave }, words, saved, said, went) {
+  let asking = true;
+  saved.then(() => {
+    if (!asking) return;
+    const still = said();
+    if (still) words.textContent = still;
+    else {
+      leave();
+      went?.();
+    }
+  });
+  return answer.finally(() => { asking = false; });
+}
+
 // Whether a "Try again" has reached the document: it is being read, or has been. had names the history before it.
 export const ran = (doc, had) => doc.status === 'processing'
   || doc.history.some((e) => !had.has(e.id) && (e.kind === 'reread' || e.kind === 'reclassify'));

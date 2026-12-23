@@ -1,7 +1,7 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
 import { late } from './pile.js';
-import { reasonText, sameName } from '../common.js';
+import { reasonText, sameName, spelled } from '../common.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -13,7 +13,7 @@ const url = (id, suffix = '') => `/api/documents/${id}${suffix}`;
 const ids = (doc) => new Set(doc.history.map((e) => e.id));
 
 // Whether there is nothing left here for this person: settled, trashed, out of reach or no longer theirs to change.
-const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
+export const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
 
 // The document and its doubts as they are now; null when there is nothing left to settle, false when it is
 // gone or out of this person's sight.
@@ -77,11 +77,26 @@ function changes(doc, picks) {
   return body;
 }
 
-const alike = (field, a, b) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b : sameName(a, b));
+const alike = (field, a, b, strict) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b
+  : (strict?.has(field) ? spelled : sameName)(a, b));
+
+// The fields in which these answers change only the apostrophe of a name that is stored both ways: there, only the
+// very spelling shows that a save has arrived. names holds what each field said before.
+async function twins(picks, names, known) {
+  const strict = new Set(known);
+  for (const field of ['sender', 'type', 'person']) {
+    const to = picks[field];
+    if (!to || !names.some((was) => was[field] && sameName(was[field], to) && !spelled(was[field], to))) continue;
+    // Unread, it is taken to be there: better said unsaved than saved.
+    const stored = await api.get(`/api/values/${field}?q=${encodeURIComponent(to)}`).catch(() => null);
+    if (!stored || stored.values.some((v) => spelled(v.name, to))) strict.add(field);
+  }
+  return strict;
+}
 
 // Whether a save of these answers has reached the document. had names the history from before it.
-export function made(doc, picks, had) {
-  if (!Object.entries(picks).every(([field, value]) => alike(field, current(doc, field), value))) return false;
+export function made(doc, picks, had, strict) {
+  if (!Object.entries(picks).every(([field, value]) => alike(field, current(doc, field), value, strict))) return false;
   // Holding what was picked is not enough where that was already there: the save also has to have left a mark.
   return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id)));
 }
@@ -94,7 +109,7 @@ export const entriesSince = (doc, had) => doc.history.filter((e) => !had.has(e.i
 export const undoable = (had, earlier, doc) => [...new Set([...(earlier || []), ...entriesSince(doc, had)])];
 
 // Which try, among those whose answers were lost, has reached the document.
-export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had));
+export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had, lost.strict));
 
 // Saves the answers, all or none. seen holds the values that were on screen: the server refuses with 409
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
@@ -116,17 +131,19 @@ export async function file(id, picks, seen, lost) {
     // A correction is made from what went through.
     seen = { ...seen, ...Object.fromEntries(Object.entries(sent).map(([field, value]) => [field, value ?? ''])) };
   }
+  const names = [onScreen(before), ...(lost?.tries || [])];
+  const strict = await twins(picks, names, lost?.strict);
   try {
     return result(await api.patch(url(id), { ...body, seen, confirm: before.status === 'needs' }));
   } catch (e) {
     if (!e.unanswered) throw e;
     const now = await api.get(url(id)).catch(() => null);
-    if (now && made(now, picks, since)) return result(now);
+    if (now && made(now, picks, since, strict)) return result(now);
     // Read and not there, it was not saved, unless a gateway answered before the server had; not read, nobody
     // knows yet.
     const open = !now || late(e);
     const tries = [...(lost?.tries || []), ...(open ? [{ ...picks }] : [])];
-    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, undo: earlier, late: late(e) } : null });
+    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, strict, undo: earlier, late: late(e) } : null });
   }
 }
 

@@ -3,7 +3,7 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle } from './document/state.js';
-import { LEFT_IN_DOUBT } from './review/pile.js';
+import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, strip } from './document/reader.js';
 import { callout } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
@@ -41,9 +41,6 @@ export function destroy() {
   setState(null);
 }
 
-// How long leaving waits for a save before asking.
-const PATIENCE = 3000;
-
 export function canLeave() {
   const mine = st;
   // A second click while the first is still being answered gets the same answer, not a second question.
@@ -58,26 +55,19 @@ async function mayLeave(mine) {
   // A box the keyboard has left hands its value over a moment later, which would be too late.
   for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
   // Only what was typed or picked is worth waiting for, and not for ever.
-  if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
-  const left = Object.values(mine.drafts);
-  if (st !== mine || !left.length) return true;
-  const words = h('span', null, lossOf(Object.entries(mine.drafts)));
-  const question = askLeave(mine.ctx, words);
-  let asking = true;
-  // The save may still end while the question is up: with nothing left to lose it goes, else it says what failed.
-  mine.queue.then(() => {
-    if (!asking) return;
-    const still = Object.entries(mine.drafts);
-    if (still.length) {
-      words.textContent = lossOf(still);
-      return;
-    }
-    question.leave();
+  if (Object.values(mine.drafts).some((d) => !d.failed)) await patiently(mine.queue);
+  const said = () => {
+    const left = Object.entries(mine.drafts);
+    return left.length ? lossOf(left) : '';
+  };
+  if (st !== mine || !said()) return true;
+  const words = h('span', null, said());
+  // The save may still end while the question is up.
+  return askOn(askLeave(mine.ctx, words), words, mine.queue, said, () => {
     // Closing puts the focus back on what asked to leave, where an Enter meant for Keep editing would step again.
     mine.wentAlone = true;
     document.getElementById('page').focus({ preventScroll: true });
   });
-  return question.answer.finally(() => { asking = false; });
 }
 
 // The question, in words that name what would be lost.

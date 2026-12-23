@@ -6,8 +6,8 @@ import { settles } from './document/callout.js';
 import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
-import { cameFrom, needsKey, whenBack, late, ran, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
-import { arrived, asAsked, current, file, onScreen, plural, read, said, shown, takeBack, undoable } from './review/step.js';
+import { cameFrom, needsKey, whenBack, late, ran, askOn, patiently, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
+import { arrived, asAsked, current, file, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -17,7 +17,12 @@ let R = null;
 let message;
 const LOSE = 'What you typed is not saved. If you leave, it is lost.';
 // What leaving would lose, or may not have been kept.
-const lossSaid = () => (R.steps.some((s) => !s.done && s.lost) ? LEFT_IN_DOUBT : LOSE);
+const lossSaid = () => {
+  if (R.steps.some((s) => !s.done && s.lost)) return LEFT_IN_DOUBT;
+  // Nothing typed is waiting but what is on its way.
+  const sending = R.answering && R.steps.every((s) => s.done || s === cur() || !s.typed.size);
+  return sending ? 'Your answer is still being saved. If that fails, it is lost.' : LOSE;
+};
 // The question about leaving while it is open.
 let leaving = null;
 
@@ -108,23 +113,50 @@ function holding(sent) {
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
-const notSent = (step, sent) => R.ctx.toast(sent
+const notSent = (step, sent, ctx = R.ctx) => ctx.toast(sent
   ? `Your earlier answer for “${nameOf(step)}” was saved. What you changed since was not sent.`
   : `“${nameOf(step)}” was sorted out meanwhile. What you changed was not sent.`, { kind: 'bad' });
+
+// Whether an answer picked on step differs from what was on show, which accepting it does not.
+const changed = (step) => Object.entries(step.picks).some(([field, value]) => value !== undefined && String(value ?? '') !== String(step.seen[field]));
+
+// Whether step holds answers of the person's that are not sent: typed ones, those kept for a later question too,
+// or one picked in place of what was on show.
+const theirs = (step) => step.typed.size > 0 || changed(step);
+
+// Somebody else settled the document on show. What of the person's is not sent holds the screen, and is told
+// once: what they do next moves on.
+function hold(step) {
+  step.told = true;
+  notSent(step);
+}
+
+const passSettled = (step) => (!step.told && (unsent() || theirs(step)) ? hold(step) : passOver(step));
 
 // A typed answer to a document's first question is not saved until its last one is answered.
 const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
 
 // kept holds typed answers that were not saved, which their fields open with again.
 function fresh(step, kept = {}) {
-  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null });
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null, told: false });
 }
 
 export function canLeave() {
   if (!typed()) return true;
   // A second ask while the first is still being answered gets the same answer.
-  leaving ||= askLeave(R.ctx, lossSaid()).answer.finally(() => { leaving = null; });
+  leaving ||= mayLeave(R).finally(() => { leaving = null; });
   return leaving;
+}
+
+async function mayLeave(mine) {
+  const saved = mine.answering;
+  // An answer on its way is worth waiting for, and not for ever.
+  if (saved) await patiently(saved);
+  if (R !== mine || !typed()) return true;
+  const words = h('span', null, lossSaid());
+  const question = askLeave(mine.ctx, words);
+  if (!saved) return question.answer;
+  return askOn(question, words, saved, () => (R === mine && typed() ? lossSaid() : ''));
 }
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
@@ -188,7 +220,7 @@ async function visit(step, how) {
     $('.rv-stage > .wait')?.remove();
     mine.loading = false;
     if (problem) return unread(step, problem);
-    if (!data) return passOver(step, data === false);
+    if (!data) return passOver(step, data === false, theirs(step));
     take(step, data);
   }
   mine.loading = false;
@@ -217,9 +249,8 @@ async function check(step, stillHere) {
   if (!stillHere() || R.saving || step.data !== before) return;
   if (!data) {
     if (data === null && await recognised(step, stillHere)) return;
-    // Theirs stays on screen; what they do next moves on.
-    if (data === null && holding()) return notSent(step);
-    return passOver(step, data === false);
+    if (data === null && (unsent() || theirs(step))) return hold(step);
+    return passOver(step, data === false, unsent() || theirs(step));
   }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
@@ -248,6 +279,12 @@ async function recognised(step, stillHere) {
   const sent = arrived(doc, step.lost);
   if (!sent) return false;
   if (holding(sent)) { notSent(step, sent); return true; }
+  // Trashed, or no longer theirs, with more still to ask: there is no question to show.
+  if (doc.status === 'needs') {
+    step.lost = null;
+    passOver(step);
+    return true;
+  }
   asHeld(step, doc, sent);
   draw();
   toastFiled(step, R.ctx, said(nameOf(step), sent));
@@ -271,12 +308,13 @@ function asHeld(step, doc, sent) {
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
-// hidden from this person is not named.
-function passOver(step, gone) {
+// hidden from this person is not named, and lost says that answers of theirs for it go with it.
+function passOver(step, gone, lost) {
   step.done = 'gone';
   R.trail.splice(R.pos, 1);
   R.pos--;
-  R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
+  if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
+  else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   const next = nextOpen(step);
   return next ? visit(next, 'next') : finish('next');
@@ -376,7 +414,7 @@ async function sending(send, failed = 'Not saved', about, again) {
     if (input && !mine.loading) input.readOnly = false;
   } catch (e) {
     done();
-    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true, unsent() || theirs(step));
     // While another document loads, the field still shows what is already saved.
     if (input && !mine.loading) input.readOnly = false;
     mine.ctx.toast(e.unanswered ? e.said || DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
@@ -418,7 +456,8 @@ function answer(value, byHand) {
 }
 
 function submit(step) {
-  sending(async (stillHere) => {
+  const mine = R;
+  mine.answering = sending(async (stillHere) => {
     const ctx = R.ctx;
     const title = nameOf(step);
     let result;
@@ -431,14 +470,22 @@ function submit(step) {
         if (e.unanswered && R?.steps.includes(step)) settleLater(step);
         throw e;
       }
-      fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
-      step.data = null;
-      if (stillHere()) await visit(step);
-      if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
-      return;
+      // Unless it has been settled altogether, which is met below.
+      if (await read(step.docs[0].id).catch(() => {}) !== null) {
+        fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
+        step.data = null;
+        if (stillHere()) await visit(step);
+        if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
+        return;
+      }
     }
     const here = stillHere();
-    if (!result) { if (here) passOver(step); return; }
+    if (!result) {
+      step.lost = null;
+      if (here) passSettled(step);
+      else if (theirs(step)) notSent(step, undefined, ctx);
+      return;
+    }
     step.typed.clear();
     step.lost = null;
     step.undo.push(...result.undo);
@@ -455,7 +502,7 @@ function submit(step) {
     step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
-  });
+  }).finally(() => { mine.answering = null; });
 }
 
 // An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.
@@ -478,9 +525,14 @@ function settleLater(step) {
     if (holding(sent)) { notSent(step, sent); return; }
     const title = nameOf(step);
     asHeld(step, doc, sent);
-    if (step.done) forward('filed');
-    else await visit(step);
-    toastFiled(step, mine.ctx, said(title, sent));
+    if (step.done) {
+      forward('filed');
+      toastFiled(step, mine.ctx, said(title, sent));
+      return;
+    }
+    // One more thing to ask, so not filed yet.
+    await visit(step);
+    if (!step.done) mine.ctx.toast(`Your answer for “${title}” was saved`, { kind: 'ok' });
   });
 }
 
@@ -642,8 +694,15 @@ function retry() {
     const path = `/api/documents/${step.docs[0].id}`;
     const { api } = R.ctx;
     const had = step.rerun?.had || new Set(step.data.doc.history.map((e) => e.id));
+    // Read first: it may have been settled elsewhere. Nothing is sent yet, so a failure leaves nothing in doubt.
+    const doc = await api.get(path).catch((e) => { throw step.rerun ? e : Object.assign(e, { unanswered: false }); });
     // Pressed again after a lost answer: not sent twice.
-    if (!step.rerun || !ran(await api.get(path), had)) {
+    if (!step.rerun || !ran(doc, had)) {
+      if (settled(doc)) {
+        step.rerun = null;
+        if (stillHere()) passSettled(step);
+        return;
+      }
       try {
         await api.post(path + '/rerun', { what: 'retry' });
       } catch (e) {
@@ -664,7 +723,7 @@ function retry() {
     R.ctx.refreshMe();
     forward('filed');
     R.ctx.toast('Reading it again', { kind: 'ok' });
-  });
+  }, 'Not read again');
 }
 
 // As settleLater, for a "Try again".

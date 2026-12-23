@@ -2,14 +2,14 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters } from './state.js';
+import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
-import { matchTicked, awaitingIds } from './select.js';
+import { matchTicked, awaitingIds, endSelecting } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 export const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
@@ -285,7 +285,10 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     // A fault of the server's own says nothing a reader can use.
     const fault = more || plain() ? 'Something went wrong.' : 'The search didn’t go through.';
     T.error = T.noAccess ? NO_ACCESS : e.status === 500 ? fault : e.message;
-    if (T.noAccess) Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
+    if (T.noAccess) {
+      Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
+      if (selectionOn()) endSelecting();
+    }
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);
     T.retry = e.message === BACKWARDS ? null : () => load({ more });

@@ -116,6 +116,8 @@ export function doubtPage(q) {
 }
 
 export function pagesOf(doc, doubts) {
+  // Such as a locked PDF: there is no page to ask for.
+  if (!doc.pages) return h('div', { class: 'rv-pages' }, h('figure', { class: 'paper rv-page failed', 'data-page': 1 }, h('p', { class: 'rv-nopage' }, 'This file has no pages to show')));
   const target = doubtPage(doubts[0]);
   const figures = Array.from({ length: Math.max(1, doc.pages) }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target));
   sized(figures, doc.id, doubts);

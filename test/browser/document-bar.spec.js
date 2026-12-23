@@ -472,3 +472,17 @@ test('details that turn short under a resting pointer let the wheel move the pap
   await page.mouse.wheel(0, 400);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
 });
+
+test('what is typed straight after "/" reaches the search box of a Library slow to come', async ({ page, samples }) => {
+  let arrive;
+  const slow = new Promise((resolve) => { arrive = resolve; });
+  await page.route('**/js/library.js', async (route) => { await slow; await route.fallback(); });
+  await open(page, samples.bill);
+  await page.keyboard.press('/');
+  await page.keyboard.type('water');
+  arrive();
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  await expect(search).toHaveCount(1);
+  await expect(page.locator('#q')).toHaveValue('water');
+  await expect(page.locator('#q')).toBeFocused();
+});

@@ -70,7 +70,8 @@ export function callout() {
   // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
   else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {
-    const retry = (kind) => can('rerun') && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
+    // Reading a locked file again cannot open it.
+    const retry = (kind) => can('rerun') && d.cause !== 'locked' && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
     const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
     const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming });

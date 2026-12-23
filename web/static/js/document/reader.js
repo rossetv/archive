@@ -16,8 +16,9 @@ export function reader() {
   if (beingRead(d)) {
     return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
   }
-  // Such as a locked PDF: there is no page to ask for.
-  if (!d.pages) {
+  // Such as a locked PDF: there is no page to ask for. It may still have text, which is then all there is to show.
+  if (!d.pages) askForText();
+  if (!d.pages && !st.textOnly) {
     return h('div', { class: 'paper waiting none' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
       can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
   }
@@ -35,6 +36,17 @@ export function reader() {
   box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
   if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
   return frame;
+}
+
+function askForText() {
+  const mine = st;
+  if (mine.textOnly !== undefined) return;
+  mine.textOnly = false;
+  mine.ctx.api.get(url('/text?page=1')).then((t) => {
+    if (st !== mine || !t.text.trim()) return;
+    Object.assign(mine, { textOnly: true, mode: 'text', shown: '' });
+    draw();
+  }, () => {});
 }
 
 const pageLabel = () => `Page ${st.page} of ${st.doc.pages}`;

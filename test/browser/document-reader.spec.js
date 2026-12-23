@@ -505,12 +505,11 @@ test.describe('a file with no pages', () => {
     expect((await filed(page, id)).pages).toBe(0);
     await page.goto(`/#/doc/${id}`);
     const sheet = page.locator('.reader');
-    for (const mode of ['Page', 'Text']) {
-      const toggle = bar(page).getByRole('button', { name: mode, exact: true });
-      if (await toggle.isVisible()) await toggle.click();
-      await expect(sheet).toContainText('This file has no pages to show');
-      await expect(sheet.getByRole('button')).toHaveCount(0);
-    }
+    await expect(sheet).toContainText('This file has no pages to show');
+    await expect(sheet.getByRole('button')).toHaveCount(0);
+    // No password opens from here, and there is nothing to switch between.
+    await expect(page.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+    await expect(bar(page).getByRole('group', { name: 'Show' })).toHaveCount(0);
     // Once on screen: in the bar where it has the room, else under the words.
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
     await expect(page.locator('.doc-side .file small')).not.toContainText('page');
@@ -523,5 +522,17 @@ test.describe('a file with no pages', () => {
     await page.reload();
     await expect(sheet.locator('.spinner')).toBeVisible();
     await expect(sheet).not.toContainText('no pages');
+  });
+
+  test('shows the text where it has some, though it has no page', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), pages: 0 } });
+    });
+    await page.route(`**/api/documents/${id}/text*`, (route) => route.fulfill({ json: { page: 1, total_pages: 0, text: 'Words kept from it', ranges: [] } }));
+    await page.goto(`/#/doc/${id}`);
+    await expect(page.locator('.reader')).toContainText('Words kept from it');
+    await expect(bar(page).getByRole('group', { name: 'Show' })).toHaveCount(0);
   });
 });

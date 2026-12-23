@@ -163,3 +163,31 @@ test('focus stays on the step button, also at the end of the list', async ({ pag
   await onDocument(page, b);
   await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
 });
+
+test('a step taken once the slow save lands leaves the focus on the page, not on the step button', async ({ page }) => {
+  await page.clock.install();
+  const ids = (await seeded(page)).slice(0, 3);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${ids[0]}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await gate;
+    await route.continue();
+  });
+  await page.goto('/#/library');
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 3 }), ids);
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill(`Slow ${Date.now()}`);
+  await note.blur();
+  await next(page).click();
+  await page.clock.runFor(5000);
+  await expect(question(page)).toBeVisible();
+  release();
+  await onDocument(page, ids[1]);
+  await expect(next(page)).toBeVisible();
+  await expect(page.locator('#page')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await onDocument(page, ids[1]);
+});

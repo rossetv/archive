@@ -64,8 +64,14 @@ async function mayLeave(mine) {
   mine.queue.then(() => {
     if (!asking) return;
     const still = Object.entries(mine.drafts);
-    if (still.length) words.textContent = lossOf(still);
-    else question.leave();
+    if (still.length) {
+      words.textContent = lossOf(still);
+      return;
+    }
+    question.leave();
+    // Closing puts the focus back on what asked to leave, where an Enter meant for Keep editing would step again.
+    mine.wentAlone = true;
+    document.getElementById('page').focus({ preventScroll: true });
   });
   return question.answer.finally(() => { asking = false; });
 }

@@ -6,7 +6,7 @@ import { replace } from '../router.js';
 import { icon } from '../icons.js';
 import { drawBar } from './bar.js';
 import { openViewer } from './viewer.js';
-import { st, url } from './state.js';
+import { can, st, url } from './state.js';
 
 // A trashed document is not being read any further: its pages are shown as they are.
 export const beingRead = (d) => d.status === 'processing' && !d.in_trash;
@@ -15,6 +15,11 @@ export function reader() {
   const d = st.doc;
   if (beingRead(d)) {
     return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
+  }
+  // Such as a locked PDF: there is no page to ask for.
+  if (!d.pages) {
+    return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
+      can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
   }
   if (st.mode === 'text') return textReader();
   const box = h('div');

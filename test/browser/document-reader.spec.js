@@ -1,4 +1,7 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
+const { filed } = require('./support/documents');
 
 // The seeded document with twelve pages.
 async function longDocument(page) {
@@ -484,5 +487,39 @@ test.describe('a low window with a mouse', () => {
     await expect.poll(down).toBe(0);
     await page.keyboard.press(' ');
     await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  });
+});
+
+test.describe('a file with no pages', () => {
+  // It adds a document, which other tests must not see.
+  test.use({ ownStandin: true });
+
+  test('says so, with nothing to retry or open full screen, and no count', async ({ page, standin }) => {
+    const buffer = fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf'));
+    const added = await page.request.post('/api/documents', {
+      headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: { name: 'locked.pdf', mimeType: 'application/pdf', buffer } },
+    });
+    const [{ document_id: id }] = (await added.json()).results;
+    expect((await filed(page, id)).pages).toBe(0);
+    await page.goto(`/#/doc/${id}`);
+    const sheet = page.locator('.reader');
+    for (const mode of ['Page', 'Text']) {
+      const toggle = bar(page).getByRole('button', { name: mode, exact: true });
+      if (await toggle.isVisible()) await toggle.click();
+      await expect(sheet).toContainText('This file has no pages to show');
+      await expect(sheet.getByRole('button')).toHaveCount(0);
+    }
+    // Once on screen: in the bar where it has the room, else under the words.
+    await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
+    await expect(page.locator('.doc-side .file small')).not.toContainText('page');
+
+    // While it is being read the count is not known, which is not the same as none.
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), status: 'processing' } });
+    });
+    await page.reload();
+    await expect(sheet.locator('.spinner')).toBeVisible();
+    await expect(sheet).not.toContainText('no pages');
   });
 });

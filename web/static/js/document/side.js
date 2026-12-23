@@ -316,7 +316,7 @@ export function details() {
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro file' },
       h('span', { class: 'name', title: d.file }, d.file),
-      h('small', null, `${fmtSize(d.size_bytes)} · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`))),
+      h('small', null, fmtSize(d.size_bytes), d.pages > 0 && ` · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`))),
     h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
 }
 

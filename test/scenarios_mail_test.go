@@ -72,7 +72,10 @@ func TestEmailedBillIsFiledByTheOwnersRuleAndAResendIsRecognised(t *testing.T) {
 	alex := r.person("Alex", "alex@example.com", admin, true)
 	web := r.signedIn(alex)
 	hh := household(t, web)
-	web.send("PUT", "/api/rules", api.RulesRequest{Own: []string{billRule}}).want(t, 200)
+	var rules api.RulesResponse
+	web.send("GET", "/api/rules", nil).into(t, &rules)
+	web.send("PUT", "/api/rules", api.RulesRequest{Version: rules.Version,
+		Rules: append(rules.Rules, api.FilingRule{Text: billRule})}).want(t, 200)
 	r.ai.set(func() {
 		r.ai.gate = make(chan struct{})
 		r.ai.filing = func(input string) map[string]any {
@@ -103,7 +106,7 @@ func TestEmailedBillIsFiledByTheOwnersRuleAndAResendIsRecognised(t *testing.T) {
 
 	d := web.settled(t, id)
 	if d.Status != "ready" || d.Title != "Acme Energy bill — March 2026" {
-		t.Errorf("status %q, title %q: the owner's own rule was not applied", d.Status, d.Title)
+		t.Errorf("status %q, title %q: the rule added to the list was not applied", d.Status, d.Title)
 	}
 	if d.Date != "2026-03-01" || d.Sender == nil || d.Sender.Name != "Acme Energy" || d.Collection.ID != hh || d.Collection.Name != "Household" {
 		t.Errorf("filed as date %q sender %v collection %+v", d.Date, d.Sender, d.Collection)

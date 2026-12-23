@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -94,44 +95,55 @@ func TestPromptSendsHeadAndTailPagesWithinCap(t *testing.T) {
 	}
 }
 
-func TestStaticPromptIsStableAndUserRulesFollowBuiltins(t *testing.T) {
-	rs := RuleSet{Builtin: Builtins(), User: []Rule{{ID: "user-1", Text: "Medical letters are private"}}}
-	_, a := StaticPrompt(rs)
-	_, b := StaticPrompt(rs)
-	if a != b || strings.Index(a, "Medical letters") < strings.Index(a, "Document date") {
-		t.Fatal("static prompt not stable or misordered")
+func TestStaticPromptNumbersTheRulesInOrderAndSaysTheLaterWins(t *testing.T) {
+	system, rules := StaticPrompt([]string{"Zebra first", "Apple second"})
+	if !strings.Contains(rules, "1. Zebra first\n\n2. Apple second\n") || !strings.Contains(rules, "later one in the list wins") {
+		t.Errorf("rules = %q", rules)
+	}
+	if !strings.Contains(system, "Follow the rules below") {
+		t.Errorf("system = %q", system)
 	}
 }
 
-func TestLoadTogglesBuiltinsAndOrdersUserRules(t *testing.T) {
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
+func TestStaticPromptWithoutRulesPointsAtNone(t *testing.T) {
+	system, rules := StaticPrompt(nil)
+	if rules != "" || strings.Contains(system, "rules") || !strings.Contains(system, "never invent one") {
+		t.Errorf("system = %q, rules = %q", system, rules)
 	}
-	t.Cleanup(func() { _ = d.Close() })
-	for _, q := range []string{
-		`INSERT INTO builtin_rules (id, enabled) VALUES ('money', 0), ('dates', 1)`,
-		`INSERT INTO classification_rules (position, text, enabled) VALUES (2, 'second', 1), (1, 'first', 1), (3, 'off', 0)`,
-	} {
-		if _, err := d.W.Exec(q); err != nil {
+}
+
+func TestANewInstallListsTheDefaultsAndAnEmptiedListStaysEmpty(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "a.db")
+	open := func() *db.DB {
+		d, err := db.Open(ctx, path)
+		if err != nil {
 			t.Fatal(err)
 		}
+		return d
 	}
-	rs, err := Load(ctx, d)
-	if err != nil {
+	load := func(d *db.DB) []string {
+		got, err := Load(ctx, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	d := open()
+	// The migration's wording is fixed: should a file in rules/ be reworded, expect the old words here.
+	if got := load(d); len(got) != 8 || !slices.Equal(got, Defaults()) {
+		t.Errorf("new install = %q, want %q", got, Defaults())
+	}
+	if _, err := d.W.Exec(`DELETE FROM classification_rules`); err != nil {
 		t.Fatal(err)
 	}
-	if len(rs.Builtin) != len(Builtins())-1 {
-		t.Fatalf("builtins %d", len(rs.Builtin))
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
 	}
-	for _, r := range rs.Builtin {
-		if r.ID == "money" || r.Text == "" || r.Title == "" {
-			t.Fatalf("bad builtin %+v", r)
-		}
-	}
-	if len(rs.User) != 2 || rs.User[0].Text != "first" {
-		t.Fatalf("user %+v", rs.User)
+	d = open()
+	t.Cleanup(func() { _ = d.Close() })
+	if got := load(d); len(got) != 0 {
+		t.Errorf("after reopening = %q", got)
 	}
 }
 

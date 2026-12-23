@@ -10,7 +10,6 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/seclog"
 )
@@ -82,64 +81,46 @@ type querier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// column reads the single text column a query gives.
-func column(ctx context.Context, q querier, query string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
-
 // reordered says whether the entries both lists hold come in another order.
 func reordered[T comparable](old, next []T) bool {
 	return !slices.Equal(without(old, without(old, next)), without(next, without(next, old)))
 }
 
-// filingChanges adds to a log entry how the filing rules differ from the stored
-// ones once builtin and own are saved. It runs before they are replaced.
-func filingChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, builtin []api.BuiltinToggle, own []string) error {
-	old, err := column(ctx, tx, `SELECT text FROM classification_rules ORDER BY position, id`)
-	if err != nil {
-		return err
+// filingChanges adds to a log entry how the filing rules in next differ from
+// old. A rule is known by its id.
+func filingChanges(detail map[string]any, old, next []api.FilingRule) {
+	before := map[int64]string{}
+	var oldIDs, nextIDs []int64
+	for _, r := range old {
+		before[r.ID] = r.Text
+		oldIDs = append(oldIDs, r.ID)
 	}
-	off, err := column(ctx, tx, `SELECT id FROM builtin_rules WHERE enabled = 0`)
-	if err != nil {
-		return err
-	}
-	words := func(texts []string) []string {
-		out := []string{}
-		for _, t := range texts {
-			out = append(out, quoted(t))
+	added, removed, changed := []string{}, []string{}, []string{}
+	kept := map[int64]bool{}
+	for _, r := range next {
+		was, ok := before[r.ID]
+		if !ok {
+			added = append(added, quoted(r.Text))
+			continue
 		}
-		return out
+		kept[r.ID] = true
+		nextIDs = append(nextIDs, r.ID)
+		if was == r.Text {
+			continue
+		}
+		from, to := quoted(was), quoted(r.Text)
+		if from != to {
+			from += " to " + to
+		}
+		changed = append(changed, from)
 	}
-	titles := map[string]string{}
-	for _, b := range classify.Builtins() {
-		titles[b.ID] = b.Title
-	}
-	var on, switchedOff []string
-	for _, t := range builtin {
-		switch {
-		case t.Enabled && slices.Contains(off, t.ID):
-			on = append(on, titles[t.ID])
-		case !t.Enabled && !slices.Contains(off, t.ID):
-			switchedOff = append(switchedOff, titles[t.ID])
+	for _, r := range old {
+		if !kept[r.ID] {
+			removed = append(removed, quoted(r.Text))
 		}
 	}
-	detail["filing_added"], detail["filing_removed"] = words(without(own, old)), words(without(old, own))
-	detail["rules_reordered"] = reordered(old, own)
-	detail["switched_on"], detail["switched_off"] = words(on), words(switchedOff)
-	return nil
+	detail["filing_added"], detail["filing_removed"], detail["filing_changed"] = added, removed, changed
+	detail["rules_reordered"] = reordered(oldIDs, nextIDs)
 }
 
 // collectionRuleChanges adds to a log entry which collection rules next adds to
@@ -281,6 +262,9 @@ func logChanges(e seclog.Entry, p authz.Principal) string {
 	rules("removed", "rules_removed")
 	say("added rule", logList[string](e, "filing_added"))
 	say("removed rule", logList[string](e, "filing_removed"))
+	for _, c := range logList[string](e, "filing_changed") {
+		parts = append(parts, "changed rule "+c)
+	}
 	if moved, _ := e.Detail["rules_reordered"].(bool); moved {
 		parts = append(parts, "changed the order of the rules")
 	}

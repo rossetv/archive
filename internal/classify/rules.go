@@ -3,91 +3,47 @@ package classify
 import (
 	"context"
 	"embed"
-	"fmt"
 	"io/fs"
-	"sort"
 	"strings"
 
 	"github.com/rossetv/archive/internal/db"
 )
 
 //go:embed rules/*.md
-var builtinFS embed.FS
+var defaultFS embed.FS
 
-// Rule is one classification rule.
-type Rule struct {
-	ID    string // stable: the file name for a built-in, "user-<n>" for a user rule
-	Title string // built-in rules only
-	Text  string
-}
-
-// RuleSet is the rules in force: built-ins that are on, then user rules in order.
-type RuleSet struct {
-	Builtin []Rule
-	User    []Rule
-}
-
-// Builtins lists every built-in rule, sorted by id, for the settings screen.
-func Builtins() []Rule {
-	entries, err := fs.ReadDir(builtinFS, "rules")
+// Defaults lists the rules the app ships with as "Title: text", sorted by file name.
+func Defaults() []string {
+	entries, err := fs.ReadDir(defaultFS, "rules") // sorted by name
 	if err != nil {
 		panic(err) // embedded files are fixed at build time
 	}
-	out := make([]Rule, 0, len(entries))
+	out := make([]string, 0, len(entries))
 	for _, e := range entries {
-		b, err := builtinFS.ReadFile("rules/" + e.Name())
+		b, err := defaultFS.ReadFile("rules/" + e.Name())
 		if err != nil {
 			panic(err)
 		}
 		title, text, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-		out = append(out, Rule{
-			ID:    strings.TrimSuffix(e.Name(), ".md"),
-			Title: strings.TrimSpace(strings.TrimLeft(title, "# ")),
-			Text:  strings.TrimSpace(text),
-		})
+		out = append(out, strings.TrimSpace(strings.TrimLeft(title, "# "))+": "+strings.TrimSpace(text))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
-// Load reads the active rule set. A built-in is on unless a row turns it off.
-func Load(ctx context.Context, d *db.DB) (RuleSet, error) {
-	var rs RuleSet
-	off := map[string]bool{}
-	rows, err := d.R.QueryContext(ctx, `SELECT id FROM builtin_rules WHERE enabled = 0`)
+// Load reads the rules in their order.
+func Load(ctx context.Context, d *db.DB) ([]string, error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
 	if err != nil {
-		return rs, err
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
+	var out []string
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return rs, err
-		}
-		off[id] = true
-	}
-	if err := rows.Close(); err != nil {
-		return rs, err
-	}
-	for _, r := range Builtins() {
-		if !off[r.ID] {
-			rs.Builtin = append(rs.Builtin, r)
-		}
-	}
-	urows, err := d.R.QueryContext(ctx, `SELECT id, text FROM classification_rules WHERE enabled = 1 ORDER BY position, id`)
-	if err != nil {
-		return rs, err
-	}
-	defer func() { _ = urows.Close() }()
-	for urows.Next() {
-		var id int64
 		var text string
-		if err := urows.Scan(&id, &text); err != nil {
-			return rs, err
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
 		}
-		if text = strings.TrimSpace(text); text != "" {
-			rs.User = append(rs.User, Rule{ID: fmt.Sprintf("user-%d", id), Text: text})
-		}
+		out = append(out, text)
 	}
-	return rs, urows.Err()
+	return out, rows.Err()
 }

@@ -300,7 +300,9 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		to   *string
 		was  string
 	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
-		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, f.was != "")
+		// A new document's title is its file's name, which nobody gave it.
+		given := f.was != "" && (f.name != "title" || f.was != d.File.Name)
+		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, given)
 	}
 	for _, f := range []struct {
 		name string

@@ -371,6 +371,25 @@ func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testi
 	}
 }
 
+func TestGivingATitleInPlaceOfTheFileNameIsNotAskedAbout(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	f.insert(t, `UPDATE documents SET title = filename WHERE title = 'Payslip'`)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	for _, id := range ids {
+		if text, isErr := call(t, cs, "edit_document", m{"id": id, "title": "Named"}); isErr {
+			t.Fatalf("asked %q, %s", who.asked, text)
+		}
+	}
+	for _, id := range ids {
+		call(t, cs, "edit_document", m{"id": id, "title": "p.pdf"})
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE title = 'Named'`); len(who.asked) != 2 || n != 2 {
+		t.Errorf("back to the file name: asked %q, %d kept", who.asked, n)
+	}
+}
+
 func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
 	f := newFixture(t)
 	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y ʼaʻ b‛")

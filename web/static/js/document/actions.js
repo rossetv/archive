@@ -3,8 +3,9 @@ import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt, patch } from './state.js';
+import { answers, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, entriesSince, file, said as filed, takeBack, undoable } from '../review/step.js';
+import { arrived, entriesSince, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -205,21 +206,29 @@ export async function looksRight() {
   });
 }
 
-// Files a document with the answers to what was asked about it. seen holds what each field said when it was asked.
-export async function answer(picks, seen) {
+// Files a document with the answers held when their turn comes, after the person's own saves before them: those may have
+// carried some, or have filed it already. keep also accepts everything else on screen. Resolves to whether nothing of
+// it is left to save.
+export async function answer(ask, keep) {
   const mine = st;
   const { api, toast, refreshMe } = mine.ctx;
   const path = url();
   const title = mine.doc.title || mine.doc.file;
-  const { ask } = mine;
+  let picks;
   let result;
   let beaten = false;
+  let idle = false;
   mine.confirming = true;
   draw();
   const ok = await save(null, null, async (opts) => {
+    land(mine);
+    picks = answers(ask);
+    const fields = Object.keys(picks);
+    idle = ask.filed && !fields.length;
+    if (idle) return mine.doc;
     try {
       // What went through of a try whose answer was lost is not sent again.
-      result = await file(mine.id, picks, seen, ask.lost);
+      result = await file(mine.id, picks, keep ? onScreen(ask.data.doc) : known(ask, fields), ask.lost, ask.filed);
     } catch (e) {
       // Refused: somebody else was there first.
       if (e.status !== 409) {
@@ -228,19 +237,32 @@ export async function answer(picks, seen) {
       }
     }
     beaten = !result;
-    delete mine.ask;
-    return result ? result.doc : api.get(path, opts);
-  }, (d) => !!ask.lost && !!arrived(d, ask.lost));
+    if (beaten) {
+      // Asked about anew.
+      Object.assign(ask, { about: null, filed: false, failed: false });
+      return api.get(path, opts);
+    }
+    landed(ask, result.doc, picks);
+    ask.lost = null;
+    if (!Object.keys(answers(ask)).length) delete mine.ask;
+    return result.doc;
+  }, (d) => {
+    const there = ask.lost && arrived(d, ask.lost);
+    if (there) landed(ask, d, there);
+    return !!there;
+  });
   mine.confirming = false;
   if (st === mine) draw();
-  if (!ok) return;
+  if (!ok) return false;
   refreshMe();
+  if (idle) return true;
   const settled = mine.doc.status !== 'needs';
   // Found on the document without being sent again, after an answer that was lost.
   const sent = !result && !beaten;
   const entries = sent ? undoable(ask.lost.had, ask.lost.undo, mine.doc) : result?.undo;
   if (!entries) toast(`“${title}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
   else if (settled) toast(filed(title, sent ? arrived(mine.doc, ask.lost) : picks), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+  return !beaten;
 }
 
 // Only the collection is changed, so that nothing else the document waits on is settled with it.

@@ -63,37 +63,87 @@ function keyNotice(missing) {
   return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI providers'), '. '];
 }
 
-// What the review would ask about the document as it now is, read once; its data comes a moment later.
+const CHANGED = 'Not saved: this document was changed meanwhile.';
+
+// What the review would ask about the document as it now is; its data comes a moment later, and what was asked
+// before stands until then. data.doc is the document as the person knows it: as it was read for the questions, and
+// moved on by this page's own saves alone, so that a save checked against it is refused over a change of someone else's.
 function asked(d) {
   const mine = st;
   const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting]);
-  const old = mine.ask;
+  const ask = mine.ask ??= { at: 0, picks: {}, hand: new Set(), open: new Set(), typed: {} };
+  ask.filed = false;
   // What was typed stays with its question; a save over a change made meanwhile is refused.
-  if (old && (old.about === about || old.hand.size || typed(old))) return old;
-  const ask = mine.ask = { about, at: old?.at ?? 0, picks: { ...old?.picks }, seen: { ...old?.seen }, hand: new Set(), open: new Set(), typed: {} };
-  // Without it, the notice offers what it can by itself.
+  if (ask.about === about || (ask.about && (ask.hand.size || typed(ask)))) return ask;
+  ask.about = about;
   read(d.id).catch(() => null).then((data) => {
-    // A page nobody could read is no question about a field.
-    ask.data = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
-    ask.since = performance.now();
-    if (ask.data) carry(ask);
-    else ask.picks = {};
-    if (st === mine && mine.ask === ask) draw();
+    // Without an answer, what was asked before stands.
+    if (mine.ask !== ask || ask.about !== about || (!data && ask.data)) return;
+    // A page nobody could read is no question about a field; the notice then offers what it can by itself.
+    const next = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
+    if (JSON.stringify(next?.doubts) !== JSON.stringify(ask.data?.doubts)) ask.since = performance.now();
+    renew(mine, ask, next);
+    if (st === mine) draw();
   });
   return ask;
 }
 
-// Whether an answer was picked to what the field still says.
-const stands = (ask, doc, field) => (current(doc, field) ?? '') === ask.seen[field];
+// What is answered and not saved yet: what is typed in an open box goes before what was picked.
+const typedIn = (ask) => Object.fromEntries([...ask.open].map((field) => [field, ask.typed[field]?.trim()]).filter(([, text]) => text));
+export const answers = (ask) => ({ ...ask.picks, ...typedIn(ask) });
 
-// What was answered before stands, where the field is still asked about and says what it did.
-function carry(ask) {
-  ask.at = Math.min(ask.at, ask.data.doubts.length - 1);
-  for (const field of Object.keys(ask.picks)) {
-    if (ask.data.doubts.some((q) => q.field === field) && stands(ask, ask.data.doc, field)) continue;
-    delete ask.picks[field];
-    delete ask.seen[field];
+// Whether the document says what was answered. A title in other capitals is another title.
+const says = (doc, field, answer) => {
+  const [is, wanted] = [current(doc, field), answer].map((v) => String(v ?? ''));
+  return field === 'title' ? is === wanted : sameName(is, wanted);
+};
+
+function drop(ask, field) {
+  delete ask.picks[field];
+  delete ask.typed[field];
+  ask.open.delete(field);
+  ask.hand.delete(field);
+}
+
+// Asks anew. An answer to a value that someone else has changed goes back into its box, to be given again over what
+// the document now says; one that no box can hold is told of.
+function renew(mine, ask, data) {
+  const lost = [];
+  for (const [field, answer] of Object.entries(answers(ask))) {
+    const still = data?.doubts.some((q) => q.field === field);
+    if (still && current(ask.data.doc, field) === current(data.doc, field)) continue;
+    drop(ask, field);
+    if (data && says(data.doc, field, answer)) continue;
+    if (still && answer && field !== 'collection') {
+      ask.open.add(field);
+      ask.typed[field] = answer;
+      ask.failed = CHANGED;
+    } else lost.push(field === 'collection' ? 'the collection' : `“${shown(field, answer)}”`);
   }
+  ask.data = data;
+  if (data) ask.at = Math.min(ask.at, data.doubts.length - 1);
+  if (lost.length) mine.ctx.toast(`${CHANGED} Your answer was ${lost.join(', ')}.`, { kind: 'bad' });
+}
+
+// A save of this page's own has brought doc. was holds, for each field it set, the answer held when it was sent:
+// that one is done with, and one given since is still to be sent.
+export function landed(ask, doc, was) {
+  for (const field of Object.keys(was)) {
+    if (answers(ask)[field] === was[field]) drop(ask, field);
+    ask.data.doc = { ...ask.data.doc, [field]: doc[field] };
+  }
+  ask.filed = doc.status !== 'needs';
+}
+
+// Takes in the last save of the details, once it has ended.
+export function land({ ask, doc, drafts, writes }) {
+  if (!ask?.sent) return;
+  const { key, after, was } = ask.sent;
+  if (writes >= after) landed(ask, doc, was);
+  else if (!drafts[key]?.failed) return;
+  // What someone else changed may be why.
+  else ask.about = null;
+  ask.sent = null;
 }
 
 // Whether the server files a document that needs a look for this value alone.
@@ -105,14 +155,26 @@ function files(d, key, typed) {
   return key === 'title' || key === 'date' ? typed.trim() !== (d[key] || '') : !sameName(typed, d[key]?.name || '');
 }
 
-// A save in the details, with the answers picked and not yet sent where it files the document: there is no asking
-// after that. What was set by hand wins over what was picked for the same field.
-export function withPicks({ doc, ask }, body, key, typed) {
-  if (!ask || !files(doc, key, typed)) return body;
-  const fields = Object.keys(ask.picks).filter((field) => field !== key && stands(ask, doc, field));
+// The answers' box holding something that is no date yet, which has no value to send.
+const half = (mine) => [...mine.root.querySelectorAll('.callout .answers input')].find((el) => el.validity.badInput);
+
+// A save in the details, with the answers held where it files the document, all or none. What was set by hand wins
+// over what was answered for the same field.
+export function withPicks(mine, body, key, typed) {
+  const { ask, doc } = mine;
+  if (!ask?.data) return body;
+  const { [key]: own, ...rest } = answers(ask);
+  const fields = files(doc, key, typed) ? Object.keys(rest) : [];
+  if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
+  ask.sent = { key, after: mine.writes + 1, was: { [key]: own, ...(fields.length && rest) } };
   if (!fields.length) return body;
-  const only = (from) => Object.fromEntries(fields.map((field) => [field, from[field]]));
-  return { ...changes(doc, only(ask.picks)), ...body, seen: only(ask.seen) };
+  return { ...changes(doc, rest), ...body, seen: known(ask, fields), confirm: true };
+}
+
+// What the person knows these fields to say.
+export function known(ask, fields) {
+  const all = onScreen(ask.data.doc);
+  return Object.fromEntries(fields.map((field) => [field, all[field]]));
 }
 
 const typed = (ask) => [...ask.open].some((field) => ask.typed[field]);
@@ -120,9 +182,41 @@ const typed = (ask) => [...ask.open].some((field) => ask.typed[field]);
 // Whether something of the person's about this document is typed or picked and not sent.
 export function halfAnswered() {
   const { ask, doc } = st;
-  if (!ask || st.confirming || doc?.status !== 'needs' || doc.in_trash) return false;
-  // A date half filled in has no value, only bad input.
-  return !!(Object.keys(ask.picks).length || typed(ask) || (ask.open.size && [...st.root.querySelectorAll('.callout input')].some((el) => el.validity.badInput)));
+  if (!ask || st.confirming || !doc || doc.in_trash) return false;
+  return !!(Object.keys(answers(ask)).length || half(st));
+}
+
+// Whether the questions still stand on a document that is filed: as long as an answer to them is not saved.
+function unfinished(d) {
+  const mine = st;
+  const { ask } = mine;
+  if (!ask?.data) return false;
+  if (mine.confirming) return true;
+  const waits = Object.entries(answers(ask)).some(([field, answer]) => !says(d, field, answer));
+  if (!waits && !half(mine)) return false;
+  if (!ask.filed) {
+    // Someone else's doing: nothing is written over it unless the person says so.
+    ask.filed = true;
+    renew(mine, ask, { ...ask.data, doc: d });
+    ask.failed = CHANGED;
+  } else if (!ask.failed && !ask.open.size) {
+    queueMicrotask(() => { if (st === mine && mine.ask === ask && !mine.confirming) send(ask); });
+  }
+  return true;
+}
+
+// What is pressed stays where it is until it is let go: leaving a box saves it, and that may end the question.
+function press(e) {
+  const mine = st;
+  const { ask } = mine;
+  if (e.button || !ask) return;
+  ask.pressed = true;
+  // The click comes after.
+  addEventListener('mouseup', () => setTimeout(() => {
+    ask.pressed = false;
+    if (ask.behind && st === mine) draw();
+    ask.behind = false;
+  }), { once: true });
 }
 
 // A press this soon after a question appears was meant for the one before it, as was the second of a double click.
@@ -136,16 +230,15 @@ function early(e) {
 // asked is looked up when one is pressed.
 function take(field, value, byHand) {
   const { ask } = st;
-  const { doubts, doc } = ask.data;
+  const { doubts } = ask.data;
   // Chosen alone it is only the collection that is answered: confirming would settle doubts never asked.
   if (field === 'collection' && doubts.length === 1) return chooseCollection(value);
   ask.hand[byHand ? 'add' : 'delete'](field);
   ask.picks[field] = value;
-  ask.seen[field] = current(doc, field) ?? '';
   ask.failed = false;
   const left = doubts.filter((q) => !(q.field in ask.picks));
   // A box opened to correct an answer and not yet sent holds the others back.
-  if (!left.length && ![...ask.open].some((other) => other !== field && ask.typed[other])) return send(ask);
+  if ((ask.filed || !left.length) && ![...ask.open].some((other) => other !== field)) return send(ask);
   ask.open.delete(field);
   delete ask.typed[field];
   if (phone() && left.length) {
@@ -157,12 +250,12 @@ function take(field, value, byHand) {
   return undefined;
 }
 
-async function send(ask, seen = ask.seen) {
+// keep also accepts everything that was not asked or not answered.
+async function send(ask, keep) {
   const mine = st;
-  await answer(ask.picks, seen);
-  // Still asked: it did not go through.
-  if (st !== mine || mine.ask !== ask || mine.doc.status !== 'needs') return;
-  ask.failed = true;
+  ask.failed = false;
+  if (await answer(ask, keep) || st !== mine || mine.ask !== ask) return;
+  ask.failed ||= 'Not saved.';
   draw();
 }
 
@@ -193,6 +286,7 @@ function typedAnswer(field) {
     st.ask.open.delete(field);
     delete st.ask.typed[field];
     if (st.ask.hand.delete(field)) delete st.ask.picks[field];
+    if (!Object.keys(answers(st.ask)).length) st.ask.failed = false;
     draw();
   });
   // Looked up anew: the box outlives a redraw.
@@ -309,11 +403,29 @@ function turn(by) {
   draw();
 }
 
-// Accepts what is on screen, and with it the answers already picked.
+// Whether nothing typed is only half a date, which is pointed at.
+function whole() {
+  const box = half(st);
+  box?.setAttribute('aria-invalid', 'true');
+  box?.focus();
+  return !box;
+}
+
+// Accepts what is on screen, and with it the answers given, those still in their boxes too.
 function keepIt() {
-  const { ask, doc } = st;
-  if (!Object.keys(ask.picks).length) looksRight();
-  else after(() => send(ask, { ...onScreen(doc), ...ask.seen }));
+  const { ask } = st;
+  if (!whole()) return;
+  for (const [field, text] of Object.entries(typedIn(ask))) {
+    ask.picks[field] = text;
+    ask.hand.add(field);
+  }
+  if (Object.keys(ask.picks).length) after(() => send(ask, true));
+  else if (st.doc.status === 'needs') looksRight();
+}
+
+function giveUp() {
+  delete st.ask;
+  draw();
 }
 
 // The questions the review asks, with the same answers.
@@ -326,7 +438,8 @@ function questions(d, marked) {
   const left = doubts.filter((q) => !(q.field in ask.picks)).length;
   let heading = 'One question';
   if (of > 1) heading = `${of} questions`;
-  if (left < of) heading = left ? `${left} left` : 'Not saved yet';
+  if (ask.filed) heading = 'Not saved yet';
+  else if (left < of) heading = left ? `${left} left` : 'Not saved yet';
   if (one) heading = `Question ${at + 1} of ${of}`;
   doubts.forEach((q, i) => marked.push({
     at: i, number: of > 1 ? i + 1 : 0, ask: ASK[q.field],
@@ -335,20 +448,23 @@ function questions(d, marked) {
   // As the server takes "Looks right": a collection still to be chosen is not kept by saying so.
   const keep = can('edit') && settles(d) && d.fix !== 'collection';
   const arrow = (by, name, glyph) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': name, onclick: () => turn(by) }, icon(glyph));
-  return h('div', { class: 'callout questions', 'data-key': 'callout' }, h('div', { class: 'ask-in' },
+  const save = (ask.filed ? Object.keys(ask.picks).length > 0 : !left) && !typed(ask);
+  return h('div', { class: 'callout questions', 'data-key': 'callout', onmousedown: press }, h('div', { class: 'ask-in' },
     h('div', { class: 'ask-head' }, h('span', { class: 'dot warn' }),
       h('strong', { role: 'status' }, h('span', { class: 'vh' }, 'Needs a look. '), heading),
       one && h('span', { class: 'ask-turn' }, arrow(-1, 'Previous question', 'chevron-left'), arrow(1, 'Next question', 'chevron-right'))),
     doubts.map((q, i) => (!one || i === at) && question(q, i, of > 1 ? i + 1 : 0)),
-    !left && !st.confirming && !typed(ask) && h('div', { class: 'ask-unsaved', 'data-key': 'unsaved' }, ask.failed && h('p', { role: 'alert' }, 'Not saved. Your answers are still here.'),
-      h('button', { type: 'button', class: 'btn primary small', onclick: () => after(() => { st.ask.failed = false; return send(st.ask); }) }, 'Save answers')),
+    (save || ask.failed) && !st.confirming && h('div', { class: 'ask-unsaved', 'data-key': 'unsaved' }, ask.failed && h('p', { role: 'alert' }, `${ask.failed} Your answers are still here.`),
+      save && h('button', { type: 'button', class: 'btn primary small', onclick: () => { if (whole()) after(() => send(st.ask)); } }, 'Save answers')),
     h('div', { class: 'ask-foot c-actions', 'data-key': 'foot' },
-      keep && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-disabled': st.confirming && 'true', onclick: (e) => { if (!early(e)) keepIt(); } }, 'Keep it as it is'),
+      ask.filed ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => after(giveUp) }, 'Discard')
+        : keep && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-disabled': st.confirming && 'true', onclick: (e) => { if (!early(e)) keepIt(); } }, 'Keep it as it is'),
       h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => { if (!early(e)) openReview(st.ctx.navigate, st.doc.id); } }, 'Review'))));
 }
 
 export function callout() {
   const marked = [];
+  if (!st.ask?.pressed) land(st);
   const el = notice(marked);
   if (!marked.keep) setQuestions(marked);
   return el;
@@ -366,7 +482,17 @@ function notice(marked) {
           st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete for good…'))));
   }
-  if (d.status !== 'needs') { delete st.textless; delete st.ask; }
+  if (st.ask?.pressed && st.ask.data) {
+    st.ask.behind = true;
+    return questions(d, marked);
+  }
+  if (d.status !== 'needs') {
+    delete st.textless;
+    // Read again, it may ask the same.
+    if (d.status === 'processing') { if (st.ask) st.ask.about = null; }
+    else if (unfinished(d)) return questions(d, marked);
+    else delete st.ask;
+  }
   // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
   else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {

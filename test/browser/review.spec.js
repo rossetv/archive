@@ -1324,7 +1324,8 @@ for (const [how, { settle, said, refused = 0 }] of Object.entries({
     await read_it(page);
     await button(bar(page), 'Another date').click();
     await bar(page).getByLabel('Date', { exact: true }).fill('2025-06-12');
-    await bar(page).getByLabel('Date', { exact: true }).press('Enter');
+    // Not Enter: on a phone the calendar opens with the field and takes it, choosing today.
+    await button(bar(page), 'File it').click();
     await expect(toast(page)).toContainText('changed meanwhile');
     await read_it(page);
     await button(bar(page), 'Skip').click();

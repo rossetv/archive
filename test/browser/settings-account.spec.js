@@ -128,10 +128,18 @@ test('a sign-in code pasted with a space keeps all six digits', async ({ page })
 
 test('the code and password dialogs open on the box to type in', async ({ page }) => {
   await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
   const dialog = page.getByRole('dialog');
   await page.getByRole('button', { name: 'Replace' }).click();
   await expect(dialog.getByLabel('Code', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // Where the box is below the fold, going to it would scroll past what is to be scanned.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole('button', { name: 'Replace' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Set up your code' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();

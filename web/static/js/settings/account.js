@@ -138,7 +138,13 @@ function totpDialog(ctx, redraw, gateway, gone) {
       foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
     // The first field is the hidden user name.
-  })).then((shown) => shown && code.focus()).catch((e) => { if (!gone()) report(ctx, e, gateway); });
+  })).then((shown) => {
+    if (!shown) return;
+    // On a small screen the box is below the fold, and going to it would scroll past what is to be scanned.
+    if (!matchMedia('(width < 700px), (height < 500px)').matches) return code.focus();
+    shown.panel.focus({ preventScroll: true });
+    for (const el of [shown.panel, shown.panel.querySelector('.panel-body')]) el.scrollTop = 0;
+  }).catch((e) => { if (!gone()) report(ctx, e, gateway); });
 }
 
 function passwordDialog(ctx, has, redraw, gateway) {

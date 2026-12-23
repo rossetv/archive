@@ -42,6 +42,7 @@ var refusedWords = map[string]string{
 	"file too large":                    "the file is too large",
 	"not a PDF, JPEG, PNG or HEIC file": "not a PDF, JPEG, PNG or HEIC file",
 	"no upload right":                   "the account may not upload there",
+	"collection gone or not theirs":     "the collection is gone or not theirs",
 	"disk nearly full":                  "the disk is nearly full",
 	"upload took too long":              "the upload took too long",
 	"account off or gone":               "the account is off or gone",

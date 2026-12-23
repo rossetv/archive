@@ -117,6 +117,27 @@ test.describe('on a wide window', () => {
     await expect(line(page)).toHaveAttribute('aria-valuetext', 'Page 23 of 48, has a match');
   });
 
+  test('a press or a drag on the line leaves the scroll keys to the paper', async ({ page, samples }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, samples.agreement);
+    const paged = async (n) => {
+      await expect(counter(page)).toHaveText(`${n} of 48`);
+      await expect(line(page)).not.toBeFocused();
+      await page.keyboard.press('PageDown');
+      // A window's height on, not ten pages.
+      await expect(counter(page)).toHaveText(new RegExp(`^(${n}|${n + 1}) of 48$`));
+    };
+    await press(page, 31, 48);
+    await paged(31);
+    const from = await spot(page, 20, 48);
+    const to = await spot(page, 8, 48);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await paged(8);
+  });
+
   test('the line works from the keyboard and says the page', async ({ page, samples }) => {
     await open(page, samples.agreement);
     await line(page).focus();

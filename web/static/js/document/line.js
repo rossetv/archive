@@ -140,7 +140,8 @@ function rail({ scroll, pages, total, box }) {
   listen('pointerdown', (e) => {
     if (e.button) return;
     e.preventDefault();
-    el.focus({ preventScroll: true, focusVisible: false });
+    // Or the arrows and Space would go on to the line, or to the button last used, instead of scrolling the paper.
+    document.getElementById('page')?.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
     down = { y: e.clientY, dragged: false };
     el.classList.add('held');

@@ -247,8 +247,9 @@ function enrol(root, reply, { n, done, other, email }) {
     });
   });
   root.append(h('p', { class: 'eyebrow' }, 'Your authenticator code'), h('h1', { class: 'entry-title' }, 'Set up your code'), form);
-  // Focusing the field on a phone would scroll past the link to the app.
-  if (phone) arrive(root);
+  window.scrollTo(0, 0);
+  // Focusing a box on a phone, or below the fold, would scroll past what comes before it.
+  if (phone || code.getBoundingClientRect().bottom > window.innerHeight) arrive(root);
   else code.focus();
 }
 

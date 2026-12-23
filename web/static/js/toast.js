@@ -36,20 +36,27 @@ function undoKey(e) {
   item.button.click();
 }
 
-// Where there is room for one message only, the stylesheet hides those behind: the one in use, else the
-// newest, though a waiting Undo gives way to a failure, and only to that.
+// Where there is room for one message only, the stylesheet hides those behind. The one in use, else a waiting
+// Undo, gives way only to a failure newer than it; without either, the newest is in front.
 function queue() {
   const all = [...slots.values()];
-  const newer = (a, b) => (b.said > a.said ? b : a);
-  const failed = all.filter((i) => i.el.classList.contains('bad'));
-  const undo = slots.get('undo')?.button && slots.get('undo');
-  const front = all.find((i) => i.focus) || (undo ? failed.length && failed.reduce(newer) || undo : all.reduce(newer, all[0]));
+  const held = all.find((i) => i.focus) || (slots.get('undo')?.button && slots.get('undo'));
+  const failure = all.reduce((a, b) => (b.badAt > (a?.badAt || 0) ? b : a), null);
+  const newest = all.reduce((a, b) => (b.said > a.said ? b : a), all[0]);
+  const front = held ? (failure?.badAt > held.said ? failure : held) : newest;
+  const at = document.activeElement;
+  const left = all.find((i) => i !== front && i.el.contains(at));
   for (const item of all) item.el.classList.toggle('behind', item !== front);
   for (const item of all) {
     const unseen = !item.el.getClientRects().length;
     if (unseen === item.unseen) continue;
     item.unseen = unseen;
     arm(item);
+  }
+  // Hidden from under the keyboard, which goes on to what took its place.
+  if (left && !left.el.getClientRects().length) {
+    left.focus = false;
+    (front.el.querySelector('button') || document.querySelector('.overlay .panel') || document.getElementById('page'))?.focus({ preventScroll: true });
   }
 }
 
@@ -178,6 +185,8 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   const version = ++item.version;
   Object.assign(item, { sticky, dismiss, said: ++spoken });
   const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));
+  // When it turned into a failure, by which it is ranked against what came before.
+  item.badAt = kind === 'bad' ? item.said : 0;
   look(kind);
   item.text.textContent = text;
   setButtons(item, undo, action);
@@ -191,7 +200,11 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
     shown: current,
     update(next) {
       if (!current()) return;
-      if (next.kind !== undefined) { look(next.kind); queue(); }
+      if (next.kind !== undefined) {
+        item.badAt = next.kind === 'bad' && (item.badAt || ++spoken);
+        look(next.kind);
+        queue();
+      }
       if (next.action !== undefined) { setButtons(item, null, next.action); queue(); arm(item); }
       if (next.progress !== undefined) setProgress(item, next.progress);
       if (next.text !== undefined && next.text !== item.text.textContent) {

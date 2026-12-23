@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
-import { when, head, leaveRows } from './ui.js';
+import { when, head, leaveRows, failed } from './ui.js';
 
 const LOG_KINDS = [['', 'All'], ['signin', 'Sign-ins'], ['settings', 'Settings'], ['users', 'Users'], ['upload_links', 'Upload links'], ['trash', 'Trash'], ['claude', 'Claude']];
 let logKind = '';
@@ -11,8 +11,9 @@ export async function log(c, ctx) {
   let cursor = '';
   let drawn = 0;
   let back = () => {};
-  // The filter whose rows are in the table.
+  // The filter whose rows are in the table, and whether any read has put them there.
   let shown = logKind;
+  let filled = false;
   const press = () => kinds.querySelectorAll('button').forEach((b, i) => {
     const on = LOG_KINDS[i][0] === logKind;
     b.classList.toggle('on', on);
@@ -30,6 +31,12 @@ export async function log(c, ctx) {
     } catch (e) {
       if (mine !== drawn) return;
       back();
+      // With no rows to go back to, the failure takes their place.
+      if (!filled) {
+        const retry = () => { back = leaveRows(c); load(false); };
+        body.replaceChildren(h('tr', null, h('td', { colspan: '4' }, failed(e, retry))));
+        return;
+      }
       // The chip goes back to the rows still there, which "Show more" carries on from.
       logKind = shown;
       press();
@@ -39,6 +46,7 @@ export async function log(c, ctx) {
     if (mine !== drawn) return;
     back();
     shown = kind;
+    filled = true;
     if (!append) body.replaceChildren();
     body.append(...r.entries.map((e) => h('tr', null,
       h('td', { class: 't2 when' }, when(e.at)),

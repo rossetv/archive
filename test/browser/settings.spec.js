@@ -603,3 +603,23 @@ test('a log filter that fails leaves the chip that the rows belong to', async ({
   await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('a log filter that fails before anything was read offers to try again', async ({ page, expectError }) => {
+  expectError(500, '/api/security-log');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/security-log*', async (route) => {
+    if (route.request().url().includes('kind=')) return route.fulfill({ status: 500, json: { error: 'no luck' } });
+    await held;
+    await route.fallback();
+  });
+  await page.goto('/#/settings/log');
+  await page.locator('.kinds button').nth(1).click();
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  release();
+  await page.unroute('**/api/security-log*');
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.locator('.log tbody tr').first()).toBeVisible();
+});

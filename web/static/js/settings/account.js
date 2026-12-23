@@ -140,10 +140,14 @@ function totpDialog(ctx, redraw, gateway, gone) {
     // The first field is the hidden user name.
   })).then((shown) => {
     if (!shown) return;
-    // On a small screen the box is below the fold, and going to it would scroll past what is to be scanned.
-    if (!matchMedia('(width < 700px), (height < 500px)').matches) return code.focus();
-    shown.panel.focus({ preventScroll: true });
-    for (const el of [shown.panel, shown.panel.querySelector('.panel-body')]) el.scrollTop = 0;
+    const { panel } = shown;
+    const body = panel.querySelector('.panel-body');
+    for (const el of [panel, body]) el.scrollTop = 0;
+    // Going to a box that is out of sight would scroll past what is to be scanned.
+    const foot = panel.querySelector('.panel-foot');
+    // The foot's padding is see-through, so what is under it alone still shows.
+    const fold = Math.min(...[panel, body].map((el) => el.getBoundingClientRect().bottom), foot.getBoundingClientRect().top + parseFloat(getComputedStyle(foot).paddingTop));
+    (code.getBoundingClientRect().bottom <= fold ? code : panel).focus({ preventScroll: true });
   }).catch((e) => { if (!gone()) report(ctx, e, gateway); });
 }
 

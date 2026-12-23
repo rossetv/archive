@@ -136,10 +136,14 @@ test('the code and password dialogs open on the box to type in', async ({ page }
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   // Where the box is below the fold, going to it would scroll past what is to be scanned.
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.getByRole('button', { name: 'Replace' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Set up your code' })).toBeInViewport({ ratio: 1 });
-  await expect(dialog).toBeFocused();
+  for (const [width, height] of [[844, 390], [1366, 650]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: 'Replace' }).click();
+    await expect(dialog).toBeFocused();
+    await expect(dialog.getByRole('heading', { name: 'Set up your code' })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();

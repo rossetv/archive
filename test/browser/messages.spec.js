@@ -418,6 +418,29 @@ test('on a short screen a failure comes before a waiting Undo, which is still th
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
 
+test('on a short screen an Undo is not kept back by a failure older than it', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('a.pdf was not sent', { kind: 'bad', sticky: true, dismiss: () => {} });
+    toast('Moved', { undo: () => {} });
+  });
+  await expect(page.locator('.toast:not(.leaving):visible').getByRole('button', { name: 'Undo' })).toBeVisible();
+});
+
+test('on a short screen an Undo that fails under the keyboard shows why, and keeps the keyboard in the page', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('Moved', { undo: () => Promise.reject(new Error('Not undone')) });
+  });
+  await page.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(page.locator('.toast:not(.leaving):visible')).toHaveText('Not undone');
+  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.checkVisibility())).toBe(true);
+});
+
 test('on a short screen many messages do not run off its top', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await library(page);

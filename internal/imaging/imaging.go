@@ -232,14 +232,26 @@ func (r Rest) Resting() bool { return time.Now().Before(r.until) }
 // Stale reports whether r is old enough to be forgotten.
 func (r Rest) Stale() bool { return time.Since(r.until) > limits.SlowAgainRest }
 
-// Dimensions reads the pixel size from the file header without decoding.
+// Dimensions reads the pixel size of the photo, upright, from the file header
+// without decoding.
 func Dimensions(path string, kind Kind) (w, h int, err error) {
 	f, err := os.Open(path) //nolint:gosec // caller-owned store path
 	if err != nil {
 		return 0, 0, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
-	return dimensions(f, kind)
+	w, h, err = dimensions(f, kind)
+	if err != nil || kind != JPEG {
+		return w, h, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, 0, err
+	}
+	// From 5 on the photo is turned a quarter.
+	if jpegOrientation(f) >= 5 {
+		w, h = h, w
+	}
+	return w, h, nil
 }
 
 func dimensions(f *os.File, kind Kind) (int, int, error) {

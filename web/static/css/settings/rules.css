@@ -42,7 +42,7 @@
 .rules-list .updown { display: flex; flex-direction: column; }
 .rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
 @media (hover: hover) {
-  .rules-list .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
+  .rules-list .card:not(.sorting) .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
   .rules-list .rule .grip:hover { color: var(--colour-text-primary); }
 }
 .rules-list .sorting { user-select: none; -webkit-user-select: none; }

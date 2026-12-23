@@ -159,6 +159,61 @@ test('a rule held at the bottom edge scrolls the page and lands below what was i
   await expect(shown(page)).toHaveText(moved(names, 0, names.length - 1));
 });
 
+// Lets the page draw this many frames, which is when a drag scrolls.
+const frames = (page, n) => page.evaluate((count) => new Promise((done) => {
+  let left = count;
+  const next = () => (left-- ? requestAnimationFrame(next) : done());
+  next();
+}), n);
+
+for (const { edge, way } of [{ edge: 'bottom', way: 1 }, { edge: 'top', way: -1 }]) {
+  test(`a rule picked up near the ${edge} edge scrolls the page only once it is moved that way`, async ({ page }) => {
+    await page.route('**/api/rules', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const rules = Array.from({ length: body.max }, (_, i) => ({ id: `made-up-${i}`, text: `Made-up rule ${i + 1}.` }));
+      await route.fulfill({ response: res, json: { ...body, rules } });
+    });
+    await open(page);
+    const words = page.locator('.rules-list .two-lines');
+    await expect(words).toHaveCount(40);
+    const order = await words.allTextContents();
+    const handle = page.locator('.rules-list .grip').nth(20);
+    // Puts its handle well inside the edge's zone, clear of the app's bar and a phone's nav.
+    const y = way > 0 ? page.viewportSize().height - 90 : 90;
+    await handle.evaluate((el, at) => {
+      const box = el.getBoundingClientRect();
+      scrollBy({ top: box.y + box.height / 2 - at, behavior: 'instant' });
+    }, y);
+    const grip = await middle(handle);
+    const start = await page.evaluate(() => scrollY);
+
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y - way * 6);
+    await frames(page, 20);
+    expect(await page.evaluate(() => scrollY)).toBe(start);
+    await page.mouse.up();
+    await expect(words).toHaveText(order);
+
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y + way * 6);
+    await expect.poll(() => page.evaluate((from) => scrollY - from, start).then((by) => by * way)).toBeGreaterThan(50);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  });
+}
+
+test('a rule lifted with a mouse hides the rows beneath it', async ({ page }) => {
+  await open(page);
+  await dragTo(page, 0, 3);
+  // A colour with no alpha.
+  await expect(page.locator('.rules-list .rule').first()).toHaveCSS('background-color', /^rgb\(\d+, \d+, \d+\)$/);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});
+
 test('the arrows move a rule by keyboard, and the keyboard goes with it', async ({ page }, testInfo) => {
   await open(page);
   const { defaults } = await rulesOf(page);

@@ -29,6 +29,9 @@ function drag(card, grip, down, onMove) {
   let to = from;
   // A press near an edge must not scroll before the pointer has gone anywhere.
   let moved = false;
+  // Nor may the edge it was picked up beside, until the pointer has left it or headed for it.
+  let upward = down.clientY >= EDGE;
+  let downward = down.clientY <= innerHeight - EDGE;
   let frame;
 
   const place = () => {
@@ -50,7 +53,7 @@ function drag(card, grip, down, onMove) {
     // The page was left or drawn again under the pointer.
     if (!row.isConnected) return end(false);
     if (moved) {
-      const near = Math.min(0, y - EDGE) + Math.max(0, y - innerHeight + EDGE);
+      const near = (upward ? Math.min(0, y - EDGE) : 0) + (downward ? Math.max(0, y - innerHeight + EDGE) : 0);
       // CSS may make scrolling smooth, which a step each frame would keep restarting.
       if (near) scrollBy({ top: Math.max(-EDGE, Math.min(EDGE, near)) / 8, behavior: 'instant' });
       place();
@@ -61,6 +64,8 @@ function drag(card, grip, down, onMove) {
   const follow = (e) => {
     y = e.clientY;
     moved ||= Math.abs(y - down.clientY) > SLOP;
+    upward ||= y >= EDGE || y < down.clientY - SLOP;
+    downward ||= y <= innerHeight - EDGE || y > down.clientY + SLOP;
   };
 
   const on = {

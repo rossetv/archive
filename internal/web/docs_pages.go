@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 
 	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -285,11 +285,7 @@ func (d *Docs) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	disp := mime.FormatMediaType("attachment", map[string]string{"filename": doc.File.Name})
-	if disp == "" {
-		disp = "attachment"
-	}
-	w.Header().Set("Content-Disposition", disp)
+	w.Header().Set("Content-Disposition", docsAttachment(ingest.DownloadName(doc.File.Name, b.mime)))
 	w.Header().Set("Content-Type", b.mime)
 	http.ServeContent(w, r, "", time.Time{}, f)
 }

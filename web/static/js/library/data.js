@@ -28,14 +28,18 @@ function addressQuery() {
 function readAddress(text) {
   const p = new URLSearchParams(text);
   const day = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(key)) ? p.get(key) : '');
+  // Read again, as on the way back from a document, the order Show gave is still its.
+  const shown = S.shown && p.get('sort') === 'added';
   resetFilters();
+  S.shown = shown;
   S.q = (p.get('q') || '').trim();
   for (const k of FACETS) for (const v of p.getAll(k)) S.f[k].add(v);
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
   // An address with no order of its own means the person's.
-  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
+  const best = S.q && p.get('sort') === 'best';
+  S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }
 
@@ -203,6 +207,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     count = T.docs.length + PAGE;
   }
   const mine = ++M.seq;
+  // What a whole list asked for now will have seen of the news.
+  const covers = T.news;
   clearTimeout(M.timers.poll);
   writeAddress();
   const query = apiQuery();
@@ -253,6 +259,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       learnNames(fr);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
+      T.covered = covers;
     }
     T.error = '';
     T.unchecked = false;
@@ -287,11 +294,25 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
     schedule();
+    catchUp();
     return true;
   }
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
+  catchUp();
   return !T.error;
+}
+
+// News stays pending until a whole list asked for after it has come. Only an answer asks again: after a failure it
+// waits for the next one, which a fetch of its own would wipe the words of.
+function catchUp() {
+  if (!T.error && T.news > T.covered) load({ quiet: true });
+}
+
+// News of documents added. A load under way is not cut short, which would lose the press that asked for it.
+export function added(opts) {
+  T.news++;
+  if (!T.busy) load(opts);
 }
 
 /* ---------- while documents are arriving ---------- */

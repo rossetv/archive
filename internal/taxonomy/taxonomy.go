@@ -38,6 +38,9 @@ var (
 	ErrNameUnusable = errors.New("that name can't be used")
 )
 
+// NameUnusableText is what a person is told of ErrNameUnusable.
+const NameUnusableText = "That name can't be used here. To use it, set it on each document instead."
+
 // maxName caps a value's length so a bad client cannot store a novel.
 const maxName = 200
 
@@ -154,13 +157,42 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 	return out, nil
 }
 
+// SeesTrash reports whether p may see the Trash.
+func SeesTrash(p authz.Principal) bool {
+	return p.Has(authz.View) && (p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash))
+}
+
+// seesEverything reports whether p views every collection.
+func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(authz.View) }
+
+// seenScope is a condition on the documents p can see, with its arguments.
+func seenScope(p authz.Principal, alias string) (string, []any) {
+	if !p.Has(authz.View) {
+		return "0", nil
+	}
+	live, la := authz.Visible(p, alias, authz.Live)
+	if !SeesTrash(p) {
+		return live, la
+	}
+	trash, ta := authz.Visible(p, alias, authz.InTrash)
+	return "(" + live + " OR " + trash + ")", append(la, ta...)
+}
+
+// OnSeen reports whether a document p can see uses the value.
+func (s *Service) OnSeen(ctx context.Context, p authz.Principal, kind string, id int64) (bool, error) {
+	k, err := lookup(kind)
+	if err != nil {
+		return false, err
+	}
+	seen, args := seenScope(p, "d")
+	var ok bool
+	err = s.DB.R.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM ("+usage(k, seen)+") WHERE vid = ?)", append(args, id)...).Scan(&ok) //nolint:gosec // table names come from a fixed map
+	return ok, err
+}
+
 // hiddenScope is a condition on documents p can see neither live nor in the
 // Trash, with its arguments.
 func hiddenScope(p authz.Principal, alias string) (string, []any) {
-	// Without View no document is seen.
-	if !p.Has(authz.View) {
-		return "1", nil
-	}
 	live, la := authz.Visible(p, alias, authz.Live)
 	trash, ta := authz.Visible(p, alias, authz.InTrash)
 	return "NOT (" + live + " OR " + trash + ")", append(la, ta...)
@@ -170,8 +202,8 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// checkReach refuses with store.ErrNotFound when the value is used on a document
-// p cannot see, since changing it would rewrite that document unseen; it
+// checkReach refuses with store.ErrNotFound a value that List does not give p:
+// changing one used on a document p cannot see would rewrite it unseen. It
 // answers as for a missing value so the refusal reveals nothing.
 func checkReach(ctx context.Context, tx rowQuerier, p authz.Principal, k kindInfo, id int64) error {
 	scope, args := hiddenScope(p, "d")
@@ -183,12 +215,21 @@ func checkReach(ctx context.Context, tx rowQuerier, p authz.Principal, k kindInf
 	if n > 0 {
 		return store.ErrNotFound
 	}
-	return nil
+	if seesEverything(p) {
+		return nil
+	}
+	seen, sargs := seenScope(p, "d")
+	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, seen)+") WHERE vid = ?", append(sargs, id)...).Scan(&n) //nolint:gosec // table names come from a fixed map
+	if err == nil && n == 0 {
+		return store.ErrNotFound
+	}
+	return err
 }
 
 // List is the settings view: the values of the kind that are used on no
 // document p cannot see, with the count of live documents p can see (possibly
-// zero). It needs manage_settings.
+// zero). Unless p sees everything, a value must also be on a document p can
+// see. It needs manage_settings.
 func (s *Service) List(ctx context.Context, p authz.Principal, kind string) ([]Value, error) {
 	k, err := lookup(kind)
 	if err != nil {
@@ -201,7 +242,13 @@ func (s *Service) List(ctx context.Context, p authz.Principal, kind string) ([]V
 	hidden, hargs := hiddenScope(p, "d")
 	args = append(args, hargs...)
 	query := "SELECT v.id, v.name, COUNT(u.did) FROM " + k.table + " v LEFT JOIN (" + usage(k, scope) +
-		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + ")) GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE " + db.Natural
+		") u ON u.vid = v.id WHERE v.id NOT IN (SELECT vid FROM (" + usage(k, hidden) + "))"
+	if !seesEverything(p) {
+		seen, sargs := seenScope(p, "d")
+		query += " AND v.id IN (SELECT vid FROM (" + usage(k, seen) + "))"
+		args = append(args, sargs...)
+	}
+	query += " GROUP BY v.id ORDER BY COUNT(u.did) DESC, v.name COLLATE " + db.Natural
 	return s.scanValues(ctx, query, args)
 }
 
@@ -224,9 +271,9 @@ func (s *Service) scanValues(ctx context.Context, query string, args []any) ([]V
 
 const impactSamples = 5
 
-// Impact reports how many live documents use the value, with a few titles, and
-// how many in the Trash do, all of them documents p can see. A missing id, or one used on a document p cannot
-// see, is store.ErrNotFound, as List hides it.
+// Impact reports how many live documents use the value, with a few titles, and,
+// for those who may see the Trash, how many in it do, all of them documents p
+// can see. A missing id, or one List does not give p, is store.ErrNotFound.
 func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id int64) (Impact, error) {
 	k, err := lookup(kind)
 	if err != nil {
@@ -270,6 +317,9 @@ func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id
 	if err := rows.Err(); err != nil {
 		return Impact{}, err
 	}
+	if !SeesTrash(p) {
+		return im, nil
+	}
 	trash, targs := authz.Visible(p, "d", authz.InTrash)
 	err = s.DB.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, trash)+") WHERE vid = ?", append(targs, id)...).Scan(&im.InTrash) //nolint:gosec // table names come from a fixed map
 	return im, err
@@ -301,13 +351,20 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		other, err := db.Named(ctx, tx, k.table, name, id)
 		switch {
 		case err == nil:
-			if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
-				return ErrNameUnusable
-			} else if err != nil {
+			var used bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM ("+usage(k, "1")+") WHERE vid = ?)", other).Scan(&used); err != nil { //nolint:gosec // table names come from a fixed map
 				return err
 			}
+			// A name on no document is there to be taken.
+			if used {
+				if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
+					return ErrNameUnusable
+				} else if err != nil {
+					return err
+				}
+			}
 			newID, merged = other, true
-			return s.merge(ctx, tx, p, kind, k, id, other)
+			return s.merge(ctx, tx, p, kind, k, id, other, true)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
@@ -337,7 +394,7 @@ func (s *Service) Merge(ctx context.Context, p authz.Principal, kind string, fro
 	if from == into {
 		return fmt.Errorf("taxonomy: cannot merge a value into itself")
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, from, into) })
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, from, into, false) })
 }
 
 // Delete removes a value; documents lose it (a tag is taken off, a sender,
@@ -350,7 +407,7 @@ func (s *Service) Delete(ctx context.Context, p authz.Principal, kind string, id
 	if !p.Admin() {
 		return ErrForbidden
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, id, 0) })
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, id, 0, false) })
 }
 
 func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, error) {
@@ -374,9 +431,9 @@ func renameInHistory(ctx context.Context, tx *sql.Tx, kind string, old, now ref)
 
 // merge moves documents from value from to value into (0 means delete: the
 // documents just lose it), records history on every affected document, drops
-// from, and refreshes the search index. It refuses a source or target used on a
-// document p cannot see.
-func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string, k kindInfo, from, into int64) error {
+// from, and refreshes the search index. It refuses a source, or a target not
+// yet allowed by the caller, that checkReach refuses.
+func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string, k kindInfo, from, into int64, allowed bool) error {
 	fromName, err := valueName(ctx, tx, k, from)
 	if err != nil {
 		return err
@@ -390,7 +447,7 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	if err := checkReach(ctx, tx, p, k, from); err != nil {
 		return err
 	}
-	if into != 0 {
+	if into != 0 && !allowed {
 		if err := checkReach(ctx, tx, p, k, into); err != nil {
 			return err
 		}

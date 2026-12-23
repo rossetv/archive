@@ -21,6 +21,11 @@ function back() {
 }
 
 export async function render(root, params, ctx) {
+  if (!ctx.can('view')) {
+    root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('activity', 'xl'),
+      h('h2', null, 'Activity isn’t available to you'), h('p', null, 'Your groups don’t let you view documents. Ask an admin if you need to.'))));
+    return;
+  }
   A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null };
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);

@@ -2,13 +2,16 @@
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
-import { st, url, save } from './state.js';
+import { st, url, save, doubt } from './state.js';
+import { DOUBT, late } from '../review/pile.js';
+
+const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
 export async function rerun(what, message) {
   const mine = st;
   const { api, toast } = mine.ctx;
   const path = url('/rerun');
-  if (!await save(null, null, (opts) => api.post(path, { what }, opts)) || st !== mine) return;
+  if (!await save(null, null, (opts) => api.post(path, { what }, opts), (d) => d.status === 'processing') || st !== mine) return;
   toast(message + '…');
   load();
 }
@@ -17,12 +20,20 @@ export async function moveToTrash() {
   const mine = st;
   const { api, navigate, toast, refreshMe, can: allowed } = mine.ctx;
   const id = mine.id;
-  const problem = (e) => toast(e.message || 'Something went wrong', { kind: 'bad' });
+  const problem = (e) => toast(said(e), { kind: 'bad' });
+  const path = url();
   try {
     await api.post(url('/trash'));
   } catch (e) {
-    problem(e);
-    return reloadRefused(mine, e);
+    // A lost answer may have been a yes, and an earlier one is why this says there is no such document.
+    const now = (e.unanswered || e.status === 404) && await api.get(path).catch(() => null);
+    if (!now?.in_trash) {
+      // Read, so it is known not to have moved, unless the server may yet move it.
+      if (now && !late(e)) e.unanswered = false;
+      else if (e.unanswered && st === mine) doubt(mine);
+      problem(e);
+      return reloadRefused(mine, e);
+    }
   }
   if (st === mine) {
     // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
@@ -63,9 +74,12 @@ export async function restore() {
     try {
       await mine.ctx.api.post(url('/restore'));
     } catch (e) {
-      // After an answer that was lost, the next one says there is nothing to restore.
-      if (e.status !== 404 || !await mine.ctx.api.get(path).then((d) => !d.in_trash, () => false)) {
-        mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+      // A lost answer may have been a yes, and after one the next says there is nothing to restore.
+      const now = (e.unanswered || e.status === 404) && await mine.ctx.api.get(path).catch(() => null);
+      if (!now || now.in_trash) {
+        if (now && !late(e)) e.unanswered = false;
+        else if (e.unanswered && st === mine) doubt(mine);
+        mine.ctx.toast(said(e), { kind: 'bad' });
         return await reloadRefused(mine, e);
       }
     }
@@ -119,7 +133,12 @@ export async function noDate() {
   const { api, refreshMe } = st.ctx;
   const doc = url();
   const path = url('/no-date');
-  if (await save(null, null, async (opts) => { await api.post(path, undefined, opts); return api.get(doc, opts); })) refreshMe();
+  const send = async (opts) => {
+    await api.post(path, undefined, opts);
+    // Sent and taken: what failed to come back is only the reading of it.
+    return api.get(doc, opts).catch((e) => { throw Object.assign(e, { unanswered: true }); });
+  };
+  if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'))) refreshMe();
 }
 
 // The values of a document as its page shows them.
@@ -153,7 +172,7 @@ export async function looksRight() {
       changed = true;
       return api.get(path, opts);
     }
-  });
+  }, (d) => d.status !== 'needs');
   mine.confirming = false;
   redraw();
   if (!ok) return;
@@ -173,7 +192,7 @@ export async function looksRight() {
         refreshMe();
         toast('Undone');
         if (st?.id === mine.id) return load();
-      }).catch((e) => toast(e.message || 'Something went wrong', { kind: 'bad' }));
+      }).catch((e) => toast(said(e), { kind: 'bad' }));
     }),
   });
 }
@@ -183,7 +202,6 @@ export function undo(entry) {
   const { api, toast, navigate, refreshMe } = mine.ctx;
   return save(null, null, async (opts) => {
     const doc = await api.post(`/api/history/${entry.id}/undo`, undefined, opts);
-    refreshMe();
     if (doc) return doc;
     // No document back: the undo applied and it is no longer ours to see.
     toast('Undone');
@@ -192,5 +210,7 @@ export function undo(entry) {
       navigate('#/library');
     }
     return mine.doc;
-  });
+  }, (d) => d.history.some((h) => h.id === entry.id && h.undone))
+    // Also where the answer was lost and the Undo was found made.
+    .then((ok) => { if (ok) refreshMe(); return ok; });
 }

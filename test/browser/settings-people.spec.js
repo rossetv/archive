@@ -402,3 +402,95 @@ test('a group changed meanwhile is not used again', async ({ page, playwright, s
   const { groups } = await (await page.request.get('/api/groups')).json();
   expect(groups.find((g) => g.id === ids[0]).collections).toHaveLength(1);
 });
+
+test('a renewal whose answer was lost says the old link may have stopped working', async ({ page, expectError }) => {
+  expectError(0, '/api/invites/41/renew');
+  const invite = { id: 41, name: 'Kit', email: 'kit@example.com', groups: [], expires_at: '2030-01-05T12:00:00Z' };
+  await page.route('**/api/invites', (route) => route.fulfill({ json: { invites: [invite] } }));
+  await page.route('**/api/invites/41/renew', (route) => route.abort());
+  await page.goto('/#/settings/users');
+  const renew = page.getByRole('button', { name: 'Renew the invite for Kit' });
+  await renew.press('Enter');
+  await expect(page.locator('.toast.bad')).toContainText('may have stopped working: press Renew link again');
+  await expect(renew).toBeFocused();
+});
+
+test('a second save after a lost answer says the change was perhaps one’s own', async ({ page, expectError }) => {
+  await page.goto('/#/settings/users');
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  const { groups } = await (await page.request.get('/api/groups')).json();
+  const { id, name } = groups[0];
+  expectError(0, `/api/groups/${id}`);
+  expectError(409, `/api/groups/${id}`);
+  await page.route(`**/api/groups/${id}`, (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not');
+  await page.route(`**/api/groups/${id}`, (route) => route.fulfill({ status: 409, json: { error: 'this changed', stale: true } }));
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('perhaps by your own save');
+});
+
+test('a slow tab says it is loading and puts the other tab’s rows out of reach', async ({ page }) => {
+  await page.goto('/#/settings/users');
+  await expect(page.locator('.people-tbl')).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/groups', async (route) => { await held; await route.fallback(); });
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  await expect(page.locator('.spage > .card')).toHaveCSS('opacity', '0');
+  await expect(page.locator('.spage > .card')).toHaveAttribute('inert');
+  await expect(page.locator('.page-head button')).toBeDisabled();
+  release();
+  await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
+  await expect(page.locator('.wait')).toHaveCount(0);
+});
+
+test('behind a gateway the invite says they sign in through it', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...await res.json(), mode: 'sso' } });
+  });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Invite someone' })).toContainText('sign in through your gateway');
+});
+
+test('a new group pressed again after a lost answer says its name was perhaps taken by that press', async ({ page, expectError }) => {
+  expectError(0, '/api/groups');
+  expectError(409, '/api/groups');
+  await page.goto('/#/settings/users');
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  await page.getByRole('button', { name: 'New group' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New group' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Made once');
+  // The group is made, and the answer saying so never arrives.
+  await page.route('**/api/groups', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fetch();
+    await route.abort();
+  }, { times: 2 });
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not');
+  await page.unroute('**/api/groups');
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('perhaps made by your own press');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Made once' })).toBeVisible();
+
+  // Another name, taken all along, was not this person's doing.
+  const { groups } = await (await page.request.get('/api/groups')).json();
+  expectError(0, '/api/groups');
+  expectError(409, '/api/groups');
+  await page.getByRole('button', { name: 'New group' }).click();
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Never sent');
+  await page.route('**/api/groups', (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()), { times: 1 });
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not');
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(groups[0].name);
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('name exists');
+  await expect(dialog.getByRole('alert')).not.toContainText('your own press');
+});

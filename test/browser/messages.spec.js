@@ -398,7 +398,62 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(shown).toHaveText('Copied');
   await page.keyboard.press('Escape');
   await expect(report).toHaveCount(0);
+  // The report's own message is the newest, so it is in front until it is dismissed.
+  await shown.filter({ hasText: 'wasn’t sent' }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
+});
+
+test('on a short screen a failure comes before a waiting Undo, which is still there after it', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    const upload = toast('Uploading a.pdf', { sticky: true });
+    toast('Moved', { undo: () => {} });
+    upload.update({ kind: 'bad', text: 'a.pdf was not sent', action: { label: 'Close', fn: () => {} } });
+  });
+  const shown = page.locator('.toast:not(.leaving):visible');
+  await expect(shown).toContainText('a.pdf was not sent');
+  await shown.getByRole('button', { name: 'Close' }).click();
+  await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
+});
+
+test('on a short screen an Undo is not kept back by a failure older than it', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('a.pdf was not sent', { kind: 'bad', sticky: true, dismiss: () => {} });
+    toast('Moved', { undo: () => {} });
+  });
+  await expect(page.locator('.toast:not(.leaving):visible').getByRole('button', { name: 'Undo' })).toBeVisible();
+});
+
+test('on a short screen an Undo that fails under the keyboard shows why, and keeps the keyboard in the page', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('Moved', { undo: () => Promise.reject(new Error('Not undone')) });
+  });
+  await page.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(page.locator('.toast:not(.leaving):visible')).toHaveText('Not undone');
+  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.checkVisibility())).toBe(true);
+});
+
+test('on a short screen many messages do not run off its top', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    for (let n = 1; n <= 8; n++) toast(`Upload ${n} stopped`, { sticky: true, dismiss: () => {} });
+  });
+  const shown = page.locator('.toast:not(.leaving):visible');
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toBeInViewport({ ratio: 1 });
+  // Each has its turn as the one in front goes.
+  await shown.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(shown).toHaveText(/Upload 7 stopped/);
 });
 
 test('a file over the limit is named with its size and the limit before anything is sent', async ({ page }) => {

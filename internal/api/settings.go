@@ -260,6 +260,8 @@ type Collection struct {
 	Name      string   `json:"name"`
 	SeenBy    []string `json:"seen_by"`
 	Documents int      `json:"documents"`
+	// InTrash counts those in the Trash, which Documents leaves out.
+	InTrash int `json:"in_trash,omitempty"`
 }
 
 // CollectionsResponse answers GET /api/collections and PUT /api/collections.

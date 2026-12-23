@@ -2,7 +2,8 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { st, setState, url } from './document/state.js';
+import { st, setState, url, settle } from './document/state.js';
+import { LEFT_IN_DOUBT } from './review/pile.js';
 import { reader, strip } from './document/reader.js';
 import { callout } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
@@ -33,6 +34,7 @@ export function destroy() {
   removeEventListener('archive:unsaved', beforeUnload);
   removeEventListener('archive:uploaded', reread);
   clearTimeout(st.timer);
+  st.waiting?.();
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
   document.title = 'Archive';
@@ -80,6 +82,7 @@ async function mayLeave(mine) {
 
 // The question, in words that name what would be lost.
 function lossOf(drafts) {
+  if (drafts.some(([, d]) => d.doubt)) return LEFT_IN_DOUBT;
   const failed = drafts.filter(([, d]) => d.failed);
   const lost = failed.length ? failed : drafts;
   const names = [...new Set(lost.map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
@@ -128,7 +131,8 @@ export async function load() {
   }
   if (st !== mine) return;
   // A reply that crossed a save may be older than what the save brought back.
-  if (mine.writes === writes && !mine.pending && JSON.stringify(doc) !== JSON.stringify(mine.doc)) {
+  if (mine.writes === writes && !mine.pending && (mine.unsure || JSON.stringify(doc) !== JSON.stringify(mine.doc))) {
+    settle(mine, doc);
     st.doc = doc;
     st.page = Math.min(st.page, Math.max(1, doc.pages));
     draw();
@@ -145,12 +149,13 @@ function poll() {
 
 function missing(problem) {
   // What was typed and not saved goes with the page, so the person's own words are said back.
+  const unsure = Object.values(st.drafts).some((d) => d.doubt);
   const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),
-    lost.length > 0 && h('p', { role: 'alert' }, `What you typed was not saved: ${lost.map((text) => `“${text}”`).join(', ')}`),
+    lost.length > 0 && h('p', { role: 'alert' }, `${unsure ? 'What you typed may not have been saved' : 'What you typed was not saved'}: ${lost.map((text) => `“${text}”`).join(', ')}`),
     h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#/library' }, 'Back to Library')))));
   clear(st.ctx.barHost);
 }

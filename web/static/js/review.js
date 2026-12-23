@@ -6,8 +6,8 @@ import { settles } from './document/callout.js';
 import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
-import { cameFrom, needsKey } from './review/pile.js';
-import { asAsked, current, file, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
+import { cameFrom, needsKey, whenBack, late, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
+import { arrived, asAsked, current, entriesSince, file, made, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -16,6 +16,8 @@ let R = null;
 // The message of this screen now showing: a new one takes its place.
 let message;
 const LOSE = 'What you typed is not saved. If you leave, it is lost.';
+// What leaving would lose, or may not have been kept.
+const lossSaid = () => (R.steps.some((s) => !s.done && s.lost) ? LEFT_IN_DOUBT : LOSE);
 // The question about leaving while it is open.
 let leaving = null;
 
@@ -86,6 +88,7 @@ export function destroy() {
   R?.bg?.classList.add('dim');
   document.body.style.removeProperty('--rv-bar');
   document.body.style.removeProperty('--rv-kb');
+  R?.steps.forEach((s) => s.waiting?.());
   R = null;
 }
 
@@ -100,13 +103,13 @@ const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.si
 
 // kept holds typed answers that were not saved, which their fields open with again.
 function fresh(step, kept = {}) {
-  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)) });
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null });
 }
 
 export function canLeave() {
   if (!typed()) return true;
   // A second ask while the first is still being answered gets the same answer.
-  leaving ||= askLeave(R.ctx, LOSE).answer.finally(() => { leaving = null; });
+  leaving ||= askLeave(R.ctx, lossSaid()).answer.finally(() => { leaving = null; });
   return leaving;
 }
 
@@ -198,15 +201,48 @@ async function check(step, stillHere) {
   try { data = await read(step.docs[0].id); } catch { return; }
   // A save on its way finds out for itself.
   if (!stillHere() || R.saving || step.data !== before) return;
-  if (!data) return passOver(step, data === false);
+  if (!data) {
+    if (data === null && await recognised(step, stillHere)) return;
+    return passOver(step, data === false);
+  }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
   const typedNow = unsent() && { [doubt().field]: $('#rv-input').value };
+  // After a lost answer the change may be the person's own.
+  const own = step.lost || step.rerun;
   fresh(step, { ...Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])), ...typedNow });
   take(step, data);
   R.edit = false;
   draw();
-  R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
+  if (!own) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
+}
+
+// Whether a "Try again" has reached the document: it is being read, or has been.
+const ran = (doc, had) => doc.status === 'processing'
+  || doc.history.some((e) => !had.has(e.id) && (e.kind === 'reread' || e.kind === 'reclassify'));
+
+// A step found settled on coming back to it may be the person's own doing, by a request whose answer was lost.
+async function recognised(step, stillHere) {
+  if (!step.lost && !step.rerun) return false;
+  const doc = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
+  if (!doc) return false;
+  if (!stillHere()) return true;
+  if (step.rerun && ran(doc, step.rerun.had)) {
+    Object.assign(step, { done: 'again', rerun: null });
+    draw();
+    R.ctx.toast('Reading it again', { kind: 'ok' });
+    return true;
+  }
+  const sent = arrived(doc, step.lost);
+  if (!sent) return false;
+  step.undo.push(...entriesSince(doc, step.lost.had));
+  step.typed.clear();
+  Object.assign(step, { done: 'filed', picks: { ...sent }, summary: summary(sent), partly: false, lost: null });
+  step.data.doc = doc;
+  draw();
+  R.ctx.refreshMe();
+  toastFiled(step, R.ctx, said(nameOf(step), sent));
+  return true;
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
@@ -291,10 +327,10 @@ function leave() {
 /* ---------- answers ---------- */
 
 // One answer at a time. A press this soon after a question appears was meant for the one before it, which nobody
-// has read yet; a slow double click still counts itself, so it gets longer.
+// has read yet, and so was the second click of a double click, which a system may allow a long second for.
 const once = (fn) => (e) => {
   const age = (e?.timeStamp ?? performance.now()) - R.since;
-  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 500)) return;
+  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 1000)) return;
   fn();
 };
 
@@ -316,8 +352,9 @@ async function sending(send, failed = 'Not saved', about, again) {
   } catch (e) {
     done();
     if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
-    if (input) input.readOnly = false;
-    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
+    // While another document loads, the field still shows what is already saved.
+    if (input && !mine.loading) input.readOnly = false;
+    mine.ctx.toast(e.unanswered ? e.said || DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
   }
   done();
 }
@@ -346,15 +383,23 @@ function answer(value, byHand) {
     show();
     return;
   }
+  submit(step);
+}
+
+function submit(step) {
   sending(async (stillHere) => {
     const ctx = R.ctx;
     const title = nameOf(step);
     let result;
     try {
       // With nothing picked, what the person accepts is all they were shown.
-      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc));
+      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc), step.lost);
     } catch (e) {
-      if (e.status !== 409) throw e;
+      if (e.status !== 409) {
+        if ('lost' in e) step.lost = e.lost;
+        if (e.unanswered && R?.steps.includes(step)) settleLater(step);
+        throw e;
+      }
       fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
       step.data = null;
       if (stillHere()) await visit(step);
@@ -364,6 +409,7 @@ function answer(value, byHand) {
     const here = stillHere();
     if (!result) { if (here) passOver(step); return; }
     step.typed.clear();
+    step.lost = null;
     step.undo.push(...result.undo);
     ctx.refreshMe();
     if (!result.done) {
@@ -381,15 +427,43 @@ function answer(value, byHand) {
   });
 }
 
-function toastFiled(step, ctx, text) {
+// An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.
+function settleLater(step) {
+  const mine = R;
+  step.waiting?.();
+  const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.lost;
+  step.waiting = whenBack(async () => {
+    if (!stillAsked()) return;
+    const doc = await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    if (!stillAsked() || mine.saving || mine.loading) return;
+    const sent = step.lost.tries.at(-1);
+    if (!made(doc, sent, step.lost.had)) {
+      // The server may yet do what the gateway gave up on.
+      if (step.lost.late) throw new Error('still in doubt');
+      step.lost = null;
+      mine.ctx.toast(`Not saved: “${nameOf(step)}”`, { kind: 'bad' });
+      return;
+    }
+    // Something typed since would go with the screen, so it stays until their Enter.
+    const typedNow = $('#rv-input')?.value.trim();
+    if (typedNow && typedNow !== String(sent[doubt().field] ?? '')) {
+      mine.ctx.toast(`Your earlier answer for “${nameOf(step)}” was saved, but not the change you typed since. Press Enter to send it.`, { kind: 'bad' });
+      return;
+    }
+    // Finished as a second press would be, which sends nothing.
+    submit(step);
+  });
+}
+
+function toastFiled(step, ctx, text, kind = 'ok') {
   const back = async () => {
     // One answer or Undo of this sitting is on its way: this one waits for it.
-    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text);
+    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text, kind);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
     // While another loads, the bar still holds what was typed for the answer just saved.
     let left;
     if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
-      if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
+      if (!await askLeave(R.ctx, lossSaid()).answer) return toastFiled(step, ctx, text, kind);
       // Going back rewrites the address.
       await uncovered();
       left = cur();
@@ -398,7 +472,7 @@ function toastFiled(step, ctx, text) {
     if (R?.steps.includes(step)) return sending(() => undo(step, ctx, left), 'Not undone', step, back);
     await undo(step, ctx);
   };
-  ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
+  ctx.toast(text, { kind, undo: step.undo.length ? back : undefined });
 }
 
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
@@ -411,8 +485,9 @@ async function takeAll(step, ctx) {
       return {};
     } catch (e) {
       step.partly ||= step.undo.length < had;
-      if (!(e.status >= 400 && e.status < 500)) throw e;
-      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+      const refused = e.status >= 400 && e.status < 500;
+      if (!refused && !e.unanswered) throw e;
+      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`).catch((unread) => { throw refused ? unread : e; });
       // An undo whose answer was lost has still been done: the rest is sent without it.
       const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
       const left = step.undo.filter((id) => !undone.has(id));
@@ -421,6 +496,8 @@ async function takeAll(step, ctx) {
         step.undo.splice(0, step.undo.length, ...left);
         continue;
       }
+      // Read, so it is known not to have been undone.
+      if (!refused) throw Object.assign(e, { unanswered: late(e) });
       // Refused with the document still as it was saved: the server's own reason stands.
       if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
       step.undo.length = 0;
@@ -429,15 +506,59 @@ async function takeAll(step, ctx) {
   }
 }
 
+// As settleLater, for an Undo, from whichever document it was pressed on: how far it got is read and said.
+// total is how many entries it set out to take back.
+function undoLater(step, ctx, name, total, slow) {
+  const mine = R;
+  step.waiting?.();
+  const stillFiled = () => R === mine && step.done === 'filed';
+  step.waiting = whenBack(async () => {
+    if (!stillFiled()) return;
+    const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    if (!stillFiled()) return;
+    if (mine.saving || mine.loading) throw new Error('busy');
+    const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+    const left = step.undo.filter((id) => !undone.has(id));
+    if (left.length === step.undo.length && slow) throw new Error('still in doubt');
+    if (left.length < step.undo.length) step.partly = true;
+    step.undo.splice(0, step.undo.length, ...left);
+    const count = total - left.length;
+    // Waiting again, so no longer counted as filed; the person is left where they are.
+    if (doc.status === 'needs') reopen(step);
+    else if (cur() === step && !mine.ended) {
+      step.data.doc = doc;
+      drawBar();
+    }
+    const words = !left.length ? `Undone: ${name}` : count ? `${name}: ${count} of ${total} changes undone, ${left.length} left.` : `Not undone: ${name}`;
+    toastFiled(step, mine.ctx, words, left.length ? 'bad' : 'ok');
+  });
+}
+
+function reopen(step) {
+  Object.assign(step, { done: null, data: null });
+  fresh(step);
+  R.ctx.refreshMe();
+  if (cur() === step && !R.ended) visit(step, 'undo');
+  else if (R.ended) finish();
+  else progress();
+}
+
 // Takes a filed step back, on this screen or after it has been left. left is the step whose typed answers the
 // person has agreed to lose by turning back, and keeps them unless that happens.
 async function undo(step, ctx, left) {
   const mine = R;
   const seq = mine?.seq;
+  const total = step.undo.length;
   let doc, refused;
   try {
     ({ doc, refused } = await takeAll(step, ctx));
   } catch (e) {
+    if (e.unanswered && R?.steps.includes(step)) {
+      // As it was filed, which is what the person knows it by.
+      const name = `“${step.data?.doc.title || nameOf(step)}”`;
+      e.said = `No answer came back, so ${name} may or may not have been undone.`;
+      undoLater(step, ctx, name, total, late(e));
+    }
     // Some of it may have been taken back, answered or not.
     if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
     throw e;
@@ -489,12 +610,56 @@ function showLatest(step, ctx, doc, text) {
 function retry() {
   const step = cur();
   sending(async (stillHere) => {
-    await R.ctx.api.post(`/api/documents/${step.docs[0].id}/rerun`, { what: 'retry' });
-    step.done = 'again';
+    const path = `/api/documents/${step.docs[0].id}`;
+    const { api } = R.ctx;
+    const had = step.rerun?.had || new Set(step.data.doc.history.map((e) => e.id));
+    // Pressed again after a lost answer: not sent twice.
+    if (!step.rerun || !ran(await api.get(path), had)) {
+      try {
+        await api.post(path + '/rerun', { what: 'retry' });
+      } catch (e) {
+        if (!e.unanswered) throw e;
+        const now = await api.get(path).catch(() => null);
+        if (!now || !ran(now, had)) {
+          const open = !now || late(e);
+          if (open && R?.steps.includes(step)) {
+            step.rerun = { had, late: late(e) };
+            retryLater(step);
+          }
+          throw Object.assign(e, { unanswered: open });
+        }
+      }
+    }
+    Object.assign(step, { done: 'again', rerun: null });
     if (!stillHere()) return;
     R.ctx.refreshMe();
     forward('filed');
     R.ctx.toast('Reading it again', { kind: 'ok' });
+  });
+}
+
+// As settleLater, for a "Try again".
+function retryLater(step) {
+  const mine = R;
+  step.waiting?.();
+  const stillAsked = () => R === mine && !!step.rerun;
+  step.waiting = whenBack(async () => {
+    if (!stillAsked()) return;
+    const doc = await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    if (!stillAsked()) return;
+    if (mine.saving || mine.loading) throw new Error('busy');
+    if (!ran(doc, step.rerun.had)) {
+      if (step.rerun.late) throw new Error('still in doubt');
+      step.rerun = null;
+      mine.ctx.toast(`Not read again: “${nameOf(step)}”`, { kind: 'bad' });
+      return;
+    }
+    Object.assign(step, { done: 'again', rerun: null });
+    mine.ctx.refreshMe();
+    if (mine.ended) finish();
+    else if (cur() === step) forward('filed');
+    else progress();
+    mine.ctx.toast('Reading it again', { kind: 'ok' });
   });
 }
 
@@ -615,12 +780,13 @@ function drawBar() {
       retry: once(retry),
       key: once(() => { R.note?.close(); addKey(R.ctx, step.docs, () => keyed(step)); }),
       open: () => R.ctx.navigate('#/doc/' + step.docs[0].id),
-      edit: () => {
+      // A second press meant for the question before would open this one to type in.
+      edit: once(() => {
         R.edit = true;
         drawBar();
         if (doubt().field === 'type') offer('type', '');
         R.zoomed = frame(sheet(), doubt(), barHeight());
-      },
+      }),
       cancel,
       save: once(save),
       suggest: (e) => offer(doubt().field, e.target.value.trim()),

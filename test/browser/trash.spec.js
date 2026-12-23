@@ -105,3 +105,26 @@ test('somebody who may empty the Trash but not restore sees it with no Restore',
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await noSidewaysScroll(page);
 });
+
+test('a look at a document leaves the Trash filter and ticks, and signing out drops them', async ({ page, standin }) => {
+  const { id, title } = await addDocument(page, standin);
+  expect((await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+  await page.goto('/#/trash');
+  const filter = page.getByRole('searchbox', { name: 'Filter the Trash' });
+  await filter.fill(title);
+  const tick = page.getByRole('checkbox', { name: `Select ${title}` });
+  await tick.click();
+  await page.locator('.li', { hasText: title }).getByRole('link').click();
+  await expect(page.getByText('This document is in the Trash.')).toBeVisible();
+  await expect(filter).toHaveCount(0);
+  await page.goBack();
+  await expect(filter).toHaveValue(title);
+  await expect(tick).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Restore 1 selected' })).toBeEnabled();
+  await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(filter).toHaveValue('');
+  await expect(tick).not.toBeChecked();
+});

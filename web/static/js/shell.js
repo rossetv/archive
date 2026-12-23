@@ -178,7 +178,8 @@ function renderChrome() {
     accountButton(u)));
 
   // A recovery session may fix sign-in and nothing else.
-  const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library'], ['activity', 'Activity']];
+  const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library']];
+  if (!recovering && can('view')) tabs.push(['activity', 'Activity']);
   if (!recovering && can('view') && (can('restore') || can('empty_trash'))) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
   drawNav(nav, tabs, route === 'doc' ? 'library' : route);

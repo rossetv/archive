@@ -193,13 +193,12 @@ func TestNoDateRefusesWhatIsNotWaitingOnADateOrOutOfScope(t *testing.T) {
 	}
 }
 
-func TestValuesPassedByIDMustBeUsedInScopeOrUnused(t *testing.T) {
+func TestValuesPassedByIDMustBeUsedInScope(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	// Sender 11 and tag 22 live only on Sam's private documents; sender 12 is unused.
+	// Sender 11 and tag 22 live only on Sam's private documents.
 	for _, q := range []string{
 		`INSERT INTO tags (id, name) VALUES (22, 'sam-only')`, `INSERT INTO document_tags VALUES (6, 22)`,
-		`INSERT INTO senders (id, name) VALUES (12, 'Fresh Co')`,
 	} {
 		if _, err := s.db.W.Exec(q); err != nil {
 			t.Fatal(err)
@@ -224,8 +223,8 @@ func TestValuesPassedByIDMustBeUsedInScopeOrUnused(t *testing.T) {
 	if got := one[int64](t, s, "SELECT sender_id FROM documents WHERE id = 1"); got != 10 {
 		t.Errorf("sender changed to %d", got)
 	}
-	// Used on a visible document too (tag 21 is on Alex's document 1 and Sam's 6), or unused: allowed.
-	if err := missing(api.PatchRequest{AddTags: []api.SetRef{{ID: 21}}, Sender: &api.SetRef{ID: 12}}); err != nil {
+	// Used on a visible document too (tag 21 is on Alex's document 1 and Sam's 6): allowed.
+	if err := missing(api.PatchRequest{AddTags: []api.SetRef{{ID: 21}}}); err != nil {
 		t.Errorf("allowed ids: %v", err)
 	}
 }

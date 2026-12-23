@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { busy, CHANGED } from '../api.js';
 import { leave as animateOut } from '../sheet.js';
 import { toast } from '../toast.js';
+import { waiting } from '../router.js';
 
 /* ---------- small helpers ---------- */
 
@@ -121,6 +122,16 @@ export function copyline(ctx, text, what) {
   return h('div', { class: 'copyline' }, h('code', null, text), btn, said);
 }
 
+// What a tab or a filter leaves is not what it now names: out of reach at once, and gone from sight if the
+// next is slow. The function returned brings it back, for a page that fills what it has instead of drawing anew.
+export function leaveRows(page) {
+  const old = [...page.querySelectorAll(':scope > :not(.page-head, .tabs, .kinds, .wait)')];
+  const mark = (on) => old.forEach((el) => { el.inert = on; el.classList.toggle('outgoing', on); });
+  mark(true);
+  if (!page.querySelector(':scope > .wait')) page.append(waiting());
+  return () => { mark(false); page.querySelector(':scope > .wait')?.remove(); };
+}
+
 /* ---------- the keyboard's place ---------- */
 
 const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
@@ -200,24 +211,33 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
 
 // What is said of a save given up on unanswered, which the server may yet have made.
 const DOUBT = 'No answer came back, so it may or may not have been saved.';
+const CHANGED_AFTER_DOUBT = 'Not saved: this has changed since you opened it, perhaps by your own save that got no answer. What you typed stays here until you reload.';
 
 // A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
-// has said so itself.
-export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
+// has said so itself. Where fn makes something new, under a name that has to be free, creates returns that name.
+export function submitter(label, fn, { danger, creates, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
+  // A press got no answer, so the server may hold it.
+  let doubt = false;
+  // The names sent that way, folded as the server compares them.
+  const lost = new Set();
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
     const panel = btn.closest('.panel');
     // Dismissed while the request was on its way: how it ended is still to be told.
     const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
+    const name = creates?.().toLowerCase();
     const tell = (kind, lead, why) => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why ? sentence(why) : ''}`.trim(), { kind, ...(why && { sticky: true, dismiss: () => {} }) });
     try {
       const said = await fn();
       if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
+      doubt ||= !!e.unanswered;
+      if (e.unanswered) lost.add(name);
       // advice says what to do about the doubt, where there is something.
-      const why = (e.stale && CHANGED) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || e.message;
+      const own = creates && lost.has(name) && e.status === 409 && !e.stale && `${e.message}, perhaps made by your own press that got no answer. Close this and look at the list to see.`;
+      const why = (e.stale && (doubt ? CHANGED_AFTER_DOUBT : CHANGED)) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || own || e.message;
       if (dismissed()) { tell('bad', e.unanswered ? 'No answer' : 'Not done', why); return; }
       note.append(notice(why));
       if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));

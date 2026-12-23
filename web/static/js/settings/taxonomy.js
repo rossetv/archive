@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { fold } from '../common.js';
-import { plural, holdHere, head, notice, failed, dialog, submitter } from './ui.js';
+import { plural, holdHere, head, notice, failed, dialog, submitter, leaveRows } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
 let taxKind = 'sender';
@@ -64,6 +64,7 @@ export async function taxonomy(c, ctx) {
           find = '';
           for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
           holdHere();
+          leaveRows(c);
           draw();
         },
       }, l, taxKind === k && values && [' ', h('span', { class: 't3 fn' }, values.length)]))),
@@ -85,8 +86,10 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
     ready?.();
   }).catch((e) => impactBox.replaceChildren(notice(e.message)));
   const docs = (n) => plural(n, 'document', 'documents');
+  const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
   // Those in Trash change too.
   const affected = (i) => {
+    if (!seesTrash) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
     if (!i.in_trash) return docs(i.documents);
     return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
   };

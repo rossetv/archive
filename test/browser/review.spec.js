@@ -253,6 +253,7 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
 
   await button(bar(page), 'Skip').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
+  await read_it(page);
   await button(bar(page), 'Another title').click();
   await read_it(page);
   await bar(page).getByRole('textbox', { name: 'Title' }).fill('Summer fair helpers');
@@ -286,6 +287,7 @@ test('another sender keeps the other candidates until something is typed', async
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
   await page.goto(`/#/review/${id}`);
+  await read_it(page);
   await button(bar(page), 'Another sender').click();
   const field = bar(page).getByRole('textbox', { name: 'Sender' });
   await expect(field).toHaveAttribute('placeholder', 'Type a name');
@@ -303,6 +305,7 @@ test('choosing a type marks the present one', async ({ page, standin }) => {
   expect(patched.ok()).toBe(true);
   await doubts(page, id, [doubt('type', 'It could be either', 'Invoice')]);
   await page.goto(`/#/review/${id}`);
+  await read_it(page);
   await button(bar(page), 'Another type').click();
   await expect(button(bar(page), 'Invoice')).toHaveAttribute('aria-current', 'true');
   await expect(bar(page).locator('.chip[aria-current]')).toHaveCount(1);
@@ -335,6 +338,7 @@ test('a failed save keeps what was typed and stays on the document', async ({ pa
     ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.continue()));
   expectError(500, `/api/documents/${id}`);
   await page.goto(`/#/review/${id}`);
+  await read_it(page);
   await button(bar(page), 'Another title').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Kept while it fails');
@@ -349,6 +353,7 @@ test('leaving with something typed asks once, and staying keeps it', async ({ pa
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('title', 'The top is cut off', null)]);
   await page.goto(`/#/review/${id}`);
+  await read_it(page);
   await button(bar(page), 'Another title').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Typed, not filed');
@@ -452,6 +457,7 @@ async function hold(page, url, method) {
 }
 
 async function typeTitle(page, text) {
+  await read_it(page);
   await button(bar(page), 'Another title').click();
   const field = bar(page).getByRole('textbox', { name: 'Title' });
   await field.fill(text);
@@ -1022,18 +1028,19 @@ async function loseAnUndo(page, expectError) {
   expectError(0, `${new URL(page.url()).origin}/api/history/`);
 }
 
-test('an Undo whose answer was lost is finished by pressing it again', async ({ page, standin, expectError }) => {
+test('an Undo whose answer was lost is read again once the line is back, and pressed again for the rest', async ({ page, standin, expectError }) => {
   const first = await filedAndBack(page, standin);
   await loseAnUndo(page, expectError);
+  // Nor can what became of it be read.
+  await page.route(`**/api/documents/${first}`, (route) => route.abort(), { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/documents/`);
   await button(bar(page), 'Undo').click();
-  await expect(toast(page)).toContainText('Not undone');
-  // What was done already is refused the second time round.
-  expectError(0, `${new URL(page.url()).origin}/api/history/`);
-  await button(bar(page), 'Undo').click();
-  await expect(bar(page)).toContainText('The top is cut off');
+  await expect(toast(page)).toContainText('may or may not have been undone');
+  await expect(toast(page)).toContainText('changes undone');
+  await button(toast(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, first)).title).not.toBe('First filed');
   await expect(toast(page)).not.toContainText('changed elsewhere');
-  const now = await read(page, first);
-  expect([now.status, now.title === 'First filed']).toEqual(['needs', false]);
+  expect((await read(page, first)).status).toBe('needs');
 });
 
 test('an Undo whose answer was lost after Review was left still shows on the document page', async ({ page, standin, expectError }) => {

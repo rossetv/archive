@@ -237,7 +237,7 @@ func TestScopedAdminListHidesValuesUsedOnDocumentsItCannotSee(t *testing.T) {
 	s, _ := setup(t)
 	got, err := s.List(ctx, scopedAdmin, taxonomy.Sender)
 	// Zed is only on Sam's private Work document; Acme is also on Sam's trashed one.
-	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{"Unused": 0}) {
+	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	got, _ = s.List(ctx, scopedAdmin, taxonomy.Tag)
@@ -264,9 +264,6 @@ func TestScopedAdminCannotChangeValuesUsedOnHiddenDocuments(t *testing.T) {
 	_ = d.R.QueryRow(`SELECT COUNT(*) FROM senders WHERE name IN ('Zed','Acme')`).Scan(&n)
 	if n != 2 {
 		t.Fatal("something changed")
-	}
-	if err := s.Delete(ctx, scopedAdmin, taxonomy.Sender, 3); err != nil {
-		t.Fatalf("unused value: %v", err)
 	}
 }
 
@@ -350,5 +347,16 @@ func TestANameIsTheSameInCapitalsWhateverItsLetters(t *testing.T) {
 	got, merged, err := s.Rename(ctx, editor, taxonomy.Sender, other, "müller gmbh")
 	if err != nil || !merged || got != muller {
 		t.Errorf("rename to a name held in other capitals: id %d merged %v %v", got, merged, err)
+	}
+}
+
+func TestRenamingOntoANameNoDocumentUsesTakesItOver(t *testing.T) {
+	s, d := setup(t)
+	if _, err := d.W.Exec(`INSERT INTO senders (id, name) VALUES (4, 'Mine'); UPDATE documents SET sender_id = 4 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	id, merged, err := s.Rename(ctx, scopedAdmin, taxonomy.Sender, 4, "unused")
+	if err != nil || !merged || id != 3 {
+		t.Fatalf("id %d, merged %v, %v", id, merged, err)
 	}
 }

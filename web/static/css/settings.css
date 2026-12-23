@@ -20,3 +20,5 @@
 .dlg-note:empty { display: none; }
 .tbl input.field { min-width: 120px; }
 .srow .control > .secret + .btn, .srow .control > .btn { flex: none; }
+/* The rows of a tab or filter just left: faded only once the wait is long enough to be noticed. */
+.spage > .outgoing { opacity: 0; transition: opacity var(--duration-quick) linear var(--delay-reveal); }

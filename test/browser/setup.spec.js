@@ -649,3 +649,33 @@ test('arrow keys choose between the round choices', async ({ page, standin, expe
   await expect(passkey).toBeFocused();
   await expect(passkey).toHaveAttribute('aria-checked', 'true');
 });
+
+test('a lost answer on the first admin says the account may be ready and how to get in', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(0, `${new URL(standin.url).origin}/api/setup`);
+  expectError(409, '/api/setup');
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  const go = page.getByRole('button', { name: 'Continue' });
+  await page.route('**/api/setup', (route) => route.abort(), { times: 1 });
+  await go.click();
+  await expect(page.getByRole('alert')).toContainText('account may be ready');
+  await page.route('**/api/setup', (route) => route.fulfill({ status: 409, json: { error: 'setup is already done' } }));
+  await go.click();
+  await expect(page.getByRole('alert')).toContainText('account may be ready');
+  await expect(page.getByRole('alert')).toContainText('archive recover');
+});
+
+test('a code whose answer was lost is not marked as wrong', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(0, `${new URL(standin.url).origin}/api/totp/confirm`);
+  await createAdmin(page, standin);
+  await page.route('**/api/totp/confirm', (route) => route.abort());
+  await confirmCode(page);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('Code', { exact: true })).not.toHaveAttribute('aria-invalid');
+});

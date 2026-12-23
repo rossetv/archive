@@ -2,7 +2,7 @@
 // the person enrolling a passkey or an authenticator code.
 import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, recoverCommand, session, CHANGED } from './api.js';
+import { api, busy, passkey, recoverCommand, session, CHANGED, SAVE_LIMIT } from './api.js';
 import { loadStyles, signOut } from './shell.js';
 import { keyRow, methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
@@ -31,11 +31,11 @@ const alertBox = (message, way) => h('p', { class: 'alert', role: 'alert' }, mes
 
 // Sends what uses up a one-time link. Once an answer is lost, the server's "invalid link" may be about the
 // person's own press, so from then on that refusal says what the lost answer did.
-function linkSpender(said, way) {
+function linkSpender(said, way, spent = 404) {
   let doubt = false;
   return (send) => send().catch((e) => {
     doubt ||= !!e.unanswered;
-    if (e.unanswered || (doubt && e.status === 404)) Object.assign(e, { message: said, way: way() });
+    if (e.unanswered || (doubt && e.status === spent)) Object.assign(e, { message: said, way: way() });
     throw e;
   });
 }
@@ -236,9 +236,12 @@ function enrol(root, reply, { n, done, other, email }) {
         await api.post('/api/totp/confirm', { code: code.value });
         await done();
       } catch (err) {
-        code.setAttribute('aria-invalid', 'true');
-        code.focus();
-        code.select();
+        // Unanswered, the code may well have been right.
+        if (!err.unanswered) {
+          code.setAttribute('aria-invalid', 'true');
+          code.focus();
+          code.select();
+        }
         note.append(alertBox(err.message));
       }
     });
@@ -319,6 +322,10 @@ async function setup(root, token, ctx) {
   }
   const view = (render, n) => { redraw(root, n); render(); arrive(root); };
 
+  // An admin made by a press that got no answer may have no way in yet, which only the server's command gives.
+  const spend = linkSpender('No answer came back, so your account may be ready. If you can’t sign in, run this on the server:',
+    () => [h('a', { href: '#/login' }, 'Go to sign-in'), keyRow(recoverCommand())], 409);
+
   // What was typed on the way, for going back and forth.
   const kept = { name: '', email: '', address: window.location.origin };
 
@@ -385,9 +392,9 @@ async function setup(root, token, ctx) {
         if (method === 'password') body.password = password;
         let reply;
         try {
-          reply = await api.post('/api/setup', body);
+          reply = await spend(() => api.post('/api/setup', body));
         } catch (e) {
-          if (e.status !== 409) throw e;
+          if (e.way || e.status !== 409) throw e;
           // The admin exists but the link is spent: carry on from sign-in settings if there is a session, else sign in.
           await ctx.refreshMe();
           ctx.toast(e.message, { kind: 'bad' });
@@ -695,10 +702,10 @@ async function passkeyLink(root, link, ctx) {
     // The tab may not have heard that its session ended. Any failure but that one leaves the link unused.
     if (ctx.me()) {
       try {
-        await api.get('/api/me', { ask: false });
+        await api.get('/api/me', { ask: false, timeout: SAVE_LIMIT });
         return;
       } catch (e) {
-        if (e.status !== 401) throw e;
+        if (e.status !== 401) throw e.status ? e : Object.assign(e, { message: 'Archive didn’t answer, so your link is still unused. Try again.' });
       }
     }
     // Said first, so that the server can refuse a passkey at the wrong address before the link is used up.

@@ -90,7 +90,8 @@ test('a refused refresh takes the kept list away and forgets it', async ({ page,
 test('"Show more" before the kept list is checked brings the whole list afresh', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   let all = Array.from({ length: 70 }, (_, i) => documents[i] || { ...documents[0], id: 1000 + i, title: `Letter ${i}` });
-  await page.route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
+  // On the context: the page's own routes go as the test ends, while rows are still asking for pictures.
+  await page.context().route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
   const serve = (route) => {
     const q = new URL(route.request().url()).searchParams;
     const from = Number(q.get('cursor') || 0);

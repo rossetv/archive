@@ -445,6 +445,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		return err
 	}
 	replace := pl.Replace
+	// The old text of a page not read again would otherwise pass for the new.
+	if spent && replace {
+		if err := p.missUnread(ctx, d.id, todo, src.pages); err != nil {
+			return err
+		}
+	}
 	// Stopped before anything was read again: the old text stands.
 	if text == 0 && spent && replace {
 		if err := p.DB.Write(ctx, func(tx *sql.Tx) error { return clearReread(ctx, tx, d.id) }); err != nil {
@@ -464,6 +470,28 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 	}
 	return p.finishOCR(ctx, d.id, replace, classifyPayload{GaveUp: giveUp}, pl.Restore)
+}
+
+// missUnread counts as missed every page of todo, up to the file's last, that a
+// re-read has not staged.
+func (p *Pipeline) missUnread(ctx context.Context, id int64, todo []int, pages int) error {
+	staged, err := p.readPages(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		missed, err := missedPages(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, n := range todo {
+			if n <= pages && !staged[n] {
+				missed = append(missed, n)
+			}
+		}
+		slices.Sort(missed)
+		return setMissedPages(ctx, tx, id, slices.Compact(missed))
+	})
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that

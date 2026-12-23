@@ -80,7 +80,10 @@ func TestOnlyAPersonInTheAppStartsANewPictureCount(t *testing.T) {
 		t.Fatalf("rerun: %d, %v", n, err)
 	}
 	e.jobsIdle(t)
-	e.status(t, id, "ready")
+	e.status(t, id, "needs_look")
+	if got := e.stoppedAs(t, id); got != "0|Pages 1 and 2 could not be read" {
+		t.Errorf("document %q, want the pages not read again named", got)
+	}
 	if n, got := e.ocrImages(), e.pageNumbers(t, id); n != 2 || got != "1,2" {
 		t.Errorf("%d pictures sent, pages %q, want none sent and the old text kept", n, got)
 	}
@@ -90,6 +93,37 @@ func TestOnlyAPersonInTheAppStartsANewPictureCount(t *testing.T) {
 	e.status(t, id, "ready")
 	if n, got := e.ocrImages(), e.pictures(t, id); n != 4 || got != "2" {
 		t.Errorf("%d pictures sent, count %s, want both read again from a new count", n, got)
+	}
+}
+
+func TestAReadAgainStoppedHalfWayNamesThePagesLeft(t *testing.T) {
+	e := newEnv(t, 0)
+	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 9)...))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	// Room for the first call of four pages and no more.
+	if _, err := e.db.W.Exec(`UPDATE documents SET ai_pictures = ?`, maxDocumentPictures-4); err != nil {
+		t.Fatal(err)
+	}
+	claude := e.alex
+	claude.ViaClaude = true
+	if n, _, err := e.p.Rerun(context.Background(), claude, []int64{id}, "text", 0); err != nil || n != 1 {
+		t.Fatalf("rerun: %d, %v", n, err)
+	}
+	e.jobsIdle(t)
+	e.status(t, id, "needs_look")
+	if got := e.stoppedAs(t, id); got != "0|Pages 5, 6, 7, 8 and 9 could not be read" {
+		t.Errorf("document %q, want the pages not read again named", got)
+	}
+	if n, got := e.ocrImages(), e.pageNumbers(t, id); n != 13 || got != "1,2,3,4,5,6,7,8,9" {
+		t.Errorf("%d pictures sent, pages %q, want four more sent and every page kept", n, got)
+	}
+
+	e.rerun(t, id, "retry")
+	e.jobsIdle(t)
+	e.status(t, id, "ready")
+	if n := e.ocrImages(); n != 18 {
+		t.Errorf("%d pictures sent, want the five pages left read by a retry", n)
 	}
 }
 

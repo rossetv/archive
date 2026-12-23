@@ -198,6 +198,32 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
   });
 
+  test('a picked answer whose save fails on a filed document is sent once', async ({ page, samples, expectError }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    expectError(500, `/api/documents/${samples.certificate}`);
+    const sent = patches(page);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let saves = 0;
+    await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      if (++saves > 1) return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+      await held;
+      return route.fallback();
+    });
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await button(page, SECOND).click();
+    release();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    await expect(button(page, 'Save answers')).toBeVisible();
+    // A second send would have left by now.
+    await page.waitForTimeout(500);
+    expect(sent.filter((body) => body.sender)).toHaveLength(1);
+  });
+
   test('leaving while picked answers are on their way asks first', async ({ page, samples }) => {
     await open(page, samples.certificate);
     let release;

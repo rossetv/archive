@@ -376,3 +376,8 @@ test('tabbing from the paper into the details leaves the reader on their page', 
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   expect(await page.evaluate(() => scrollY)).toBe(at);
 });
+
+test('what stands below the last page takes its styles to no other screen', async ({ page }) => {
+  await page.goto('/#/settings/collections');
+  await expect(page.locator('.hint.after')).toHaveCSS('display', 'block');
+});

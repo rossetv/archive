@@ -27,10 +27,10 @@
 .pages-column.photo { border-radius: var(--radius-card); background: radial-gradient(ellipse at 50% 30%, #5e564b, #2d2924); box-shadow: var(--elevation-card); }
 .photo .leaf :is(.page-wait, .page-fail) { color: #f3f0e8; }
 .photo .leaf[data-state='ok'] { box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
-.after { display: grid; justify-items: center; }
-.after:empty { display: none; }
+.reader > .after { display: grid; justify-items: center; }
+.reader > .after:empty { display: none; }
 @media print {
-  .after, .slot:not(.now, :only-child) { display: none; }
+  .reader > .after, .slot:not(.now, :only-child) { display: none; }
   .slot { height: auto !important; margin: 0 !important; contain: none; }
   .leaf { position: static; width: auto !important; height: auto !important; }
   .face { position: static; display: block; }

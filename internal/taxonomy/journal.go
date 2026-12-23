@@ -210,42 +210,80 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 }
 
 // blocked refuses c while a later change that still stands has renamed, merged
-// or deleted what c left behind, or merged another value into what c renamed,
-// naming the newest of that chain.
+// or deleted what c left behind, merged another value into what c renamed, or
+// moved the name c would bring back on to another value. It names the newest of
+// that chain.
 func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, c entry) error {
-	names := []string{c.NewName}
+	// after is the change to look past, for changes to the value then called name.
+	type chain struct {
+		later   *entry
+		after   int64
+		name    string
+		renamed bool // name is still the value that was renamed
+	}
+	chains := []chain{{after: c.id, name: c.NewName, renamed: c.Action == ActionRename}}
 	// A part undone change has already made the old value again.
 	if c.undoneAt.Valid {
-		names = append(names, c.OldName)
+		chains = append(chains, chain{after: c.id, name: c.OldName})
 	}
-	for _, name := range names {
-		var later *entry
-		renamed := c.Action == ActionRename // name is still the value c renamed
-		for after := c.id; name != ""; {
+	other, err := reusedName(ctx, tx, c)
+	if err != nil {
+		return err
+	}
+	if other != nil {
+		chains = append(chains, chain{other, other.id, other.NewName, other.Action == ActionRename})
+	}
+	for _, at := range chains {
+		for at.name != "" {
 			next, err := scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action <> 'undo'
 				AND (c.old_name = ? OR ? AND c.action = 'merge' AND c.new_name = ?)
-				AND (c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))
-				ORDER BY c.id LIMIT 1`, c.Kind, after, name, renamed, name))
+				AND `+stands+` ORDER BY c.id LIMIT 1`, c.Kind, at.after, at.name, at.renamed, at.name))
 			if errors.Is(err, sql.ErrNoRows) {
 				break
 			}
 			if err != nil {
 				return err
 			}
-			later, after = &next, next.id
-			if next.OldName == name {
-				name, renamed = next.NewName, renamed && next.Action == ActionRename
+			at.later, at.after = &next, next.id
+			if next.OldName == at.name {
+				at.name, at.renamed = next.NewName, at.renamed && next.Action == ActionRename
 			}
 		}
-		if later == nil {
+		if at.later == nil {
 			continue
 		}
-		if !seesEverything(p) && later.UserID != p.UserID {
+		if !seesEverything(p) && at.later.UserID != p.UserID {
 			return &LaterChangeError{}
 		}
-		return &LaterChangeError{later.Change}
+		return &LaterChangeError{at.later.Change}
 	}
 	return nil
+}
+
+// stands is true of a change that has something left to undo.
+const stands = `(c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))`
+
+// reusedName returns the first standing change since c that shows another value
+// got the name c would bring back, or nil: for a delete or merge a rename to that
+// name, for a rename any change to a value then so called. Names are matched as
+// db.Named does.
+func reusedName(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
+	rows, err := tx.QueryContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action <> 'undo' AND `+stands+` ORDER BY c.id`, c.Kind, c.id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	reads := func(name string) bool { return db.SameName(db.Straight(name), db.Straight(c.OldName)) }
+	for rows.Next() {
+		e, err := scanChange(rows)
+		if err != nil {
+			return nil, err
+		}
+		if c.Action == ActionRename && reads(e.OldName) || c.Action != ActionRename && e.Action == ActionRename && reads(e.NewName) && !reads(e.OldName) {
+			return &e, nil
+		}
+	}
+	return nil, rows.Err()
 }
 
 // named returns the id of the value spelt exactly so, or 0.

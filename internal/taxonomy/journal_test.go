@@ -3,6 +3,7 @@ package taxonomy_test
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -482,5 +483,162 @@ func TestUndoingARenameDoesNotTellOfAHiddenValueHoldingTheOldName(t *testing.T) 
 	run(t, d, `INSERT INTO senders (id, name) VALUES (9, 'Unused'); UPDATE documents SET sender_id = 9 WHERE id = 4`)
 	if _, err := s.Undo(ctx, homeAdmin, batch); !errors.Is(err, taxonomy.ErrNameUnusable) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestUndoingADeleteOrAMergeWaitsForARenameThatTookTheName(t *testing.T) {
+	for name, gone := range map[string]func(*testing.T, *taxonomy.Service) string{
+		"delete": func(t *testing.T, s *taxonomy.Service) string { return remove(t, s, taxonomy.Sender, 1) },
+		"merge":  func(t *testing.T, s *taxonomy.Service) string { return merge(t, s, taxonomy.Sender, 1, 3) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d := setup(t)
+			before := docs(t, d)
+			first := gone(t, s)
+			taker := rename(t, s, taxonomy.Sender, 2, "acme")
+			var blocked *taxonomy.LaterChangeError
+			if _, err := s.Undo(ctx, admin, first); !errors.As(err, &blocked) || blocked.Later.Batch != taker {
+				t.Fatalf("err = %v %+v", err, blocked)
+			}
+			undo(t, s, admin, taker)
+			undo(t, s, admin, first)
+			want(t, d, before)
+		})
+	}
+}
+
+func TestUndoingARenameWaitsForTheRemovalOfAValueThatTookTheOldName(t *testing.T) {
+	s, d := setup(t)
+	before := docs(t, d)
+	first := rename(t, s, taxonomy.Sender, 1, "Acme Ltd")
+	second := rename(t, s, taxonomy.Sender, 2, "Acme")
+	gone := remove(t, s, taxonomy.Sender, 2)
+	var blocked *taxonomy.LaterChangeError
+	if _, err := s.Undo(ctx, admin, first); !errors.As(err, &blocked) || blocked.Later.Batch != gone {
+		t.Fatalf("err = %v %+v", err, blocked)
+	}
+	undo(t, s, admin, gone)
+	undo(t, s, admin, second)
+	undo(t, s, admin, first)
+	want(t, d, before)
+}
+
+// lists is every sender and tag name, and what each document carries.
+func lists(t *testing.T, d *db.DB) string {
+	t.Helper()
+	var s string
+	if err := d.R.QueryRow(`SELECT (SELECT group_concat(name, ',') FROM (SELECT name FROM senders ORDER BY name)) || ' | ' ||
+		(SELECT group_concat(name, ',') FROM (SELECT name FROM tags ORDER BY name))`).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s + " | " + docs(t, d)
+}
+
+// randomChange renames, merges or deletes one sender or tag.
+func randomChange(t *testing.T, s *taxonomy.Service, r *rand.Rand) string {
+	t.Helper()
+	kind, table := taxonomy.Sender, "senders"
+	if r.IntN(2) == 0 {
+		kind, table = taxonomy.Tag, "tags"
+	}
+	var ids []int64
+	rows, err := s.DB.R.Query("SELECT id FROM " + table + " ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) == 0 {
+		return "nothing"
+	}
+	r.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+	// Few names, so that renames keep meeting names that are or were in use.
+	names := []string{"Acme", "Zed", "bills", "tax", "spare"}
+	name := names[r.IntN(len(names))]
+	switch n := r.IntN(3); {
+	case n == 0:
+		_, _, err = s.Rename(ctx, admin, kind, ids[0], name)
+		name = fmt.Sprintf("rename %s %d to %s", kind, ids[0], name)
+	case n == 1 && len(ids) > 1:
+		err = s.Merge(ctx, admin, kind, ids[0], ids[1])
+		name = fmt.Sprintf("merge %s %d into %d", kind, ids[0], ids[1])
+	default:
+		err = s.Delete(ctx, admin, kind, ids[0])
+		name = fmt.Sprintf("delete %s %d", kind, ids[0])
+	}
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	return name
+}
+
+// undoAny undoes one of the changes, going to the one named whenever it is told
+// to undo another first, and reports whether any could be.
+func undoAny(t *testing.T, s *taxonomy.Service, r *rand.Rand, batches []string) bool {
+	t.Helper()
+	for _, i := range r.Perm(len(batches)) {
+		for batch := batches[i]; ; {
+			_, err := s.Undo(ctx, admin, batch)
+			var later *taxonomy.LaterChangeError
+			var taken *taxonomy.NameTakenError
+			switch {
+			case err == nil:
+				return true
+			case errors.As(err, &later):
+				batch = later.Later.Batch
+				continue
+			case !errors.As(err, &taken):
+				t.Log(err)
+			}
+			break
+		}
+	}
+	return false
+}
+
+func TestUndoingEveryChangeInAnyOrderEndsWhereItStarted(t *testing.T) {
+	s, d := setup(t)
+	for seed := range uint64(300) {
+		run(t, d, `DELETE FROM value_changes; DELETE FROM history; DELETE FROM document_tags; DELETE FROM senders; DELETE FROM tags;
+			UPDATE documents SET sender_id = NULL;
+			INSERT INTO senders (id, name) VALUES (1, 'Acme'), (2, 'Zed'), (3, 'Unused');
+			INSERT INTO tags (id, name) VALUES (1, 'bills'), (2, 'tax'), (3, 'paid');
+			UPDATE documents SET sender_id = CASE id WHEN 4 THEN 2 ELSE 1 END;
+			INSERT INTO document_tags VALUES (1,1),(2,1),(2,2),(2,3),(3,2),(4,1),(4,3)`)
+		before := lists(t, d)
+		r := rand.New(rand.NewPCG(seed, 1))
+		var made []string
+		for range 2 + r.IntN(4) {
+			made = append(made, randomChange(t, s, r))
+		}
+		for {
+			changes, err := s.Changes(ctx, admin, false, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var left []string
+			for _, c := range changes {
+				if c.Action != taxonomy.ActionUndo && !c.Undone {
+					left = append(left, c.Batch)
+				}
+			}
+			if len(left) == 0 {
+				break
+			}
+			if !undoAny(t, s, r, left) {
+				t.Fatalf("seed %d, %v: %d changes cannot be undone", seed, made, len(left))
+			}
+		}
+		if got := lists(t, d); got != before {
+			t.Fatalf("seed %d, %v:\n got %s\nwant %s", seed, made, got, before)
+		}
 	}
 }

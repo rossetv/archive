@@ -1,6 +1,7 @@
 // What is arriving, what needs a person, mail held for an admin, and what came in lately.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
+import { showFirstPage } from './common.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
 import { needsLook } from './activity/needs.js';
@@ -127,6 +128,15 @@ function keyed(section, name, rows) {
   return section;
 }
 
+// A row about to be built anew takes over the picture it had, which is then not asked for again.
+function keepPictures(shown, fresh) {
+  for (const row of fresh.querySelectorAll('.entry')) {
+    const had = shown.querySelector(`.entry[data-key="${row.dataset.key}"]`);
+    const picture = had && had.dataset.as !== row.dataset.as && had.querySelector('.thumb:has(img)');
+    if (picture && !row.querySelector('.thumb.processing')) row.querySelector('.thumb').replaceWith(picture);
+  }
+}
+
 function draw() {
   const { ctx, data, root, stale } = A.st;
   const needs = keyed(needsLook(), 'needs');
@@ -151,6 +161,10 @@ function draw() {
       h('button', { type: 'button', class: 'btn ghost small', onclick: load }, 'Try again')),
     sections);
   const shown = root.querySelector(':scope > [data-box]');
-  if (shown) hold(shown, () => patch(shown, column));
+  if (shown) hold(shown, () => { keepPictures(shown, column); patch(shown, column); });
   else clear(root).append(column);
+  for (const d of data.recent) {
+    const picture = root.querySelector(`.entry[data-key="${d.id}"] .thumb`);
+    if (picture && !picture.querySelector('img')) showFirstPage(picture, d, 240);
+  }
 }

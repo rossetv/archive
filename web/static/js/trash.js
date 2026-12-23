@@ -1,7 +1,7 @@
 // Documents moved to the Trash: find and restore them, delete one for good, or empty the lot (both deletes need a passkey).
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, fmtDate, fold, thumb } from './common.js';
+import { addStylesheet, fmtDate, fold, showFirstPage, thumb } from './common.js';
 import { confirmStepUp } from './stepup.js';
 import { navigate } from './router.js';
 
@@ -363,7 +363,8 @@ function draw() {
       h('div', { class: 'empty' }, icon('trash', 'xl'), h('h2', null, 'Trash is empty'), h('p', null, 'Documents you move to Trash wait here for 30 days.'))));
     return;
   }
-  st.els = new Map(rows.map((r) => [r.id, row(r)]));
+  // A row drawn again keeps the picture it has.
+  st.els = new Map(rows.map((r) => [r.id, row(r, st.els.get(r.id)?.querySelector('.thumb:has(img)'))]));
   for (const id of busy) working(st.els.get(id)?.querySelector('.restore'), true);
   const label = h('span');
   const ui = st.ui = {
@@ -389,7 +390,7 @@ function draw() {
   update();
 }
 
-function row(r) {
+function row(r, picture) {
   const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean)
     .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   const who = r.days_left == null
@@ -397,7 +398,7 @@ function row(r) {
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' },
     st.ctx.can('restore') && h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
-    h('a', { class: 'open', href: `#/doc/${r.id}` }, thumb({ photo: r.photo, type: r.type }),
+    h('a', { class: 'open', href: `#/doc/${r.id}` }, picture || showFirstPage(thumb({ photo: r.photo, type: r.type }), r, 240),
       h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
       st.ctx.can('restore') && h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),

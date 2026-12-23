@@ -147,17 +147,42 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	return d, nil
 }
 
-// usable reports whether the caller may pass the value id of table: it is
-// unused, or used on a document the caller can see. A value that lives only on
-// documents out of scope looks the same as one that does not exist.
-func (e *editor) usable(table string, id int64) (bool, error) {
-	var usage string
+// usageOf is a SELECT of the documents that use one value of table, or "" for a
+// table whose values are not listed by use.
+func usageOf(table string) string {
 	switch table {
 	case "tags":
-		usage = "SELECT dt.document_id AS did FROM document_tags dt WHERE dt.tag_id = ?"
+		return "SELECT dt.document_id AS did FROM document_tags dt WHERE dt.tag_id = ?"
 	case "senders", "types", "people":
-		usage = "SELECT d.id AS did FROM documents d WHERE d." + specsByTable[table] + " = ?" //nolint:gosec // columns come from a fixed map
-	default:
+		return "SELECT d.id AS did FROM documents d WHERE d." + specsByTable[table] + " = ?" //nolint:gosec // columns come from a fixed map
+	}
+	return ""
+}
+
+// pickable reports whether the caller may give the value id of table in a
+// request: any for one who sees every file, else one on a document they can see.
+func (e *editor) pickable(table string, id int64) (bool, error) {
+	usage := usageOf(table)
+	if usage == "" || e.p.AllCollections && e.p.Has(authz.View) {
+		return true, nil
+	}
+	seen, args := authz.Visible(e.p, "v", authz.Live)
+	if canSeeTrash(e.p) {
+		trash, ta := authz.Visible(e.p, "v", authz.InTrash)
+		seen, args = "("+seen+" OR "+trash+")", append(args, ta...)
+	}
+	var ok bool
+	err := e.tx.QueryRowContext(e.ctx, //nolint:gosec // usage and scope come from fixed text
+		"SELECT EXISTS (SELECT 1 FROM ("+usage+") u JOIN documents v ON v.id = u.did WHERE "+seen+")",
+		append([]any{id}, args...)...).Scan(&ok)
+	return ok, err
+}
+
+// usable reports whether a value the server recorded on a change may be put
+// back or followed: it is unused, or used on a document the caller can see.
+func (e *editor) usable(table string, id int64) (bool, error) {
+	usage := usageOf(table)
+	if usage == "" {
 		return true, nil
 	}
 	live, la := authz.Visible(e.p, "v", authz.Live)
@@ -170,7 +195,7 @@ func (e *editor) usable(table string, id int64) (bool, error) {
 }
 
 // resolve finds the value r names in table. A value passed by id must exist
-// and be usable (see usable), else it is refused like a missing one. A value
+// and be pickable (see pickable), else it is refused like a missing one. A value
 // passed by name is reused when it exists and created when not, and no usage
 // is returned either way; the older id and stored spelling it hands back do
 // reveal that the name is used somewhere, even only on documents the caller
@@ -185,7 +210,7 @@ func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
 		if err != nil {
 			return nameRef{}, err
 		}
-		ok, err := e.usable(table, r.ID)
+		ok, err := e.pickable(table, r.ID)
 		if err != nil {
 			return nameRef{}, err
 		}

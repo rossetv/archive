@@ -1199,7 +1199,7 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 	}
 	var note string
 	if !t.p.AllCollections || !t.p.Has(authz.View) {
-		note = "Until a document you can see uses it, it is not listed and cannot be renamed; give it by name when editing."
+		note = "Until a document you can see uses it, it is not listed, renamed or taken by id; give it by name when editing."
 	}
 	return struct {
 		ID   int64  `json:"id"`

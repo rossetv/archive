@@ -541,3 +541,21 @@ func TestUndoingATrashEntryNeedsTheRestorePermission(t *testing.T) {
 		t.Errorf("document restored without the restore permission")
 	}
 }
+
+func TestANameGivenByWritingItIsUsedAtOnceAndUndoBringsTheOldOneBack(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	// Sender 40 is on document 3 only, so changing it there leaves it on no document.
+	exec(t, s, "INSERT INTO senders (id, name) VALUES (40, 'Once Used Co')")
+	exec(t, s, "UPDATE documents SET sender_id = 40 WHERE id = 3")
+	doc, err := s.Edit(ctx, alex, 3, api.PatchRequest{Sender: &api.SetRef{Name: "New Co"}})
+	if err != nil || doc.Sender == nil || doc.Sender.Name != "New Co" {
+		t.Fatalf("by name: %+v %v", doc.Sender, err)
+	}
+	if _, err := s.Edit(ctx, alex, 4, api.PatchRequest{Sender: &api.SetRef{ID: doc.Sender.ID}}); err != nil {
+		t.Fatalf("by id, once on a document: %v", err)
+	}
+	if doc, err = s.Undo(ctx, alex, doc.History[0].ID); err != nil || doc.Sender == nil || doc.Sender.ID != 40 {
+		t.Fatalf("undo: %+v %v", doc.Sender, err)
+	}
+}

@@ -15,8 +15,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
@@ -25,6 +27,7 @@ import (
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/web"
 )
 
 // Service issues links and serves the drop route.
@@ -41,6 +44,8 @@ type Service struct {
 	MaxBytes int64
 	// Log is the security log; nil records nothing.
 	Log *seclog.Log
+
+	running atomic.Int32 // uploads under way
 }
 
 // ErrTooManyLinks means the person already has as many live links as one may have.
@@ -83,6 +88,14 @@ func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, er
 		if _, err := tx.ExecContext(ctx, `DELETE FROM upload_links WHERE expires_at < ?`, now.Add(-24*time.Hour).Unix()); err != nil {
 			return err
 		}
+		var live int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM upload_links WHERE user_id = ? AND `+liveLink,
+			userID, now.Unix(), limits.UploadLinkTries).Scan(&live); err != nil {
+			return err
+		}
+		if live >= limits.MaxLiveUploadLinks {
+			return ErrTooManyLinks
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO upload_links (token_hash, user_id, expires_at, created_at, filename, collection_id)
 			VALUES (?, ?, ?, ?, ?, ?)`, hash(token), userID, exp.Unix(), now.Unix(), o.Filename, coll)
 		return err
@@ -101,22 +114,50 @@ type claim struct {
 
 var errNoLink = errors.New("uploadlink: no such link")
 
+// liveLink holds for a link that can still be claimed; it takes the time and the tries a link has.
+const liveLink = `used_at IS NULL AND expires_at > ? AND tries < ?`
+
 // What a refused upload is told; each says what to do next.
 const (
 	deadLink = "this upload link is unknown, used or expired; ask for a new link"
 	tooLarge = "file is too large; send a smaller file to the same link"
 	tryAgain = "something went wrong; try the same link again"
+	askAgain = "something went wrong; ask for a new link"
+	diskFull = "Archive's disk is nearly full"
 )
 
-// claimLink marks the link used in one statement, so of several concurrent
-// uses exactly one gets it.
+// The reasons the security log gives for a refusal.
+const (
+	noLink       = "unknown, used or expired link"
+	overSize     = "file too large"
+	wrongType    = "not a PDF, JPEG, PNG or HEIC file"
+	noRight      = "no upload right"
+	noRoom       = "disk nearly full"
+	tooSlow      = "upload took too long"
+	accountGone  = "account off or gone"
+	uploadFailed = "upload failed"
+)
+
+// live tells, without taking the writer, whether token names a link that can be claimed.
+func (s *Service) live(ctx context.Context, token string) (bool, error) {
+	var one int
+	err := s.DB.R.QueryRowContext(ctx, `SELECT 1 FROM upload_links WHERE token_hash = ? AND `+liveLink,
+		hash(token), s.Now().Unix(), limits.UploadLinkTries).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// claimLink marks the link used and counts the try in one statement, so of
+// several concurrent uses exactly one gets it.
 func (s *Service) claimLink(ctx context.Context, token string) (c claim, err error) {
 	now := s.Now().Unix()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var coll sql.NullInt64
-		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?
-			WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-			RETURNING user_id, filename, collection_id`, now, hash(token), now).Scan(&c.userID, &c.filename, &coll)
+		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?, tries = tries + 1
+			WHERE token_hash = ? AND `+liveLink+`
+			RETURNING user_id, filename, collection_id`, now, hash(token), now, limits.UploadLinkTries).Scan(&c.userID, &c.filename, &coll)
 		c.collectionID = coll.Int64
 		return e
 	})
@@ -169,14 +210,32 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	if max <= 0 {
 		max = limits.MaxUploadBytes
 	}
+
+	live, err := s.live(r.Context(), token)
+	if err != nil {
+		slog.Error("upload link lookup failed", "err", err)
+		fail(w, http.StatusInternalServerError, tryAgain)
+		return
+	}
+	if !live {
+		s.dead(w, r)
+		return
+	}
 	if r.ContentLength > max {
+		s.logSampled(r, overSize)
 		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
+		return
+	}
+	defer s.running.Add(-1)
+	if s.running.Add(1) > limits.MaxUploadsAtOnce {
+		w.Header().Set("Retry-After", "10")
+		fail(w, http.StatusServiceUnavailable, "too many uploads at once; try the same link again shortly")
 		return
 	}
 
 	c, err := s.claimLink(r.Context(), token)
 	if errors.Is(err, errNoLink) {
-		fail(w, http.StatusNotFound, deadLink)
+		s.dead(w, r)
 		return
 	}
 	if err != nil {
@@ -184,22 +243,44 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
+	err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limits.UploadDeadline))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("upload link: set read deadline", "err", err)
+	}
 
-	res, p, err := s.ingest(r, c, max)
+	res, p, err := s.ingest(w, r, c, max)
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
+		s.logRefused(r, c.userID, accountGone)
 		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
 	if err != nil {
-		// A refused file does not burn the link, so Claude can send the right one.
-		s.release(token)
-		s.failIngest(w, err)
+		status, msg, reason := refusal(err)
+		if errors.Is(err, ingest.ErrNotRecorded) {
+			// The file is stored, so the link stays used.
+			if msg == tryAgain {
+				msg = askAgain
+			}
+		} else {
+			// A refused file does not burn the link, so Claude can send the right one.
+			s.release(token)
+		}
+		if reason == uploadFailed {
+			slog.Error("upload link ingest failed", "err", err)
+		}
+		s.logRefused(r, c.userID, reason)
+		fail(w, status, msg)
 		return
 	}
+	s.logUsed(r, c.userID, res)
 	out := map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate}
 	if title, status, err := s.filed(r.Context(), p, res.DocumentID); err == nil {
-		out["title"], out["status"] = title, status
+		out["status"] = status
+		// The sender of a copy need not know what the archive calls the original.
+		if !res.Duplicate {
+			out["title"] = title
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		// The file is in: a failed read must not turn that into an error.
 		slog.Error("upload link answer failed", "err", err)
@@ -215,6 +296,43 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+// dead answers for a link that cannot be claimed.
+func (s *Service) dead(w http.ResponseWriter, r *http.Request) {
+	s.logSampled(r, noLink)
+	fail(w, http.StatusNotFound, deadLink)
+}
+
+// The log writes outlive the request, and their failure never changes its answer.
+func (s *Service) logSampled(r *http.Request, reason string) {
+	if s.Log == nil {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	warnLog(s.Log.WriteSampled(ctx, seclog.UploadRefused, reason, web.ClientIP(ctx), nil))
+}
+
+func (s *Service) logRefused(r *http.Request, userID int64, reason string) {
+	s.log(r, seclog.UploadRefused, userID, map[string]any{"reason": reason})
+}
+
+func (s *Service) logUsed(r *http.Request, userID int64, res ingest.Result) {
+	s.log(r, seclog.UploadLinkUsed, userID, map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate})
+}
+
+func (s *Service) log(r *http.Request, kind string, userID int64, detail map[string]any) {
+	if s.Log == nil {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail))
+}
+
+func warnLog(err error) {
+	if err != nil {
+		slog.Error("upload link: write security log", "err", err)
+	}
+}
+
 // filed reads the title and status of a document p may see, with the status
 // named as the API names it.
 func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title, status string, err error) {
@@ -228,12 +346,16 @@ func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title
 	return title, status, err
 }
 
-func (s *Service) ingest(r *http.Request, c claim, max int64) (ingest.Result, authz.Principal, error) {
-	p, err := s.PrincipalFor(r.Context(), c.userID)
+func (s *Service) ingest(w http.ResponseWriter, r *http.Request, c claim, max int64) (ingest.Result, authz.Principal, error) {
+	principal := func(ctx context.Context) (authz.Principal, error) {
+		p, err := s.PrincipalFor(ctx, c.userID)
+		p.ViaClaude = true
+		return p, err
+	}
+	p, err := principal(r.Context())
 	if err != nil {
 		return ingest.Result{}, p, err
 	}
-	p.ViaClaude = true
 	name := c.filename
 	if name == "" {
 		name = r.URL.Query().Get("filename")
@@ -241,26 +363,44 @@ func (s *Service) ingest(r *http.Request, c claim, max int64) (ingest.Result, au
 	if name == "" {
 		name = "upload"
 	}
+	// Kept here too, so that an account gone is known however the refusal comes back.
+	var gone error
 	res, err := s.Ingest.Ingest(r.Context(), p, ingest.Input{
-		Reader:       http.MaxBytesReader(nil, r.Body, max),
+		Reader:       http.MaxBytesReader(w, r.Body, max),
 		Filename:     name,
 		Source:       "claude",
 		CollectionID: c.collectionID,
+		Recheck: func(ctx context.Context) (authz.Principal, error) {
+			now, err := principal(ctx)
+			if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
+				gone = err
+			} else if err == nil {
+				p = now
+			}
+			return now, err
+		},
 	})
+	if gone != nil {
+		err = errors.Join(gone, err)
+	}
 	return res, p, err
 }
 
-func (s *Service) failIngest(w http.ResponseWriter, err error) {
+// refusal gives what an upload that failed is answered and why the log says it failed.
+func refusal(err error) (status int, msg, reason string) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
-		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
+		return http.StatusRequestEntityTooLarge, tooLarge, overSize
 	case errors.Is(err, ingest.ErrUnsupported):
-		fail(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted; send the right file to the same link")
+		return http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted; send the right file to the same link", wrongType
 	case errors.Is(err, ingest.ErrForbidden):
-		fail(w, http.StatusForbidden, "this link may not upload there; an administrator must give the account the Upload permission")
+		return http.StatusForbidden, "this link may not upload there; an administrator must give the account the Upload permission", noRight
+	case errors.Is(err, ingest.ErrNoSpace):
+		return http.StatusInsufficientStorage, diskFull, noRoom
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return http.StatusRequestTimeout, "the upload took too long; try the same link again", tooSlow
 	default:
-		slog.Error("upload link ingest failed", "err", err)
-		fail(w, http.StatusInternalServerError, tryAgain)
+		return http.StatusInternalServerError, tryAgain, uploadFailed
 	}
 }

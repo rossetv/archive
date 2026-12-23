@@ -3,17 +3,24 @@ package uploadlink
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
@@ -22,6 +29,8 @@ import (
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 var noon = time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
@@ -329,7 +338,7 @@ func (e *env) upload(t *testing.T, name string, body io.Reader) answer {
 	return out
 }
 
-func TestAnswerCarriesTitleAndStatusAlsoForADuplicate(t *testing.T) {
+func TestAnswerToADuplicateHasAStatusAndNoTitle(t *testing.T) {
 	e := setup(t)
 	first := e.upload(t, "boiler.pdf", pdf("a"))
 	if first.Title != "boiler.pdf" || first.Status != "processing" {
@@ -339,7 +348,7 @@ func TestAnswerCarriesTitleAndStatusAlsoForADuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := e.upload(t, "copy.pdf", pdf("a"))
-	if !again.Duplicate || again.Title != "Boiler service" || again.Status != "needs" {
+	if !again.Duplicate || again.Title != "" || again.Status != "needs" {
 		t.Fatalf("duplicate: %+v", again)
 	}
 }
@@ -366,5 +375,250 @@ func TestRefusalsSayWhatToDoNext(t *testing.T) {
 	e.s.MaxBytes = 0
 	if rec := e.post("unknown", pdf("a")); !strings.Contains(rec.Body.String(), "new link") {
 		t.Errorf("unknown: %s", rec.Body)
+	}
+}
+
+// failing is a PDF whose body breaks off with err.
+func failing(err error) io.Reader {
+	return io.MultiReader(strings.NewReader("%PDF-1.4\n"), iotest.ErrReader(err))
+}
+
+func (e *env) documents(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := e.d.R.QueryRow(`SELECT count(*) FROM documents`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAStoredUploadUsesUpItsLinkEvenWhenNoDocumentIsMade(t *testing.T) {
+	e := setup(t)
+	broken := true
+	e.s.Ingest.IndexMeta = func(context.Context, *sql.Tx, int64, string, string, []string, string) error {
+		if broken {
+			return errors.New("broken index")
+		}
+		return nil
+	}
+	token := e.link(t)
+	rec := e.post(token, pdf("a"))
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "same link") {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+	}
+	broken = false
+	if c := e.post(token, pdf("a")).Code; c != 404 {
+		t.Fatalf("the link was given back: %d", c)
+	}
+}
+
+func TestARefusedSendGivesTheLinkBack(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+		says string
+	}{
+		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, http.StatusRequestTimeout, "too long"},
+		{ingest.ErrNoSpace, http.StatusInsufficientStorage, "disk is nearly full"},
+		{io.ErrClosedPipe, http.StatusInternalServerError, "same link"},
+	} {
+		e := setup(t)
+		token := e.link(t)
+		if rec := e.post(token, failing(tc.err)); rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.says) {
+			t.Errorf("%v: code=%d body=%s", tc.err, rec.Code, rec.Body)
+		}
+		if c := e.post(token, pdf("a")).Code; c != 200 {
+			t.Errorf("%v: retry: %d", tc.err, c)
+		}
+	}
+}
+
+type deadlined struct {
+	*httptest.ResponseRecorder
+	at time.Time
+}
+
+func (d *deadlined) SetReadDeadline(t time.Time) error { d.at = t; return nil }
+
+func TestAClaimedLinkGetsTheUploadDeadline(t *testing.T) {
+	e := setup(t)
+	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), pdf("a")))
+	if w.at.Before(before.Add(limits.UploadDeadline)) || w.at.After(time.Now().Add(limits.UploadDeadline)) {
+		t.Fatalf("deadline %v", w.at)
+	}
+}
+
+func TestAnAccountSwitchedOffDuringAnUploadFilesNothing(t *testing.T) {
+	e := setup(t)
+	unknown := e.post("unknown", pdf("a"))
+	for _, gone := range []error{auth.ErrDisabled, auth.ErrNotFound} {
+		calls := 0
+		allow := e.s.PrincipalFor
+		e.s.PrincipalFor = func(ctx context.Context, id int64) (authz.Principal, error) {
+			if calls++; calls > 1 {
+				return authz.Principal{}, gone
+			}
+			return allow(ctx, id)
+		}
+		rec := e.post(e.link(t), pdf("a"))
+		e.s.PrincipalFor = allow
+		if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() || !maps.EqualFunc(rec.Header(), unknown.Header(), slices.Equal) {
+			t.Errorf("%v: code=%d header=%v body=%s", gone, rec.Code, rec.Header(), rec.Body)
+		}
+	}
+	if n := e.documents(t); n != 0 {
+		t.Fatalf("%d documents", n)
+	}
+}
+
+func TestALinkStopsWorkingAfterItsTries(t *testing.T) {
+	e := setup(t)
+	token := e.link(t)
+	for i := range limits.UploadLinkTries {
+		if c := e.post(token, strings.NewReader("just text")).Code; c != 415 {
+			t.Fatalf("try %d: %d", i+1, c)
+		}
+	}
+	if c := e.post(token, pdf("a")).Code; c != 404 {
+		t.Fatalf("after the last try: %d", c)
+	}
+}
+
+func TestAPersonHasOnlySoManyLinksWaiting(t *testing.T) {
+	e := setup(t)
+	var first string
+	for i := range limits.MaxLiveUploadLinks {
+		if token := e.link(t); i == 0 {
+			first = token
+		}
+	}
+	full := func() error {
+		_, err := e.s.Create(context.Background(), 1, Options{})
+		return err
+	}
+	if err := full(); !errors.Is(err, ErrTooManyLinks) {
+		t.Fatalf("one too many: %v", err)
+	}
+	if c := e.post(first, pdf("a")).Code; c != 200 {
+		t.Fatalf("upload: %d", c)
+	}
+	if err := full(); err != nil {
+		t.Fatalf("after one was used: %v", err)
+	}
+	e.now.Add(int64((16 * time.Minute).Seconds()))
+	if err := full(); err != nil {
+		t.Fatalf("after they expired: %v", err)
+	}
+}
+
+func TestOnlySoManyUploadsRunAtOnce(t *testing.T) {
+	e := setup(t)
+	entered, finish := make(chan struct{}, 100), make(chan struct{})
+	allow := e.s.PrincipalFor
+	e.s.PrincipalFor = func(ctx context.Context, id int64) (authz.Principal, error) {
+		entered <- struct{}{}
+		<-finish
+		return allow(ctx, id)
+	}
+	var wg sync.WaitGroup
+	for i := range limits.MaxUploadsAtOnce {
+		token := e.link(t)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e.post(token, pdf(strconv.Itoa(i)))
+		}()
+	}
+	for range limits.MaxUploadsAtOnce {
+		<-entered
+	}
+	token := e.link(t)
+	over := make(chan *httptest.ResponseRecorder)
+	go func() { over <- e.post(token, pdf("over")) }()
+	select {
+	case rec := <-over:
+		if rec.Code != 503 || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("one too many: %d %v", rec.Code, rec.Header())
+		}
+	case <-entered:
+		t.Error("one too many was taken in")
+		defer func() { <-over }()
+	}
+	if c := e.post("unknown", pdf("a")).Code; c != 404 {
+		t.Errorf("unknown link while busy: %d", c)
+	}
+	close(finish)
+	wg.Wait()
+	if c := e.post(token, pdf("over")).Code; c != 200 {
+		t.Fatalf("once there is room: %d", c)
+	}
+}
+
+func TestAnUnknownLinkIsAnsweredWhileTheDatabaseIsBeingWritten(t *testing.T) {
+	e := setup(t)
+	held, finish, done := make(chan struct{}), make(chan struct{}), make(chan int)
+	go func() {
+		_ = e.d.Write(context.Background(), func(*sql.Tx) error {
+			close(held)
+			<-finish
+			return nil
+		})
+	}()
+	<-held
+	go func() { done <- e.post("unknown", pdf("a")).Code }()
+	select {
+	case c := <-done:
+		close(finish)
+		if c != 404 {
+			t.Fatalf("code=%d", c)
+		}
+	case <-time.After(2 * time.Second):
+		close(finish)
+		<-done
+		t.Fatal("it waited for the writer")
+	}
+}
+
+// logged gives the security log as "kind user ip detail" lines.
+func (e *env) logged(t *testing.T) []string {
+	t.Helper()
+	rows, err := e.d.R.Query(`SELECT kind || ' ' || coalesce(user_id, '-') || ' ' || detail FROM security_log ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestTheSecurityLogRecordsUploadsAndRefusals(t *testing.T) {
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	token := e.link(t)
+	e.post(token, strings.NewReader("private words"))
+	e.upload(t, "private-name.pdf", pdf("a"))
+	e.post(token, pdf("a"))
+	e.post("unknown", pdf("a"))
+	e.post("unknown", pdf("a"))
+	want := []string{
+		`upload_refused 1 {"reason":"not a PDF, JPEG, PNG or HEIC file"}`,
+		`upload_link_used 1 {"document_id":1,"duplicate":false}`,
+		`upload_link_used 1 {"document_id":1,"duplicate":true}`,
+		`upload_refused - {"left_out":0,"reason":"unknown, used or expired link"}`,
+	}
+	if got := e.logged(t); !slices.Equal(got, want) {
+		t.Fatalf("log:\n%s", strings.Join(got, "\n"))
 	}
 }

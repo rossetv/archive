@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, openPage } = require('./support/helpers');
+const { noSidewaysScroll, openPage, openDetails } = require('./support/helpers');
 
 async function addTrashed(page, standin, count) {
   const docs = [];
@@ -16,11 +16,6 @@ async function addTrashed(page, standin, count) {
 const quiet = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
 
 const inTrash = async (page, id) => Boolean((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash);
-
-// A narrow window keeps a document's actions in the sheet of its details.
-const reachActions = async (page) => {
-  if (page.viewportSize().width < 1060) await page.getByRole('button', { name: /All details$/ }).click();
-};
 
 // Holds every restore until release(), then answers it, failing the ids in `failing`.
 async function holdRestores(page, failing = []) {
@@ -291,7 +286,7 @@ for (const from of ['the Trash', 'its page']) {
     for (const status of [0, 404, 404]) expectError(status, `/api/documents/${id}`);
     if (from === 'its page') {
       await page.goto(`/#/doc/${id}`);
-      await reachActions(page);
+      await openDetails(page);
       await page.getByRole('button', { name: 'More actions' }).click();
       await tryTwice(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
     } else {
@@ -334,7 +329,7 @@ for (const from of ['the Trash', 'its page']) {
     const row = page.locator('.li', { hasText: title });
     if (from === 'its page') {
       await page.goto(`/#/doc/${id}`);
-      await reachActions(page);
+      await openDetails(page);
       await page.getByRole('button', { name: 'More actions' }).click();
       await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
     } else {
@@ -386,7 +381,7 @@ test('a delete started on a document holds up one asked for in the Trash', async
   await fakePasskey(page);
   const release = await holdAnswer(page, `**/api/documents/${first.id}`, 'DELETE', { status: 204 });
   await page.goto(`/#/doc/${first.id}`);
-  await reachActions(page);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await closeWhileDeleting(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
   await page.evaluate(() => { location.hash = '#/trash'; });
@@ -402,7 +397,7 @@ test('a refused delete closed before it answered shows the document as it now is
   const release = await holdAnswer(page, `**/api/documents/${id}`, 'DELETE', { status: 409, json: { error: 'It changed meanwhile' } });
   expectError(409, `/api/documents/${id}`);
   await page.goto(`/#/doc/${id}`);
-  await reachActions(page);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await closeWhileDeleting(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
   // Someone else restores it while the delete is on its way.
@@ -423,7 +418,7 @@ test('a delete that ends after the person has moved on does not take them back',
     return route.fulfill({ status: 204 });
   });
   await page.goto(`/#/doc/${id}`);
-  await reachActions(page);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();

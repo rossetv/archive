@@ -220,6 +220,8 @@ function view(from, gesture) {
     0: () => shut(),
     ArrowLeft: sideways(-1),
     ArrowRight: sideways(1),
+    k: () => { scroll.next(-1); },
+    j: () => { scroll.next(1); },
     Home: () => { scroll.go(1, { home: true }); },
     End: () => { scroll.go(doc.pages, { fy: 1, y: scroller.getBoundingClientRect().bottom - inset().bottom }); },
     ArrowUp: down(() => -LINE),

@@ -397,3 +397,14 @@ test('closed after the reader has gone on from what opened it, a narrow window s
   await page.waitForTimeout(300);
   expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThanOrEqual(3);
 });
+
+test('J and K go to the next and previous page of the enlarged view', async ({ page, samples }) => {
+  await bill(page, samples, 1);
+  await page.keyboard.press('+');
+  await expect(view(page)).toBeVisible();
+  const count = view(page).locator('.bar .count');
+  await page.keyboard.press('j');
+  await expect(count).toHaveText('2 of 3');
+  await page.keyboard.press('k');
+  await expect(count).toHaveText('1 of 3');
+});

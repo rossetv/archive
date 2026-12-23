@@ -102,7 +102,7 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(t, s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
 	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, person, collection, note or tags. Your edits count as set by a person, so a later re-classify keeps them. Set sender, type or person to an empty object to clear it."+farReaching, destructive, t.edit)
 	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, set_type, set_sender, set_person (value), set_collection (value.id), trash. Put all the documents of one change in one call. To clear a sender, type or person, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
-	add(t, s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept.", destructive, t.rerun)
+	add(t, s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept, and a document that is already filed stays in its collection.", destructive, t.rerun)
 	add(t, s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. For several documents use bulk_edit with op trash, once. A person must empty the Trash; you cannot."+farReaching, destructive, t.trash)
 	add(t, s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash."+farReaching, idempotent, t.restore)
 	add(t, s, "undo", "Undo a change", "Take back changes (\"undo that\"): give batch (from the change's answer) to undo that whole change, a merge, delete or rename included, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped says which or how many. Undoing what you did not do for this person asks them first, and bringing documents back where others read counts as a move, except from your own trashing of the last day. The undo of a list change cannot be undone, and a later change to the same list value has to be undone first.", destructive, t.undo)
@@ -1371,8 +1371,20 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 			return nil, err
 		}
 		if merges {
+			from, err := t.called(ctx, in.Kind, in.ID, pv.From)
+			if err != nil {
+				return nil, err
+			}
+			taken, err := db.Named(ctx, t.DB.R, valueTables[in.Kind], pv.Into, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			to, err := t.called(ctx, in.Kind, taken, in.Name)
+			if err != nil {
+				return nil, err
+			}
 			words := fmt.Sprintf("Claude wants to rename the %s %s to %s. That name is taken, so the two are merged: %s, and %s leaves the list. You can undo this in Activity.",
-				in.Kind, shown(pv.From), shown(in.Name), changing(pv.Documents), shown(pv.From))
+				in.Kind, from, to, changing(pv.Documents), shown(pv.From))
 			if res, err := t.consent(ctx, "rename_value", in, pv, words); res != nil || err != nil {
 				return res, err
 			}

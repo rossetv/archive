@@ -361,6 +361,13 @@ func Shrink(ctx context.Context, data []byte, width int) ([]byte, error) {
 		return nil, ctx.Err()
 	}
 	defer func() { <-shrinking }()
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("imaging: decode: %w", err)
+	}
+	if cfg.Width > limits.ThumbWidth || cfg.Height > ThumbHeight(limits.ThumbWidth) || len(data) > MaxThumbBytes {
+		return nil, fmt.Errorf("%w for a thumbnail: %d by %d, %d bytes", ErrTooLarge, cfg.Width, cfg.Height, len(data))
+	}
 	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("imaging: decode: %w", err)
@@ -401,7 +408,7 @@ func render(f *os.File, kind Kind, j job) (a answer, err error) {
 		}
 		w, h := WidthSize(float64(b.Dx()), float64(b.Dy()), min(width, b.Dx()))
 		data, err = encode(scaleRows(src, w, h, 0, h))
-		a.Images = [][]byte{data}
+		a.images = [][]byte{data}
 		return a, err
 	case j == jobThumb:
 		w := min(b.Dx(), limits.ThumbWidth)
@@ -414,14 +421,14 @@ func render(f *os.File, kind Kind, j job) (a answer, err error) {
 		}
 		data, err = encode(scaleRows(src, w, h, 0, h))
 	case j == jobRead && Tall(b.Dx(), b.Dy()):
-		a.Images, err = Slices(src, limits.PageRenderLongSide)
+		a.images, err = Slices(src, limits.PageRenderLongSide)
 		return a, err
 	default:
 		out := scale(src, limits.PageRenderLongSide)
 		a.Width, a.Height = out.Bounds().Dx(), out.Bounds().Dy()
 		data, err = encode(out)
 	}
-	a.Images = [][]byte{data}
+	a.images = [][]byte{data}
 	return a, err
 }
 

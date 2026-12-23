@@ -101,7 +101,11 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 	if list != "" {
 		list = " (" + list + ")"
 	}
-	m.undoes = fmt.Sprintf("Claude wants to undo a change %s made to %s%s: %s.", by, them, list, comesBack(open, len(docs) == 1))
+	words, err := t.comesBack(ctx, open, len(docs) == 1)
+	if err != nil {
+		return m, err
+	}
+	m.undoes = fmt.Sprintf("Claude wants to undo a change %s made to %s%s: %s.", by, them, list, words)
 	if n := len(m.shared); n > 0 {
 		what := "it"
 		if len(docs) > 1 {
@@ -150,8 +154,9 @@ func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err er
 	m.moved = m.shared
 	slices.Sort(m.changed)
 	m.changed = slices.Compact(m.changed)
-	m.lose = [2]string{"change ", ": " + comesBack(others, len(m.changed) == 1)}
-	return m, nil
+	back, err := t.comesBack(ctx, others, len(m.changed) == 1)
+	m.lose = [2]string{"change ", ": " + back}
+	return m, err
 }
 
 // undoable keeps the entries on documents the person sees that their history
@@ -199,7 +204,7 @@ func oldValue(old sql.NullString) (v recorded) {
 }
 
 // comesBack says what undoing the entries puts back, on one document or many.
-func comesBack(entries []undone, one bool) string {
+func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (string, error) {
 	var parts, fields []string
 	seen := map[string]bool{}
 	for _, h := range entries {
@@ -224,7 +229,13 @@ func comesBack(entries []undone, one bool) string {
 		default:
 			if !one {
 				fields = append(fields, h.field)
-			} else if was := oldWords(h.old); was != "" {
+				break
+			}
+			was, err := t.oldWords(ctx, h.field, h.old)
+			if err != nil {
+				return "", err
+			}
+			if was != "" {
 				parts = append(parts, "its "+h.field+pick(h.field != "tags", " goes", " go")+" back to "+was)
 			} else {
 				parts = append(parts, pick(h.field != "tags", "its "+h.field+" is cleared", "its tags are cleared"))
@@ -234,7 +245,7 @@ func comesBack(entries []undone, one bool) string {
 	if len(fields) > 0 {
 		parts = append(parts, "they get back their earlier "+every(fields))
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, ", "), nil
 }
 
 func pick(one bool, singular, plural string) string {
@@ -244,24 +255,33 @@ func pick(one bool, singular, plural string) string {
 	return plural
 }
 
-// oldWords shows the value a history entry recorded, or nothing for none.
-func oldWords(old sql.NullString) string {
+// oldWords shows the value a history entry of field recorded, or nothing for none.
+func (t *tools) oldWords(ctx context.Context, field string, old sql.NullString) (string, error) {
 	var text string
 	if json.Unmarshal([]byte(old.String), &text) == nil {
 		if text == "" {
-			return ""
+			return "", nil
 		}
-		return shown(text)
+		return shown(text), nil
 	}
 	var list []recorded
 	if json.Unmarshal([]byte(old.String), &list) != nil {
 		list = []recorded{oldValue(old)}
 	}
+	kind := field
+	if field == "tags" {
+		kind = "tag"
+	}
 	var names []string
 	for _, v := range list {
-		if v.Name != "" {
-			names = append(names, shown(v.Name))
+		if v.Name == "" {
+			continue
 		}
+		called, err := t.called(ctx, kind, v.ID, v.Name)
+		if err != nil {
+			return "", err
+		}
+		names = append(names, called)
 	}
-	return few(names)
+	return few(names), nil
 }

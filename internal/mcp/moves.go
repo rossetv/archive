@@ -142,15 +142,71 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 func (t *tools) naming(ctx context.Context, ids []int64) (them, list string, err error) {
 	titles := make([]string, len(ids))
 	for i, id := range ids[:min(len(ids), 3)] {
-		if err := t.DB.R.QueryRowContext(ctx, "SELECT COALESCE(NULLIF(title, ''), filename) FROM documents WHERE id = ?", id).Scan(&titles[i]); err != nil {
+		if titles[i], err = t.titled(ctx, id); err != nil {
 			return "", "", err
 		}
-		titles[i] = shown(titles[i])
 	}
 	if len(ids) == 1 {
 		return titles[0], "", nil
 	}
 	return counted(len(ids)), few(titles), nil
+}
+
+// titled is a document's title as a question gives it.
+func (t *tools) titled(ctx context.Context, id int64) (string, error) {
+	var now string
+	var was sql.NullString
+	var byClaude sql.NullBool
+	// The first of Claude's changes, or of undos by whoever, since the last title a person gave.
+	err := t.DB.R.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(NULLIF(e.was, ''), IIF(e.at IS NULL, NULL, d.filename)), e.claude
+		FROM documents d LEFT JOIN (
+			SELECT h.at, h.id, json_extract(h.old, '$') AS was, 1 AS claude FROM history h
+			WHERE h.document_id = ?1 AND h.field = 'title' AND h.via_claude = 1 AND h.at >= ?2
+				AND h.id > COALESCE((SELECT MAX(p.id) FROM history p WHERE p.document_id = ?1 AND p.field = 'title'
+					AND p.via_claude = 0 AND p.user_id IS NOT NULL AND p.undone_at IS NULL), 0)
+			UNION ALL
+			SELECT h.undone_at, h.id, json_extract(h.new, '$'), 0 FROM history h
+			WHERE h.document_id = ?1 AND h.field = 'title' AND h.undone_at >= ?2
+				AND NOT EXISTS (SELECT 1 FROM history p WHERE p.document_id = ?1 AND p.field = 'title'
+					AND p.via_claude = 0 AND p.user_id IS NOT NULL AND p.undone_at IS NULL AND p.at > h.undone_at)
+		) e
+		WHERE d.id = ?1 ORDER BY e.at, e.id LIMIT 1`, id, t.now().Add(-countedFor).Unix()).Scan(&now, &was, &byClaude)
+	return earlier(shown(now), was, byClaude.Bool), err
+}
+
+// called is the name of a value as a question gives it, where name is how it
+// would be written otherwise. An id of no value has no earlier name.
+func (t *tools) called(ctx context.Context, kind string, id int64, name string) (string, error) {
+	var now string
+	var was sql.NullString
+	// An undo takes its new name away. Ids are reused, and a person's rename is theirs: nothing before either counts.
+	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT IIF(c.action = 'rename', c.old_name, c.new_name) FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
+		`WHERE c.kind = ?1 AND c.old_id = v.id AND c.via_claude = 1 AND c.at >= ?2
+				AND (c.action = 'rename' OR c.action = 'undo' AND EXISTS (SELECT 1 FROM value_changes r WHERE r.kind = ?1 AND r.old_id = v.id
+					AND r.action = 'rename' AND r.id < c.id AND r.undone_at IS NOT NULL AND r.old_name = c.old_name AND r.new_name = c.new_name))
+				AND c.id > COALESCE((SELECT MAX(p.id) FROM value_changes p WHERE p.kind = ?1 AND p.old_id = v.id AND p.undone_at IS NULL
+					AND (p.action IN ('merge', 'delete') OR p.action = 'rename' AND p.via_claude = 0)), 0)
+			ORDER BY c.id LIMIT 1) FROM `+valueTables[kind]+" v WHERE v.id = ?3", kind, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
+	if errors.Is(err, sql.ErrNoRows) {
+		return shown(name), nil
+	}
+	if was.Valid && shown(was.String) == shown(now) {
+		was.Valid = false
+	}
+	return earlier(shown(name), was, true), err
+}
+
+// earlier adds to a quoted name the one it had before, saying who changed it
+// only where that is known.
+func earlier(now string, was sql.NullString, byClaude bool) string {
+	if !was.Valid || shown(was.String) == now {
+		return now
+	}
+	until := " until the last day)"
+	if byClaude {
+		until = " until Claude renamed it in the last day)"
+	}
+	return now + " (called " + shown(was.String) + until
 }
 
 // placed is a document and where it is.
@@ -374,27 +430,40 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		changes(becomes(f.name, name), f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+		detail := becomes(f.name, name)
+		if name != "" {
+			called, err := t.called(ctx, f.name, to, name)
+			if err != nil {
+				return m, err
+			}
+			detail = f.name + " to " + called
+		}
+		changes(detail, f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
 	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
-	var on []string
+	var on, adding []string
 	for _, ref := range in.AddTags {
 		tag, name, err := t.picked(ctx, "tag", ref)
 		if err != nil {
 			return m, err
 		}
-		if !has(tag) && !slices.ContainsFunc(on, func(n string) bool { return db.SameName(n, name) }) {
-			on = append(on, name)
+		if !has(tag) && !slices.ContainsFunc(adding, func(n string) bool { return db.SameName(n, name) }) {
+			called, err := t.called(ctx, "tag", tag, name)
+			if err != nil {
+				return m, err
+			}
+			adding, on = append(adding, name), append(on, called)
 		}
 		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
 	}
-	for i := range on {
-		on[i] = shown(on[i])
-	}
 	var gone []string
 	for _, r := range off {
-		gone = append(gone, shown(r.Name))
+		called, err := t.called(ctx, "tag", r.ID, r.Name)
+		if err != nil {
+			return m, err
+		}
+		gone = append(gone, called)
 	}
 	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", nil, len(on) > 0, false)
 	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", off, len(gone) > 0, true)
@@ -430,14 +499,18 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 		}
 	}
 	also := "d." + kind + "_id <> ?" // kept from none, as NULL differs from nothing
+	called, err := t.called(ctx, kind, id, name)
+	if err != nil {
+		return m, err
+	}
 	switch {
 	case in.Op == "remove_tag":
-		m.lose = [2]string{"take the tag " + shown(name) + " off "}
+		m.lose = [2]string{"take the tag " + called + " off "}
 		also = "EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)"
 	case name == "":
 		m.lose = [2]string{"clear the " + kind + " of "}
 	default:
-		m.lose = [2]string{"change the " + kind + " of ", " to " + shown(name)}
+		m.lose = [2]string{"change the " + kind + " of ", " to " + called}
 	}
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)

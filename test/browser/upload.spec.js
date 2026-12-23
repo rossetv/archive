@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { account, signOutFromMenu } = require('./support/session');
+const { account, endsSession, signOutFromMenu } = require('./support/session');
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -380,6 +380,7 @@ test('signing out drops the stored files', async ({ page, expectError }) => {
   await expect(account(page)).toBeVisible();
   await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'mine.pdf')]));
   await expect.poll(() => stored(page)).toContain('mine.pdf');
+  await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);
   await page.getByRole('button', { name: 'Sign out anyway' }).click();

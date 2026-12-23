@@ -12,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 // person answers every question the same way and keeps the words asked.
@@ -422,5 +423,19 @@ func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
 	call(t, dial(t, f.serve(t), "alex-token", who.options()), "delete_value", m{"kind": "tag", "id": bad})
 	if len(who.asked) != 1 || strings.Contains(who.asked[0], "\n") || strings.Count(who.asked[0], "’") != 1 || strings.ContainsAny(who.asked[0], "ʼʻ‛") {
 		t.Errorf("asked %q", who.asked)
+	}
+}
+
+func TestATitleAPersonSetCountsThoughItIsTheFileName(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	f.insert(t, `UPDATE documents SET title = filename, set_by_person = ? WHERE title = 'Payslip'`, int64(classify.FieldTitle))
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	for _, id := range ids {
+		call(t, cs, "edit_document", m{"id": id, "title": "Named"})
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE title = 'Named'`); len(who.asked) != 1 || n != 10 {
+		t.Errorf("asked %q, %d renamed", who.asked, n)
 	}
 }

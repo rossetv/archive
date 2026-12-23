@@ -443,3 +443,29 @@ func TestAStartDoesNotHideThatTheStoredFilesAreGone(t *testing.T) {
 		t.Error("the start made the folder again")
 	}
 }
+
+func TestAnUploadDoesNotMakeALostFilesFolderAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	data := t.TempDir()
+	a, err := app.New(ctx, app.Config{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	_, err = a.DB.W.Exec(`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1);
+		INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, source, created_at, updated_at)
+		SELECT id, 1, 'Bill', 'b.pdf', 'application/pdf', printf('%064d', 1), 'upload', 1, 1 FROM collections WHERE is_default`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keepStoredFiles(ctx, a, data); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Files.Put(ctx, strings.NewReader("x"), 1); err == nil {
+		t.Error("the upload was stored")
+	}
+	if _, err := os.Stat(filepath.Join(data, "files", "files")); err == nil {
+		t.Error("the upload made the folder again")
+	}
+}

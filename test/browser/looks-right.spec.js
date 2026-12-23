@@ -24,17 +24,18 @@ test.describe('settling', () => {
     const waiting = Number(await badge.textContent());
     let sent = 0;
     page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
-    // Answered only after both presses: sooner, the callout has gone and the second lands on what moved up.
-    let answer;
-    const pressed = new Promise((resolve) => { answer = resolve; });
-    await page.route(`**/api/documents/${id}`, async (route) => {
-      if (route.request().method() === 'PATCH') await pressed;
-      await route.fallback();
-    });
-    await button.dblclick();
-    answer();
+    // A double click whose answer arrives between the two: what has moved up is then under the second.
+    const box = await button.boundingBox();
+    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...at);
+    await page.mouse.down();
+    await page.mouse.up();
     await expect(callout).toBeHidden();
     await expect(page.locator('#page')).toBeFocused();
+    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.doc-side .edit'), at)).toBe(true);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.locator('.doc-side .drow :is(input, select)')).toHaveCount(0);
     await expect(badge).toHaveText(String(waiting - 1));
     expect(sent).toBe(1);
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();

@@ -213,6 +213,30 @@ test.describe('in Review', () => {
     expect(line.sent).toBe(1);
   });
 
+  test('a double click however slow never answers the next question', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.unroute(`**/api/documents/${id}/review`);
+    await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', others: [] }, { field: 'title', why: 'The top is cut off', others: [] }] },
+    }));
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    await button(bar(page), 'Looks right').click();
+    await expect(bar(page)).toContainText('The top is cut off');
+    await page.waitForTimeout(600);
+    // The second click of a double click, as a browser with a long double-click time reports it.
+    const at = await button(bar(page), 'Looks right').boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(300);
+    expect((await read(page, id)).status).toBe('needs');
+    // A single click answers it, as it should.
+    await button(bar(page), 'Looks right').click();
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  });
+
   test('a key save whose answer was lost says so', async ({ page, standin, expectError }) => {
     const [id] = await waiting(page, standin, 1);
     await page.route('**/api/documents?status=needs*', async (route) => {

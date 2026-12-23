@@ -10,6 +10,9 @@ import { DOUBT } from '../review/pile.js';
 // A save that is known to have failed, which going back to the saved value takes back.
 const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
 
+// A second click of a double click lands on whatever has moved up under the pointer since the first.
+const single = (fn) => (e) => { if (e.detail < 2) fn(e); };
+
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
@@ -118,7 +121,7 @@ function drow(f) {
   let slot;
   if (editable && open) slot = editor(f);
   else if (editable) {
-    slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: () => { st.editing = f; draw(); focusEditor(f); } },
+    slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: single(() => { st.editing = f; draw(); focusEditor(f); }) },
       v || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
   } else slot = h('span', { class: !canEdit() && 'ro' }, v || h('span', { class: 'none' }, 'Not set'));
   return h('div', { class: 'drow', 'data-key': f }, h('span', { class: 'k' }, label), h('span', { class: 'v', 'data-key': 'v' }, slot));
@@ -346,7 +349,7 @@ export function tags() {
   let add = null;
   if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
-    add = h('button', { type: 'button', class: 'chip outline', onclick: () => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); } }, icon('plus', 's'), 'Add tag');
+    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); }) }, icon('plus', 's'), 'Add tag');
   }
   // Each tag on its way has a draft of its own, so that one never takes another's place.
   const failed = Object.entries(st.drafts).filter(([k]) => /^(un)?tag:/.test(k))

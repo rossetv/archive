@@ -296,10 +296,10 @@ function leave() {
 /* ---------- answers ---------- */
 
 // One answer at a time. A press this soon after a question appears was meant for the one before it, which nobody
-// has read yet; a slow double click still counts itself, so it gets longer.
+// has read yet, and so was the second click of a double click, however slow.
 const once = (fn) => (e) => {
   const age = (e?.timeStamp ?? performance.now()) - R.since;
-  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 500)) return;
+  if (R.loading || R.saving || age < 350 || e?.detail > 1) return;
   fn();
 };
 

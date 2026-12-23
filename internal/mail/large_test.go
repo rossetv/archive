@@ -22,7 +22,7 @@ func (e *env) leftUnfiled(why string) {
 		strings.Contains(got[0].Outcome, "unknown") {
 		e.t.Fatalf("skipped = %+v", got)
 	}
-	if e.n(`SELECT count(*) FROM held_mail WHERE size > 1`) != 0 || e.count("Processed") != 1 {
+	if e.n(`SELECT count(*) FROM held_mail WHERE from_addr <> 'x@example.net'`) != 0 || e.count("Processed") != 1 {
 		e.t.Fatal("the mail was held, or was not put away")
 	}
 }
@@ -54,7 +54,7 @@ func TestAPutAwayLargeMailIsNotedForItsOwnReason(t *testing.T) {
 		e.poll()
 		e.leftUnfiled("may not add files")
 	})
-	t.Run("filing failed for a day", func(t *testing.T) {
+	t.Run("filing failed for a day and held mail has no room", func(t *testing.T) {
 		e := newEnv(t)
 		e.refuse("big3.pdf")
 		e.deliver(msg("alex@example.org", acceptAddr, "big3@example.org", goodAuth, pdfAtt("a.pdf", "a"), largePDF("big3")))
@@ -62,8 +62,9 @@ func TestAPutAwayLargeMailIsNotedForItsOwnReason(t *testing.T) {
 		e.svc.Now = func() time.Time { return clock }
 		_ = e.svc.Poll(context.Background())
 		clock = clock.Add(giveUpAfter + time.Minute)
+		e.fillHeld()
 		_ = e.svc.Poll(context.Background())
-		e.leftUnfiled("could not be filed")
+		e.leftUnfiled("could not be filed after a day and held mail is full")
 		if got := e.skipped()[0].Outcome; !strings.Contains(got, "Partly filed: 1 document") {
 			t.Fatalf("outcome = %q", got)
 		}

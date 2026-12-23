@@ -53,7 +53,7 @@ const (
 	OCRBytesPerCall = 8 << 20
 
 	// HeldMailMaxBytes caps one held message, save an allowed sender's that failed
-	// the sender check, so held mail cannot fill the disk.
+	// the sender check or could not be filed, so held mail cannot fill the disk.
 	HeldMailMaxBytes = 25 << 20
 	// HeldMailMaxCount caps how many messages are held at once.
 	HeldMailMaxCount = 200

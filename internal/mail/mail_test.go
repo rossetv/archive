@@ -684,7 +684,7 @@ func TestADomainRowAllowsEveryoneThere(t *testing.T) {
 	}
 }
 
-func TestOversizeMessageThatKeepsFailingEndsWithAnOutcomeAndIsNotFetchedAgain(t *testing.T) {
+func TestAnAllowedSendersLargeMessageThatKeepsFailingIsHeldAndNotFetchedAgain(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.d.W.Exec(`DELETE FROM collections`); err != nil {
 		t.Fatal(err)
@@ -696,11 +696,11 @@ func TestOversizeMessageThatKeepsFailingEndsWithAnOutcomeAndIsNotFetchedAgain(t 
 	_ = e.svc.Poll(context.Background())
 	clock = clock.Add(giveUpAfter + time.Minute)
 	_ = e.svc.Poll(context.Background())
-	if e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done' AND outcome LIKE 'dropped:%'`) != 1 || e.count("INBOX") != 0 {
-		t.Fatal("oversize failing message was not given an outcome and moved")
+	if e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done' AND outcome = 'held'`) != 1 || e.count("INBOX") != 0 {
+		t.Fatal("large failing message was not held and moved")
 	}
-	if e.n(`SELECT count(*) FROM held_mail`) != 0 {
-		t.Fatal("oversize message was held")
+	if e.n(`SELECT count(*) FROM held_mail WHERE reason = 'failed'`) != 1 {
+		t.Fatal("large message is not waiting for an admin")
 	}
 }
 

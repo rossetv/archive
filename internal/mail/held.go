@@ -177,8 +177,8 @@ const leftUnfiled = "skipped: left unfiled"
 // admin has since decided on it. Under the same folder numbering a new UID means
 // a person moved it back, so it is held again.
 //
-// An allowed sender's mail that fails the sender check is held up to the size
-// filing takes. All of held mail stays within HeldMailMaxCount messages of
+// An allowed sender's mail that fails the sender check, or cannot be filed, is
+// held up to the size filing takes. All of held mail stays within HeldMailMaxCount messages of
 // HeldMailMaxBytes.
 func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, reason string, cfg settings.Mail, uv uint32, uid imap.UID) (string, error) {
 	box := mailboxKey(cfg)
@@ -192,7 +192,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 			return "", err
 		}
 		listed = owner != 0
-		if known && reason == reasonAuth {
+		if known && (reason == reasonAuth || reason == reasonFailed) {
 			maxBytes = limits.MaxUploadBytes
 		}
 	}

@@ -6,8 +6,8 @@ import { settles } from './document/callout.js';
 import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
-import { cameFrom, needsKey, whenBack, late, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
-import { arrived, asAsked, current, entriesSince, file, made, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
+import { cameFrom, needsKey, whenBack, late, ran, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
+import { arrived, asAsked, current, file, onScreen, plural, read, said, shown, takeBack, undoable } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -92,11 +92,25 @@ export function destroy() {
   R = null;
 }
 
-// Typed into the open field and not sent.
+// Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
+// being worked on.
 const unsent = () => {
   const input = R && $('#rv-input');
-  return !!input && input.value !== input.defaultValue;
+  return !!input && (input.value !== input.defaultValue || input.validity.badInput
+    || (input === document.activeElement && 'changed' in input.dataset));
 };
+
+// Whether moving on by itself would lose or leave behind something of the person's on the step on show. sent
+// holds the answers of theirs that have reached the server, if any have.
+function holding(sent) {
+  const input = $('#rv-input');
+  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== String(sent[doubt().field] ?? ''));
+  return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
+}
+
+const notSent = (step, sent) => R.ctx.toast(sent
+  ? `Your earlier answer for “${nameOf(step)}” was saved. What you changed since was not sent.`
+  : `“${nameOf(step)}” was sorted out meanwhile. What you changed was not sent.`, { kind: 'bad' });
 
 // A typed answer to a document's first question is not saved until its last one is answered.
 const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
@@ -203,6 +217,8 @@ async function check(step, stillHere) {
   if (!stillHere() || R.saving || step.data !== before) return;
   if (!data) {
     if (data === null && await recognised(step, stillHere)) return;
+    // Theirs stays on screen; what they do next moves on.
+    if (data === null && holding()) return notSent(step);
     return passOver(step, data === false);
   }
   if (asAsked(data) === asAsked(before)) return;
@@ -216,10 +232,6 @@ async function check(step, stillHere) {
   draw();
   if (!own) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
 }
-
-// Whether a "Try again" has reached the document: it is being read, or has been.
-const ran = (doc, had) => doc.status === 'processing'
-  || doc.history.some((e) => !had.has(e.id) && (e.kind === 'reread' || e.kind === 'reclassify'));
 
 // A step found settled on coming back to it may be the person's own doing, by a request whose answer was lost.
 async function recognised(step, stillHere) {
@@ -235,14 +247,27 @@ async function recognised(step, stillHere) {
   }
   const sent = arrived(doc, step.lost);
   if (!sent) return false;
-  step.undo.push(...entriesSince(doc, step.lost.had));
-  step.typed.clear();
-  Object.assign(step, { done: 'filed', picks: { ...sent }, summary: summary(sent), partly: false, lost: null });
-  step.data.doc = doc;
+  if (holding(sent)) { notSent(step, sent); return true; }
+  asHeld(step, doc, sent);
   draw();
-  R.ctx.refreshMe();
   toastFiled(step, R.ctx, said(nameOf(step), sent));
   return true;
+}
+
+// Shows a step as the server has it, after a lost answer of the person's reached it. Nothing is sent from here.
+function asHeld(step, doc, sent) {
+  step.undo = undoable(step.lost.had, [...step.undo, ...(step.lost.undo || [])], doc);
+  step.typed.clear();
+  step.lost = null;
+  R.ctx.refreshMe();
+  if (doc.status === 'needs') {
+    // One more thing to ask.
+    fresh(step);
+    step.data = null;
+    return;
+  }
+  Object.assign(step, { done: 'filed', picks: { ...sent }, summary: summary(sent), partly: false });
+  step.data.doc = doc;
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
@@ -436,22 +461,20 @@ function settleLater(step) {
     if (!stillAsked()) return;
     const doc = await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
     if (!stillAsked() || mine.saving || mine.loading) return;
-    const sent = step.lost.tries.at(-1);
-    if (!made(doc, sent, step.lost.had)) {
+    const sent = arrived(doc, step.lost);
+    if (!sent) {
       // The server may yet do what the gateway gave up on.
       if (step.lost.late) throw new Error('still in doubt');
       step.lost = null;
       mine.ctx.toast(`Not saved: “${nameOf(step)}”`, { kind: 'bad' });
       return;
     }
-    // Something typed since would go with the screen, so it stays until their Enter.
-    const typedNow = $('#rv-input')?.value.trim();
-    if (typedNow && typedNow !== String(sent[doubt().field] ?? '')) {
-      mine.ctx.toast(`Your earlier answer for “${nameOf(step)}” was saved, but not the change you typed since. Press Enter to send it.`, { kind: 'bad' });
-      return;
-    }
-    // Finished as a second press would be, which sends nothing.
-    submit(step);
+    if (holding(sent)) { notSent(step, sent); return; }
+    const title = nameOf(step);
+    asHeld(step, doc, sent);
+    if (step.done) forward('filed');
+    else await visit(step);
+    toastFiled(step, mine.ctx, said(title, sent));
   });
 }
 
@@ -799,6 +822,7 @@ function drawBar() {
   measure();
   const input = $('#rv-input');
   if (!input) { q.focus({ preventScroll: true }); return; }
+  input.addEventListener('input', () => { input.dataset.changed = ''; });
   if (kept !== undefined) input.value = kept;
   input.focus();
   if (input.type === 'text') input.select();

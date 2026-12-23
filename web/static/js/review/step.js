@@ -89,6 +89,10 @@ export function made(doc, picks, had) {
 // The history entries newer than had that can be undone.
 export const entriesSince = (doc, had) => doc.history.filter((e) => !had.has(e.id) && e.can_undo).map((e) => e.id);
 
+// What takes an answer back: the entries since had that can be undone, in any of the readings given. One that a
+// later try has replaced can be undone once that one is, so it is taken from the reading where it still could.
+export const undoable = (had, earlier, doc) => [...new Set([...(earlier || []), ...entriesSince(doc, had)])];
+
 // Which try, among those whose answers were lost, has reached the document.
 export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had));
 
@@ -100,8 +104,9 @@ export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, 
 export async function file(id, picks, seen, lost) {
   const before = await api.get(url(id)).catch((e) => { throw lost ? Object.assign(e, { unanswered: true, lost }) : e; });
   const since = lost?.had || ids(before);
-  const result = (doc) => ({ done: doc.status !== 'needs', doc, undo: entriesSince(doc, since) });
   const sent = arrived(before, lost);
+  const earlier = sent ? undoable(since, lost.undo, before) : lost?.undo;
+  const result = (doc) => ({ done: doc.status !== 'needs', doc, undo: undoable(since, earlier, doc) });
   if (!sent && settled(before)) return null;
   const body = changes(before, picks);
   // Sent even for a document with no date, which says that it has none.
@@ -121,7 +126,7 @@ export async function file(id, picks, seen, lost) {
     // knows yet.
     const open = !now || late(e);
     const tries = [...(lost?.tries || []), ...(open ? [{ ...picks }] : [])];
-    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, late: late(e) } : null });
+    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, undo: earlier, late: late(e) } : null });
   }
 }
 

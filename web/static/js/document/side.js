@@ -108,7 +108,11 @@ function grow(box) {
 // At once, for whoever is about to measure what stands below them.
 export const fitBoxes = (within) => within.querySelectorAll('textarea').forEach((box) => box.fit?.());
 
-export function head() {
+// Silent while the sheet is open: its own says the same.
+export const savepill = () => h('span', { id: 'savepill', role: 'status', 'aria-hidden': st.sheet && 'true' }, pill());
+
+// status is null where the save pill stands elsewhere.
+export function head(status = savepill()) {
   const d = st.doc;
   let title;
   if (canEdit()) {
@@ -123,8 +127,7 @@ export function head() {
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
-  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'),
-    h('span', { id: 'savepill', role: 'status' }, pill()));
+  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'), status);
 }
 
 const collections = () => (st.ctx.me() || {}).collections || [];
@@ -333,12 +336,12 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
   return h('span', { class: 'picker' }, input, list);
 }
 
-export function details() {
+export function details(inSheet) {
   const d = st.doc;
-  // Where the date is asked for above, what is wrong with it is said there.
+  // Where the date is asked for above, what is wrong with it is said there; the sheet hides that, so says it again.
   const asked = d.status === 'needs' && d.fix === 'date' && canEdit() && !d.in_trash;
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
-    drow('date'), !asked && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
+    drow('date'), (inSheet || !asked) && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.')));
 }
@@ -463,10 +466,11 @@ export function historyList() {
 }
 
 // The way back to the list and along it, kept apart from whatever moves inside the document.
-export function along() {
+export function along(status) {
   const here = place();
   return h('div', { class: 'along', 'data-key': 'along' },
     h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
+    status,
     here && neighbours(here));
 }
 

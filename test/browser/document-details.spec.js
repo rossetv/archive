@@ -116,6 +116,85 @@ test.describe('changing', () => {
     await expect(summary(page)).toContainText('2 Mar 2026 · Lark Mutual · Policy · Robin');
   });
 
+  test('a save begun on the page is said in the sheet, and leaves nothing covered once it is done', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await listed(page, [samples.bill, samples.receipt]);
+    await expect(along(page)).toContainText('1 of 2');
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${samples.bill}`, async (route) => {
+      if (route.request().method() === 'PATCH') await gate;
+      await route.fallback();
+    });
+    const paper = () => leaf(page, 1).evaluate((el) => el.getBoundingClientRect().top);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Water again');
+    await title.press('Enter');
+    await title.blur();
+    await frames(page);
+    const was = await paper();
+
+    await summary(page).click();
+    const status = sheet(page).getByRole('status');
+    await expect(status).toHaveText('Saving');
+    // One save is announced once: the page behind the sheet says nothing.
+    await expect(page.locator('#savepill')).toHaveAttribute('aria-hidden', 'true');
+    release();
+    await expect(status).toHaveText('Saved');
+    const note = sheet(page).getByRole('textbox', { name: 'Note' });
+    await note.fill('Paid');
+    await note.blur();
+    await expect(status).toHaveText('Saved');
+    await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+    await expect(page.locator('#savepill')).toHaveText('Saved');
+    await expect(page.locator('#savepill')).not.toHaveAttribute('aria-hidden');
+    const covered = await page.evaluate(() => {
+      const pill = document.querySelector('#savepill .pill').getBoundingClientRect();
+      return ['.along .back', '.along-n', '.doc-title', '.summary'].filter((s) => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return pill.left < r.right && pill.right > r.left && pill.top < r.bottom && pill.bottom > r.top;
+      });
+    });
+    expect(covered).toEqual([]);
+    expect(Math.abs(await paper() - was)).toBeLessThanOrEqual(1);
+  });
+
+  test('where a date is asked for, the sheet says what is wrong with the one typed in it', async ({ page, samples, expectError }) => {
+    // A phone's calendar opens by itself and would take the keys.
+    await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
+    const path = `/api/documents/${samples.bill}`;
+    let broken = true;
+    await page.route(`**${path}`, async (route) => {
+      if (route.request().method() === 'PATCH') return broken ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...await response.json(), status: 'needs', fix: 'date', date: '', reason: 'No date found' } });
+    });
+    expectError(500, path);
+    await open(page, samples.bill, NARROW);
+    await summary(page).click();
+    const box = sheet(page);
+    const type = async (date) => {
+      await box.getByRole('button', { name: /^Date/ }).click();
+      const input = box.getByLabel('Date', { exact: true });
+      await input.dispatchEvent('keydown', { key: '1' });
+      await input.fill(date);
+      await input.press('Enter');
+    };
+    await type('1800-01-01');
+    await expect(box.getByRole('alert')).toContainText('use a date from 1900');
+    await box.getByRole('button', { name: 'Discard' }).click();
+    await expect(box.getByRole('alert')).toHaveCount(0);
+
+    await type('2026-03-02');
+    await expect(box.getByRole('alert')).toContainText('Not saved');
+    await expect(box.getByRole('button', { name: 'Discard' })).toBeVisible();
+    broken = false;
+    await box.getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(async () => (await read(page, samples.bill)).date).toBe('2026-03-02');
+    await expect(box.getByRole('alert')).toHaveCount(0);
+  });
+
   // On a phone the head stands above the window while page 2 is read.
   for (const [where, size] of [['beside the paper', WIDE], ['above the paper', NARROW]]) {
     test(`a save that makes the title longer, ${where}, moves nothing being read`, async ({ page, samples }) => {

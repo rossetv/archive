@@ -3,6 +3,10 @@
 /* The save pill hangs at the title's foot, in the gap below, so that it takes no room and moves nothing. */
 .doc-head { position: relative; }
 #savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
+.along #savepill { position: static; }
+/* In the sheet its room is kept under the title, so that it covers nothing and moves nothing. */
+.doc-sheet .panel-head { position: relative; padding-bottom: var(--size-control-small); }
+.sheet-pill { position: absolute; bottom: 0; right: 0; }
 .unsaved > span { min-width: 0; overflow-wrap: anywhere; }
 /* The title's field reaches past the column on both sides, and the scrolling panel must hold it. */
 @media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
@@ -63,8 +67,8 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .docframe.one > .doc-side > .along { margin-bottom: calc(var(--space-12) - var(--space-20)); }
 :is(.docframe.one > .doc-side, .doc-sheet) .drow { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 0; min-height: 37px; padding: 0; border: 0; }
 :is(.docframe.one > .doc-side, .doc-sheet) .drow .k { font-size: var(--font-size-callout); color: var(--colour-text-tertiary); }
-:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { justify-content: flex-start; text-align: left; }
-:is(.docframe.one > .doc-side, .doc-sheet) .drow .v.file { align-items: flex-start; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { align-items: center; justify-content: flex-start; text-align: left; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v.file { align-items: flex-start; justify-content: center; }
 :is(.docframe.one > .doc-side, .doc-sheet) .drow .edit { width: calc(100% + 10px); min-height: 37px; margin: 0 0 0 -10px; padding: 0 10px; text-align: left; }
 :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(input.field, select.field) { max-width: 100%; }
 @media (pointer: coarse) { :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(.edit, .v) { min-height: var(--size-touch); } }
@@ -77,7 +81,7 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > p.t2 { padding: var(--space-8) 0; overflow-wrap: anywhere; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }
-.doc-sheet .panel-body { gap: var(--space-20); }
+.doc-sheet .panel-body { gap: var(--space-20); margin-top: 0; }
 .doc-sheet h2 { overflow-wrap: anywhere; }
 
 /* Above the paper on a narrow window. */

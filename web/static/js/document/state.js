@@ -170,8 +170,10 @@ export function pill() {
 
 export function setPill(kind) {
   st.pill = kind;
-  const el = st.root.querySelector('#savepill');
-  if (el) clear(el).append(...[pill()].filter(Boolean));
+  // The sheet of the details stands outside the page, with a pill of its own.
+  for (const el of [st.root.querySelector('#savepill'), st.sheet?.panel.querySelector('.sheet-pill')]) {
+    if (el) clear(el).append(...[pill()].filter(Boolean));
+  }
 }
 
 export function canEdit() { return can('edit') && st.doc.status !== 'processing'; }

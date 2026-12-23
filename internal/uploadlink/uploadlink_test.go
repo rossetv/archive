@@ -622,7 +622,7 @@ func TestTheSecurityLogRecordsUploadsAndRefusals(t *testing.T) {
 		`upload_refused 1 {"reason":"not a PDF, JPEG, PNG or HEIC file"}`,
 		`upload_link_used 1 {"document_id":1,"duplicate":false}`,
 		`upload_link_used 1 {"document_id":1,"duplicate":true}`,
-		`upload_refused - {"left_out":0,"reason":"unknown, used or expired link"}`,
+		`upload_refused - {"reason":"unknown, used or expired link"}`,
 	}
 	if got := e.logged(t); !slices.Equal(got, want) {
 		t.Fatalf("log:\n%s", strings.Join(got, "\n"))

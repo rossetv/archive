@@ -17,6 +17,7 @@ type logLine struct {
 	What     string `json:"what"`
 	Subject  string `json:"subject"`
 	ByClaude bool   `json:"by_claude"`
+	LastAt   string `json:"last_at"`
 }
 
 // latest reads the newest n security-log lines as Alex.
@@ -155,12 +156,14 @@ func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T)
 		}
 	}
 	write(seclog.UploadLinkUsed, &e.f.Alex, map[string]any{"document_id": 12, "duplicate": false})
-	write(seclog.UploadRefused, nil, map[string]any{"reason": "rate limit", "left_out": 3})
-	write(seclog.UploadRefused, nil, map[string]any{"reason": "a reason nobody wrote words for", "left_out": 0})
-	got := e.latest(t, 3)
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "rate limit"})
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "a reason nobody wrote words for"})
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "unknown, used or expired link", "count": 120, "last": 1767270660, "many_addresses": true})
+	got := e.latest(t, 4)
 	want := []logLine{
+		{Who: "Unknown", What: "Refused 120 uploads with an unknown, used or expired link", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
 		{Who: "Unknown", What: "Refused an upload", Subject: "it could not be accepted"},
-		{Who: "Unknown", What: "Refused an upload", Subject: "too many tries from one address, and 3 more"},
+		{Who: "Unknown", What: "Refused an upload", Subject: "too many tries from one address"},
 		{Who: "Alex", What: "Used an upload link", Subject: "document 12"},
 	}
 	for i := range want {
@@ -168,7 +171,7 @@ func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T)
 			t.Errorf("line %d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if body := e.ok(t, 200, "GET", "/api/security-log?kind=upload_links", ""); strings.Count(body, `"what"`) != 3 {
+	if body := e.ok(t, 200, "GET", "/api/security-log?kind=upload_links", ""); strings.Count(body, `"what"`) != 4 {
 		t.Errorf("the upload links filter gives %s", body)
 	}
 }

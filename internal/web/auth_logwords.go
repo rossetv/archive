@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
@@ -50,6 +51,12 @@ var refusedWords = map[string]string{
 	"rate limit":                        "too many tries from one address",
 }
 
+// countedWords words a line that counts several refusals for one reason.
+var countedWords = map[string]string{
+	"unknown, used or expired link": "Refused %d uploads with an unknown, used or expired link",
+	"rate limit":                    "Refused %d requests from addresses that tried too often",
+}
+
 // logWords gives the screen's group and wording for a stored entry: the
 // kind's own, made specific by what the entry's detail names.
 func logWords(e seclog.Entry) (group, what string) {
@@ -71,6 +78,14 @@ func logWords(e seclog.Entry) (group, what string) {
 	case seclog.UserChanged:
 		if w, ok := userWords[str("action")]; ok {
 			what = w
+		}
+	case seclog.UploadRefused:
+		if n, _ := e.Detail["count"].(float64); n > 1 {
+			w, ok := countedWords[str("reason")]
+			if !ok {
+				w = "Refused %d uploads"
+			}
+			what = fmt.Sprintf(w, int(n))
 		}
 	case seclog.HeldAccepted:
 		if kept, _ := e.Detail["kept"].(bool); kept {
@@ -125,8 +140,14 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 		if !ok {
 			why = "it could not be accepted"
 		}
-		if n := num("left_out"); n > 0 {
-			why = fmt.Sprintf("%s, and %d more", why, n)
+		// A counted line's wording already says why, where there is wording for it.
+		if num("count") > 1 {
+			if _, said := countedWords[str("reason")]; said {
+				why = ""
+			}
+			if e.Detail["many_addresses"] == true {
+				why = strings.TrimPrefix(why+", from more than one address", ", ")
+			}
 		}
 		return why
 	case seclog.DeletedForever:

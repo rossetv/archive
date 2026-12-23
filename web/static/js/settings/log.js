@@ -3,6 +3,7 @@ import { api, busy } from '../api.js';
 import { when, head, leaveRows, failed } from './ui.js';
 
 const LOG_KINDS = [['', 'All'], ['signin', 'Sign-ins'], ['settings', 'Settings'], ['users', 'Users'], ['upload_links', 'Upload links'], ['trash', 'Trash'], ['claude', 'Claude']];
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 let logKind = '';
 
 export async function log(c, ctx) {
@@ -48,9 +49,11 @@ export async function log(c, ctx) {
     shown = kind;
     filled = true;
     if (!append) body.replaceChildren();
+    // A line that counts an hour's refusals also says when the last one was.
+    const detail = (e) => [e.last_at && `last at ${CLOCK.format(new Date(e.last_at))}`, e.subject].filter(Boolean).join(', ');
     body.append(...r.entries.map((e) => h('tr', null,
       h('td', { class: 't2 when' }, when(e.at)),
-      h('td', null, e.what, e.subject && h('div', { class: 't2' }, e.subject), h('div', { class: 't3 on-phone' }, [e.who, e.where].filter(Boolean).join(' · '))),
+      h('td', null, e.what, detail(e) && h('div', { class: 't2' }, detail(e)), h('div', { class: 't3 on-phone' }, [e.who, e.where].filter(Boolean).join(' · '))),
       h('td', { class: 'hide-phone t2' }, h('div', { class: 'unbroken' }, e.who)), h('td', { class: 'hide-phone t3' }, h('div', { class: 'unbroken' }, e.where)))));
     if (!body.children.length) body.append(h('tr', null, h('td', { class: 't2', colspan: '4' }, 'Nothing logged here yet.')));
     cursor = r.next_cursor;

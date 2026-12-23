@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -104,68 +105,127 @@ func TestWriteMergedKeepsAFloodToOneCountedEntryPerWindow(t *testing.T) {
 	}
 }
 
-func TestWriteSampledKeepsOneEntryAMinuteAndCountsTheRest(t *testing.T) {
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+// sampling is a log with its clock and its timers in the test's hands.
+type sampling struct {
+	*Log
+	t       *testing.T
+	d       *db.DB
+	at      time.Time
+	pending []func()
+}
+
+func newSampling(t *testing.T) *sampling {
+	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "a.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
-	l := New(d)
-	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	l.now = func() time.Time { return base }
-	write := func(kind, reason string) {
-		if err := l.WriteSampled(ctx, kind, reason, "203.0.113.9", nil); err != nil {
-			t.Error(err)
-		}
-	}
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() { write(UploadRefused, "a") })
-	}
-	wg.Wait()
-	write(UploadRefused, "b")
-	write(SignInFailed, "a")
-	l.now = func() time.Time { return base.Add(59 * time.Second) }
-	write(UploadRefused, "a")
-	l.now = func() time.Time { return base.Add(time.Minute) }
-	write(UploadRefused, "a")
+	t.Cleanup(func() { _ = d.Close() })
+	s := &sampling{Log: New(d), t: t, d: d, at: time.Date(2026, 1, 1, 12, 0, 5, 0, time.UTC)}
+	s.now = func() time.Time { return s.at }
+	s.after = func(_ time.Duration, f func()) { s.pending = append(s.pending, f) }
+	return s
+}
 
-	es, _, err := l.List(ctx, 0, 50)
-	if err != nil || len(es) != 4 {
-		t.Fatalf("entries = %d, %v", len(es), err)
-	}
-	if es[0].Detail["reason"] != "a" || es[0].Detail["left_out"] != float64(20) {
-		t.Fatalf("after a minute: %v, want reason a and 20 left out", es[0].Detail)
+func (s *sampling) refuse(reason, ip string) {
+	if err := s.WriteSampled(context.Background(), UploadRefused, reason, ip, nil); err != nil {
+		s.t.Error(err)
 	}
 }
 
-func TestWriteSampledKeepsTheCountWhenTheWriteFails(t *testing.T) {
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+// minute moves the clock on a minute and runs the timers that were waiting.
+func (s *sampling) minute() {
+	s.at = s.at.Add(time.Minute)
+	due := s.pending
+	s.pending = nil
+	for _, f := range due {
+		f()
+	}
+}
+
+// rows gives the log, oldest first.
+func (s *sampling) rows() []Entry {
+	es, _, err := s.List(context.Background(), 0, 50)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
-	defer d.Close()
-	l := New(d)
-	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	l.now = func() time.Time { return base }
-	if _, err := d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
-		t.Fatal(err)
+	slices.Reverse(es)
+	return es
+}
+
+func TestRepeatedRefusalsShareOneRowAnHour(t *testing.T) {
+	s := newSampling(t)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { s.refuse("a", "203.0.113.9") })
 	}
-	if err := l.WriteSampled(ctx, UploadRefused, "a", "", nil); err == nil {
+	wg.Wait()
+	s.refuse("b", "203.0.113.9")
+	if got := s.rows(); len(got) != 2 || len(s.pending) != 1 {
+		t.Fatalf("%d rows and %d timers, want a row for each reason and one timer", len(got), len(s.pending))
+	}
+	first := s.at.Unix()
+	s.minute()
+	a := s.rows()[0]
+	if a.Detail["count"] != float64(20) || a.Detail["many_addresses"] != nil {
+		t.Fatalf("after a minute: %v", a.Detail)
+	}
+	if len(s.pending) != 0 {
+		t.Fatal("a timer is left with nothing to write")
+	}
+
+	s.at = s.at.Add(20 * time.Minute)
+	s.refuse("a", "203.0.113.10")
+	last := s.at.Unix()
+	s.minute()
+	got := s.rows()
+	a = got[0]
+	if len(got) != 2 || a.Detail["count"] != float64(21) || a.Detail["many_addresses"] != true ||
+		a.Detail["last"] != float64(last) || a.At != first || a.IP != "203.0.113.9" {
+		t.Fatalf("%d rows, the first %+v", len(got), a)
+	}
+}
+
+func TestANewHourStartsANewRowAndKeepsTheLastCountOfTheOld(t *testing.T) {
+	s := newSampling(t)
+	s.at = time.Date(2026, 1, 1, 12, 59, 59, 0, time.UTC)
+	s.refuse("a", "203.0.113.9")
+	s.refuse("a", "203.0.113.9")
+	s.at = s.at.Add(time.Second)
+	s.refuse("a", "203.0.113.9")
+	s.minute()
+	got := s.rows()
+	if len(got) != 2 || got[0].Detail["count"] != float64(2) || got[1].Detail["count"] != nil {
+		t.Fatalf("rows %+v", got)
+	}
+}
+
+func TestRefusalsAreStillCountedWhenTheLogCannotBeWritten(t *testing.T) {
+	s := newSampling(t)
+	refuse := func(event string) {
+		if _, err := s.d.W.Exec(`CREATE TRIGGER refuse BEFORE ` + event + ` ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	allow := func() {
+		if _, err := s.d.W.Exec(`DROP TRIGGER refuse`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse("INSERT")
+	if err := s.WriteSampled(context.Background(), UploadRefused, "a", "", nil); err == nil {
 		t.Fatal("want the write to fail")
 	}
-	if _, err := d.W.Exec(`DROP TRIGGER refuse`); err != nil {
-		t.Fatal(err)
-	}
-	l.now = func() time.Time { return base.Add(time.Minute) }
-	if err := l.WriteSampled(ctx, UploadRefused, "a", "", nil); err != nil {
-		t.Fatal(err)
-	}
-	es, _, err := l.List(ctx, 0, 10)
-	if err != nil || len(es) != 1 || es[0].Detail["left_out"] != float64(1) {
-		t.Fatalf("entries = %v, %v, want one with 1 left out", es, err)
+	s.refuse("a", "")
+	allow()
+	s.minute()
+	s.refuse("a", "")
+	refuse("UPDATE")
+	s.minute()
+	allow()
+	s.minute()
+	got := s.rows()
+	if len(got) != 1 || got[0].Detail["count"] != float64(3) {
+		t.Fatalf("rows %+v, want one counting 3", got)
 	}
 }
 

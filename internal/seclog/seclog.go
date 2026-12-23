@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"sync"
 	"time"
@@ -49,23 +50,32 @@ type Entry struct {
 
 // Log is the security log over a database.
 type Log struct {
-	db  *db.DB
-	now func() time.Time
+	db    *db.DB
+	now   func() time.Time
+	after func(time.Duration, func())
 
 	mu      sync.Mutex
-	sampled map[[2]string]sample // by kind and reason
+	sampled map[[2]string]*sample // by kind and reason
 }
 
 // The answer to a request waits for a sampled write, and that write for whoever holds the database.
 const answerWait = time.Second
 
+// sample is one row that counts an hour's events of a kind and reason.
 type sample struct {
-	at      time.Time
-	leftOut int
+	kind, reason, ip string
+	first, last      time.Time
+	detail           map[string]any
+	n, saved         int   // events, and how many of them the row tells
+	id               int64 // 0 until the row is in the log
+	many             bool  // more than one address
+	busy             bool  // a write or a timer for one is under way
 }
 
 // New returns a Log.
-func New(d *db.DB) *Log { return &Log{db: d, now: time.Now} }
+func New(d *db.DB) *Log {
+	return &Log{db: d, now: time.Now, after: func(wait time.Duration, f func()) { time.AfterFunc(wait, f) }}
+}
 
 // Write appends an entry. detail must not hold secrets.
 func (l *Log) Write(ctx context.Context, kind string, userID *int64, ip string, detail map[string]any) error {
@@ -140,39 +150,90 @@ func (l *Log) WriteMerged(ctx context.Context, kind string, userID *int64, ip st
 	})
 }
 
-// WriteSampled is Write for events anyone can cause: at most one entry a minute
-// for each kind and reason, telling how many were left out since the last.
-// reason must be one of a few fixed values of the program, never text from a request.
-// It waits a second at most, and writes also when ctx is cancelled.
+// WriteSampled is Write for events anyone can cause: one entry for each kind and
+// reason in a clock hour, counting them. The first writes it; the rest are
+// counted in memory and added to it at most once a minute, so a restart loses
+// the last minute's. reason must be one of a few fixed values of the program,
+// never text from a request. It waits a second at most, and writes also when
+// ctx is cancelled.
 func (l *Log) WriteSampled(ctx context.Context, kind, reason, ip string, detail map[string]any) error {
 	key := [2]string{kind, reason}
 	now := l.now()
 	l.mu.Lock()
 	s := l.sampled[key]
-	if l.sampled == nil {
-		l.sampled = map[[2]string]sample{}
-	}
-	if !s.at.IsZero() && now.Sub(s.at) < time.Minute {
-		s.leftOut++
-		l.sampled[key] = s
+	if s != nil && s.first.Truncate(time.Hour).Equal(now.Truncate(time.Hour)) {
+		s.n++
+		s.last, s.many = now, s.many || ip != s.ip
+		if !s.busy {
+			s.busy = true
+			l.later(s)
+		}
 		l.mu.Unlock()
 		return nil
 	}
-	l.sampled[key] = sample{at: now}
+	s = &sample{kind: kind, reason: reason, ip: ip, first: now, last: now, detail: maps.Clone(detail), n: 1, busy: true}
+	if l.sampled == nil {
+		l.sampled = map[[2]string]*sample{}
+	}
+	l.sampled[key] = s
 	l.mu.Unlock()
 
-	d := map[string]any{}
-	maps.Copy(d, detail)
-	d["reason"], d["left_out"] = reason, s.leftOut
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), answerWait)
 	defer cancel()
-	err := l.Write(ctx, kind, nil, ip, d)
-	if err != nil {
-		l.mu.Lock()
-		lost := l.sampled[key]
-		lost.leftOut += s.leftOut + 1
-		l.sampled[key] = lost
-		l.mu.Unlock()
+	return l.save(ctx, s)
+}
+
+// later saves s in a minute.
+func (l *Log) later(s *sample) {
+	l.after(time.Minute, func() {
+		if err := l.save(context.Background(), s); err != nil {
+			slog.Error("write security log", "err", err)
+		}
+	})
+}
+
+// save brings the row of s up to what has been counted. The caller has set
+// s.busy, so no two saves of one row run at once.
+func (l *Log) save(ctx context.Context, s *sample) error {
+	l.mu.Lock()
+	n, id := s.n, s.id
+	d := map[string]any{}
+	maps.Copy(d, s.detail)
+	d["reason"] = s.reason
+	if n > 1 {
+		d["count"], d["last"] = n, s.last.Unix()
+	}
+	if s.many {
+		d["many_addresses"] = true
+	}
+	l.mu.Unlock()
+
+	b, err := json.Marshal(d)
+	if err == nil {
+		err = l.db.Write(ctx, func(tx *sql.Tx) error {
+			if id != 0 {
+				_, err := tx.ExecContext(ctx, `UPDATE security_log SET detail = ? WHERE id = ?`, string(b), id)
+				return err
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO security_log (at, kind, detail, ip) VALUES (?, ?, ?, ?)`,
+				s.first.Unix(), s.kind, string(b), s.ip)
+			if err != nil {
+				return err
+			}
+			id, err = res.LastInsertId()
+			return err
+		})
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err == nil {
+		s.id, s.saved = id, n
+	}
+	// A row whose hour has passed is not tried again after a failure, so that no rows pile up.
+	s.busy = s.n > s.saved && (err == nil || l.sampled[[2]string{s.kind, s.reason}] == s)
+	if s.busy {
+		l.later(s)
 	}
 	return err
 }

@@ -310,3 +310,66 @@ test('a browser with no channel between tabs still draws the Library', async ({ 
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
 });
+
+// Three rows to a page, and arrivals that the test changes, with news of them from another tab.
+async function newsDuringLoads(page) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const own = { ...documents.at(-1), status: 'processing' };
+  const now = { processing: [] };
+  await page.route('**/library/state.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+  });
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: now.processing, processing_total: now.processing.length, needs_look: [], needs_look_total: 0 },
+  }));
+  await page.goto('/#/library');
+  await expect(page.locator('#results section.group .entry')).toHaveCount(3);
+  const send = () => {
+    now.processing = [own];
+    return page.evaluate((id) => new Promise((heard) => {
+      new BroadcastChannel('archive-added').onmessage = () => heard();
+      new BroadcastChannel('archive-added').postMessage([id]);
+    }), own.id);
+  };
+  return { send, card: page.locator('#results .arrivals'), more: page.getByRole('button', { name: 'Show 3 more' }) };
+}
+
+test('news that comes while a Show more fails is still shown after Try again', async ({ page, expectError }) => {
+  const { send, card, more } = await newsDuringLoads(page);
+  expectError(500, '/api/documents');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let failed = false;
+  await page.route(/\/api\/documents\?.*cursor=/, async (route) => {
+    if (failed) return route.fallback();
+    failed = true;
+    await held;
+    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  const asked = page.waitForRequest(/cursor=/);
+  await more.click();
+  await asked;
+  await send();
+  release();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(card).toContainText('1 arriving');
+});
+
+test('a Show more pressed while the news is being fetched does not lose the news', async ({ page }) => {
+  const { send, card, more } = await newsDuringLoads(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let holding = true;
+  await page.route(/\/api\/documents\?(?!.*cursor=)/, async (route) => {
+    if (holding) { holding = false; await held; }
+    await route.fallback().catch(() => {});
+  });
+  const asked = page.waitForRequest(/\/api\/documents\?(?!.*cursor=)/);
+  await send();
+  await asked;
+  await more.click();
+  await expect(card).toContainText('1 arriving');
+  await expect(page.locator('#results section.group .entry')).toHaveCount(6);
+  release();
+});

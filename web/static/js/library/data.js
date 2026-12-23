@@ -207,6 +207,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     count = T.docs.length + PAGE;
   }
   const mine = ++M.seq;
+  // What a whole list asked for now will have seen of the news.
+  const covers = T.news;
   clearTimeout(M.timers.poll);
   writeAddress();
   const query = apiQuery();
@@ -257,6 +259,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       learnNames(fr);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
+      T.covered = covers;
     }
     T.error = '';
     T.unchecked = false;
@@ -291,22 +294,25 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
     schedule();
+    catchUp();
     return true;
   }
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
-  if (T.missed) {
-    T.missed = false;
-    // A fetch of its own would wipe what a failed one has just said.
-    if (!T.error) load({ quiet: true });
-  }
+  catchUp();
   return !T.error;
+}
+
+// News stays pending until a whole list asked for after it has come. Only an answer asks again: after a failure it
+// waits for the next one, which a fetch of its own would wipe the words of.
+function catchUp() {
+  if (!T.error && T.news > T.covered) load({ quiet: true });
 }
 
 // News of documents added. A load under way is not cut short, which would lose the press that asked for it.
 export function added(opts) {
-  if (T.busy) T.missed = true;
-  else load(opts);
+  T.news++;
+  if (!T.busy) load(opts);
 }
 
 /* ---------- while documents are arriving ---------- */

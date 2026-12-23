@@ -212,6 +212,47 @@ for (const { edge, way } of [{ edge: 'bottom', way: 1 }, { edge: 'top', way: -1 
   });
 }
 
+test('a rule held at an edge scrolls the page as fast on a slow screen as on a quick one', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
+  await open(page);
+  const grip = await middle(page.locator('.rules-list .grip').first());
+  // Frames are drawn only when asked for, each as long after the last as the test says.
+  await page.evaluate(() => {
+    let waiting = new Map();
+    let id = 0;
+    let now = performance.now();
+    window.requestAnimationFrame = (f) => { waiting.set(++id, f); return id; };
+    window.cancelAnimationFrame = (n) => waiting.delete(n);
+    window.draw = (count, ms) => {
+      for (let i = 0; i < count; i += 1) {
+        const due = waiting;
+        waiting = new Map();
+        now += ms;
+        due.forEach((f) => f(now));
+      }
+    };
+  });
+  const scrolled = async (count, ms) => {
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, 470, { steps: 3 });
+    const by = await page.evaluate(([n, each]) => {
+      window.draw(2, each);
+      const start = scrollY;
+      window.draw(n, each);
+      return scrollY - start;
+    }, [count, ms]);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    return by;
+  };
+  const slow = await scrolled(6, 50);
+  const quick = await scrolled(36, 300 / 36);
+  expect(slow).toBeGreaterThan(100);
+  expect(Math.abs(slow - quick)).toBeLessThanOrEqual(2);
+});
+
 test('a rule lifted with a mouse hides the rows beneath it', async ({ page }) => {
   await open(page);
   await dragTo(page, 0, 3);

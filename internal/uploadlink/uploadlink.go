@@ -55,6 +55,9 @@ type Service struct {
 // claimWait bounds the wait for the database's writer to take a link.
 const claimWait = time.Minute
 
+// endWait bounds each write after an upload, which still holds one of the few places.
+const endWait = 2 * time.Minute
+
 // ErrTooManyLinks means the person already has as many live links as one may have.
 var ErrTooManyLinks = errors.New("uploadlink: too many live upload links")
 
@@ -226,9 +229,8 @@ func (s *Service) release(token string, ours bool) {
 	if ours {
 		back = 1
 	}
-	// Not the request's context, which may be cancelled already. Once the link has
-	// expired, giving it back changes nothing.
-	ctx, cancel := context.WithTimeout(context.Background(), limits.UploadLinkTTL)
+	// Not the request's context, which may be cancelled already.
+	ctx, cancel := context.WithTimeout(context.Background(), endWait)
 	defer cancel()
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL, tries = tries - ? WHERE token_hash = ?`, back, hash(token))
@@ -411,7 +413,8 @@ func (s *Service) log(r *http.Request, kind string, userID int64, detail map[str
 	if s.Log == nil {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), endWait)
+	defer cancel()
 	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail))
 }
 

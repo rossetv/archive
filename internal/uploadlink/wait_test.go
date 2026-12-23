@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 // hold keeps the database's writer busy for the given time.
@@ -54,6 +57,21 @@ func TestADatabaseWaitThatRunsOutIsNotTheSendersHangUp(t *testing.T) {
 		}
 		if rec.Code != http.StatusInternalServerError || tries != 0 {
 			t.Fatalf("code=%d tries=%d", rec.Code, tries)
+		}
+	})
+}
+
+func TestARefusedUploadFreesItsPlaceWhileTheDatabaseStaysBusy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := setup(t)
+		e.s.Log = seclog.New(e.d)
+		token := e.link(t)
+		start := time.Now()
+		e.post(token, &onEOF{r: strings.NewReader("hello"), fn: func() { e.hold(time.Hour) }})
+		took := time.Since(start)
+		time.Sleep(time.Hour)
+		if took > 10*time.Minute {
+			t.Fatalf("the upload held its place for %v", took)
 		}
 	})
 }

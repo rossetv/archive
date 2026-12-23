@@ -102,6 +102,7 @@ type editor struct {
 	p     authz.Principal
 	now   int64
 	batch string
+	bulk  bool // one change applied to many documents
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -589,7 +590,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
 		}
-	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && e.batch == "" {
+	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && !e.bulk {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}

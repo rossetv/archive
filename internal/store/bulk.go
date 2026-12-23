@@ -96,6 +96,7 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		out.Count = 0
 		e := s.newEditor(ctx, tx, p, out.Batch)
+		e.bulk = true
 		var patch api.PatchRequest
 		if req.Op != "trash" {
 			var err error

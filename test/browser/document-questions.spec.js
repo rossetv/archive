@@ -419,6 +419,20 @@ test.describe('answering', () => {
     await expect(card(page).locator('[data-q="0"] input')).toHaveValue('Somebody New');
   });
 
+  for (const [how, picked] of [['an answer', true], ['keeping it as it is', false]]) {
+    test(`${how} that is refused over someone else’s change does not say Saved`, async ({ page, samples, expectError }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await open(page, samples.certificate);
+      expectError(409, `/api/documents/${samples.certificate}`);
+      if (picked) await button(page, SECOND).click();
+      await page.waitForTimeout(400);
+      await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
+      await button(page, picked ? '11 March 2026' : 'Keep it as it is').click();
+      await expect(picked ? card(page).getByRole('alert') : toast(page)).toContainText(picked ? 'changed meanwhile' : 'already sorted out');
+      await expect(page.locator('#savepill')).toBeEmpty();
+    });
+  }
+
   test('an answer picked on a document someone else has filed waits to be saved or discarded', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

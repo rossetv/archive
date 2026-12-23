@@ -119,6 +119,11 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return err
 	}
+	// Made now, so that the health check can tell it has gone; the first upload would make it otherwise.
+	files := filepath.Join(c.data, "files", "files")
+	if err := os.MkdirAll(files, 0o750); err != nil {
+		return err
+	}
 	for _, missing := range sandbox.Status() {
 		slog.Warn(missing)
 	}
@@ -228,14 +233,18 @@ const (
 	healthLogEvery = time.Minute
 )
 
-// healthz answers /healthz as unhealthy when the database file is gone or does
-// not answer a read; next answers everything else.
+// healthz answers /healthz as unhealthy when the database file or the stored
+// files' folder beside it is gone, or the database does not answer a read; next
+// answers everything else.
 func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Time) http.Handler {
 	var mu sync.Mutex
 	var silent time.Time // the first check that got no answer, zero since one that did
 	var logged time.Time
 	check := func(ctx context.Context) error {
 		if _, err := os.Stat(dbFile); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(dbFile), "files", "files")); err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(ctx, healthWait)
@@ -270,7 +279,7 @@ func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Tim
 				}
 				mu.Unlock()
 				if say {
-					slog.Error("unhealthy: the database cannot be read", "err", err)
+					slog.Error("unhealthy", "err", err)
 				}
 				http.Error(w, "unhealthy", http.StatusServiceUnavailable)
 				return

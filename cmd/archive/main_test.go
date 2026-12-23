@@ -87,6 +87,12 @@ func TestServeAnswersHealthzThenStopsOnCancel(t *testing.T) {
 	if err := os.Rename(data+".away", data); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(data, "files", "files")); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthcheck(ctx, addr); err == nil {
+		t.Error("healthcheck passes with the files folder gone")
+	}
 	cancel()
 	select {
 	case code := <-done:
@@ -310,7 +316,11 @@ func TestARequestWithNoBodyOutlastsTheBodyWait(t *testing.T) {
 // healthFixture answers health checks over a new database, on a clock the test moves.
 func healthFixture(t *testing.T) (*db.DB, *time.Time, func() *httptest.ResponseRecorder) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "archive.db")
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "files", "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "archive.db")
 	d, err := db.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)

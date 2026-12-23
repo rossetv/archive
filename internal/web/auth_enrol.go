@@ -231,8 +231,9 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
+	// The person is in: the entry must not be lost with a browser that has gone.
+	d.log(context.WithoutCancel(r.Context()), seclog.UserChanged, uid, map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
 	if gateway {
-		d.log(r.Context(), seclog.UserChanged, uid, map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

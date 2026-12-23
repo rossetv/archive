@@ -85,6 +85,8 @@ test('a document the AI could not read offers to try again or to file it as it i
   await expect(callout).toContainText('The AI couldn’t read this one.');
   await expect(callout).toContainText('The provider said no.');
   await expect(callout.getByRole('button')).toHaveText(['Try again', 'File as it is']);
+  // WebKit can draw nothing of a document for a while, and a press sent meanwhile goes astray.
+  await expect.poll(() => page.locator('.reader img:not(.page-soft)').first().evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   const sent = page.waitForRequest((r) => r.method() === 'PATCH');
   const doc = await (await page.request.get(`/api/documents/${id}`)).json();
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'

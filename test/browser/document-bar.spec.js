@@ -77,6 +77,28 @@ test('a page typed in the counter is gone to, past the end means the last, and a
   await expect(counter(page)).toHaveText('48 of 48');
 });
 
+test.describe('typing a page number on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the box takes the counter\'s place, and nothing leaves the bar', async ({ page, samples }) => {
+    await open(page, samples.agreement, '?page=17');
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await goTo(page).click();
+      await expect(box(page)).toBeFocused();
+      await expect(counter(page)).toBeHidden();
+      const room = await bar(page).boundingBox();
+      for (const control of await bar(page).locator('button:visible, input:visible').all()) {
+        const r = await control.boundingBox();
+        expect(r.x).toBeGreaterThanOrEqual(room.x - 0.5);
+        expect(r.x + r.width).toBeLessThanOrEqual(room.x + room.width + 0.5);
+      }
+      await page.keyboard.press('Escape');
+      await expect(counter(page)).toBeVisible();
+    }
+  });
+});
+
 test('a one-page document and a photo keep the bar, without a counter', async ({ page, samples }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   for (const id of [samples.receipt, documents.find((d) => d.photo).id]) {
@@ -101,8 +123,25 @@ test('the bar and T switch between the pages and their text, keeping the page', 
   await expect(page.locator('.reading-words')).toHaveCount(1);
 });
 
-test('next and previous match go through the whole document and round its ends, from the pages too', async ({ page, samples }) => {
+test('the words searched for stand in the bar with Text only, and Pages keeps its counter', async ({ page, samples }) => {
   await open(page, samples.agreement, `?q=${encodeURIComponent('standing charge')}&page=6`);
+  const shows = async (words) => {
+    await expect(counter(page)).toBeVisible({ visible: !words || page.viewportSize().width >= 700 });
+    await expect(bar(page).locator('.words-sought')).toHaveCount(words ? 1 : 0);
+    await expect(pressed(page, 'Next match')).toHaveCount(words ? 1 : 0);
+    await expect(pressed(page, 'Previous match')).toHaveCount(words ? 1 : 0);
+  };
+  await pressed(page, 'Pages').click();
+  await shows(false);
+  await pressed(page, 'Text').click();
+  await shows(true);
+  await page.keyboard.press('t');
+  await shows(false);
+});
+
+test('next and previous match go through the whole document and round its ends', async ({ page, samples }) => {
+  await open(page, samples.agreement, `?q=${encodeURIComponent('standing charge')}&page=6`);
+  await pressed(page, 'Text').click();
   await expect(bar(page).locator('.words-sought')).toHaveText('standing charge');
   const at = () => page.evaluate(async () => (await window.appModule('document/words.js')).matches.at);
   await expect.poll(async () => (await at())?.n).toBe(6);
@@ -120,9 +159,7 @@ test('next and previous match go through the whole document and round its ends, 
     }
     return pages;
   };
-  await pressed(page, 'Pages').click();
   const forward = await through('Next match', 20);
-  await expect(pressed(page, 'Text')).toHaveAttribute('aria-pressed', 'true');
   expect(forward.filter((n, i) => i > 0 || n !== 6)).toEqual([23, 44, 6]);
   // Back from the first match of page 6, round to the last page with one.
   expect((await through('Previous match', 2)).at(-1)).toBe(44);
@@ -238,6 +275,10 @@ test('on a phone 320 wide nothing of the bar is cut off, with a search and a cou
   await expect(counter(page)).toHaveText('400 of 500');
   await fits();
   await open(page, samples.agreement, `?q=${encodeURIComponent('standing charge')}`);
+  await pressed(page, 'Pages').click();
+  await expect(counter(page)).toBeVisible();
+  await fits();
+  await pressed(page, 'Text').click();
   await expect(pressed(page, 'Next match')).toBeVisible();
   await fits();
 });
@@ -261,4 +302,54 @@ test('a long title unfolding and folding again moves nothing that is being read'
   await expect.poll(async () => (await title.boundingBox()).height).toBeLessThanOrEqual(folded + 1);
   await page.waitForTimeout(100);
   expect(Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+});
+
+test('under a finger, every control of the page is at least 44 px', async ({ page, hasTouch, samples, expectError }) => {
+  test.skip(!hasTouch, 'a mouse needs no such room');
+  // What a press can land on: the box, and what an ::after adds around it.
+  const small = (root) => page.locator(root).evaluate((el) => [...el.querySelectorAll('button, a[href], input, select, textarea, [role="slider"], .line-handle')]
+    .filter((c) => c.checkVisibility({ visibilityProperty: true }))
+    .map((c) => {
+      const r = c.getBoundingClientRect();
+      const after = getComputedStyle(c, '::after');
+      const more = (side) => (after.content !== 'none' && after.position === 'absolute' ? Math.max(0, -parseFloat(after[side]) || 0) : 0);
+      const w = r.width + more('left') + more('right');
+      const h = r.height + more('top') + more('bottom');
+      return Math.min(w, h) < 43.5 && `${c.ariaLabel || c.textContent.trim() || c.className} ${Math.round(w)}x${Math.round(h)}`;
+    })
+    .filter(Boolean));
+
+  const found = {};
+  expectError(500, `/api/documents/${samples.certificate}/pages/1`);
+  await page.route(/\/pages\/1\?/, (route) => route.fulfill({ status: 500, body: '' }));
+  await page.goto(`/#/doc/${samples.certificate}`);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.locator('.callout.questions')).toBeVisible();
+  // Its box too, as it is drawn with an edge: room around it that nothing shows is not found by a finger.
+  expect((await page.getByRole('button', { name: 'Try again' }).boundingBox()).height).toBeGreaterThanOrEqual(43.5);
+  found.page = await small('#page');
+  found.bar = await small('.bar.doc');
+  await goTo(page).click();
+  found.typing = await small('.bar.doc');
+  await page.keyboard.press('Escape');
+  await page.locator('.doc-top').getByRole('button', { name: /details/i }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  found.sheet = await small('[role="dialog"]');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.unroute(/\/pages\/1\?/);
+
+  await open(page, samples.agreement, `?q=${encodeURIComponent('standing charge')}`);
+  await pressed(page, 'Text').click();
+  await expect(pressed(page, 'Next match')).toBeVisible();
+  found.matches = await small('.bar.doc');
+  await pressed(page, 'Pages').click();
+  await scrollBy(page, 600);
+  await expect(page.locator('.line-handle.on')).toBeVisible();
+  found.handle = await small('.doc-gutter');
+  await pressed(page, 'Enlarge').click();
+  await expect(page.getByRole('dialog', { name: 'Close up' })).toBeVisible();
+  found.closeup = await small('[role="dialog"]');
+
+  expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
 });

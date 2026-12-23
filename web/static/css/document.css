@@ -11,8 +11,6 @@
 .in-trash { flex-wrap: nowrap; gap: var(--space-6); padding: 0 var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); white-space: nowrap; }
 /* The usual grey ring is lost on the accent colour. */
 :is(.bar.doc, .callout) .btn.primary .spinner { border-color: currentColor; border-top-color: transparent; }
-/* The paper runs to the foot of the screen: a fade over it would smear it. */
-.on-doc .fade-bottom { display: none; }
 .callout > div, .btn.keep { min-width: 0; }
 .btn.keep { flex: 0 1 auto; }
 .btn.keep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -12,6 +12,9 @@
 .bar.doc .found .tool { color: inherit; padding: 0; }
 .bar.doc .words-sought { min-width: 3ch; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar.doc.tight .count, .bar.doc.tight .at .count { min-width: 0; padding: 0 var(--space-4); }
+@media (width < 360px) { .bar.doc:has(.goto:not([hidden])) > .tool { display: none; } }
+/* Or the bar's own input rule leaves it as high as its text. */
+@media (pointer: coarse) { .bar.doc .goto { height: var(--size-touch); } }
 /* A number pad has no Enter: a finger gets a button for it. */
 @media (pointer: fine) { .bar.doc .go { display: none; } }
 
@@ -61,6 +64,7 @@ html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
 
 @media (width < 700px), (height < 500px) {
   body.on-doc.bars-away :is(.top, .fade-top) { translate: 0 -90px; opacity: 0; }
+  body.on-doc.bars-away .fade-bottom { opacity: 0; }
   body.on-doc.bars-away :is(.top, .top > *, .nav, .trashed) { pointer-events: none; }
   body.on-doc.bars-away .bar.doc .trashed { opacity: 0; }
 }
@@ -72,6 +76,6 @@ html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
   body.on-doc.bars-away .nav { translate: -50% -90px; opacity: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  body.on-doc :is(.top, .fade-top, .nav) { transition: translate var(--duration-standard) var(--easing-spring), opacity var(--duration-quick) var(--easing-out); }
+  body.on-doc :is(.top, .fade-top, .fade-bottom, .nav) { transition: translate var(--duration-standard) var(--easing-spring), opacity var(--duration-quick) var(--easing-out); }
   .bar.doc { transition: translate var(--duration-standard) var(--easing-spring), box-shadow var(--duration-standard) var(--easing-out); }
 }

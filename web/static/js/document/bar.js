@@ -129,17 +129,19 @@ function counter() {
 }
 
 function typingPage(form, on) {
-  form.querySelector('.count').hidden = on;
   form.querySelector('.goto').hidden = !on;
   form.querySelector('.go').hidden = !on;
+  form.querySelector('.count').hidden = on;
 }
 
 function askPage(form) {
-  typingPage(form, true);
   const box = form.querySelector('.goto');
   box.value = st.page;
+  box.hidden = false;
   box.focus();
   box.select();
+  // Only now: hiding what holds the keyboard reads as leaving the form, which puts the counter back.
+  typingPage(form, true);
 }
 
 // Back to the counter, which takes the keyboard again.
@@ -164,17 +166,10 @@ function leaveTyping(e) {
   typed(e.currentTarget.form);
 }
 
-// Matches can be stepped to in the text alone.
-function toMatch(by) {
-  if (st.mode !== 'text') view('text');
-  if (by > 0) matches.next();
-  else matches.prev();
-}
-
 const found = () => h('span', { class: 'found row-flex', role: 'group', 'aria-label': 'Matches' },
   h('span', { class: 'words-sought', title: st.q }, st.q),
-  tool('Previous match', '', 'chevron-up', () => toMatch(-1)),
-  tool('Next match', '', 'chevron-down', () => toMatch(1)));
+  tool('Previous match', '', 'chevron-up', () => matches.prev()),
+  tool('Next match', '', 'chevron-down', () => matches.next()));
 
 export function drawBar() {
   const { ctx, doc: d } = st;
@@ -189,7 +184,8 @@ export function drawBar() {
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'))),
     paged() && counter(),
-    st.scroll?.find && found(),
+    // Matches are marked, and stepped through, in the text alone.
+    st.mode === 'text' && st.scroll?.find && found(),
     readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup()));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');

@@ -1,11 +1,12 @@
 /* The open questions, and the words on the paper their answers are printed in. */
-.asked-box { position: absolute; padding: 0; border: 0; border-radius: 4px; background: rgb(240 176 74 / 22%); box-shadow: 0 0 0 2px #c07a12; pointer-events: auto; cursor: pointer; }
+/* The ring stands off the words it is round, the tint filling up to it. */
+.asked-box { position: absolute; padding: 0; border: 0; border-radius: 4px; background: rgb(240 176 74 / 22%); box-shadow: 0 0 0 4px rgb(240 176 74 / 22%); outline: 2px solid #c07a12; outline-offset: 4px; pointer-events: auto; cursor: pointer; }
 /* Easier to hit than a line of small print is high. */
 .asked-box::after { content: ''; position: absolute; inset: -8px; }
-.asked-box:focus-visible { outline: 3px solid var(--colour-accent); outline-offset: 3px; }
+.asked-box:focus-visible { outline: 3px solid var(--colour-accent); outline-offset: 5px; }
 .reading-words .asked-box { display: none; }
 @media (prefers-reduced-motion: no-preference) { .asked-box.look { animation: asked-look 900ms var(--easing-out); } }
-@keyframes asked-look { 0% { box-shadow: 0 0 0 2px #c07a12, 0 0 0 0 rgb(240 176 74 / 70%); } 100% { box-shadow: 0 0 0 2px #c07a12, 0 0 0 26px rgb(240 176 74 / 0%); } }
+@keyframes asked-look { 0% { box-shadow: 0 0 0 4px rgb(240 176 74 / 22%), 0 0 0 6px rgb(240 176 74 / 70%); } 100% { box-shadow: 0 0 0 4px rgb(240 176 74 / 22%), 0 0 0 30px rgb(240 176 74 / 0%); } }
 /* Which question, where there are several. */
 .asked-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: #c07a12; color: #fff; font-size: 11px; font-weight: var(--font-weight-semibold); line-height: 1; }
 .asked-box > .asked-n { position: absolute; top: 0; left: 0; translate: -100% -50%; }
@@ -31,6 +32,7 @@
 .callout.questions .ask-foot { margin: var(--space-6) 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-14)); }
 .ask-foot .btn { color: var(--colour-text-secondary); }
 @media (pointer: coarse) {
+  .asked-box::after { inset: min(-8px, calc((100% - var(--size-touch)) / 2)); }
   .ask-turn .icon-btn { width: var(--size-touch); height: var(--size-touch); }
   .callout.questions .answers > :is(.chip, .btn) { height: auto; min-height: var(--size-touch); }
   .ask-see { min-width: var(--size-touch); }

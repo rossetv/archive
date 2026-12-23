@@ -948,7 +948,12 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 			logSummary = "Last: " + what
 			// Whoever is named on a refusal did not do the refusing.
 			if k := es[0].Kind; k != seclog.UploadRefused && k != seclog.SignInFailed {
-				logSummary += " by " + s.logWho(ctx, es[0])
+				joint := " by "
+				// The wording already ends "by Claude".
+				if byClaude(es[0]) {
+					joint = " for "
+				}
+				logSummary += joint + s.logWho(ctx, es[0])
 			}
 		}
 	}

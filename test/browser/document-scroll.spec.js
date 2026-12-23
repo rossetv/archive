@@ -920,9 +920,14 @@ test('a scroll made while pinch zoomed is not taken back, though the window then
     // A resize that comes while zoomed, as when the bars fold away, and then the pinch is let go.
     window.dispatchEvent(new Event('resize'));
     pinch(1);
-    return [zoomed, read()];
+    const after = read();
+    // Another width that no resize tells of is not waited on for good: the first scroll may be, a later one not.
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => wide - 100 });
+    read();
+    await new Promise((done) => setTimeout(done, 1100));
+    return [zoomed, after, read()];
   });
-  expect(moved).toEqual([260, 260]);
+  expect(moved).toEqual([260, 260, 260]);
 });
 
 test('a text that comes above a drawn one under a resting finger does not move it as the finger lifts', async ({ page, samples }) => {

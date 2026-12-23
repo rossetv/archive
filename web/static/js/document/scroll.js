@@ -62,6 +62,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Under a pinch WebKit has innerWidth shrink, which is no other window.
   const pinched = () => (window.visualViewport?.scale ?? 1) >= 1.01;
   const widthChanged = () => !pinched() && innerWidth !== across;
+  // Since when a scroll has been taken for a turning window's.
+  let turning = 0;
   let pressed = null;
 
   const tell = (type, ...args) => ears[type].forEach((fn) => fn(...args));
@@ -225,7 +227,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     if (run || paper.matches || Math.abs(port.scrollTop - known) <= 1.5) return;
     known = port.scrollTop;
     // As a window turns, a browser may move the scroll by a little of its own.
-    if (widthChanged()) return;
+    // A width that no resize ever tells of is not waited on for good.
+    if (widthChanged()) {
+      turning ||= performance.now();
+      if (performance.now() - turning < 1000) return;
+    }
     turns++;
     aim = kept = null;
     stir();
@@ -569,7 +575,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
       hold();
-      if (!pinched()) across = innerWidth;
+      if (!pinched()) {
+        across = innerWidth;
+        turning = 0;
+      }
       look();
       // Once the caller is done: it may go to a page next, and only that one is to be asked for.
       queueMicrotask(ask);

@@ -8,6 +8,31 @@ const PAGES = {
   taxonomy: 'Tags, types and senders', claude: 'Claude connector', log: 'Security log',
 };
 
+// The stand-in starts with eight rules, so one added to them is the ninth. Only the open rule is a field.
+const closedRule = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
+const ruleField = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+const addRule = async (page, text, n = 9) => {
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await ruleField(page, n).fill(text);
+};
+const showsRule = (page, n, text) => expect(page.getByRole('button', { name: `Edit rule ${n}: ${text}`, exact: true })).toBeVisible();
+const onlyTheEight = async (page) => {
+  await expect(closedRule(page, 8)).toBeVisible();
+  await expect(closedRule(page, 9)).toHaveCount(0);
+  await expect(ruleField(page, 9)).toHaveCount(0);
+};
+// A phone's closed row has no arrows and no delete.
+const isPhone = (page) => page.viewportSize().width < 700;
+
+// A made-up list that keeps what is saved to it, and nothing on the server.
+async function madeUpRules(page, texts) {
+  let rules = texts.map((text, i) => ({ id: i + 1, text }));
+  await page.route('**/api/rules', (route) => {
+    if (route.request().method() === 'PUT') rules = route.request().postDataJSON().rules;
+    return route.fulfill({ json: { rules, defaults: [], max: 40, max_length: 1000, version: '1' } });
+  });
+}
+
 test('every settings page opens for an admin', async ({ page }) => {
   for (const [name, heading] of Object.entries(PAGES)) {
     await test.step(name, async () => {
@@ -56,12 +81,11 @@ test.describe('saving', () => {
 
   test('a rule of one’s own is still there after a reload', async ({ page }) => {
     await page.goto('/#/settings/rules');
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File anything about the boiler under Home');
+    await addRule(page, 'File anything about the boiler under Home');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File anything about the boiler under Home');
+    await showsRule(page, 9, 'File anything about the boiler under Home');
   });
 });
 
@@ -119,17 +143,19 @@ test('a tab, a moved rule and a removed one keep the keyboard, and the removal i
   await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
   await expect(tab).toBeFocused();
 
-  await page.route('**/api/rules', (route) => route.fulfill({ json: { builtin: [], own: ['First', 'Second', 'Third'], max: 10 } }));
+  await madeUpRules(page, ['First', 'Second', 'Third']);
   await page.goto('/#/settings/rules');
+  await closedRule(page, 3).click();
   await page.getByRole('button', { name: 'Move rule 3 up' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Move rule 2 up' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeFocused();
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Third');
+  // At the top there is no further up, so the other arrow of the same rule.
+  await expect(page.getByRole('button', { name: 'Move rule 1 down' })).toBeFocused();
+  await expect(ruleField(page, 1)).toHaveValue('Third');
   await page.getByRole('button', { name: 'Delete rule 1' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Delete rule 1' })).toBeFocused();
+  await expect(isPhone(page) ? closedRule(page, 1) : page.getByRole('button', { name: 'Delete rule 1' })).toBeFocused();
   await expect(page.getByRole('status').filter({ hasText: 'Rule 1 deleted' })).toHaveCount(1);
 });
 
@@ -169,25 +195,27 @@ const leavingBar = (page) => page.getByRole('button', { name: 'Discard' }).evalu
 
 test('the save bar leaves as it came, and at once with reduced motion', async ({ page }) => {
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
   await expect(page.locator('.savebar')).toHaveCount(0);
+  await expect(ruleField(page, 9)).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ display: 'none' });
 });
 
 test('saving from the bar with the keyboard leaves it on what was being changed', async ({ page }) => {
-  await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await madeUpRules(page, ['First', 'Second', 'Third']);
   await page.goto('/#/settings/rules');
-  const first = page.getByRole('switch').first();
-  await first.focus();
-  await page.keyboard.press('Space');
+  await closedRule(page, 1).click();
+  await page.getByRole('button', { name: 'Move rule 1 down' }).focus();
+  await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Save', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
-  await expect(first).toHaveAttribute('aria-checked', 'true');
-  await expect(first).toBeFocused();
+  // Drawn anew, the rule is closed: its arrow where a closed row shows one, else the rule itself.
+  await showsRule(page, 2, 'First');
+  await expect(isPhone(page) ? closedRule(page, 2) : page.getByRole('button', { name: 'Move rule 2 down' })).toBeFocused();
 });
 
 // The way to a settings page: the list beside a laptop's page, or a phone's overview.
@@ -208,8 +236,7 @@ const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Eve
 // A save of the rules that waits to be answered.
 const typeARule = async (page) => {
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: 'Add rule' }).click();
-  await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+  await addRule(page, 'File boiler papers under Home');
 };
 
 const heldSave = async (page) => {
@@ -223,10 +250,12 @@ const heldSave = async (page) => {
 
 test('a setting put back as it was leaves without a question', async ({ page }) => {
   await page.goto('/#/settings/rules');
-  const first = page.getByRole('switch').first();
-  await first.click();
+  await closedRule(page, 1).click();
+  const first = ruleField(page, 1);
+  const was = await first.inputValue();
+  await first.fill(`${was} Or not.`);
   expect(await warnsOnClose(page)).toBe(true);
-  await first.click();
+  await first.fill(was);
   expect(await warnsOnClose(page)).toBe(false);
   await elsewhere(page);
   await arrive(page, 'Collections');
@@ -241,7 +270,7 @@ test('leaving while a save is under way asks, and a failed save keeps what was t
   await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
   release({ status: 500, json: { error: 'no room left' } });
   await expect(page.getByText('no room left').first()).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+  await expect(ruleField(page, 9)).toHaveValue('File boiler papers under Home');
 });
 
 test('a save that succeeds answers the question about leaving', async ({ page }) => {
@@ -254,20 +283,24 @@ test('a save that succeeds answers the question about leaving', async ({ page })
 });
 
 test('the save bar never covers the field being typed in', async ({ page }) => {
-  const rules = { builtin: [], own: Array.from({ length: 20 }, (_, i) => `Rule number ${i + 1}`), max: 30 };
-  await page.route('**/api/rules', (route) => route.fulfill({ json: rules }));
+  await madeUpRules(page, Array.from({ length: 20 }, (_, i) => `Rule number ${i + 1}`));
   await page.setViewportSize({ width: 820, height: 700 });
   await page.goto('/#/settings/rules');
   const clearOfBar = () => expect.poll(() => page.evaluate(() => document.querySelector('.savebar').offsetTop - document.activeElement.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
   // Where the bar is about to appear.
-  const atTheBottom = (name) => page.getByRole('textbox', { name, exact: true }).evaluate((el) => {
+  await closedRule(page, 12).click();
+  await ruleField(page, 12).evaluate((el) => {
     el.scrollIntoView({ block: 'end' });
     el.focus({ preventScroll: true });
   });
-  await atTheBottom('Rule 12');
   await page.keyboard.type('x');
   await clearOfBar();
-  await atTheBottom('Rule 16');
+  // Opened where the bar now is.
+  await closedRule(page, 16).evaluate((el) => {
+    el.scrollIntoView({ block: 'end' });
+    el.click();
+  });
+  await expect(ruleField(page, 16)).toBeFocused();
   await clearOfBar();
 });
 
@@ -280,13 +313,13 @@ test.describe('removing what a page read', () => {
 
   test('a filing rule and an email sender deleted on their pages are gone', async ({ page }) => {
     await page.goto('/#/settings/rules');
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await addRule(page, 'File boiler papers under Home');
     await save(page);
-    await page.getByRole('button', { name: 'Delete rule 1' }).click();
+    await closedRule(page, 9).click();
+    await page.getByRole('button', { name: 'Delete rule 9' }).click();
     await save(page);
     await page.reload();
-    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+    await onlyTheEight(page);
 
     await page.goto('/#/settings/email');
     const senders = page.getByRole('textbox', { name: 'Sender address' });
@@ -315,8 +348,7 @@ test.describe('while a save runs', () => {
       return answer ? route.fulfill(answer) : route.continue();
     });
     await page.goto('/#/settings/rules');
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+    await addRule(page, 'File boiler papers under Home');
     await page.getByRole('button', { name: 'Save', exact: true }).focus();
     await page.keyboard.press('Enter');
     return release;
@@ -329,7 +361,7 @@ test.describe('while a save runs', () => {
     await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
     release({ status: 500, json: { error: 'no room left' } });
-    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeFocused();
+    await expect(ruleField(page, 9)).toBeFocused();
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
   });
@@ -339,9 +371,9 @@ test.describe('while a save runs', () => {
     await elsewhere(page);
     await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
     await arrive(page, 'Classification rules');
-    await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+    await onlyTheEight(page);
     release();
-    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+    await showsRule(page, 9, 'File boiler papers under Home');
   });
 
   test('a page come back to takes no typing until the save lands, and the next save is accepted', async ({ page }) => {
@@ -354,16 +386,17 @@ test.describe('while a save runs', () => {
     await page.getByRole('button', { name: 'Add rule' }).click({ force: true });
     await page.keyboard.type('Too soon');
     release();
-    await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+    await showsRule(page, 9, 'File boiler papers under Home');
+    await expect(closedRule(page, 10)).toHaveCount(0);
+    await expect(ruleField(page, 10)).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // The bar of the page that was left may still be on its way out.
     await expect(page.locator('.savebar')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await page.getByRole('textbox', { name: 'Rule 2' }).fill('File car papers under Home');
+    await addRule(page, 'File car papers under Home', 10);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('textbox', { name: 'Rule 2' })).toHaveValue('File car papers under Home');
+    await showsRule(page, 10, 'File car papers under Home');
   });
 });
 
@@ -419,8 +452,7 @@ test.describe('a save that is never answered', () => {
         sent++;
       });
       await page.goto('/#/settings/rules');
-      await page.getByRole('button', { name: 'Add rule' }).click();
-      await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+      await addRule(page, 'File boiler papers under Home');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect.poll(() => sent).toBe(1);
       if (leaves) {
@@ -434,10 +466,10 @@ test.describe('a save that is never answered', () => {
       await expect(page.locator('.spage')).toHaveCSS('opacity', '1');
       if (leaves) {
         // What was typed was left behind: the page is what the server holds, which never had the rule.
-        await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+        await onlyTheEight(page);
         await expect(page.locator('.savebar')).toHaveCount(0);
       } else {
-        await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+        await expect(ruleField(page, 9)).toHaveValue('File boiler papers under Home');
         await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
         await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
       }

@@ -51,6 +51,7 @@ var refusedWords = map[string]string{
 	"rate limit":                        "too many tries from one address",
 	"too many uploads at once":          "too many uploads were running",
 	"link could not be checked":         "something went wrong while checking the link",
+	"the sender hung up":                "the sender hung up before the file was in",
 }
 
 // countedWords words a line that counts several refusals for one reason.

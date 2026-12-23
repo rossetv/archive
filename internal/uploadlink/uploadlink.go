@@ -13,6 +13,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -132,6 +134,8 @@ const (
 	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
 	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
 
+	brokenOff = "the file did not arrive whole"
+
 	sendSmaller = "send a smaller file to the same link"
 	sendRight   = "send the right file to the same link"
 	sameLink    = "try the same link again"
@@ -162,6 +166,7 @@ const (
 	uploadFailed = "upload failed"
 	busy         = "too many uploads at once"
 	notChecked   = "link could not be checked"
+	senderGone   = "the sender hung up"
 )
 
 // live tells, without taking the writer, whether token names a link that can be claimed.
@@ -425,10 +430,11 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	if name == "" {
 		name = "upload"
 	}
+	body := &sent{r: http.MaxBytesReader(w, r.Body, max)}
 	// Kept here too, so that an account gone is known however the refusal comes back.
 	var gone error
 	res, err := s.Ingest.Ingest(r.Context(), p, ingest.Input{
-		Reader:       http.MaxBytesReader(w, r.Body, max),
+		Reader:       body,
 		Filename:     name,
 		Source:       "claude",
 		CollectionID: c.collectionID,
@@ -446,7 +452,27 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	if gone != nil {
 		err = errors.Join(gone, err)
 	}
+	// Once the file is stored it is past what the sender can break.
+	if err != nil && !errors.Is(err, ingest.ErrNotRecorded) && (body.err != nil || r.Context().Err() != nil) {
+		err = fmt.Errorf("%w: %w", errHungUp, err)
+	}
 	return res, p, err
+}
+
+var errHungUp = errors.New("uploadlink: the sender hung up")
+
+// sent keeps a failure to read what was sent, to tell it from a failure to store it.
+type sent struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sent) Read(b []byte) (int, error) {
+	n, err := s.r.Read(b)
+	if err != nil && err != io.EOF {
+		s.err = err
+	}
+	return n, err
 }
 
 // refusal gives what an upload that failed is answered, how to send it again
@@ -464,6 +490,8 @@ func refusal(err error) (status int, problem, again, reason string) {
 		return http.StatusInsufficientStorage, diskFull, "", noRoom
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return http.StatusRequestTimeout, slow, sameLink, tooSlow
+	case errors.Is(err, errHungUp):
+		return http.StatusBadRequest, brokenOff, sameLink, senderGone
 	default:
 		return http.StatusInternalServerError, failed, sameLink, uploadFailed
 	}

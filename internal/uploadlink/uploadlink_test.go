@@ -425,7 +425,7 @@ func TestARefusedSendGivesTheLinkBack(t *testing.T) {
 	}{
 		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, http.StatusRequestTimeout, "too long"},
 		{ingest.ErrNoSpace, http.StatusInsufficientStorage, "disk is nearly full"},
-		{io.ErrClosedPipe, http.StatusInternalServerError, "same link"},
+		{io.ErrClosedPipe, http.StatusBadRequest, "same link"},
 	} {
 		e := setup(t)
 		token := e.link(t)
@@ -739,5 +739,20 @@ func TestARefusalDoesNotLeaveTheLongDeadlineForTheRestOfTheBody(t *testing.T) {
 	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), strings.NewReader("just text")))
 	if w.Code != 415 || w.at.After(time.Now().Add(limits.DropReadDeadline)) {
 		t.Fatalf("code=%d deadline %v away", w.Code, time.Until(w.at))
+	}
+}
+
+func TestASenderThatHangsUpIsLoggedAsSuch(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	e.post(e.link(t), failing(io.ErrUnexpectedEOF))
+	want := []string{`upload_refused 1 {"reason":"the sender hung up"}`}
+	if got := e.logged(t); !slices.Equal(got, want) || strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("log: %v\n%s", got, &buf)
 	}
 }

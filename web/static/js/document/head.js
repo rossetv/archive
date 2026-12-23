@@ -24,7 +24,6 @@ export function mountHead({ st, wide, els, onDraw }) {
       const { panel } = mine.sheet;
       mine.sheet = null;
       mine.root.querySelector('#savepill')?.removeAttribute('aria-hidden');
-      els.head.removeAttribute('aria-hidden');
       panel.querySelectorAll('input').forEach((box) => { if (!box.dataset.done) box.commit?.(); });
     };
     mine.sheet = sheet(h('div', { class: 'doc-sheet' }, h('div', { class: 'panel-head' }, h('h2'), close, h('span', { class: 'sheet-pill', role: 'status' }, pill())), h('div', { class: 'panel-body' })),
@@ -32,8 +31,6 @@ export function mountHead({ st, wide, els, onDraw }) {
     // Escape in a box puts the box back, and leaves the sheet.
     mine.sheet.panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('input, textarea, select')) e.stopPropagation(); });
     mine.root.querySelector('#savepill')?.setAttribute('aria-hidden', 'true');
-    // What the head says behind the sheet the sheet says too, and once is enough.
-    els.head.setAttribute('aria-hidden', 'true');
     fillSheet();
     // Not the first box, which would bring up a phone's keyboard.
     close.focus({ preventScroll: true });

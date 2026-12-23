@@ -298,26 +298,6 @@ test.describe('the sheet of a phone on its side', () => {
   });
 });
 
-test('a date refused in the sheet is announced once', async ({ page, samples }) => {
-  await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
-  await page.route(`**/api/documents/${samples.bill}`, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), status: 'needs', fix: 'date', date: '', reason: 'No date found' } });
-  });
-  await open(page, samples.bill, NARROW);
-  await summary(page).click();
-  await sheet(page).getByRole('button', { name: /^Date/ }).click();
-  const input = sheet(page).getByLabel('Date', { exact: true });
-  await input.dispatchEvent('keydown', { key: '1' });
-  await input.fill('1800-01-01');
-  await input.press('Enter');
-  await expect(sheet(page).getByRole('alert')).toContainText('use a date from 1900');
-  await expect(page.getByRole('alert')).toHaveCount(1);
-  await sheet(page).getByRole('button', { name: 'Close' }).click();
-  await expect(sheet(page)).toHaveCount(0);
-  await expect(page.getByRole('alert')).toContainText('use a date from 1900');
-});
-
 test('a tablet turned while a field is being typed in leaves the keyboard on that field', async ({ page, samples }) => {
   const upright = { width: 820, height: 1180 };
   const turned = { width: 1180, height: 820 };

@@ -120,6 +120,10 @@ const notSent = (step, sent, ctx = R.ctx) => ctx.toast(sent
 // Whether an answer picked on step differs from what was on show, which accepting it does not.
 const changed = (step) => Object.entries(step.picks).some(([field, value]) => value !== undefined && String(value ?? '') !== String(step.seen[field]));
 
+// Whether step holds answers of the person's that are not sent: typed ones, those kept for a later question too,
+// or one picked in place of what was on show.
+const theirs = (step) => step.typed.size > 0 || changed(step);
+
 // Somebody else settled the document on show. What of the person's is not sent holds the screen, and is told
 // once: what they do next moves on.
 function hold(step) {
@@ -127,7 +131,7 @@ function hold(step) {
   notSent(step);
 }
 
-const passSettled = (step) => (!step.told && (unsent() || changed(step)) ? hold(step) : passOver(step));
+const passSettled = (step) => (!step.told && (unsent() || theirs(step)) ? hold(step) : passOver(step));
 
 // A typed answer to a document's first question is not saved until its last one is answered.
 const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
@@ -216,7 +220,7 @@ async function visit(step, how) {
     $('.rv-stage > .wait')?.remove();
     mine.loading = false;
     if (problem) return unread(step, problem);
-    if (!data) return passOver(step, data === false);
+    if (!data) return passOver(step, data === false, theirs(step));
     take(step, data);
   }
   mine.loading = false;
@@ -245,8 +249,8 @@ async function check(step, stillHere) {
   if (!stillHere() || R.saving || step.data !== before) return;
   if (!data) {
     if (data === null && await recognised(step, stillHere)) return;
-    if (data === null && (unsent() || changed(step))) return hold(step);
-    return passOver(step, data === false);
+    if (data === null && (unsent() || theirs(step))) return hold(step);
+    return passOver(step, data === false, unsent() || theirs(step));
   }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
@@ -304,12 +308,13 @@ function asHeld(step, doc, sent) {
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
-// hidden from this person is not named.
-function passOver(step, gone) {
+// hidden from this person is not named, and lost says that answers of theirs for it go with it.
+function passOver(step, gone, lost) {
   step.done = 'gone';
   R.trail.splice(R.pos, 1);
   R.pos--;
-  R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
+  if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
+  else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   const next = nextOpen(step);
   return next ? visit(next, 'next') : finish('next');
@@ -409,7 +414,7 @@ async function sending(send, failed = 'Not saved', about, again) {
     if (input && !mine.loading) input.readOnly = false;
   } catch (e) {
     done();
-    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true, unsent() || theirs(step));
     // While another document loads, the field still shows what is already saved.
     if (input && !mine.loading) input.readOnly = false;
     mine.ctx.toast(e.unanswered ? e.said || DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
@@ -478,7 +483,7 @@ function submit(step) {
     if (!result) {
       step.lost = null;
       if (here) passSettled(step);
-      else if (changed(step)) notSent(step, undefined, ctx);
+      else if (theirs(step)) notSent(step, undefined, ctx);
       return;
     }
     step.typed.clear();
@@ -718,7 +723,7 @@ function retry() {
     R.ctx.refreshMe();
     forward('filed');
     R.ctx.toast('Reading it again', { kind: 'ok' });
-  });
+  }, 'Not read again');
 }
 
 // As settleLater, for a "Try again".

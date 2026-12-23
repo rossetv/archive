@@ -160,13 +160,15 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const top = from + other.top;
     return { ...point(on.x, clamp(v.line, top, top + other.h), true), spare: true };
   }
-  // Which page holds a noted place changes only once all is still, and not for one noted across a change of what
-  // fills the pages: that is where the reader was, and waits for its page.
+  // Which page holds a noted place changes only once all is still. One noted across a change of what fills the pages is
+  // where the reader was: another holds it while its own page is still to come, and it is remembered for a change back.
   function renote() {
     // Nor for a window not yet laid out for, where no page is at its height.
-    if (!kept || kept.firm || pending || moving || fingers || widthChanged() || Math.abs(gap(kept)) > 1) return;
+    if (!kept || pending || moving || fingers || widthChanged() || Math.abs(gap(kept)) > 1) return;
+    if (kept.firm && drawn(slots[kept.n - 1])) return;
     const better = reading();
-    if (better.n !== kept.n) kept = better;
+    if (better.n === kept.n || (kept.firm && !readable(slots[better.n - 1]))) return;
+    kept = { ...better, origin: kept.firm ? kept : kept.origin };
   }
   function place() {
     if (run) return reading();
@@ -558,6 +560,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (aim?.el) aim = kept = null;
       notice();
       // All is drawn anew, so it is the page on the line that is kept.
+      const back = !aim && kept?.origin ? { ...kept.origin, fx: undefined } : undefined;
       if (provider && column.el.isConnected && port.scrollTop > 1) {
         if (!kept || kept.spare) kept = onLine();
         kept.firm = true;
@@ -577,13 +580,13 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           const stood = s && !drawn(s) ? [...s.face.children] : null;
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           // A place noted before its page had a picture is noted again, on the picture.
-          if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1 && point(kept.x, kept.y).n === n) kept = point(kept.x, kept.y, true);
+          if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1 && point(kept.x, kept.y).n === n) kept = { ...point(kept.x, kept.y, true), origin: kept.origin };
           reshape();
           if (stood) cover(s, stood);
           look();
         });
         slots.filter((s) => provider.keeps?.(s.n)).forEach(fill);
-      });
+      }, back);
       if (column.el.isConnected) look();
     },
     // Where each page near the window is, for glide() to start from.

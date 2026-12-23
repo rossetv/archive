@@ -12,8 +12,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -75,13 +78,14 @@ type Service struct {
 type kindInfo struct {
 	table string
 	col   string // documents column; empty for tags
+	bit   classify.Field
 }
 
 var kinds = map[string]kindInfo{
-	Sender: {"senders", "sender_id"},
-	Type:   {"types", "type_id"},
-	Person: {"people", "person_id"},
-	Tag:    {"tags", ""},
+	Sender: {"senders", "sender_id", classify.FieldSender},
+	Type:   {"types", "type_id", classify.FieldType},
+	Person: {"people", "person_id", classify.FieldPerson},
+	Tag:    {"tags", "", classify.FieldTags},
 }
 
 func lookup(kind string) (kindInfo, error) {
@@ -93,11 +97,21 @@ func lookup(kind string) (kindInfo, error) {
 }
 
 func cleanName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > maxName {
+	name, cut := cleantext.Cut(name, maxName)
+	if name == "" || cut || len(name) > maxName {
 		return "", ErrBadName
 	}
 	return name, nil
+}
+
+// asWritten finds the value, other than except, that has name as it was given:
+// one kept before names were cleaned must still be found.
+func asWritten(ctx context.Context, tx *sql.Tx, k kindInfo, name string, except int64) (int64, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > maxName {
+		return 0, sql.ErrNoRows
+	}
+	return db.Named(ctx, tx, k.table, name, except)
 }
 
 // usage returns a SELECT of (value id, document id) for the kind, over every
@@ -117,10 +131,14 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	id, err := asWritten(ctx, tx, k, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
 	if name, err = cleanName(name); err != nil {
 		return 0, err
 	}
-	id, err := db.Named(ctx, tx, k.table, name, 0)
+	id, err = db.Named(ctx, tx, k.table, name, 0)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
@@ -336,6 +354,7 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 	if !p.Admin() {
 		return 0, false, ErrForbidden
 	}
+	written := name
 	if name, err = cleanName(name); err != nil {
 		return 0, false, err
 	}
@@ -348,7 +367,14 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
-		other, err := db.Named(ctx, tx, k.table, name, id)
+		// Saved as it stands, a name is not cleaned into one that another value has.
+		if written == old {
+			return nil
+		}
+		other, err := asWritten(ctx, tx, k, written, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			other, err = db.Named(ctx, tx, k.table, name, id)
+		}
 		switch {
 		case err == nil:
 			var used bool
@@ -368,13 +394,28 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+		if name == old {
+			return nil
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", name, id); err != nil { //nolint:gosec // table names come from a fixed map
 			return err
 		}
-		if err := renameInHistory(ctx, tx, kind, ref{id, old}, ref{id, name}); err != nil {
+		batch := store.NewBatch()
+		if err := renameInHistory(ctx, tx, kind, batch, ref{id, old}, ref{id, name}); err != nil {
 			return err
 		}
-		return s.reindex(ctx, tx, k, id)
+		docs, err := affected(ctx, tx, k, id)
+		if err != nil {
+			return err
+		}
+		c := Change{Batch: batch, Kind: kind, Action: ActionRename, OldName: old, NewName: name, Documents: len(docs)}
+		if err := s.record(ctx, tx, p, c, id, id); err != nil {
+			return err
+		}
+		if s.Reindex == nil || len(docs) == 0 {
+			return nil
+		}
+		return s.Reindex(ctx, tx, docs)
 	})
 	if err != nil {
 		return 0, false, err
@@ -421,12 +462,8 @@ func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, e
 
 // renameInHistory lets undoing an earlier change follow a value to its new
 // self instead of bringing back a name that no longer exists.
-func renameInHistory(ctx context.Context, tx *sql.Tx, kind string, old, now ref) error {
-	field := kind
-	if kind == Tag {
-		field = "tags"
-	}
-	return store.Renamed(ctx, tx, field, old.id, old.name, now.id, now.name)
+func renameInHistory(ctx context.Context, tx *sql.Tx, kind, batch string, old, now ref) error {
+	return store.Renamed(ctx, tx, historyField(kind), batch, old.id, old.name, now.id, now.name)
 }
 
 // merge moves documents from value from to value into (0 means delete: the
@@ -456,51 +493,23 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	if err != nil {
 		return err
 	}
+	batch := store.NewBatch()
 	// Before this merge's own entries, which must keep the old value to undo it.
 	if into != 0 {
-		if err := renameInHistory(ctx, tx, kind, ref{from, fromName}, ref{into, intoName}); err != nil {
+		if err := renameInHistory(ctx, tx, kind, batch, ref{from, fromName}, ref{into, intoName}); err != nil {
 			return err
 		}
 	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
+	now := s.now()
+	if err := logRemoval(ctx, tx, p, kind, k, batch, now.Unix(), ref{from, fromName}, ref{into, intoName}); err != nil {
+		return err
 	}
-	var user any
-	if p.UserID != 0 {
-		user = p.UserID
+	c := Change{Batch: batch, Kind: kind, Action: ActionDelete, OldName: fromName, Documents: len(docs)}
+	if into != 0 {
+		c.Action, c.NewName = ActionMerge, intoName
 	}
-	for _, doc := range docs {
-		var oldJSON, newJSON any
-		field := kind
-		if k.col == "" {
-			field = "tags"
-			before, err := tagList(ctx, tx, doc)
-			if err != nil {
-				return err
-			}
-			after := make([]string, 0, len(before))
-			for _, t := range before {
-				if t.id != from {
-					after = append(after, t.json())
-				}
-			}
-			if into != 0 && !hasTag(before, into) {
-				after = append(after, ref{into, intoName}.json())
-			}
-			gone := ref{from, fromName}
-			oldJSON, newJSON = strings.Replace(tagsJSON(before), gone.json(), gone.byList(), 1), "["+strings.Join(after, ",")+"]"
-		} else {
-			oldJSON = ref{from, fromName}.byList()
-			if into != 0 {
-				newJSON = ref{into, intoName}.json()
-			}
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			doc, now.Unix(), user, p.ViaClaude, field, oldJSON, newJSON); err != nil {
-			return err
-		}
+	if err := s.record(ctx, tx, p, c, from, into); err != nil {
+		return err
 	}
 	if k.col == "" {
 		if into != 0 {
@@ -520,10 +529,8 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 			return err
 		}
 	}
-	for _, doc := range docs {
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id = ?`, now.Unix(), doc); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id IN (SELECT document_id FROM history WHERE batch = ?)`, now.Unix(), batch); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE id = ?", from); err != nil { //nolint:gosec // table names come from a fixed map
 		return err
@@ -534,16 +541,48 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	return nil
 }
 
-// reindex refreshes the index for every document using the value.
-func (s *Service) reindex(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) error {
-	if s.Reindex == nil {
-		return nil
+// logRemoval writes the history entry of every document that from is taken off
+// (into is zero for a delete), all carrying batch.
+func logRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string, k kindInfo, batch string, at int64, from, into ref) error {
+	var user any
+	if p.UserID != 0 {
+		user = p.UserID
 	}
-	docs, err := affected(ctx, tx, k, id)
-	if err != nil || len(docs) == 0 {
+	const insert = `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set) `
+	if k.col != "" {
+		var to any
+		if into.id != 0 {
+			to = into.json()
+		}
+		_, err := tx.ExecContext(ctx, insert+"SELECT id, ?, ?, ?, ?, ?, ?, ?, CASE WHEN set_by_person & ? <> 0 THEN 1 END FROM documents WHERE "+k.col+" = ?", //nolint:gosec // columns come from a fixed map
+			at, user, p.ViaClaude, kind, from.byList(), to, batch, int64(k.bit), from.id)
 		return err
 	}
-	return s.Reindex(ctx, tx, docs)
+	docs, lists, err := tagLists(ctx, tx, from.id)
+	if err != nil {
+		return err
+	}
+	entries := make([][3]any, len(docs))
+	for i, doc := range docs {
+		after := []ref{}
+		for _, t := range lists[doc] {
+			if t.id != from.id {
+				after = append(after, t)
+			}
+		}
+		if into.id != 0 && !hasTag(lists[doc], into.id) {
+			after = append(after, into)
+		}
+		entries[i] = [3]any{doc, strings.Replace(tagsJSON(lists[doc]), from.json(), from.byList(), 1), tagsJSON(after)}
+	}
+	rows, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, insert+`SELECT value ->> 0, ?, ?, ?, 'tags', value ->> 1, value ->> 2, ?,
+		(SELECT CASE WHEN set_by_person & ? <> 0 THEN 1 END FROM documents WHERE id = value ->> 0) FROM json_each(?)`,
+		at, user, p.ViaClaude, batch, int64(k.bit), string(rows))
+	return err
 }
 
 func affected(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) ([]int64, error) {
@@ -582,21 +621,29 @@ func (r ref) byList() string {
 	return strings.TrimSuffix(r.json(), "}") + `,"by_list":true}`
 }
 
-func tagList(ctx context.Context, tx *sql.Tx, doc int64) ([]ref, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE "+db.Natural, doc) //nolint:gosec // the collation is a constant
+// tagLists returns the documents carrying the tag and the tags of each.
+func tagLists(ctx context.Context, tx *sql.Tx, tag int64) ([]int64, map[int64][]ref, error) {
+	//nolint:gosec // the collation is a constant
+	rows, err := tx.QueryContext(ctx, `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
+		WHERE dt.document_id IN (SELECT document_id FROM document_tags WHERE tag_id = ?) ORDER BY dt.document_id, t.name COLLATE `+db.Natural, tag)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer rows.Close()
-	var out []ref
+	defer func() { _ = rows.Close() }()
+	var docs []int64
+	lists := map[int64][]ref{}
 	for rows.Next() {
+		var doc int64
 		var r ref
-		if err := rows.Scan(&r.id, &r.name); err != nil {
-			return nil, err
+		if err := rows.Scan(&doc, &r.id, &r.name); err != nil {
+			return nil, nil, err
 		}
-		out = append(out, r)
+		if _, ok := lists[doc]; !ok {
+			docs = append(docs, doc)
+		}
+		lists[doc] = append(lists[doc], r)
 	}
-	return out, rows.Err()
+	return docs, lists, rows.Err()
 }
 
 func hasTag(l []ref, id int64) bool {

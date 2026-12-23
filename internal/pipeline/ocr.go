@@ -20,6 +20,41 @@ import (
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
+// maxDocumentPictures is how many page pictures of one document are sent to the
+// AI until a person asks for it to be read again: twice the pages of the longest.
+const maxDocumentPictures = 2 * limits.MaxPages
+
+// errSpent says that the document's pictures have all been sent.
+var errSpent = errors.New("the document's limit of page pictures is reached")
+
+// countPictures counts n pictures about to be sent, and reports false when they
+// are over the document's limit. Counted first, so a crash cannot forget them.
+func (p *Pipeline) countPictures(ctx context.Context, id int64, n int) (ok bool, err error) {
+	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE documents SET ai_pictures = ai_pictures + ?1 WHERE id = ?2 AND ai_pictures + ?1 <= ?3`,
+			n, id, maxDocumentPictures)
+		if err != nil {
+			return err
+		}
+		rows, err := res.RowsAffected()
+		ok = rows == 1
+		return err
+	})
+	return ok, err
+}
+
+// restartPictureCount starts the document's count over when a person has asked
+// for it to be read again since the count began; a job's retry has not.
+func (p *Pipeline) restartPictureCount(ctx context.Context, id int64) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET ai_pictures = 0, ai_pictures_since = h.id
+			FROM (SELECT MAX(id) AS id FROM history WHERE document_id = ?1 AND field = 'reread'
+				AND user_id IS NOT NULL AND via_claude = 0) h
+			WHERE documents.id = ?1 AND h.id > ai_pictures_since`, id)
+		return err
+	})
+}
+
 // pageSource renders the pages of a stored file as JPEGs, several for a tall
 // page.
 type pageSource struct {
@@ -137,6 +172,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	defer src.close()
 
+	if err := p.restartPictureCount(ctx, d.id); err != nil {
+		return err
+	}
 	have, err := p.readPages(ctx, d.id, pl.Replace)
 	if err != nil {
 		return err
@@ -149,6 +187,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	// refused counts the calls refused while nothing has been read at all.
 	anyRead, refused := len(have) > 0, 0
+	// spent stops the sending as giveUp does, without blaming the model.
+	spent := false
 	// newPage is false for the later calls of a tall page: parking between them
 	// would lose what was read of it, to be paid for again.
 	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
@@ -159,7 +199,18 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 					return err
 				}
 			}
-			texts, _, err = c.OCR(ctx, cfg.OCR.Model, imgs)
+			count := func() (bool, error) { return p.countPictures(ctx, d.id, len(imgs)) }
+			if ok, err := count(); err != nil {
+				return err
+			} else if !ok {
+				spent = true
+				return errSpent
+			}
+			again := ai.WithAskAgain(ctx, func() bool {
+				ok, err := count()
+				return ok && err == nil
+			})
+			texts, _, err = c.OCR(again, cfg.OCR.Model, imgs)
 			return err
 		})
 		switch {
@@ -200,7 +251,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	// After a few refusals with nothing read, the last page further on than after
 	// is tried, then one midway: if both are refused too, no more is asked.
 	probe := func(after int) error {
-		if anyRead || probed || giveUp || refused < 3 {
+		if anyRead || probed || giveUp || spent || refused < 3 {
 			return nil
 		}
 		first := slices.IndexFunc(todo, func(n int) bool { return n > after })
@@ -217,6 +268,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			probed = true
 			texts, err := read(imgs[:1], true)
 			switch {
+			case errors.Is(err, errSpent):
 			case refusedPage(err):
 				refuse(err)
 				if refusals++; refusals == 1 && i > first && !giveUp {
@@ -242,7 +294,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	readSliced := func(n int, imgs [][]byte) error {
 		var parts []string
 		most, newPage, partly := limits.OCRPagesPerCall, true, false
-		for len(imgs) > 0 && !giveUp {
+		for len(imgs) > 0 && !giveUp && !spent {
 			k, size := 0, 0
 			for k < len(imgs) && k < most && (k == 0 || size+len(imgs[k]) <= limits.OCRBytesPerCall) {
 				size += len(imgs[k])
@@ -250,6 +302,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			}
 			texts, err := read(imgs[:k], newPage)
 			newPage = false
+			if errors.Is(err, errSpent) {
+				break
+			}
 			if refusedPage(err) {
 				refuse(err)
 				if err := probe(n); err != nil {
@@ -291,6 +346,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if err == nil {
 			return store(pages, texts)
 		}
+		if errors.Is(err, errSpent) {
+			return nil
+		}
 		if !refusedPage(err) {
 			return p.readingFailed(ctx, d.id, pl.Restore, err)
 		}
@@ -300,9 +358,11 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 		// One page may be what was refused: ask for each on its own.
-		for i := 0; len(imgs) > 1 && !giveUp && i < len(imgs); i++ {
+		for i := 0; len(imgs) > 1 && !giveUp && !spent && i < len(imgs); i++ {
 			texts, err := read(imgs[i:i+1], true)
 			switch {
+			case errors.Is(err, errSpent):
+				return nil
 			case refusedPage(err):
 				refuse(err)
 				if err := probe(last); err != nil {
@@ -320,7 +380,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	var renderErr, later error
 	for _, n := range todo {
-		if giveUp {
+		if giveUp || spent {
 			break
 		}
 		if n > src.pages || have[n] {
@@ -350,7 +410,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		if giveUp {
+		if giveUp || spent {
 			break
 		}
 		// The page tried ahead of its turn is this one.
@@ -368,7 +428,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 	}
-	if !giveUp {
+	if !giveUp && !spent {
 		if err := flush(); err != nil {
 			return err
 		}
@@ -377,12 +437,29 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		return err
 	}
 	// The pages read so far are stored: the next try asks only for the rest.
-	if later != nil && !giveUp {
+	if later != nil && !giveUp && !spent {
 		return later
 	}
 	text, err := p.countPages(ctx, d.id, pl.Replace)
 	if err != nil {
 		return err
+	}
+	replace := pl.Replace
+	// The old text of a page not read again would otherwise pass for the new.
+	if spent && replace {
+		if err := p.missUnread(ctx, d.id, todo, src.pages); err != nil {
+			return err
+		}
+	}
+	// Stopped before anything was read again: the old text stands.
+	if text == 0 && spent && replace {
+		if err := p.DB.Write(ctx, func(tx *sql.Tx) error { return clearReread(ctx, tx, d.id) }); err != nil {
+			return err
+		}
+		replace = false
+		if text, err = p.countPages(ctx, d.id, false); err != nil {
+			return err
+		}
 	}
 	if text == 0 {
 		if failure != nil {
@@ -392,7 +469,29 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			return renderErr
 		}
 	}
-	return p.finishOCR(ctx, d.id, pl.Replace, classifyPayload{GaveUp: giveUp}, pl.Restore)
+	return p.finishOCR(ctx, d.id, replace, classifyPayload{GaveUp: giveUp}, pl.Restore)
+}
+
+// missUnread counts as missed every page of todo, up to the file's last, that a
+// re-read has not staged.
+func (p *Pipeline) missUnread(ctx context.Context, id int64, todo []int, pages int) error {
+	staged, err := p.readPages(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		missed, err := missedPages(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, n := range todo {
+			if n <= pages && !staged[n] {
+				missed = append(missed, n)
+			}
+		}
+		slices.Sort(missed)
+		return setMissedPages(ctx, tx, id, slices.Compact(missed))
+	})
 }
 
 // refusedPage reports whether the AI call failed on what it was sent, so that

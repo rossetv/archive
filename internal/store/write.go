@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/search"
 )
@@ -101,6 +102,9 @@ type editor struct {
 	p     authz.Principal
 	now   int64
 	batch string
+	bulk  bool // one change applied to many documents
+	// recorded is set once an undo wrote an entry of its own.
+	recorded bool
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -205,10 +209,18 @@ func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
 
 func (e *editor) upsert(table, name string) (nameRef, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > maxNameRunes || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
-		return nameRef{}, invalid("bad name")
+	id, err := int64(0), sql.ErrNoRows
+	// As written first: a value stored before names were cleaned must still be found.
+	if utf8.RuneCountInString(name) <= maxNameRunes {
+		id, err = db.Named(e.ctx, e.tx, table, name, 0)
 	}
-	id, err := db.Named(e.ctx, e.tx, table, name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		var cut bool
+		if name, cut = cleantext.Cut(name, maxNameRunes); name == "" || cut {
+			return nameRef{}, invalid("bad name")
+		}
+		id, err = db.Named(e.ctx, e.tx, table, name, 0)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
 		if err != nil {
@@ -252,7 +264,34 @@ func (e *editor) tags(id int64) ([]nameRef, error) {
 	return out, rs.Err()
 }
 
+// markOf is the bit of a history field in the set_by_person mask, 0 for one
+// that has none.
+func markOf(field string) classify.Field {
+	if field == "tags" {
+		return classify.FieldTags
+	}
+	return specs[field].bit
+}
+
+// marked reports whether the saved mask has the field as set by a person.
+func (e *editor) marked(doc int64, field string) (yes bool, err error) {
+	err = e.tx.QueryRowContext(e.ctx, "SELECT set_by_person & ? <> 0 FROM documents WHERE id = ?", int64(markOf(field)), doc).Scan(&yes)
+	return yes, err
+}
+
+// log records a change before finish saves its mark, so the mark it finds is
+// the one from before. One not found is left for setBefore to work out, since
+// the mask of an old document can lag behind its history.
 func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
+	was, err := e.marked(doc, field)
+	if err != nil {
+		return err
+	}
+	return e.logMarked(doc, field, oldJSON, newJSON, sql.NullBool{Bool: true, Valid: was})
+}
+
+// logMarked is log for a change whose field was marked as was says.
+func (e *editor) logMarked(doc int64, field string, oldJSON, newJSON any, was sql.NullBool) error {
 	var user, batch any
 	if e.p.UserID != 0 {
 		user = e.p.UserID
@@ -260,8 +299,8 @@ func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
 	if e.batch != "" {
 		batch = e.batch
 	}
-	_, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch)
+	_, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was)
 	return err
 }
 
@@ -580,7 +619,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
 		}
-	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && e.batch == "" {
+	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && !e.bulk {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}

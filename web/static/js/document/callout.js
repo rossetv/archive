@@ -290,7 +290,7 @@ function question(q, i, number) {
   return h('div', { class: 'ask-q', role: 'group', 'aria-label': ASK[field], 'data-q': i, 'data-key': `q-${field}` },
     h('div', { class: 'ask-t' },
       h('p', { class: 'c-ask' }, number > 0 && h('span', { class: 'asked-n', 'aria-hidden': 'true' }, String(number)), ASK[field]),
-      h('p', { class: 'ask-why' }, q.why.replace(/[.!?]?$/, (end) => end || '.'))),
+      h('p', { class: 'ask-why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.'))),
     h('div', { class: 'answers', 'data-key': `ask-${field}-${open}`, 'aria-busy': st.confirming && 'true',
       // A key held down would answer the next question too.
       onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, open ? typedAnswer(field) : rows()));
@@ -407,7 +407,7 @@ function notice(marked) {
     const key = needsKey(d) && keyNotice(d.cause === 'no_key');
     let why = key ? '' : reasonText(d.reason);
     if (accept) {
-      if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
+      if (why) why = why.replace(/[.!?…]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';
       if (d.fix === 'retry' && textless()) why += ' It has no text yet: if the AI stopped it, it is still read once the AI works again.';
     }

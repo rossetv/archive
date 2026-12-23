@@ -146,3 +146,85 @@ func TestOnlyAPostToALinkAddressReachesTheUpload(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUploadByLinkIgnoresTheCallersCookies(t *testing.T) {
+	f := newSweepFixture(t)
+	reg := Routes(Areas{Library: func(r *Registry) {
+		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, r *http.Request) {
+			_, signedIn := IdentityFrom(r.Context())
+			JSON(w, http.StatusOK, map[string]bool{"signedIn": signedIn, "cookies": len(r.Cookies()) > 0})
+		})
+	}})
+	rec := serve(newSweepServer(f, reg), f.as(f.Alex, "POST", "/drop/tok", nil))
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"cookies":false,"signedIn":false}` {
+		t.Fatalf("the upload saw %s", got)
+	}
+}
+
+// slowServer gives a request without a sign-in shortDrop to arrive.
+func slowServer(t *testing.T) (*sweepFixture, *httptest.Server) {
+	t.Helper()
+	f := newSweepFixture(t)
+	read := func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			Error(w, http.StatusRequestTimeout, "too slow")
+			return
+		}
+		JSON(w, http.StatusOK, len(body))
+	}
+	reg := Routes(Areas{Library: func(r *Registry) {
+		r.HandlePublic("POST", "/oauth/token", read)
+		r.Handle("POST", "/api/ping", 0, read)
+		r.HandlePublic("GET", "/api/wait", func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				Error(w, http.StatusInternalServerError, "cut off")
+			case <-time.After(2 * shortDrop):
+				JSON(w, http.StatusOK, nil)
+			}
+		})
+	}})
+	srv := httptest.NewServer(New(Deps{Auth: f.Auth, Settings: f.Settings, Verifier: noVerifier{}, Static: testShell(), DropReadDeadline: shortDrop}, reg))
+	t.Cleanup(srv.Close)
+	return f, srv
+}
+
+func TestABodySentWithoutASignInIsGivenUpWhenItStops(t *testing.T) {
+	_, srv := slowServer(t)
+	for _, c := range []struct{ name, line string }{
+		{"a route open to all", "POST /oauth/token"},
+		{"a route that needs a sign-in", "POST /api/ping"},
+		{"a page that takes no body", "POST /"},
+		{"an unknown address", "POST /api/nothing"},
+		{"the health check", "GET /healthz"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			conn, br := dial(t, srv)
+			send(t, conn, c.line+" HTTP/1.1\r\nHost: a\r\nX-Archive: 1\r\nSec-Fetch-Site: same-origin\r\nContent-Length: 10\r\n\r\nabc")
+			answer(t, br)
+		})
+	}
+}
+
+func TestASignedInBodyMayArriveLate(t *testing.T) {
+	f, srv := slowServer(t)
+	c, br := dial(t, srv)
+	send(t, c, "POST /api/ping HTTP/1.1\r\nHost: a\r\nX-Archive: 1\r\nSec-Fetch-Site: same-origin\r\nCookie: "+
+		f.AlexCookie.Name+"="+f.AlexCookie.Value+"\r\nContent-Length: 4\r\n\r\nab")
+	time.Sleep(2 * shortDrop)
+	send(t, c, "cd")
+	if got := answer(t, br); got != http.StatusOK {
+		t.Fatalf("status = %d", got)
+	}
+}
+
+func TestARequestWithNoBodyMayBeAnsweredLate(t *testing.T) {
+	_, srv := slowServer(t)
+	c, br := dial(t, srv)
+	send(t, c, "GET /api/wait HTTP/1.1\r\nHost: a\r\n\r\n")
+	if got := answer(t, br); got != http.StatusOK {
+		t.Fatalf("status = %d", got)
+	}
+}

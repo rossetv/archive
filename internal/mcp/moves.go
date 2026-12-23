@@ -1,0 +1,448 @@
+package mcp
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/store"
+)
+
+// moves is what one call would do to documents that a person may want to stop:
+// put them in the Trash, bring them where other people read, or take details
+// away. Each is the ids of the documents, in order.
+type moves struct {
+	trash []int64
+	// moved go to another collection or out of the Trash; shared are those of
+	// them that arrive where others read.
+	moved, shared []int64
+	// changed have details changed; lost are those of them that have a value
+	// cleared or replaced.
+	changed, lost []int64
+	// how reads "move", "restore" or "bring back"; into is the one collection moved into,
+	// where there is one.
+	how, into string
+	// lose is what a question says before and after the documents of changed.
+	lose [2]string
+	// was is what the call replaces, so that a yes is not to what came there since.
+	was []any
+	// undoes is the whole question where the call undoes a change that was not
+	// Claude's own for this person.
+	undoes string
+}
+
+// mayMove asks about or refuses moves past askAfter, and the undoing of what
+// someone else did. When the result is nil and there is no error the call may go
+// on, and calls done once the change is made.
+func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (res *sdk.CallToolResult, done func(), err error) {
+	if err := t.movesCapped(ctx, m); err != nil {
+		return nil, nil, err
+	}
+	var named []string
+	for _, ids := range [][]int64{m.trash, m.shared, m.changed} {
+		them, list, err := t.naming(ctx, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		named = append(named, them, list)
+	}
+	change, err := digest(tool, args, []any{m.trash, m.moved, m.shared, m.changed, m.lost, m.how, m.into, m.lose, m.was, m.undoes, named})
+	if err != nil {
+		return nil, nil, err
+	}
+	was := t.g.counted(t.p.UserID, t.now())
+	now := tally{was.trashed + len(m.trash), was.shared + len(m.shared),
+		slices.Compact(slices.Sorted(slices.Values(slices.Concat(was.lost, m.lost)))), was.from}
+	done = func() { t.g.count(t.p.UserID, now) }
+	if t.saidYes(ctx, change) {
+		if len(m.trash) > 0 {
+			now.trashed = 0
+		}
+		if len(m.shared) > 0 {
+			now.shared = 0
+		}
+		if len(m.lost) > 0 {
+			now.lost = nil
+		}
+		return nil, done, nil
+	}
+	overShared := len(m.shared) > 0 && now.shared > askAfter
+	// A call that brings a question back without a yes to it is asked about again, whatever the count is by now.
+	unsettled := asked(ctx) && len(m.trash)+len(m.shared)+len(m.lost) > 0
+	if m.undoes == "" && !unsettled && !overShared && (len(m.trash) == 0 || now.trashed <= askAfter) && (len(m.lost) == 0 || len(now.lost) <= askAfter) {
+		return nil, done, nil
+	}
+	if !canAsk(ctx) {
+		switch {
+		case m.undoes != "":
+			return nil, nil, badInput(notYours)
+		case overShared:
+			return nil, nil, badInput(fmt.Sprintf("Claude may move or restore at most %d documents a day into collections other people read without the person's yes, "+
+				"and this app cannot ask them. Nothing was changed: the person can do this in Archive now, or Claude can tomorrow.", askAfter))
+		}
+		return nil, done, nil
+	}
+	words := m.undoes
+	if words == "" {
+		if words, err = t.wants(ctx, m, was); err != nil {
+			return nil, nil, err
+		}
+	}
+	res, err = t.ask(change, words)
+	return res, done, err
+}
+
+const notYours = "Claude did not make this change for this person, so undoing it needs their yes, and this app cannot ask them. Nothing was changed: the person can undo it in Archive."
+
+// wants is the question about m, for someone whose count so far is was.
+func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
+	var words []string
+	say := func(ids []int64, do [2]string, before string, n int, after string) error {
+		if len(ids) == 0 {
+			return nil
+		}
+		them, list, err := t.naming(ctx, ids)
+		if err != nil {
+			return err
+		}
+		if list != "" {
+			list = ": " + list
+		}
+		s := "Claude wants to " + do[0] + them + do[1] + list + "."
+		if n > 0 {
+			s += fmt.Sprintf(" In the last day it has already "+before+" without asking.", n)
+		}
+		words = append(words, s+" "+after)
+		return nil
+	}
+	where := "collections that other people read"
+	if m.into != "" {
+		where = shown(m.into) + ", which other people read"
+	}
+	err := errors.Join(
+		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "You can undo this in Activity."),
+		say(m.shared, [2]string{m.how + " ", " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
+		say(m.changed, m.lose, "cleared or replaced details of %d", len(was.lost), "You can undo this in Activity."))
+	return strings.Join(words, " "), err
+}
+
+// naming is how a question speaks of documents: by title where there is one,
+// else by their number, with the first few titles apart.
+func (t *tools) naming(ctx context.Context, ids []int64) (them, list string, err error) {
+	titles := make([]string, len(ids))
+	for i, id := range ids[:min(len(ids), 3)] {
+		if err := t.DB.R.QueryRowContext(ctx, "SELECT COALESCE(NULLIF(title, ''), filename) FROM documents WHERE id = ?", id).Scan(&titles[i]); err != nil {
+			return "", "", err
+		}
+		titles[i] = shown(titles[i])
+	}
+	if len(ids) == 1 {
+		return titles[0], "", nil
+	}
+	return counted(len(ids)), few(titles), nil
+}
+
+// placed is a document and where it is.
+type placed struct {
+	id, collection int64
+	waiting        bool // for the rules, so not yet shared through its collection
+}
+
+// seen returns those of ids that the person sees in that place and that meet
+// also, a condition on the documents d.
+func (t *tools) seen(ctx context.Context, which authz.Which, ids []int64, also string, args ...any) ([]placed, error) {
+	if !t.p.Has(authz.View) {
+		return nil, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	vis, scope := authz.Visible(t.p, "d", which)
+	//nolint:gosec // vis is built by authz.Visible and also is fixed text; both bind their values
+	rows, err := t.DB.R.QueryContext(ctx, "SELECT d.id, COALESCE(d.collection_id, 0), d.awaiting_rules FROM documents d WHERE d.id IN (SELECT value FROM json_each(?)) AND "+vis+" AND "+also+" ORDER BY d.id",
+		slices.Concat([]any{string(list)}, scope, args)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck // read-only
+	var out []placed
+	for rows.Next() {
+		var d placed
+		if err := rows.Scan(&d.id, &d.collection, &d.waiting); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func idsOf(docs []placed) []int64 {
+	var out []int64
+	for _, d := range docs {
+		out = append(out, d.id)
+	}
+	return out
+}
+
+// trashing is the moves of a call that puts ids in the Trash. Without the right
+// to, there are none: the store then refuses the call.
+func (t *tools) trashing(ctx context.Context, ids []int64) (m moves, err error) {
+	if !t.p.Has(authz.Trash) {
+		return m, nil
+	}
+	docs, err := t.seen(ctx, authz.Live, ids, "1")
+	m.trash = idsOf(docs)
+	return m, err
+}
+
+// refiling is the moves of a call that puts ids in the collection to.
+func (t *tools) refiling(ctx context.Context, ids []int64, to int64) (m moves, err error) {
+	m.how = "move"
+	if !t.p.Has(authz.Edit) || t.checkCollection(ctx, to) != nil {
+		return m, nil
+	}
+	// Choosing the collection a waiting document is in shares it there.
+	docs, err := t.seen(ctx, authz.Live, ids, "(d.collection_id <> ? OR d.awaiting_rules = 1)", to)
+	if err != nil {
+		return m, err
+	}
+	m.moved = idsOf(docs)
+	for _, d := range docs {
+		m.was = append(m.was, d.collection)
+	}
+	shared, err := t.Store.ReadByOthers(ctx, t.p, to)
+	if err != nil || !shared {
+		return m, err
+	}
+	m.shared = m.moved
+	m.into, err = t.collectionName(ctx, to)
+	return m, err
+}
+
+func (t *tools) collectionName(ctx context.Context, id int64) (name string, err error) {
+	err = t.DB.R.QueryRowContext(ctx, "SELECT name FROM collections WHERE id = ?", id).Scan(&name)
+	return name, err
+}
+
+// restoring is the moves of a call that takes ids out of the Trash.
+func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error) {
+	m.how = "restore"
+	if !t.p.Has(authz.Restore) {
+		return m, nil
+	}
+	docs, err := t.seen(ctx, authz.InTrash, ids, "1")
+	if err != nil {
+		return m, err
+	}
+	m.moved = idsOf(docs)
+	read := map[int64]bool{}
+	for _, d := range docs {
+		if d.waiting {
+			continue
+		}
+		yes, known := read[d.collection]
+		if !known {
+			if yes, err = t.Store.ReadByOthers(ctx, t.p, d.collection); err != nil {
+				return m, err
+			}
+			read[d.collection] = yes
+		}
+		if yes {
+			m.shared = append(m.shared, d.id)
+		}
+	}
+	return m, nil
+}
+
+// valueID is the id of the value ref picks: 0 for none, and -1, the id of no
+// value, for a name not on the list yet.
+func (t *tools) valueID(ctx context.Context, kind string, ref api.SetRef) (int64, error) {
+	name := strings.TrimSpace(ref.Name)
+	if ref.ID != 0 || name == "" {
+		return ref.ID, nil
+	}
+	id, err := db.Named(ctx, t.DB.R, valueTables[kind], name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return -1, nil
+	}
+	return id, err
+}
+
+// picked is valueID with the value's name. It refuses, as the store would, a
+// value the person may not choose, so that no question names it.
+func (t *tools) picked(ctx context.Context, kind string, ref api.SetRef) (id int64, name string, err error) {
+	if ref.ID == 0 {
+		id, err = t.valueID(ctx, kind, ref)
+		return id, strings.TrimSpace(ref.Name), err
+	}
+	ok := t.p.AllCollections
+	if !ok {
+		if ok, err = t.Taxonomy.OnSeen(ctx, t.p, kind, ref.ID); err != nil {
+			return 0, "", err
+		}
+	}
+	if ok {
+		name = t.valueName(ctx, kind, ref.ID)
+	}
+	if name == "" {
+		return 0, "", fmt.Errorf("%w: unknown value", store.ErrInvalid)
+	}
+	return ref.ID, name, nil
+}
+
+// becomes says what a detail is changed to.
+func becomes(detail, value string) string {
+	if value == "" {
+		return detail + " cleared"
+	}
+	return detail + " to " + shown(value)
+}
+
+// editing is the moves of an edit of one document.
+func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
+	if !t.p.Has(authz.Edit) {
+		return m, nil
+	}
+	d, err := t.Store.Get(ctx, t.p, in.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && d.InTrash {
+		return m, nil // the store's to refuse
+	}
+	if err != nil {
+		return m, err
+	}
+	if in.Collection != nil {
+		if m, err = t.refiling(ctx, []int64{in.ID}, *in.Collection); err != nil {
+			return m, err
+		}
+	}
+	var details []string
+	if len(m.moved) > len(m.shared) {
+		to, err := t.collectionName(ctx, *in.Collection)
+		if err != nil {
+			return m, err
+		}
+		details = append(details, becomes("collection", to))
+	}
+	changes := func(what string, was any, differs, loses bool) {
+		if differs {
+			details = append(details, what)
+			m.was = append(m.was, was)
+		}
+		if differs && loses {
+			m.lost = []int64{in.ID}
+		}
+	}
+	for _, f := range []struct {
+		name string
+		to   *string
+		was  string
+	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
+		if f.to == nil {
+			continue
+		}
+		to := strings.TrimSpace(*f.to)
+		// A new document's title is its file's name, which nobody gave it.
+		given := f.was != "" && (f.name != "title" || f.was != d.File.Name)
+		changes(becomes(f.name, to), f.was, to != f.was, given)
+	}
+	for _, f := range []struct {
+		name string
+		to   *api.SetRef
+		was  *api.Ref
+	}{{"sender", in.Sender, d.Sender}, {"type", in.Type, d.Type}, {"person", in.Person, d.Person}} {
+		if f.to == nil {
+			continue
+		}
+		to, name, err := t.picked(ctx, f.name, *f.to)
+		if err != nil {
+			return m, err
+		}
+		changes(becomes(f.name, name), f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+	}
+	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
+	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
+	var on []string
+	for _, ref := range in.AddTags {
+		tag, name, err := t.picked(ctx, "tag", ref)
+		if err != nil {
+			return m, err
+		}
+		if !has(tag) {
+			on = append(on, shown(name))
+		}
+		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
+	}
+	var gone []string
+	for _, r := range off {
+		gone = append(gone, shown(r.Name))
+	}
+	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", nil, len(on) > 0, false)
+	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", off, len(gone) > 0, true)
+	if len(details) > 0 {
+		m.changed = []int64{in.ID}
+		m.lose = [2]string{"change ", ": " + strings.Join(details, ", ")}
+	}
+	return m, nil
+}
+
+// losing is the moves of a bulk edit that takes off a tag, or clears or replaces
+// a sender, type or person already set. Filling in what was empty loses nothing.
+func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
+	if !t.p.Has(authz.Edit) || in.Value == nil {
+		return m, nil
+	}
+	_, kind, _ := strings.Cut(in.Op, "_")
+	id, name := in.Value.ID, strings.TrimSpace(in.Value.Name)
+	switch {
+	case id != 0:
+		// A value the person may not choose is the store's to refuse, unnamed here.
+		if !t.p.AllCollections {
+			if ok, err := t.Taxonomy.OnSeen(ctx, t.p, kind, id); err != nil || !ok {
+				return m, err
+			}
+		}
+		if name = t.valueName(ctx, kind, id); name == "" {
+			return m, nil
+		}
+	case name != "":
+		if id, err = t.valueID(ctx, kind, *in.Value); err != nil {
+			return m, err
+		}
+	}
+	also := "d." + kind + "_id <> ?" // kept from none, as NULL differs from nothing
+	switch {
+	case in.Op == "remove_tag":
+		m.lose = [2]string{"take the tag " + shown(name) + " off "}
+		also = "EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)"
+	case name == "":
+		m.lose = [2]string{"clear the " + kind + " of "}
+	default:
+		m.lose = [2]string{"change the " + kind + " of ", " to " + shown(name)}
+	}
+	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
+	m.lost = idsOf(docs)
+	m.changed = m.lost
+	if err != nil || in.Op == "remove_tag" || len(docs) == 0 {
+		return m, err
+	}
+	list, err := json.Marshal(m.lost)
+	if err != nil {
+		return m, err
+	}
+	var was string
+	err = t.DB.R.QueryRowContext(ctx, "SELECT json_group_array(v) FROM (SELECT "+kind+"_id AS v FROM documents WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)", //nolint:gosec // kind is one of the bulk ops'
+		string(list)).Scan(&was)
+	m.was = []any{was}
+	return m, err
+}

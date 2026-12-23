@@ -81,3 +81,28 @@ func TestEndingAConnectionRemovesThePersonsUploadLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestEndingALapsedConnectionKeepsTheLinksOfTheCurrentOne(t *testing.T) {
+	ctx := context.Background()
+	for name, end := range map[string]func(e *env, client int64) error{
+		"one person disconnected": func(e *env, client int64) error { return e.s.RevokeUserClient(ctx, client, e.user) },
+		"client removed":          func(e *env, client int64) error { return e.s.RevokeClient(ctx, client) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			old, _ := e.connect()
+			if _, err := e.s.DB.W.Exec(`UPDATE oauth_tokens SET expires_at = ? WHERE client_id = ?`, e.now.Unix(), old); err != nil {
+				t.Fatal(err)
+			}
+			e.connect()
+			e.uploadLink(e.user)
+			if err := end(e, int64(e.count(`SELECT id FROM oauth_clients WHERE client_id = ?`, old))); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.uploadLinks(e.user); n != 1 {
+				t.Errorf("%d links, want 1", n)
+			}
+		})
+	}
+}

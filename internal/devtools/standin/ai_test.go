@@ -15,7 +15,7 @@ func TestADoubtfulAnswerLeavesTheSamplesNextAnswerAsItWas(t *testing.T) {
 	ask := func(mode string) string {
 		fake.set(mode, 0)
 		rec := httptest.NewRecorder()
-		fakeAI(rec, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"File name: `+pageSamples[0].file+`"}`)))
+		fakeAI(rec, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"{\"file_name\":\"`+pageSamples[0].file+`\"}"}`)))
 		var out struct {
 			Output []struct{ Content []struct{ Text string } }
 		}

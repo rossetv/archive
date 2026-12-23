@@ -175,7 +175,7 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = map[string]any{"pages": pages}
 	} else {
-		if i := slices.IndexFunc(pageSamples, func(s pageSample) bool { return bytes.Contains(content, []byte("File name: "+s.file)) }); i >= 0 {
+		if i := slices.IndexFunc(pageSamples, func(s pageSample) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+s.file+`\"`)) }); i >= 0 {
 			answer = maps.Clone(pageSamples[i].filing)
 		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
 			n, _ := strconv.Atoi(string(m[1]))

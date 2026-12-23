@@ -499,6 +499,7 @@ type ConnectorRecent struct {
 // upload_links, trash or claude. Subject is who or what was acted on, followed
 // by what changed where the change is to what someone or something may reach,
 // or to the rules that file documents; for a refused upload it is the reason.
+// LastAt is set on a line that counts several refusals, to when the last was.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`
@@ -507,6 +508,7 @@ type LogEntry struct {
 	Where    string `json:"where"`
 	Subject  string `json:"subject,omitempty"`
 	ByClaude bool   `json:"by_claude,omitempty"`
+	LastAt   string `json:"last_at,omitempty"`
 }
 
 // SecurityLogResponse answers GET /api/security-log?kind&cursor&limit (perm

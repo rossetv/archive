@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -425,7 +426,7 @@ func TestARefusedSendGivesTheLinkBack(t *testing.T) {
 	}{
 		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, http.StatusRequestTimeout, "too long"},
 		{ingest.ErrNoSpace, http.StatusInsufficientStorage, "disk is nearly full"},
-		{io.ErrClosedPipe, http.StatusInternalServerError, "same link"},
+		{io.ErrClosedPipe, http.StatusBadRequest, "same link"},
 	} {
 		e := setup(t)
 		token := e.link(t)
@@ -721,5 +722,117 @@ func (e *env) exec(t *testing.T, query string) {
 	t.Helper()
 	if _, err := e.d.W.Exec(query); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnUploadSucceedsWhenTheSecurityLogCannotBeWritten(t *testing.T) {
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	e.exec(t, `CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	var log bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(was) })
+	if rec := e.post(e.link(t), pdf("a")); rec.Code != 200 || e.documents(t) != 1 {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{"kind=upload_link_used", "document_id=1"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the error line lacks %s: %s", want, &log)
+		}
+	}
+}
+
+func TestALinkThatCannotBeFreedAsksForANewOne(t *testing.T) {
+	e := setup(t)
+	e.exec(t, `CREATE TRIGGER held BEFORE UPDATE OF used_at ON upload_links WHEN new.used_at IS NULL
+		BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	rec := e.post(e.link(t), strings.NewReader("hello"))
+	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask for a new link") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestARefusalDoesNotLeaveTheLongDeadlineForTheRestOfTheBody(t *testing.T) {
+	e := setup(t)
+	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
+	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), strings.NewReader("just text")))
+	if w.Code != 415 || w.at.After(time.Now().Add(limits.DropReadDeadline)) {
+		t.Fatalf("code=%d deadline %v away", w.Code, time.Until(w.at))
+	}
+}
+
+func TestASenderThatHangsUpIsLoggedAsSuch(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	e.post(e.link(t), failing(io.ErrUnexpectedEOF))
+	want := []string{`upload_refused 1 {"reason":"the sender hung up"}`}
+	if got := e.logged(t); !slices.Equal(got, want) || strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("log: %v\n%s", got, &buf)
+	}
+}
+
+func TestOnlyArchivesOwnFailuresLeaveTheTriesAlone(t *testing.T) {
+	for _, c := range []struct {
+		err   error
+		spent bool
+	}{
+		{ingest.ErrNoSpace, false},
+		{io.ErrClosedPipe, true},
+		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, true},
+	} {
+		e := setup(t)
+		token := e.link(t)
+		for range limits.UploadLinkTries {
+			e.post(token, failing(c.err))
+		}
+		if code := e.post(token, pdf("a")).Code; (code == 404) != c.spent {
+			t.Errorf("%v: then %d", c.err, code)
+		}
+	}
+
+	e := setup(t)
+	allow := e.s.PrincipalFor
+	e.s.PrincipalFor = func(context.Context, int64) (authz.Principal, error) { return authz.Principal{}, errors.New("broken") }
+	token := e.link(t)
+	var last *httptest.ResponseRecorder
+	for range limits.UploadLinkTries + 1 {
+		last = e.post(token, pdf("a"))
+	}
+	if last.Code != 500 || !strings.Contains(last.Body.String(), "same link") {
+		t.Fatalf("own failure: %d %s", last.Code, last.Body)
+	}
+	e.s.PrincipalFor = allow
+	if code := e.post(token, pdf("a")).Code; code != 200 {
+		t.Fatalf("once mended: %d", code)
+	}
+}
+
+func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("file", "bill.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(part, pdf("a"))
+	_ = form.Close()
+	req := httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	if rec.Code != 415 || !strings.Contains(rec.Body.String(), "request body") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	want := `upload_refused 1 {"reason":"the file was sent as a form"}`
+	if got := e.logged(t); len(got) != 1 || got[0] != want {
+		t.Fatalf("log: %q", got)
 	}
 }

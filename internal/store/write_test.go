@@ -559,3 +559,28 @@ func TestANameGivenByWritingItIsUsedAtOnceAndUndoBringsTheOldOneBack(t *testing.
 		t.Fatalf("undo: %+v %v", doc.Sender, err)
 	}
 }
+
+func TestANameTypedWithLineBreaksOrInvisibleCharactersIsSavedAsOneVisibleLine(t *testing.T) {
+	s := newStore(t)
+	edit := func(name string) int64 {
+		t.Helper()
+		if _, err := s.Edit(context.Background(), alex, 1, api.PatchRequest{Sender: &api.SetRef{Name: name}}); err != nil {
+			t.Fatal(err)
+		}
+		return one[int64](t, s, "SELECT sender_id FROM documents WHERE id = 1")
+	}
+	if id := edit("Acme\n\u200bEnergy\u202e"); id != 10 {
+		t.Errorf("existing sender not found: %d", id)
+	}
+	edit("New\r\n\tCo\u200b")
+	if got := one[string](t, s, "SELECT name FROM senders WHERE id = (SELECT sender_id FROM documents WHERE id = 1)"); got != "New Co" {
+		t.Errorf("name %q", got)
+	}
+	// A name already stored with such a character is still the one found.
+	if _, err := s.db.W.Exec("INSERT INTO senders (id, name) VALUES (500, 'Odd\u200cName')"); err != nil {
+		t.Fatal(err)
+	}
+	if id := edit("Odd\u200cName"); id != 500 {
+		t.Errorf("stored sender not found: %d", id)
+	}
+}

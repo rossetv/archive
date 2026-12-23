@@ -13,6 +13,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -44,9 +46,20 @@ type Service struct {
 	MaxBytes int64
 	// Log is the security log; nil records nothing.
 	Log *seclog.Log
+	// Stopping ends when the program is about to stop, cutting off what is still being sent; nil never does.
+	Stopping context.Context
 
 	running atomic.Int32 // uploads under way
 }
+
+// claimWait bounds the wait for the database's writer to take a link.
+const claimWait = time.Minute
+
+// answerWait bounds the reads for the answer to a finished upload.
+const answerWait = 2 * time.Second
+
+// endWait bounds each write after an upload, which still holds one of the few places.
+const endWait = 2 * time.Minute
 
 // ErrTooManyLinks means the person already has as many live links as one may have.
 var ErrTooManyLinks = errors.New("uploadlink: too many live upload links")
@@ -129,8 +142,13 @@ const (
 	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
 	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
 
+	stopping  = "Archive is stopping"
+	brokenOff = "the file did not arrive whole"
+	asForm    = "the file was sent as a form"
+
 	sendSmaller = "send a smaller file to the same link"
 	sendRight   = "send the right file to the same link"
+	sendAsBody  = "send its bytes as the request body to the same link"
 	sameLink    = "try the same link again"
 	tryAgain    = failed + "; " + sameLink
 )
@@ -159,6 +177,8 @@ const (
 	uploadFailed = "upload failed"
 	busy         = "too many uploads at once"
 	notChecked   = "link could not be checked"
+	senderGone   = "the sender hung up"
+	stoppedMid   = "Archive stopped during the upload"
 )
 
 // live tells, without taking the writer, whether token names a link that can be claimed.
@@ -176,6 +196,8 @@ func (s *Service) live(ctx context.Context, token string) (bool, error) {
 // several concurrent uses exactly one gets it.
 func (s *Service) claimLink(ctx context.Context, token string) (c claim, err error) {
 	now := s.Now().Unix()
+	ctx, cancel := context.WithTimeout(ctx, claimWait)
+	defer cancel()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var coll sql.NullInt64
 		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?, tries = tries + 1
@@ -203,16 +225,25 @@ func (s *Service) held(ctx context.Context, token string, c claim) error {
 	return err
 }
 
-// release makes a claimed link usable again after a failed upload.
-func (s *Service) release(token string) {
-	// The request context may be cancelled already.
-	err := s.DB.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL WHERE token_hash = ?`, hash(token))
+// release makes a claimed link usable again after a failed upload. ours gives
+// the try back as well, where Archive is why it failed. It reports whether the
+// link was freed.
+func (s *Service) release(token string, ours bool) bool {
+	back := 0
+	if ours {
+		back = 1
+	}
+	// Not the request's context, which may be cancelled already.
+	ctx, cancel := context.WithTimeout(context.Background(), endWait)
+	defer cancel()
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL, tries = tries - ? WHERE token_hash = ?`, back, hash(token))
 		return e
 	})
 	if err != nil {
 		slog.Error("upload link release failed", "err", err)
 	}
+	return err == nil
 }
 
 // Handler serves POST /drop/{token}. Mount it at that pattern.
@@ -278,17 +309,23 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > max {
-		s.release(token)
+		freed := s.release(token, false)
 		s.logRefused(r, c.userID, overSize)
-		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent()))
+		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent() || !freed))
 		return
 	}
-	err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limits.UploadDeadline))
-	if err != nil && !errors.Is(err, http.ErrNotSupported) {
-		slog.Warn("upload link: set read deadline", "err", err)
+	readWithin(w, limits.UploadDeadline)
+	if s.Stopping != nil {
+		// After the line above, so that a stop already under way is not undone by it.
+		unhook := context.AfterFunc(s.Stopping, func() { readWithin(w, 0) })
+		defer unhook()
 	}
 
 	res, p, err := s.ingest(w, r, token, c, max)
+	if err != nil && !s.stopped() {
+		// The server reads on through what is left of the body before it answers.
+		readWithin(w, limits.DropReadDeadline)
+	}
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
 		s.logRefused(r, c.userID, accountGone)
@@ -307,20 +344,29 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		if reason == noRight && c.collectionID != 0 && p.Has(authz.Upload) {
 			problem, reason = lostColl, noCollection
 		}
-		if !stored {
-			// A refused file does not burn the link, so Claude can send the right one.
-			s.release(token)
+		if reason == wrongType && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			problem, again, reason = asForm, sendAsBody, asForm
+		}
+		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
+		ours := reason == noRoom || reason == uploadFailed || reason == stoppedMid
+		// A refused file does not burn the link, so Claude can send the right one.
+		held := !stored && !s.release(token, ours)
+		if held && again == "" {
+			again = sameLink
 		}
 		if reason == uploadFailed {
 			slog.Error("upload link ingest failed", "err", err)
 		}
 		s.logRefused(r, c.userID, reason)
-		fail(w, status, say(problem, again, stored || c.spent()))
+		fail(w, status, say(problem, again, stored || held || c.spent() && !ours))
 		return
 	}
 	s.logUsed(r, c.userID, res)
 	out := map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate}
-	if title, status, err := s.filed(r.Context(), p, res.DocumentID); err == nil {
+	// A stop or a sender gone cancels the request's context, and the file is in all the same.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), answerWait)
+	defer cancel()
+	if title, status, err := s.filed(ctx, p, res.DocumentID); err == nil {
 		out["status"] = status
 		// The sender of a copy need not know what the archive calls the original.
 		if !res.Duplicate {
@@ -331,7 +377,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		slog.Error("upload link answer failed", "err", err)
 	}
 	if s.PublicURL != nil {
-		base, err := s.PublicURL(r.Context())
+		base, err := s.PublicURL(ctx)
 		if err != nil {
 			slog.Error("upload link answer: read public address", "err", err)
 		} else if base != "" {
@@ -339,6 +385,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// readWithin gives the sender d from now to send what is read of the request.
+func readWithin(w http.ResponseWriter, d time.Duration) {
+	err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("upload link: set read deadline", "err", err)
+	}
 }
 
 // dead answers for a link that cannot be claimed.
@@ -353,7 +407,7 @@ func (s *Service) logSampled(r *http.Request, reason string) {
 	if s.Log == nil {
 		return
 	}
-	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil))
+	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil), seclog.UploadRefused, nil)
 }
 
 func (s *Service) logRefused(r *http.Request, userID int64, reason string) {
@@ -368,13 +422,15 @@ func (s *Service) log(r *http.Request, kind string, userID int64, detail map[str
 	if s.Log == nil {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
-	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), endWait)
+	defer cancel()
+	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail), kind, detail["document_id"])
 }
 
-func warnLog(err error) {
+// warnLog names the line that was dropped; documentID is nil where it is about none.
+func warnLog(err error, kind string, documentID any) {
 	if err != nil {
-		slog.Error("upload link: write security log", "err", err)
+		slog.Error("upload link: write security log", "kind", kind, "document_id", documentID, "err", err)
 	}
 }
 
@@ -408,10 +464,11 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	if name == "" {
 		name = "upload"
 	}
+	body := &sent{r: http.MaxBytesReader(w, r.Body, max)}
 	// Kept here too, so that an account gone is known however the refusal comes back.
 	var gone error
 	res, err := s.Ingest.Ingest(r.Context(), p, ingest.Input{
-		Reader:       http.MaxBytesReader(w, r.Body, max),
+		Reader:       body,
 		Filename:     name,
 		Source:       "claude",
 		CollectionID: c.collectionID,
@@ -429,7 +486,37 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	if gone != nil {
 		err = errors.Join(gone, err)
 	}
+	// Once the file is stored it is past what the sender can break.
+	if err != nil && !errors.Is(err, ingest.ErrNotRecorded) && !errors.Is(err, context.DeadlineExceeded) &&
+		(body.err != nil || r.Context().Err() != nil) {
+		cause := errHungUp
+		if s.stopped() {
+			cause = errStopped
+		}
+		err = fmt.Errorf("%w: %w", cause, err)
+	}
 	return res, p, err
+}
+
+var (
+	errHungUp  = errors.New("uploadlink: the sender hung up")
+	errStopped = errors.New("uploadlink: stopped during the upload")
+)
+
+func (s *Service) stopped() bool { return s.Stopping != nil && s.Stopping.Err() != nil }
+
+// sent keeps a failure to read what was sent, to tell it from a failure to store it.
+type sent struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sent) Read(b []byte) (int, error) {
+	n, err := s.r.Read(b)
+	if err != nil && err != io.EOF {
+		s.err = err
+	}
+	return n, err
 }
 
 // refusal gives what an upload that failed is answered, how to send it again
@@ -437,6 +524,9 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 func refusal(err error) (status int, problem, again, reason string) {
 	var tooBig *http.MaxBytesError
 	switch {
+	// First: the cut-off reaches the read as a deadline that has passed.
+	case errors.Is(err, errStopped):
+		return http.StatusServiceUnavailable, stopping, sameLink, stoppedMid
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
 		return http.StatusRequestEntityTooLarge, tooLarge, sendSmaller, overSize
 	case errors.Is(err, ingest.ErrUnsupported):
@@ -447,6 +537,8 @@ func refusal(err error) (status int, problem, again, reason string) {
 		return http.StatusInsufficientStorage, diskFull, "", noRoom
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return http.StatusRequestTimeout, slow, sameLink, tooSlow
+	case errors.Is(err, errHungUp):
+		return http.StatusBadRequest, brokenOff, sameLink, senderGone
 	default:
 		return http.StatusInternalServerError, failed, sameLink, uploadFailed
 	}

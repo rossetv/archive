@@ -285,13 +285,11 @@ func (s *Server) Clients(ctx context.Context) ([]Client, error) {
 
 // RevokeClient removes a client with all its codes and tokens, so it can no
 // longer sign in or refresh and its access tokens stop working at once. The
-// upload links of the people who were connected through it go too.
+// upload links of the people connected through it now go too.
 func (s *Server) RevokeClient(ctx context.Context, id int64) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		// Before the delete takes the codes and tokens that name the people.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM upload_links WHERE user_id IN (
-			SELECT t.user_id FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id WHERE c.id = ?1
-			UNION SELECT o.user_id FROM oauth_codes o JOIN oauth_clients c ON c.client_id = o.client_id WHERE c.id = ?1)`, id); err != nil {
+		// Before the delete takes the tokens that name the people.
+		if err := s.endLinksThrough(ctx, tx, id, 0); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id)
@@ -306,9 +304,14 @@ func (s *Server) RevokeClient(ctx context.Context, id int64) error {
 }
 
 // RevokeUserClient ends one person's connection through a client: their tokens,
-// unused codes and upload links. The registration and other people's connections stay.
+// unused codes and, if the connection is live, upload links. The registration and
+// other people's connections stay.
 func (s *Server) RevokeUserClient(ctx context.Context, clientRowID, userID int64) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		// Before the delete takes the tokens that show the connection is live.
+		if err := s.endLinksThrough(ctx, tx, clientRowID, userID); err != nil {
+			return err
+		}
 		var n int64
 		for _, q := range []string{
 			`DELETE FROM oauth_tokens WHERE user_id = ? AND client_id = (SELECT client_id FROM oauth_clients WHERE id = ?)`,
@@ -324,9 +327,18 @@ func (s *Server) RevokeUserClient(ctx context.Context, clientRowID, userID int64
 		if n == 0 {
 			return auth.ErrNotFound
 		}
-		// A link does not say which connection made it, so all the person's go.
-		return endUploadLinks(ctx, tx, userID)
+		return nil
 	})
+}
+
+// endLinksThrough removes the upload links of the people connected through a
+// client now, or of one of them when userID is not zero. A link does not say
+// which connection made it, so someone connected twice loses all of theirs.
+func (s *Server) endLinksThrough(ctx context.Context, tx *sql.Tx, clientRowID, userID int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM upload_links WHERE (?3 = 0 OR user_id = ?3) AND user_id IN (
+		SELECT t.user_id FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id
+		WHERE c.id = ?1 AND t.revoked_at IS NULL AND t.expires_at > ?2)`, clientRowID, s.now().Unix(), userID)
+	return err
 }
 
 // endUploadLinks removes a person's upload links, which also stops uploads under way.
@@ -366,6 +378,6 @@ func (s *Server) addr(r *http.Request) string {
 
 func (s *Server) logConnected(ctx context.Context, userID int64, r *http.Request, client string) {
 	if s.Log != nil {
-		_ = s.Log.Write(ctx, seclog.ClaudeConnected, &userID, s.addr(r), map[string]any{"client": client})
+		_ = s.Log.Write(context.WithoutCancel(ctx), seclog.ClaudeConnected, &userID, s.addr(r), map[string]any{"client": client})
 	}
 }

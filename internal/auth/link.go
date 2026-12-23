@@ -499,8 +499,9 @@ func (s *Service) InviteWho(ctx context.Context, plain string) (email, name stri
 }
 
 // AcceptInvite uses the link and creates the user with the invited groups that still exist.
-// It also returns the invite's origin, for their first session.
-func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (id int64, origin Origin, err error) {
+// It also returns the invite's origin, for their first session. Each record runs
+// in the same transaction, so what it writes stands or falls with the user.
+func (s *Service) AcceptInvite(ctx context.Context, plain, name string, record ...func(*sql.Tx, int64) error) (id int64, origin Origin, err error) {
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		l, err := s.consumeTx(ctx, tx, LinkInvite, plain)
 		if err != nil {
@@ -524,7 +525,15 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (id int6
 				return err
 			}
 		}
-		return setGroupsTx(ctx, tx, id, groups)
+		if err := setGroupsTx(ctx, tx, id, groups); err != nil {
+			return err
+		}
+		for _, r := range record {
+			if err := r(tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return id, origin, err
 }

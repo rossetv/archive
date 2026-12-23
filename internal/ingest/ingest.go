@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
@@ -43,8 +45,10 @@ var (
 const (
 	sniffLen    = 1024
 	maxFilename = 255
-	// recordTimeout bounds the making of a document for a file already stored.
+	// recordTimeout bounds the making of a document once the database's writer is had.
 	recordTimeout = 30 * time.Second
+	// writerWait bounds each wait for the writer on the way there.
+	writerWait = 2 * time.Minute
 )
 
 // Input describes one file to ingest.
@@ -90,7 +94,8 @@ type Service struct {
 // Ingest stores the file and creates its document, or returns the existing
 // document for a repeated ingest key or an exact copy the principal may view or owns.
 // Once the file is stored a cancelled ctx no longer stops it, and every error
-// is also ErrNotRecorded.
+// is also ErrNotRecorded, except one from running out of time on a busy
+// database: sending the file again gets that one filed.
 func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Result, error) {
 	if !p.Has(authz.Upload) {
 		return Result{}, ErrForbidden
@@ -105,12 +110,11 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 			return Result{}, err
 		}
 	}
-	head := make([]byte, sniffLen)
-	n, err := io.ReadFull(in.Reader, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	// Not io.ReadFull: its ErrUnexpectedEOF for a short file is also what a broken-off body says.
+	head, err := io.ReadAll(io.LimitReader(in.Reader, sniffLen))
+	if err != nil {
 		return Result{}, err
 	}
-	head = head[:n]
 	mime, ok := Sniff(head)
 	if !ok {
 		return Result{}, ErrUnsupported
@@ -124,9 +128,10 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		return Result{}, err
 	}
 	// A sender that goes away once the file is in must not leave it without its document.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
-	defer cancel()
-	res, err := s.record(ctx, p, in, mime, sha, size)
+	res, err := s.record(context.WithoutCancel(ctx), p, in, mime, sha, size)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return Result{}, fmt.Errorf("ingest: the database was too busy: %w", err)
+	}
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
@@ -143,7 +148,12 @@ func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime,
 		return Result{}, err
 	}
 	name := cleanName(in.Filename)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	limit := time.AfterFunc(writerWait, cancel)
+	defer limit.Stop()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		limit.Reset(recordTimeout)
 		if in.Recheck != nil {
 			var err error
 			if p, err = in.Recheck(ctx); err != nil {
@@ -157,14 +167,24 @@ func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime,
 		res, err = s.create(ctx, tx, p, in, name, mime, sha, size)
 		return err
 	})
+	// Only the limit cancels ctx, and database/sql does not always say that it did.
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
+	}
 	return res, err
 }
 
 // MarkCleanable records that a stored file was written here, so that the
 // clean-up may remove it once nothing refers to it.
 func MarkCleanable(ctx context.Context, d *db.DB, sha string) error {
-	_, err := d.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO cleanable_files (sha256, at) VALUES (?, unixepoch())
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writerWait)
+	defer cancel()
+	_, err := d.W.ExecContext(ctx, `INSERT INTO cleanable_files (sha256, at) VALUES (?, unixepoch())
 		ON CONFLICT (sha256) DO UPDATE SET at = excluded.at`, sha)
+	if err != nil {
+		// The clean-up leaves a file it has no mark for, so this line is what finds it again.
+		slog.Error("ingest: a stored file could not be marked for the clean-up", "sha256", sha, "err", err)
+	}
 	return err
 }
 
@@ -280,27 +300,20 @@ func Sniff(data []byte) (mime string, ok bool) {
 	}
 }
 
-// cleanName keeps the last path element of a client-supplied name, as valid
-// UTF-8 without control or invisible format characters, capped in length.
+// cleanName keeps the last path element of a client-supplied name, as one line
+// of cleaned text, capped in length.
 func cleanName(name string) string {
 	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
 	// Cut before the work below, however long a name was sent.
-	name = strings.ToValidUTF8(name[:min(len(name), 4*limits.MaxFileNameBytes)], "")
+	name = name[:min(len(name), 4*limits.MaxFileNameBytes)]
+	// A line break in a file name is left out, not turned into a space.
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
 	}, name)
-	runes := 0
-	for i := range name {
-		if runes == maxFilename {
-			name = name[:i]
-			break
-		}
-		runes++
-	}
-	name = strings.TrimSpace(name)
+	name = cleantext.Line(name, maxFilename)
 	if name == "." || name == "/" {
 		return ""
 	}
@@ -317,7 +330,7 @@ var extensions = map[string][]string{
 
 // unseen reports a rune that cannot start the name of a downloaded file.
 func unseen(r rune) bool {
-	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Join_Control, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // DownloadName is the name a stored document of type mime is downloaded under:

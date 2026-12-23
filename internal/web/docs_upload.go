@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
@@ -95,18 +96,21 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 
 const docsDiskFull = "Archive's disk is nearly full"
 
-// docsAttachment is the Content-Disposition of a download. A name outside ASCII
-// goes in filename*, with a plain filename beside it.
+// docsAttachment is the Content-Disposition of a download. A name outside ASCII,
+// or one a browser would decode (%xx, =?...?=), goes in filename*, with a plain
+// filename beside it.
 func docsAttachment(name string) string {
 	plain := strings.Map(func(r rune) rune {
-		if r < 0x20 || r > 0x7e {
+		if r < 0x20 || r > 0x7e || r == '%' {
 			return '_'
 		}
 		return r
 	}, name)
+	plain = strings.ReplaceAll(plain, "=?", "=_")
 	disp := mime.FormatMediaType("attachment", map[string]string{"filename": plain})
 	if plain != name {
-		disp += strings.TrimPrefix(mime.FormatMediaType("attachment", map[string]string{"filename": name}), "attachment")
+		// By hand: FormatMediaType writes filename* only for a name outside ASCII.
+		disp += "; filename*=utf-8''" + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
 	}
 	return disp
 }

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -62,6 +63,9 @@ type Config struct {
 	AIOptions []ai.Option
 	// Base, when set, replaces the public URL as the base of a recovery link.
 	Base string
+	// DropReadDeadline is the time a body without a sign-in has to arrive; zero,
+	// as outside tests, means limits.DropReadDeadline.
+	DropReadDeadline time.Duration
 }
 
 const (
@@ -92,10 +96,13 @@ type App struct {
 	Maintenance *maintenance.Service
 	OAuth       *oauth.Server
 	Uploads     *uploadlink.Service
+	// StopUploads cuts off what upload links are still being sent, for when the program stops.
+	StopUploads context.CancelFunc
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
 
 	runner  *jobs.Runner
+	seclog  *seclog.Log
 	mcpAuth *mcpVerifier
 	now     func() time.Time
 }
@@ -150,6 +157,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		return nil, err
 	}
 	seclogs := seclog.New(d)
+	a.seclog = seclogs
 	a.Auth = &auth.Service{DB: d, Sealer: sealer, Now: a.now}
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
@@ -187,6 +195,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
+	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
+	a.Uploads.Stopping, a.StopUploads = stopping, stopUploads
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
@@ -220,7 +230,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 			slog.Error("app: write security log", "err", err)
 		}
 	}
-	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited}, reg)
+	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited, DropReadDeadline: cfg.DropReadDeadline}, reg)
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
@@ -230,13 +240,15 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	mux.Handle("/mcp", mcpHandler)
 	mux.Handle("/mcp/", mcpHandler)
 	mux.Handle("/", shell)
+	// Over the mux, so that /mcp and the mux's own redirects have the limit too.
+	limited := web.ReadWithin(cmp.Or(cfg.DropReadDeadline, limits.DropReadDeadline), mux)
 	a.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Past the mux, which would answer an untidy path with a redirect.
 		if web.UnderDrop(r.URL) {
 			shell.ServeHTTP(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		limited.ServeHTTP(w, r)
 	})
 	return a, nil
 }
@@ -270,6 +282,7 @@ func (a *App) mountPublic(reg *web.Registry) {
 func (a *App) accessTokenFirst(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		r = r.WithContext(context.WithValue(r.Context(), mcpWriterKey{}, w))
 		if tok := cfaccess.TokenFrom(r); tok != "" {
 			mode, err := a.Settings.SignIn(r.Context())
 			if err != nil {
@@ -334,6 +347,9 @@ type mcpVerifier struct {
 // mcpAddrKey carries the caller's address from the request to Verify.
 type mcpAddrKey struct{}
 
+// mcpWriterKey carries the response writer to Verify, to lift the body's time limit.
+type mcpWriterKey struct{}
+
 const (
 	maxSeenTokens   = 1000
 	refusedLogEvery = time.Hour
@@ -341,6 +357,14 @@ const (
 )
 
 func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal, error) {
+	p, err := v.verify(ctx, token)
+	if w, ok := ctx.Value(mcpWriterKey{}).(http.ResponseWriter); ok && err == nil {
+		web.LiftReadDeadline(w)
+	}
+	return p, err
+}
+
+func (v *mcpVerifier) verify(ctx context.Context, token string) (authz.Principal, error) {
 	mode, err := v.a.Settings.SignIn(ctx)
 	if err != nil {
 		return authz.Principal{}, err
@@ -447,7 +471,7 @@ func (v *mcpVerifier) logRefused(ctx context.Context, email string) {
 	}
 	v.refused[email] = now
 	v.mu.Unlock()
-	_ = v.log.Write(ctx, seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
+	_ = v.log.Write(context.WithoutCancel(ctx), seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
 }
 
 func (v *mcpVerifier) Challenge(ctx context.Context) string {
@@ -558,9 +582,19 @@ func (a *App) reindexStale(ctx context.Context) {
 	}
 }
 
-// Close stops pdfium and closes the database. Stop Run first.
+// flushWait bounds the last write of the security log: it comes after the
+// requests have drained, within what is left of the stop grace.
+const flushWait = time.Second
+
+// Close writes what the security log still counts, stops pdfium and closes the
+// database. Stop Run first.
 func (a *App) Close() error {
 	a.mcpAuth.writes.Wait()
+	ctx, cancel := context.WithTimeout(context.Background(), flushWait)
+	defer cancel()
+	if err := a.seclog.Flush(ctx); err != nil {
+		slog.Warn("app: write security log", "err", err)
+	}
 	return errors.Join(a.PDF.Close(), a.DB.Close())
 }
 

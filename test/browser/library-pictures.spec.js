@@ -85,6 +85,8 @@ test.describe('a window that grows', () => {
     await madeUp(page, 2);
     await page.goto('/#/library');
     await expect(page.getByRole('complementary', { name: 'Preview' }).getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
+    // The rows' own pictures too: one asked for as the test ends would go to the server, which has no such document.
+    await expect(page.locator('#results .thumb.has-image')).toHaveCount(2);
     expect(pages()).toEqual(['1000/pages/1?w=480']);
     await page.setViewportSize({ width: 2000, height: 1000 });
     await page.evaluate(() => dispatchEvent(new Event('resize')));

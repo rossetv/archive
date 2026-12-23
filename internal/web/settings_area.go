@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -199,7 +200,8 @@ func (s *settingsAPI) now() time.Time {
 	return time.Now()
 }
 
-// audit writes a security-log line; detail must hold no secrets.
+// audit writes a security-log line, also for a request that has ended since the
+// change was saved; detail must hold no secrets.
 func (s *settingsAPI) audit(r *http.Request, kind string, detail map[string]any) {
 	if s.Log == nil {
 		return
@@ -208,7 +210,9 @@ func (s *settingsAPI) audit(r *http.Request, kind string, detail map[string]any)
 	if p, ok := PrincipalFrom(r.Context()); ok {
 		uid = &p.UserID
 	}
-	_ = s.Log.Write(r.Context(), kind, uid, ClientIP(r.Context()), detail)
+	if err := s.Log.Write(context.WithoutCancel(r.Context()), kind, uid, ClientIP(r.Context()), detail); err != nil {
+		slog.Error("web: write security log", "err", err)
+	}
 }
 
 // healthDetail is the raw detail of a part's last failure, for its own settings page.

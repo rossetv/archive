@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -11,6 +12,7 @@ import (
 
 func (d *Docs) activity(r *Registry) {
 	r.Handle("GET", "/api/activity", authz.View, d.activityGet)
+	r.Handle("POST", "/api/changes/{batch}/undo", authz.ManageSettings, d.changeUndo)
 	r.Handle("POST", "/api/held/{id}/accept", authz.ManageSettings, d.heldAccept)
 	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
 	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
@@ -59,7 +61,18 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 			out.Warnings = ws
 		}
 	}
-	JSON(w, http.StatusOK, out)
+	page, _ := strconv.Atoi(r.URL.Query().Get("claude"))
+	editsPage, _ := strconv.Atoi(r.URL.Query().Get("edits"))
+	changed, edits, err := d.claudeChanged(ctx, p, page, editsPage)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, struct {
+		api.ActivityResponse
+		Claude      *claudeChanges `json:"claude,omitempty"`
+		ClaudeEdits *claudeChanges `json:"claude_edits,omitempty"`
+	}{out, changed, edits})
 }
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.

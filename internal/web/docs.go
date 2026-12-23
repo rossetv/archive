@@ -82,7 +82,7 @@ func (d *Docs) audit(r *http.Request, kind string, detail map[string]any) {
 		return
 	}
 	uid := docsPrincipal(r).UserID
-	if err := d.SecLog.Write(r.Context(), kind, &uid, ClientIP(r.Context()), detail); err != nil {
+	if err := d.SecLog.Write(context.WithoutCancel(r.Context()), kind, &uid, ClientIP(r.Context()), detail); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }

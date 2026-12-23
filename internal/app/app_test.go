@@ -74,12 +74,16 @@ type fixture struct {
 	alex, sam authz.Principal
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, opts ...func(*Config)) *fixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := fakeAIServer(t)
 	data := t.TempDir()
-	a, err := New(ctx, Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}})
+	cfg := Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	a, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

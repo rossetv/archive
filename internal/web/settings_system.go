@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -481,7 +482,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	// A move to the Trash leaves its document out of the live ones.
 	if me := id.Principal; me.Has(authz.Trash) || me.Has(authz.Restore) || me.Has(authz.EmptyTrash) {
 		trash, trashArgs := authz.Visible(me, "d", authz.InTrash)
-		vis, args = "("+vis+" OR h.field = 'trash' AND "+trash+")", append(args, trashArgs...)
+		vis, args = "("+vis+" OR h.field IN ('trash', 'restored') AND "+trash+")", append(args, trashArgs...)
 	}
 	// Each line names a document.
 	if !id.Principal.Has(authz.View) {
@@ -515,6 +516,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 var claudeWords = map[string][2]string{
 	"person":     {"Changed the person on ", ""},
 	"trash":      {"Moved ", " to the Trash"},
+	"restored":   {"Took ", " out of the Trash"},
 	"reread":     {"Asked for ", " to be read again"},
 	"reclassify": {"Asked for ", " to be filed again"},
 	"confirmed":  {"Marked ", " as looking right"},
@@ -561,7 +563,7 @@ var logKinds = map[string][2]string{
 	seclog.UserChanged:      {"users", "Changed a user or group"},
 	seclog.UploadLinkIssued: {"upload_links", "Made an upload link"},
 	seclog.UploadLinkUsed:   {"upload_links", "Used an upload link"},
-	seclog.UploadRefused:    {"upload_links", "Refused an upload"},
+	seclog.UploadRefused:    {"upload_links", "An upload was refused"},
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Discarded held mail"},
@@ -584,18 +586,6 @@ const claudeQuietAfter = 30 * 24 * time.Hour
 
 const unknownFilesGuide = "https://github.com/rossetv/archive/blob/main/docs/backup.md#files-no-document-knows"
 
-// logEntry is a log line that, where it counts several refusals, says when the last was.
-type logEntry struct {
-	api.LogEntry
-	LastAt string `json:"last_at,omitempty"`
-}
-
-// logResponse is api.SecurityLogResponse with those lines.
-type logResponse struct {
-	Entries    []logEntry `json:"entries"`
-	NextCursor string     `json:"next_cursor"`
-}
-
 func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 50
@@ -604,7 +594,7 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	}
 	cursor, _ := strconv.ParseInt(q.Get("cursor"), 10, 64)
 	kind := q.Get("kind")
-	out := logResponse{Entries: []logEntry{}}
+	out := api.SecurityLogResponse{Entries: []api.LogEntry{}}
 	if s.Log == nil {
 		JSON(w, http.StatusOK, out)
 		return
@@ -628,10 +618,14 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	for _, e := range es {
 		group, what := logWords(e)
-		line := logEntry{LogEntry: api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-			Subject: logSubject(e, p), ByClaude: byClaude(e)}}
+		line := api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
+			Subject: logSubject(e, p), ByClaude: byClaude(e)}
 		if last, ok := e.Detail["last"].(float64); ok {
 			line.LastAt = settingsTime(int64(last))
+		}
+		// The row holds the first address only.
+		if e.Detail["many_addresses"] == true {
+			line.Where = ""
 		}
 		out.Entries = append(out.Entries, line)
 	}
@@ -653,6 +647,9 @@ func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) string {
 		return email
 	}
 	switch {
+	// Whoever sends to an upload link shows no sign-in.
+	case e.Kind == seclog.UploadRefused:
+		return "Not signed in"
 	case e.Detail["actor"] == "system/CLI":
 		return "The recover command"
 	case e.Detail["expired"] == true:
@@ -948,12 +945,26 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
 			_, what := logWords(es[0])
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + what + " by " + s.logWho(ctx, es[0])
+			logSummary = "Last: " + what
+			// Whoever is named on a refusal did not do the refusing.
+			if k := es[0].Kind; k != seclog.UploadRefused && k != seclog.SignInFailed {
+				joint := " by "
+				// The wording already ends "by Claude".
+				if byClaude(es[0]) {
+					joint = " for "
+				}
+				logSummary += joint + s.logWho(ctx, es[0])
+			}
 		}
 	}
 
 	logCard := card("log", "Security log", "info", logSummary)
 	logCard.At = logAt
+	// It has no settings page: there is nothing here to set.
+	filesCard := api.HealthPart{Key: "files", Title: "Opening files", State: "ok", Summary: "PDFs and photos are opened closed off from the rest"}
+	if missing := sandbox.Status(); len(missing) > 0 {
+		filesCard.State, filesCard.Summary = "warn", strings.Join(missing, " ")
+	}
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
@@ -962,6 +973,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("rules", "Classification rules", "info", rules),
 		card("taxonomy", "Tags, types and senders", "info", taxonomy),
 		logCard,
+		filesCard,
 	}, Todo: todo})
 }
 

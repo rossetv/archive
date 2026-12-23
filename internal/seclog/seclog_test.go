@@ -154,8 +154,10 @@ func (s *sampling) rows() []Entry {
 
 func TestRepeatedRefusalsShareOneRowAnHour(t *testing.T) {
 	s := newSampling(t)
+	// The first makes the row; one that finds its write under way only counts.
+	s.refuse("a", "203.0.113.9")
 	var wg sync.WaitGroup
-	for range 20 {
+	for range 19 {
 		wg.Go(func() { s.refuse("a", "203.0.113.9") })
 	}
 	wg.Wait()
@@ -253,5 +255,82 @@ func TestASampledWriteDoesNotWaitLongForTheWriter(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("it waited for the writer")
+	}
+}
+
+// refuseWrites makes the log refuse the given kind of write until the returned call.
+func (s *sampling) refuseWrites(event string) (allow func()) {
+	exec := func(q string) {
+		if _, err := s.d.W.Exec(q); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER refuse BEFORE ` + event + ` ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	return func() { exec(`DROP TRIGGER refuse`) }
+}
+
+func TestAFailedCountIsStillWrittenAfterItsHour(t *testing.T) {
+	s := newSampling(t)
+	s.at = time.Date(2026, 1, 1, 12, 59, 0, 0, time.UTC)
+	s.refuse("a", "")
+	s.refuse("a", "")
+	allow := s.refuseWrites("UPDATE")
+	s.minute()
+	s.refuse("a", "")
+	s.minute()
+	allow()
+	s.minute()
+	if got := s.rows(); len(got) != 2 || got[0].Detail["count"] != float64(2) {
+		t.Fatalf("rows %+v", got)
+	}
+}
+
+func TestAWriteThatKeepsFailingIsGivenUp(t *testing.T) {
+	s := newSampling(t)
+	s.refuseWrites("INSERT")
+	_ = s.WriteSampled(context.Background(), UploadRefused, "a", "", nil)
+	for range 60 {
+		s.minute()
+	}
+	if len(s.pending) != 0 {
+		t.Fatal("still trying after an hour")
+	}
+}
+
+func TestFlushWritesWhatIsOnlyCounted(t *testing.T) {
+	s := newSampling(t)
+	for range 3 {
+		s.refuse("a", "")
+	}
+	if err := s.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.rows(); len(got) != 1 || got[0].Detail["count"] != float64(3) {
+		t.Fatalf("rows %+v", got)
+	}
+}
+
+func TestPagingKeepsTheFilter(t *testing.T) {
+	s := newSampling(t)
+	for _, kind := range []string{SignIn, UploadRefused, SignIn, UploadRefused, SignIn} {
+		if err := s.Write(context.Background(), kind, nil, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []int64
+	for cursor, page := int64(0), 0; page < 5; page++ {
+		es, next, err := s.List(context.Background(), cursor, 2, SignIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			ids = append(ids, e.ID)
+		}
+		if cursor = next; next == 0 {
+			break
+		}
+	}
+	if !slices.Equal(ids, []int64{5, 3, 1}) {
+		t.Fatalf("ids %v", ids)
 	}
 }

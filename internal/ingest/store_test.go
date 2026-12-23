@@ -139,3 +139,22 @@ func TestADownloadNameEndsInTheDocumentsType(t *testing.T) {
 		}
 	}
 }
+
+func TestANameKeepsTheJoinersItIsSpeltWith(t *testing.T) {
+	for _, name := range []string{
+		"می\u200cخواهم.pdf",
+		"क्\u200dष.pdf",
+		"👨\u200d👩\u200d👧.pdf",
+	} {
+		if got := cleanName(name); got != name {
+			t.Errorf("cleanName(%q) = %q", name, got)
+		}
+		if got := DownloadName(name, "application/pdf"); got != name {
+			t.Errorf("DownloadName(%q) = %q", name, got)
+		}
+	}
+	// A joiner that joins nothing is not left to start a download's name.
+	if got := DownloadName(".\u200d😀", "application/pdf"); got != "😀.pdf" {
+		t.Errorf("DownloadName = %q", got)
+	}
+}

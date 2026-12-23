@@ -8,6 +8,7 @@
 2. Add a WAF rule that blocks everything under `/drop/` except `POST /drop/<token>`, and a rate limiting rule for that path.
 3. Open Archive through Access, as a user with every permission and every collection. Archive tests the new settings with your own sign-in and refuses them if they are wrong.
 4. In **Settings, Sign-in**, choose **A gateway in front of Archive**. Enter your team domain (`<team>.cloudflareaccess.com`) and the AUD tags of the Web app and MCP applications.
+5. On the same page, under **Trusted proxies**, enter the one address your tunnel or proxy connects from, and the header it sets (`CF-Connecting-IP` for a tunnel straight to Archive). Without this, every sender shares one limit, so one of them can use it up for all. [Running Archive](running.md) says which headers are safe to name.
 
 On a new install, the setup screens ask for the same values.
 

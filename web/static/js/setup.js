@@ -324,8 +324,8 @@ async function setup(root, token, ctx) {
   const view = (render, n) => { redraw(root, n); render(); arrive(root); };
 
   // An admin made by a press that got no answer may have no way in yet, which only the server's command gives.
-  const spend = linkSpender('No answer came back, so your account may be ready. If you can’t sign in, run this on the server:',
-    () => [h('a', { href: '#/login' }, 'Go to sign-in'), keyRow(recoverCommand())], 409);
+  const spend = linkSpender('No answer came back, so your account may be ready.',
+    () => [h('a', { href: '#/login' }, 'Go to sign-in'), '. If you can’t sign in, run this on the server:', keyRow(recoverCommand())], 409);
 
   // What was typed on the way, for going back and forth.
   const kept = { name: '', email: '', address: window.location.origin };

@@ -666,8 +666,8 @@ test('a lost answer on the first admin says the account may be ready and how to 
   await expect(page.getByRole('alert')).toContainText('account may be ready');
   await page.route('**/api/setup', (route) => route.fulfill({ status: 409, json: { error: 'setup is already done' } }));
   await go.click();
-  await expect(page.getByRole('alert')).toContainText('account may be ready');
-  await expect(page.getByRole('alert')).toContainText('archive recover');
+  // The command comes right after the words that ask for it to be run.
+  await expect(page.getByRole('alert')).toContainText(/account may be ready\. Go to sign-in\. If you can’t sign in, run this on the server:\s*docker exec archive \/archive recover/);
 });
 
 test('a code whose answer was lost is not marked as wrong', async ({ page, standin, expectError }) => {

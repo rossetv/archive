@@ -679,3 +679,29 @@ test('a code whose answer was lost is not marked as wrong', async ({ page, stand
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByLabel('Code', { exact: true })).not.toHaveAttribute('aria-invalid');
 });
+
+test('reloading after a lost answer on the first admin still says how to get in', async ({ page, context, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(401, '/api/me');
+  expectError(0, `${new URL(standin.url).origin}/api/setup`);
+  await page.goto(standin.info.setup_link);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alex');
+  await page.getByLabel('Email').fill('alex@example.com');
+  await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
+  await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
+  // The admin is made, and the answer never arrives.
+  await page.route('**/api/setup', async (route) => {
+    // Sent on by the test, the request loses the header by which the browser vouches for it.
+    const made = await route.fetch({ headers: { ...route.request().headers(), 'sec-fetch-site': 'same-origin' } });
+    expect(made.status()).toBeLessThan(300);
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert')).toContainText('account may be ready');
+  // Nor, then, did its cookie.
+  await context.clearCookies();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'This link has expired or was already used' })).toBeVisible();
+  await expect(page.getByText('archive recover')).toBeVisible();
+});

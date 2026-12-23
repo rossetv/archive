@@ -594,7 +594,8 @@ async function setup(root, token, ctx) {
   if (step) return step();
   // Setup is over for someone signed in; replaced, so that Back does not come round again.
   if (me) return isAdmin && !me.recovery ? done() : location.replace('#/library');
-  return notice(root, 'This link has expired or was already used', 'Setup links work once. Ask whoever runs this server for a fresh one, or sign in if you already have an account.');
+  // One notice for a link that ran out and one that was used, so it says both ways on.
+  return notice(root, 'This link has expired or was already used', ['Setup links work once. If no admin has been made, ask whoever runs this server for a fresh one. If one has, sign in, or if you can’t sign in, run this on the server:', keyRow(recoverCommand())]);
 }
 
 /* ---------- invite ---------- */

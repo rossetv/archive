@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ type logLine struct {
 	What     string `json:"what"`
 	Subject  string `json:"subject"`
 	ByClaude bool   `json:"by_claude"`
+	LastAt   string `json:"last_at"`
 }
 
 // latest reads the newest n security-log lines as Alex.
@@ -140,5 +142,69 @@ func TestSecurityLogSaysWhenAnInviteWasCancelledOrRenewed(t *testing.T) {
 	got := e.latest(t, 2)
 	if got[0].What == got[1].What || got[0].Subject != "robin@example.com" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	log := seclog.New(e.f.DB)
+	write := func(kind string, user *int64, detail map[string]any) {
+		t.Helper()
+		if err := log.Write(context.Background(), kind, user, "192.0.2.1", detail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(seclog.UploadLinkUsed, &e.f.Alex, map[string]any{"document_id": 12, "duplicate": false})
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "rate limit"})
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "a reason nobody wrote words for"})
+	write(seclog.UploadRefused, nil, map[string]any{"reason": "unknown, used or expired link", "count": 120, "last": 1767270660, "many_addresses": true})
+	got := e.latest(t, 4)
+	want := []logLine{
+		{Who: "Unknown", What: "Refused 120 uploads with an unknown, used or expired link", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
+		{Who: "Unknown", What: "Refused an upload", Subject: "it could not be accepted"},
+		{Who: "Unknown", What: "Refused an upload", Subject: "too many tries from one address"},
+		{Who: "Alex", What: "Used an upload link", Subject: "document 12"},
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if body := e.ok(t, 200, "GET", "/api/security-log?kind=upload_links", ""); strings.Count(body, `"what"`) != 4 {
+		t.Errorf("the upload links filter gives %s", body)
+	}
+}
+
+func TestSecurityLogHidesTheUploadedDocumentFromAReaderWhoCannotSeeEveryCollection(t *testing.T) {
+	e := newSettingsEnv(t)
+	if err := seclog.New(e.f.DB).Write(context.Background(), seclog.UploadLinkUsed, &e.f.Sam, "192.0.2.1",
+		map[string]any{"document_id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.latest(t, 1)[0]; got.Subject != "" {
+		t.Errorf("subject %q shown to a reader limited to some collections", got.Subject)
+	}
+}
+
+func TestAFilteredSecurityLogShowsItsRowsHoweverManyOthersAreNewer(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	if err := seclog.New(e.f.DB).Write(context.Background(), seclog.SignIn, &e.f.Alex, "192.0.2.1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500)
+		INSERT INTO security_log (at, kind) SELECT 0, ? FROM n`, seclog.UploadRefused); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.latest(t, 1); got[0].What != "Refused an upload" {
+		t.Fatalf("unfiltered: %+v", got)
+	}
+	body := e.ok(t, 200, "GET", "/api/security-log?kind=signin", "")
+	if strings.Count(body, `"what"`) != 1 || !strings.Contains(body, `"next_cursor":""`) {
+		t.Errorf("sign-ins: %s", body)
+	}
+	if body := e.ok(t, 200, "GET", "/api/security-log?kind=no-such-group", ""); strings.Contains(body, `"what"`) {
+		t.Errorf("an unknown filter: %s", body)
 	}
 }

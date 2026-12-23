@@ -124,6 +124,8 @@ func docsFail(w http.ResponseWriter, err error) {
 		Error(w, http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted")
 	case errors.Is(err, ingest.ErrTooLarge):
 		Error(w, http.StatusRequestEntityTooLarge, "file is too large")
+	case errors.Is(err, ingest.ErrNoSpace):
+		Error(w, http.StatusInsufficientStorage, docsDiskFull)
 	case errors.Is(err, taxonomy.ErrBadName), errors.Is(err, taxonomy.ErrBadKind):
 		Error(w, http.StatusBadRequest, "invalid request")
 	case errors.Is(err, mail.ErrNotFound):

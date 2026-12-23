@@ -18,7 +18,7 @@ export function reader() {
   }
   // Such as a locked PDF: there is no page to ask for.
   if (!d.pages) {
-    return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
+    return h('div', { class: 'paper waiting none' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
       can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
   }
   if (st.mode === 'text') return textReader();

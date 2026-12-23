@@ -26,6 +26,8 @@
 /* A sheet can be taller than the screen: what it is doing is said near its top. */
 .paper.scan .page-wait, .paper.scan .page-fail { justify-content: flex-start; padding-top: var(--space-56); }
 .paper.waiting { place-items: start center; }
+/* No page to keep the shape of, and the reason for that is under it. */
+.paper.waiting.none { aspect-ratio: auto; padding-block: var(--space-28); }
 /* The bar offers Download itself where it has the room. */
 @media (width >= 700px) { .paper.waiting .get { display: none; } }
 .pager-strip .thumb img { position: absolute; top: 0; left: 0; width: 100%; height: auto; opacity: 1; mix-blend-mode: multiply; }

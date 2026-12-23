@@ -771,3 +771,41 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   expect(sent).toHaveLength(2);
 });
+
+test('a switch between two names an apostrophe apart that never arrived is not called saved, nor when retried', async ({ page, standin, expectError }) => {
+  const { id } = await addDocument(page, standin);
+  // Only an older archive holds two such names, so both are made up here.
+  const twins = (name) => [{ id: 9001, name: `${name}’s` }, { id: 9002, name: `${name}'s` }];
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.abort();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), sender: twins('Kim')[0], tags: [twins('Sam')[0]] } });
+  });
+  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: twins('Kim') } }));
+  await page.route('**/api/values/tag**', (route) => route.fulfill({ json: { values: twins('Sam') } }));
+  await page.goto(`/#/doc/${id}`);
+  const type = async (kind, box, name) => {
+    const answer = page.waitForResponse((r) => r.url().includes(`/api/values/${kind}`) && new URL(r.url()).searchParams.get('q') === name);
+    await box.fill(name);
+    await answer;
+    await box.press('Enter');
+  };
+  const lost = () => expectError(0, `/api/documents/${id}`);
+  const unsaved = (name) => page.getByRole('alert').filter({ hasText: `“${name}” not` });
+
+  lost();
+  await page.getByRole('button', { name: 'Sender: Kim’s. Change' }).click();
+  await type('sender', page.locator('[data-field="sender"]'), "Kim's");
+  const sender = page.getByRole('alert').filter({ hasText: /not saved/i });
+  await expect(sender).toHaveCount(1);
+  lost();
+  const again = page.waitForEvent('requestfailed', (r) => r.method() === 'PATCH');
+  await sender.getByRole('button', { name: 'Retry' }).click();
+  await again;
+  await expect(sender).toHaveCount(1);
+
+  lost();
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Sam's");
+  await expect(unsaved("Sam's")).toBeVisible();
+});

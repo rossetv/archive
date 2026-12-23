@@ -1,6 +1,7 @@
 package imaging
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"image"
@@ -73,31 +74,94 @@ func blankestRow(img *image.RGBA, from, to int) int {
 	return best
 }
 
-// baselineJPEG reports whether the stream is a sequential JPEG of one or three
-// components, which the decoder holds as pixels alone.
-func baselineJPEG(r io.Reader) bool {
+// frame is what a JPEG's header says its decoding takes.
+type frame struct {
+	progressive   bool
+	planes        int
+	width, height int
+	samples       int64 // in all planes, whole blocks of pixels
+}
+
+// memory is about what image/jpeg holds at once: a byte a sample, four more of
+// a progressive one's coefficients, and a second picture for colour it converts.
+func (f frame) memory() int64 {
+	need := f.samples
+	if f.progressive {
+		need += 4 * f.samples
+	}
+	if f.planes > 1 {
+		need += 4 * int64(f.width) * int64(f.height)
+	}
+	return need
+}
+
+// baseline reports a sequential JPEG of one or three components, which the
+// decoder holds as pixels alone.
+func (f frame) baseline() bool { return !f.progressive && (f.planes == 1 || f.planes == 3) }
+
+// jpegFrame reads the frame header of a JPEG stream, passing over what
+// image/jpeg passes over on the way to it.
+func jpegFrame(r io.Reader) (frame, bool) {
+	br := bufio.NewReader(r)
 	var soi [2]byte
-	if _, err := io.ReadFull(r, soi[:]); err != nil {
-		return false
+	if _, err := io.ReadFull(br, soi[:]); err != nil {
+		return frame{}, false
 	}
 	for {
-		var m [4]byte
-		if _, err := io.ReadFull(r, m[:]); err != nil || m[0] != 0xFF {
-			return false
+		prev, m := byte(0), byte(0)
+		for prev != 0xFF || m == 0 || m == 0xFF {
+			b, err := br.ReadByte()
+			if err != nil {
+				return frame{}, false
+			}
+			prev, m = m, b
 		}
-		size := int64(binary.BigEndian.Uint16(m[2:])) - 2
 		switch {
-		case size < 0:
-			return false
-		case m[1] == 0xC0 || m[1] == 0xC1:
-			var sof [6]byte // precision, height, width, components
-			_, err := io.ReadFull(r, sof[:])
-			return err == nil && (sof[5] == 1 || sof[5] == 3)
-		case m[1] >= 0xC2 && m[1] <= 0xCF && m[1] != 0xC4 && m[1] != 0xCC, m[1] == 0xDA:
-			return false
+		case m >= 0xD0 && m <= 0xD7: // restart: no length
+			continue
+		case m == 0xD9 || m == 0xDA:
+			return frame{}, false
 		}
-		if _, err := io.CopyN(io.Discard, r, size); err != nil {
-			return false
+		var n [2]byte
+		if _, err := io.ReadFull(br, n[:]); err != nil {
+			return frame{}, false
+		}
+		size := int(binary.BigEndian.Uint16(n[:])) - 2
+		if size < 0 {
+			return frame{}, false
+		}
+		if m >= 0xC0 && m <= 0xC2 {
+			seg := make([]byte, size)
+			if _, err := io.ReadFull(br, seg); err != nil {
+				return frame{}, false
+			}
+			return parseFrame(seg, m == 0xC2)
+		}
+		if _, err := br.Discard(size); err != nil {
+			return frame{}, false
 		}
 	}
+}
+
+// parseFrame reads precision, height, width and each plane's sampling.
+func parseFrame(seg []byte, progressive bool) (frame, bool) {
+	if len(seg) < 6 || len(seg) < 6+3*int(seg[5]) {
+		return frame{}, false
+	}
+	f := frame{
+		progressive: progressive, planes: int(seg[5]),
+		height: int(binary.BigEndian.Uint16(seg[1:])), width: int(binary.BigEndian.Uint16(seg[3:])),
+	}
+	hmax, vmax := 1, 1
+	for i := range f.planes {
+		s := seg[7+3*i]
+		hmax, vmax = max(hmax, int(s>>4)), max(vmax, int(s&15))
+	}
+	for i := range f.planes {
+		s := seg[7+3*i]
+		across := (f.width + 8*hmax - 1) / (8 * hmax) * int(s>>4)
+		down := (f.height + 8*vmax - 1) / (8 * vmax) * int(s&15)
+		f.samples += 64 * int64(across) * int64(down)
+	}
+	return f, f.planes > 0
 }

@@ -40,6 +40,14 @@ const (
 // ErrTooLarge is returned for an image over limits.MaxImagePixels.
 var ErrTooLarge = errors.New("imaging: image has too many pixels")
 
+// ErrTooHeavy is the ErrTooLarge of a JPEG within the pixel limit whose kind
+// takes more memory to decode than there is for it.
+var ErrTooHeavy = fmt.Errorf("%w: it takes too much memory, save it as an ordinary JPEG", ErrTooLarge)
+
+// decodeMemory is what a photo's process may take to decode a JPEG: the
+// container has 768 MB, the archive itself included.
+const decodeMemory = 500 << 20
+
 // ErrUnsupported is returned for content that is not JPEG, PNG or HEIC.
 var ErrUnsupported = errors.New("imaging: unsupported image format")
 
@@ -431,11 +439,18 @@ func decode(f *os.File, kind Kind) (image.Image, error) {
 		return nil, err
 	}
 	limit := int64(limits.MaxImagePixels)
-	if kind == JPEG && baselineJPEG(f) {
-		limit = limits.MaxBaselineJPEGPixels
+	var head frame
+	if kind == JPEG {
+		var ok bool
+		if head, ok = jpegFrame(f); ok && head.baseline() {
+			limit = limits.MaxBaselineJPEGPixels
+		}
 	}
 	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limit {
 		return nil, ErrTooLarge
+	}
+	if head.memory() > decodeMemory {
+		return nil, ErrTooHeavy
 	}
 	if err := rewind(); err != nil {
 		return nil, err

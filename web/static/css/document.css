@@ -21,7 +21,7 @@
 .page-wait, .page-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-20); text-align: center; }
 .page-wait { pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
 .paper .page-wait .spinner { border-color: var(--colour-ink-line); border-top-color: var(--colour-ink-secondary); }
-.paper .page-fail .btn, .paper .text-body .btn { color: var(--colour-ink); box-shadow: inset 0 0 0 1px var(--colour-ink-line); }
+.paper .page-fail .btn { color: var(--colour-ink); box-shadow: inset 0 0 0 1px var(--colour-ink-line); }
 .photo-stage .page-wait, .photo-stage .page-fail { color: var(--colour-paper); }
 /* A sheet can be taller than the screen: what it is doing is said near its top. */
 .paper.scan .page-wait, .paper.scan .page-fail { justify-content: flex-start; padding-top: var(--space-56); }
@@ -36,10 +36,7 @@
 .pager-strip .thumb.has-page::before, .pager-strip .thumb.has-page::after { display: none; }
 /* A page's shape comes with its picture, so the strip below waits for the first one. */
 .reader:has(> .paper.scan[aria-busy]:not(.ready)) > .pager-strip { visibility: hidden; }
-.paper .text-body.t2, .paper .text-body .t3 { color: var(--colour-ink-secondary); }
-.reader, .text-page, .paper.text-mode mark { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
-.text-page + .text-page { margin-top: var(--space-4); }
-.text-page.loading { aspect-ratio: 1 / var(--paper-ratio); }
+.reader { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
 .walk { display: contents; }
 .docs, .pages { gap: var(--space-2); flex-wrap: nowrap; }
 .docs .count { flex-wrap: nowrap; gap: var(--space-6); }
@@ -95,9 +92,9 @@
   .bar.doc > .in-trash { padding: 0 var(--space-4); }
 }
 /* Beside the page, the notice in the side column says it. */
-@media (width >= 1100px) { .bar.doc > :is(.in-trash, .in-trash-restore) { display: none; } }
+@media (width >= 1060px) and (height >= 500px) { .bar.doc > :is(.in-trash, .in-trash-restore) { display: none; } }
 /* No room for the steps through a list as well. */
-@media (width < 1100px) { .bar.doc:has(.in-trash) .walk > :is(.docs, .docs + .sep) { display: none; } }
+@media (width < 1060px), (height < 500px) { .bar.doc:has(.in-trash) .walk > :is(.docs, .docs + .sep) { display: none; } }
 /* The usual grey ring is lost on the accent colour. */
 :is(.bar.doc, .callout) .btn.primary .spinner { border-color: currentColor; border-top-color: transparent; }
 /* The paper runs to the foot of the screen: a fade over it would smear it. */
@@ -106,8 +103,28 @@
 @media screen and (orientation: landscape) and (height < 500px) {
   .on-doc .top, .on-doc .nav, .on-doc .fade-top { display: none; }
   .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-16)); }
-  .on-doc :is(.reader, .text-page, .paper.text-mode mark) { scroll-margin-top: calc(var(--safe-top) + var(--space-16)); }
+  .on-doc .reader { scroll-margin-top: calc(var(--safe-top) + var(--space-16)); }
 }
 .callout > div, .btn.keep { min-width: 0; }
 .btn.keep { flex: 0 1 auto; }
 .btn.keep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The layout: the head, the paper and then the details in one column; where there is room, the page line's gutter,
+   the paper and the details side by side. `.one` leaves the message page, which shares the frame, as it is. */
+@media screen {
+  .docframe.one { grid-template-columns: minmax(0, 760px); }
+  .docframe.one > .reader { min-width: 0; }
+  .docframe.one > .doc-side { position: static; max-height: none; overflow: visible; padding: 0; gap: var(--space-20); }
+  .doc-gutter { display: contents; }
+  .doc-top { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; margin-bottom: calc(var(--space-20) - var(--space-32)); }
+  .doc-top:empty { display: none; }
+  .one > .reader > .after { padding-top: var(--space-32); }
+}
+@media screen and (width >= 1060px) and (height >= 500px) {
+  .docframe.one { grid-template-columns: 72px minmax(0, 880px) 332px; column-gap: var(--space-40); }
+  .doc-gutter { display: block; position: relative; z-index: 2; }
+  .doc-top { display: none; }
+  /* It reaches past its column on both sides, for the title's field and the focus rings, and fades out at its foot. */
+  .docframe.one > .doc-side { position: sticky; top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); align-self: start; max-height: calc(100dvh - var(--safe-top) - var(--space-96) + var(--space-12)); margin-right: calc(-1 * var(--space-14)); padding: 0 var(--space-14) var(--space-40) var(--space-10); overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - var(--space-40)), transparent); }
+  .docframe.one > .doc-side > * { flex: none; }
+}
+@media print { .doc-gutter, .doc-top, .doc-closeup { display: none; } }

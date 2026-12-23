@@ -242,11 +242,11 @@ function widthsAsked(page, own) {
   return asked;
 }
 
-// The page column is 358 px wide on the phone and 700 on the laptop.
+// The page column is 358 px wide on the phone and 880 on the laptop.
 for (const [name, viewport, deviceScaleFactor, width] of [
   ['a phone at density 3', { width: 390, height: 844 }, 3, 1200],
-  ['a laptop at density 1', { width: 1440, height: 900 }, 1, 800],
-  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 1600],
+  ['a laptop at density 1', { width: 1440, height: 900 }, 1, 1200],
+  ['a laptop at density 2', { width: 1440, height: 900 }, 2, 2400],
 ]) {
   test.describe(name, () => {
     test.use({ viewport, deviceScaleFactor });
@@ -280,10 +280,10 @@ test('a window made larger gets a sharper picture of the page shown, and a small
   const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
   expect(await own()).toBe(480);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(own).toBe(800);
+  await expect.poll(own).toBe(1200);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  expect([...new Set(asked)]).toEqual(['1:480', '1:800']);
+  expect([...new Set(asked)]).toEqual(['1:480', '1:1200']);
 });
 
 test('a sharper picture that did not arrive is asked for again when the window next grows', async ({ page, expectError }) => {
@@ -292,7 +292,7 @@ test('a sharper picture that did not arrive is asked for again when the window n
   await page.setViewportSize(phone);
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;
-  await page.route(`**${path}?w=800`, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await page.route(`**${path}?w=1200`, (route) => route.fulfill({ status: 500 }), { times: 1 });
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
@@ -302,7 +302,7 @@ test('a sharper picture that did not arrive is asked for again when the window n
   await page.setViewportSize(phone);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.setViewportSize(laptop);
-  await expect.poll(() => pageImage(page, 1).evaluate((img) => img.naturalWidth)).toBe(800);
+  await expect.poll(() => pageImage(page, 1).evaluate((img) => img.naturalWidth)).toBe(1200);
 });
 
 test.describe('a phone on its side', () => {
@@ -346,14 +346,16 @@ test.describe('on a laptop', () => {
     const { id } = await longDocument(page);
     await page.goto(`/#/doc/${id}`);
     const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
-    await expect.poll(own).toBe(800);
+    await expect.poll(own).toBe(1200);
     await denser(page);
-    await expect.poll(own).toBe(1600);
+    // Asked at 2400, an A4 page comes 2378 wide: the server draws no more than 8 megapixels.
+    await expect.poll(own).toBe(2378);
   });
 });
 
 test.describe('on a dense laptop', () => {
-  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  // A page column of 748 px, which leaves full screen a sharper picture to ask for.
+  test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 
   test('full screen asks for a page it has had at that page’s own shape, not the one before', async ({ page }) => {
     const { id } = await longDocument(page);

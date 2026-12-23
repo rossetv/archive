@@ -501,7 +501,6 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .reader { display: flex; flex-direction: column; gap: var(--space-24); }
 .paper { position: relative; width: 100%; aspect-ratio: 1 / var(--paper-ratio); padding: 7% 8.5%; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); color: var(--colour-ink); line-height: 1.5; overflow: hidden; container-type: inline-size; }
 .paper .pg { font-size: clamp(5px, 2.05cqi, 15px); }
-.paper.text-mode { aspect-ratio: auto; min-height: 60vh; font-size: var(--font-size-body); line-height: var(--line-height-reading); padding: var(--space-56) var(--space-64); white-space: pre-wrap; }
 .paper .lh { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 7%; }
 .paper .logo { font-family: var(--font-display); font-weight: 700; font-size: 1.5em; letter-spacing: -0.02em; color: var(--paper-brand, #1d4a5f); }
 .paper .addr { font-size: 0.82em; color: var(--colour-ink-secondary); text-align: right; line-height: 1.4; }
@@ -514,8 +513,6 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .paper .foot { position: absolute; bottom: 4%; left: 8.5%; right: 8.5%; display: flex; justify-content: space-between; font-size: 0.75em; color: var(--colour-ink-secondary); }
 .paper mark { background-color: var(--colour-mark); color: inherit; padding: 1px 2px; margin: 0 -2px; border-radius: 3px; }
 .paper mark.cur { box-shadow: 0 0 0 2px #e2a63b; }
-.paper .pb { display: block; margin: var(--space-28) 0 var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--colour-ink-line); font-size: var(--font-size-footnote); color: var(--colour-ink-secondary); white-space: normal; }
-.paper .pb:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .photo-stage { display: grid; place-items: center; padding: 6% 0; border-radius: var(--radius-card); background: radial-gradient(ellipse at 50% 30%, #5e564b, #2d2924); box-shadow: var(--elevation-card); }
 .receipt { width: 56%; padding: 6% 5%; background: #fbf8f0; color: #2b2925; font-family: var(--font-mono); font-size: clamp(9px, 1.5vw, 13px); line-height: 1.45; transform: rotate(-2.2deg); box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); clip-path: polygon(0 0, 100% 0, 100% 97%, 96% 100%, 92% 97%, 88% 100%, 84% 97%, 80% 100%, 76% 97%, 72% 100%, 68% 97%, 64% 100%, 60% 97%, 56% 100%, 52% 97%, 48% 100%, 44% 97%, 40% 100%, 36% 97%, 32% 100%, 28% 97%, 24% 100%, 20% 97%, 16% 100%, 12% 97%, 8% 100%, 4% 97%, 0 100%); }
 .receipt .c { text-align: center; }
@@ -526,7 +523,6 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .pager-strip button .thumb { width: 100%; }
 .pager-strip button[aria-current='true'] .thumb { box-shadow: 0 0 0 2px var(--colour-accent), var(--elevation-thumb); }
 .pager-strip .pn { margin-top: 4px; font-size: var(--font-size-caption); color: var(--colour-text-tertiary); text-align: center; font-variant-numeric: tabular-nums; }
-@media (width < 700px) { .paper.text-mode { padding: var(--space-28); font-size: var(--font-size-callout); } }
 
 /* ---------- Activity (new; replaces the old Index page) ---------- */
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 140px; }

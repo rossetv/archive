@@ -12,6 +12,15 @@ let land = null;
 let held = null; // where the app asked to go meanwhile
 let locked = false;
 let move = null; // a move the screen has yet to allow
+let own = false; // the screen puts its reader back itself
+
+// Whether the browser restores the scroll, when no overlay has asked it not to.
+const rest = () => { history.scrollRestoration = own ? 'manual' : 'auto'; };
+// Said by a screen that keeps the place itself, as it is drawn and as it is left.
+export function ownScroll(on) {
+  own = on;
+  if (covered === null && !locked) rest();
+}
 
 export function attach(o) { overlays = o; }
 export function watch(r) { router = r; }
@@ -119,16 +128,15 @@ export function cover() {
 export function uncover() {
   if (way || locked || covered === null) return;
   covered = null;
-  const auto = () => { history.scrollRestoration = 'auto'; };
   // WebKit puts the old scroll back after popstate unless restoration is still manual then, undoing a scroll
   // made meanwhile. A page waiting to be opened takes a new entry, so then this one is set back at once.
   const back = () => {
-    if (held !== null) auto();
-    else setTimeout(() => { if (covered === null && !locked) auto(); });
+    if (held !== null) rest();
+    else setTimeout(() => { if (covered === null && !locked) rest(); });
     settle();
   };
   if (history.state?.overlay) step(-1, back);
-  else auto();
+  else rest();
 }
 
 // Until the returned function is called, Back and navigation leave the page and what is over it alone.
@@ -142,7 +150,8 @@ export async function lock() {
     await landed();
     locked = false;
     if (history.state?.lock) await step(-1, () => {});
-    history.scrollRestoration = covered === null ? 'auto' : 'manual';
+    if (covered === null) rest();
+    else history.scrollRestoration = 'manual';
     settle();
   };
 }
@@ -182,7 +191,7 @@ export function deciding(delta) {
 function unwind() {
   if (history.state?.overlay) step(-1, unwind);
   else {
-    history.scrollRestoration = 'auto';
+    rest();
     settle();
   }
 }
@@ -208,7 +217,7 @@ addEventListener('popstate', () => {
   } else if (covered !== null && !history.state?.overlay) {
     const back = location.href === covered;
     covered = null;
-    history.scrollRestoration = 'auto';
+    rest();
     if (!back) return;
     overlays.back();
     if (overlays.open()) cover();

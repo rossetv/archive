@@ -104,6 +104,10 @@ func child(how, path, socket string) {
 	if err != nil {
 		panic(err)
 	}
+	score, err := os.Open("/proc/self/oom_score_adj")
+	if err != nil {
+		panic(err)
+	}
 	before := filters("/proc/thread-self/status")
 	switch how {
 	case "all":
@@ -118,6 +122,10 @@ func child(how, path, socket string) {
 	}
 	say := func(name string, err error) { fmt.Printf("%s: %v\n", name, refusal(err)) }
 	busy()
+	if how == "all" {
+		n, _ := io.ReadAll(score)
+		fmt.Printf("oom score: %s", n)
+	}
 	_, err = io.ReadAll(f)
 	say("reading what was open", err)
 	say("an ordinary flag change", unix.SetNonblock(int(f.Fd()), true))
@@ -237,6 +245,9 @@ func TestAClosedInProcessIsRefusedWhatItNeverNeeds(t *testing.T) {
 			want := map[string]string{"reading what was open": "done", "an ordinary flag change": "done", "clone3": "ENOSYS"}
 			for name := range probes {
 				want[name] = "EPERM"
+			}
+			if how == "all" {
+				want["oom score"] = "1000"
 			}
 			if how == "filter" {
 				want["listing the threads"], want["threads"], want["threads missed"] = "done", "true", "0"

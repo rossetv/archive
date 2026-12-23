@@ -4,6 +4,7 @@ package sandbox
 
 import (
 	"log/slog"
+	"os"
 	"slices"
 	"sync"
 	"syscall"
@@ -98,8 +99,11 @@ func missing(landlock, signalScope, filter bool) []string {
 // Enter refuses this process, for good, every file it does not have open yet,
 // and, where the kernel can, the network, new programs and processes, and other
 // processes. What cannot be refused stays as it was, and the log says so unless
-// Status does.
+// Status does. It also has the kernel end this process first when memory runs
+// out.
 func Enter() {
+	// Before closing in, which leaves no way to open this. Refused, it goes on.
+	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
 	if err := enterLandlock(); err != nil && Available() == nil {
 		slog.Warn("PDFs and photos are opened with less of a sandbox: Landlock failed", "err", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/db"
 )
 
 func TestReadLimit(t *testing.T) {
@@ -74,7 +76,13 @@ func TestServeAnswersHealthzThenStopsOnCancel(t *testing.T) {
 	if herr != nil {
 		t.Fatalf("healthcheck: %v (%s)", herr, errb.String())
 	}
-	if _, err := os.Stat(filepath.Join(data, "archive.db")); err != nil {
+	if err := os.Rename(data, data+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthcheck(ctx, addr); err == nil {
+		t.Error("healthcheck passes with the data folder gone")
+	}
+	if err := os.Rename(data+".away", data); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
@@ -186,5 +194,82 @@ func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
 		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+// healthFixture answers health checks over a new database, on a clock the test moves.
+func healthFixture(t *testing.T) (*db.DB, *time.Time, func() *httptest.ResponseRecorder) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "archive.db")
+	d, err := db.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	h := healthz(http.NotFoundHandler(), d.R, path, func() time.Time { return now })
+	return d, &now, func() *httptest.ResponseRecorder {
+		// Cut short, so that a read left waiting does not take its whole limit.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/healthz", nil))
+		return rec
+	}
+}
+
+func TestABusyWriterDoesNotMakeTheProgramUnhealthy(t *testing.T) {
+	d, _, ask := healthFixture(t)
+	tx, err := d.W.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`CREATE TABLE t (a)`); err != nil {
+		t.Fatal(err)
+	}
+	// NotFound is the stand-in for the program's own answer.
+	if got := ask().Code; got != http.StatusNotFound {
+		t.Fatalf("status = %d", got)
+	}
+}
+
+func TestADatabaseThatCannotBeReadIsUnhealthyAndSaysNoMore(t *testing.T) {
+	d, _, ask := healthFixture(t)
+	_ = d.R.Close()
+	rec := ask()
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != "unhealthy\n" {
+		t.Fatalf("answer = %d %q", rec.Code, rec.Body)
+	}
+}
+
+func TestASlowReadIsUnhealthyOnlyAfterALongSilence(t *testing.T) {
+	d, now, ask := healthFixture(t)
+	// Every reader is taken, as under a heavy load.
+	for range d.R.Stats().MaxOpenConnections {
+		c, err := d.R.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+	}
+	*now = now.Add(healthSilence - time.Second)
+	if got := ask().Code; got != http.StatusNotFound {
+		t.Fatalf("soon after the last answer: %d", got)
+	}
+	*now = now.Add(2 * time.Second)
+	if got := ask().Code; got != http.StatusServiceUnavailable {
+		t.Fatalf("long after the last answer: %d", got)
+	}
+}
+
+func TestAFullDiskIsNotAReasonToRestart(t *testing.T) {
+	d, _, _ := healthFixture(t)
+	if _, err := d.W.Exec(`PRAGMA max_page_count = 1`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.W.Exec(`CREATE TABLE t AS SELECT zeroblob(16 << 20)`)
+	if err == nil || !restartWouldNotHelp(err) {
+		t.Fatalf("error = %v", err)
 	}
 }

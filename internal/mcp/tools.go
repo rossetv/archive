@@ -1371,8 +1371,20 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 			return nil, err
 		}
 		if merges {
+			from, err := t.called(ctx, in.Kind, in.ID, pv.From)
+			if err != nil {
+				return nil, err
+			}
+			taken, err := db.Named(ctx, t.DB.R, valueTables[in.Kind], pv.Into, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			to, err := t.called(ctx, in.Kind, taken, in.Name)
+			if err != nil {
+				return nil, err
+			}
 			words := fmt.Sprintf("Claude wants to rename the %s %s to %s. That name is taken, so the two are merged: %s, and %s leaves the list. You can undo this in Activity.",
-				in.Kind, shown(pv.From), shown(in.Name), changing(pv.Documents), shown(pv.From))
+				in.Kind, from, to, changing(pv.Documents), shown(pv.From))
 			if res, err := t.consent(ctx, "rename_value", in, pv, words); res != nil || err != nil {
 				return res, err
 			}

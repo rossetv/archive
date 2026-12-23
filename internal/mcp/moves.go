@@ -142,15 +142,57 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 func (t *tools) naming(ctx context.Context, ids []int64) (them, list string, err error) {
 	titles := make([]string, len(ids))
 	for i, id := range ids[:min(len(ids), 3)] {
-		if err := t.DB.R.QueryRowContext(ctx, "SELECT COALESCE(NULLIF(title, ''), filename) FROM documents WHERE id = ?", id).Scan(&titles[i]); err != nil {
+		if titles[i], err = t.titled(ctx, id); err != nil {
 			return "", "", err
 		}
-		titles[i] = shown(titles[i])
 	}
 	if len(ids) == 1 {
 		return titles[0], "", nil
 	}
 	return counted(len(ids)), few(titles), nil
+}
+
+// titled is a document's title as a question gives it.
+func (t *tools) titled(ctx context.Context, id int64) (string, error) {
+	var now string
+	var was sql.NullString
+	// Only Claude's changes since the last title a person gave count.
+	err := t.DB.R.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(d.title, ''), d.filename),
+		(SELECT COALESCE(NULLIF(json_extract(h.old, '$'), ''), d.filename) FROM history h
+			WHERE h.document_id = d.id AND h.field = 'title' AND h.via_claude = 1 AND h.at >= ?
+				AND h.id > COALESCE((SELECT MAX(p.id) FROM history p WHERE p.document_id = d.id AND p.field = 'title'
+					AND p.via_claude = 0 AND p.user_id IS NOT NULL AND p.undone_at IS NULL), 0)
+			ORDER BY h.id LIMIT 1)
+		FROM documents d WHERE d.id = ?`, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
+	return earlier(shown(now), was), err
+}
+
+// called is the name of a value as a question gives it, where name is how it
+// would be written otherwise. An id of no value has no earlier name.
+func (t *tools) called(ctx context.Context, kind string, id int64, name string) (string, error) {
+	var now string
+	var was sql.NullString
+	// Only Claude's renames since the last one a person made count.
+	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT c.old_name FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
+		`WHERE c.kind = ?1 AND c.old_id = v.id AND c.action = 'rename' AND c.via_claude = 1 AND c.at >= ?2
+				AND c.id > COALESCE((SELECT MAX(p.id) FROM value_changes p WHERE p.kind = ?1 AND p.old_id = v.id
+					AND p.action = 'rename' AND p.via_claude = 0 AND p.undone_at IS NULL), 0)
+			ORDER BY c.id LIMIT 1) FROM `+valueTables[kind]+" v WHERE v.id = ?3", kind, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
+	if errors.Is(err, sql.ErrNoRows) {
+		return shown(name), nil
+	}
+	if was.Valid && shown(was.String) == shown(now) {
+		was.Valid = false
+	}
+	return earlier(shown(name), was), err
+}
+
+// earlier adds to a quoted name the one it had before Claude renamed it.
+func earlier(now string, was sql.NullString) string {
+	if !was.Valid || shown(was.String) == now {
+		return now
+	}
+	return now + " (called " + shown(was.String) + " until Claude renamed it in the last day)"
 }
 
 // placed is a document and where it is.
@@ -374,27 +416,40 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		changes(becomes(f.name, name), f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+		detail := becomes(f.name, name)
+		if name != "" {
+			called, err := t.called(ctx, f.name, to, name)
+			if err != nil {
+				return m, err
+			}
+			detail = f.name + " to " + called
+		}
+		changes(detail, f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
 	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
-	var on []string
+	var on, adding []string
 	for _, ref := range in.AddTags {
 		tag, name, err := t.picked(ctx, "tag", ref)
 		if err != nil {
 			return m, err
 		}
-		if !has(tag) && !slices.ContainsFunc(on, func(n string) bool { return db.SameName(n, name) }) {
-			on = append(on, name)
+		if !has(tag) && !slices.ContainsFunc(adding, func(n string) bool { return db.SameName(n, name) }) {
+			called, err := t.called(ctx, "tag", tag, name)
+			if err != nil {
+				return m, err
+			}
+			adding, on = append(adding, name), append(on, called)
 		}
 		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
 	}
-	for i := range on {
-		on[i] = shown(on[i])
-	}
 	var gone []string
 	for _, r := range off {
-		gone = append(gone, shown(r.Name))
+		called, err := t.called(ctx, "tag", r.ID, r.Name)
+		if err != nil {
+			return m, err
+		}
+		gone = append(gone, called)
 	}
 	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", nil, len(on) > 0, false)
 	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", off, len(gone) > 0, true)
@@ -430,14 +485,18 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 		}
 	}
 	also := "d." + kind + "_id <> ?" // kept from none, as NULL differs from nothing
+	called, err := t.called(ctx, kind, id, name)
+	if err != nil {
+		return m, err
+	}
 	switch {
 	case in.Op == "remove_tag":
-		m.lose = [2]string{"take the tag " + shown(name) + " off "}
+		m.lose = [2]string{"take the tag " + called + " off "}
 		also = "EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)"
 	case name == "":
 		m.lose = [2]string{"clear the " + kind + " of "}
 	default:
-		m.lose = [2]string{"change the " + kind + " of ", " to " + shown(name)}
+		m.lose = [2]string{"change the " + kind + " of ", " to " + called}
 	}
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)

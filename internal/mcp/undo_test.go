@@ -410,7 +410,8 @@ func TestAQuestionAboutBringingBackAnEditNamesTheDetailsThatGoBack(t *testing.T)
 		t.Fatalf("asked %q, %s", who.asked, text)
 	}
 	call(t, cs, "undo", m{"batch": batchOf(t, text)})
-	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "bring back ‘New’ into ‘Home’") || !strings.Contains(who.asked[0], "change ‘New’: its title goes back to ‘Payslip’, its note is cleared.") {
+	renamed := "‘New’ (called ‘Payslip’" + until
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "bring back "+renamed+" into ‘Home’") || !strings.Contains(who.asked[0], "change "+renamed+": its title goes back to ‘Payslip’, its note is cleared.") {
 		t.Errorf("asked %q", who.asked)
 	}
 }

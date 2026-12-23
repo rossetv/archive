@@ -237,7 +237,8 @@ test.describe('a phone on its side', () => {
     const scroller = view(page).locator('.closeup-scroll');
     const shown = view(page).getByRole('img', { name: 'Page 1 of 12' });
     await expect(shown).toBeVisible();
-    const width = () => shown.evaluate((img) => img.offsetWidth);
+    // Found and measured in one go: a sharper picture takes the first one's place, which then has no width.
+    const width = () => scroller.evaluate((el) => el.querySelector('img').offsetWidth);
     await expect.poll(width).toBeGreaterThan(0);
     const wide = await width();
     // How far down the page the top of the screen is.

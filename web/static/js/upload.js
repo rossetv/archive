@@ -7,7 +7,7 @@ import { navigate } from './router.js';
 import { uncovered } from './steps.js';
 import { leave, closeSheet } from './sheet.js';
 import { announce, toast, clearToasts } from './toast.js';
-import { drawTray, fold, progress, words } from './tray.js';
+import { drawTray, fold, progress, words, STATES } from './tray.js';
 import { needsKey, openReview } from './review/pile.js';
 import { getPlace, setPlace } from './library/context.js';
 
@@ -153,8 +153,11 @@ function keep() {
 function restore() {
   if (!me() || rows.length) return;
   const { person, rows: left = [] } = JSON.parse(session.get(KEPT) || '{}');
-  if (person !== me().user.id) return;
-  rows = left.map((r) => (waiting(r) || canRetry(r) ? { ...r, state: 'failed', retry: false, lost: true, reason: 'Not sent: the page was reloaded' } : r));
+  // Somebody else's names have no business staying in this tab.
+  if (person !== me().user.id) return session.drop(KEPT);
+  // WebKit fails the file being sent as the page goes, and calls it unreadable.
+  const cut = (r) => waiting(r) || canRetry(r) || r.reason === UNREADABLE;
+  rows = left.filter((r) => STATES.has(r.state)).map((r) => (cut(r) ? { ...r, state: 'failed', retry: false, lost: true, reason: 'Not sent: the page was reloaded' } : r));
   changed();
   // What the reload lost is worth seeing without a press.
   if (rows.some((r) => r.lost)) fold(true);
@@ -256,7 +259,8 @@ function hearNews() {
   addEventListener('archive:me', restore);
   // An answer given in Review, or a page that has just asked the server itself.
   addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(); });
-  addEventListener('archive:count', () => { if (rows.some((r) => r.slow)) ask(); });
+  // The badge changed, or Activity has just read what is being filed.
+  for (const news of ['archive:count', 'archive:looked']) addEventListener(news, () => { if (rows.some((r) => r.slow)) ask(); });
   addEventListener('hashchange', () => { fold(false); ask(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
 }
@@ -291,7 +295,9 @@ async function sendOne(row) {
 // One file per request, so a cancel or a lost connection costs only the files not yet sent. `archive:uploaded` then
 // tells the open screen to refresh.
 async function send() {
-  for (const r of rows) if (r.state === 'wait') r.batch = true;
+  const starting = rows.filter((r) => r.state === 'wait' && !r.batch);
+  for (const r of starting) r.batch = true;
+  if (starting.length) announce(words(starting));
   changed();
   if (sending) return;
   sending = true;

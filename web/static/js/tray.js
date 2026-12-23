@@ -24,33 +24,40 @@ function short(name) {
   return all.length > 48 ? `${all.slice(0, 32).join('')}…${all.slice(-12).join('')}` : name;
 }
 
-const ONE = {
-  wait: (r) => `Uploading ${short(r.name)}…`,
-  send: (r) => `Uploading ${short(r.name)}…`,
-  read: (r) => (r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`),
-  added: (r) => `${short(r.name)} added`,
-  filed: (r) => `Filed: ${short(r.title)}`,
-  same: (r) => `${short(r.name)} is already in the archive`,
-  needs: (r) => `${short(r.title)} needs a look`,
-  failed: (r) => short(r.name),
-  skipped: (r) => short(r.name),
-};
+// Every state a file can be in here.
+export const STATES = new Set(['wait', 'send', 'read', 'added', 'filed', 'same', 'needs', 'failed', 'skipped']);
 
-const ROW = {
-  wait: () => 'Waiting',
-  send: () => 'Uploading',
-  read: (r) => (r.slow ? 'Still being read' : 'Being read'),
-  added: () => 'Added',
-  filed: (r) => `Filed from ${r.name}`,
-  same: () => 'Already in the archive',
-  needs: () => 'Needs a look',
-  failed: (r) => r.reason,
-  skipped: (r) => r.reason,
-};
+// What the one line says of a single file.
+function ofOne(r) {
+  switch (r.state) {
+    case 'wait':
+    case 'send': return `Uploading ${short(r.name)}…`;
+    case 'read': return r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`;
+    case 'added': return `${short(r.name)} added`;
+    case 'filed': return `Filed: ${short(r.title)}`;
+    case 'same': return `${short(r.name)} is already in the archive`;
+    case 'needs': return `${short(r.title)} needs a look`;
+    default: return short(r.name);
+  }
+}
+
+// What a file's own row says under its name.
+function ofRow(r) {
+  switch (r.state) {
+    case 'wait': return 'Waiting';
+    case 'send': return 'Uploading';
+    case 'read': return r.slow ? 'Still being read' : 'Being read';
+    case 'added': return 'Added';
+    case 'filed': return `Filed from ${r.name}`;
+    case 'same': return 'Already in the archive';
+    case 'needs': return 'Needs a look';
+    default: return r.reason;
+  }
+}
 
 // What the one line says of all the files.
 export function words(rows) {
-  if (rows.length === 1) return ONE[rows[0].state](rows[0]);
+  if (rows.length === 1) return ofOne(rows[0]);
   const going = count(rows, ...GOING);
   const reading = count(rows, 'read');
   const needs = count(rows, 'needs');
@@ -97,7 +104,7 @@ function drawRow(row, act) {
   row.li.className = row.state;
   fill(row.li, JSON.stringify([row.state, row.title, row.reason, row.slow, act?.label]), () => [
     mark(row.state),
-    h('div', null, h('div', { class: 't' }, row.title || row.name), h('div', { class: 'fn t2' }, ROW[row.state](row), row.state === 'send' && h('span', { class: 'pct' }))),
+    h('div', null, h('div', { class: 't' }, row.title || row.name), h('div', { class: 'fn t2' }, ofRow(row), row.state === 'send' && h('span', { class: 'pct' }))),
     act && (act.icon ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'act', 'aria-label': act.name, onclick: act.fn }, icon(act.icon, 's')) : button(act, 'act')),
   ]);
   return row.li;

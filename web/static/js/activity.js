@@ -81,6 +81,8 @@ const warned = (warnings) => JSON.stringify((warnings || []).map((w) => [w.state
 
 // The pill and the badge belong to the frame, which redraws its navigation when told: only say what changed.
 async function tellShell(mine, data) {
+  // A file added here may have been filed with no count to show for it.
+  dispatchEvent(new Event('archive:looked'));
   const seen = warned(data.warnings);
   if (seen !== mine.warned) {
     mine.warned = seen;

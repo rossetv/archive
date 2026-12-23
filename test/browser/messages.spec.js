@@ -11,6 +11,8 @@ async function library(page) {
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
 }
+// Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
+const addButton = (page) => page.getByRole('button', { name: /^(Upload|Add)$/ }).first();
 const uploads = (page, handler) => page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? handler(route) : route.fallback()));
 const nameIn = (route) => route.request().postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1];
 const pick = (page, names) => page.evaluate(async (list) => {
@@ -174,7 +176,7 @@ test('a file deleted after it was picked is named, and the others are still sent
     return route.fulfill(results({ document_id: id, duplicate: true }));
   });
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await addButton(page).click();
   await (await chooser).setFiles(paths);
   await expect.poll(() => asked).toBe(1);
   fs.rmSync(paths[1]);
@@ -319,6 +321,29 @@ test('documents that are filed are reported while others are still being read', 
   await expect(message(page)).toHaveText('Reading 2 files…');
   await comesTo(page, 'Reading 1 file…');
   await expect(tray(page).locator('.tray-list li.filed')).toHaveCount(1);
+});
+
+test('a screen reader is told when files start on their way', async ({ page }) => {
+  await library(page);
+  await uploads(page, () => undefined);
+  await pick(page, ['a.pdf', 'b.pdf']);
+  await expect(page.locator('body > .vh[role="status"]')).toHaveText('Uploading 2 files…');
+});
+
+test('a file still being read is seen to be filed when Activity next looks', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let status = 'processing';
+  await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
+  await page.route('**/api/documents/9001', (route) => route.fulfill({ json: { id: 9001, status, title: 'Water bill' } }));
+  await pick(page, ['a.pdf']);
+  await comesTo(page, 'a.pdf is still being read');
+  const asked = page.waitForResponse('**/api/documents/9001');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await asked;
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+  status = 'ready';
+  await comesTo(page, 'Filed: Water bill');
 });
 
 test('signing out asks first about files still uploading or not sent', async ({ page, expectError, isMobile }) => {

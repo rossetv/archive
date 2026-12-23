@@ -1,14 +1,17 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { account } = require('./support/session');
+const { account, signOutFromMenu } = require('./support/session');
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
 const tray = (page) => page.getByRole('region', { name: 'Files being added' });
 
+// Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
+const addButton = (page) => page.getByRole('button', { name: /^(Upload|Add)$/ }).first();
+
 async function upload(page, file) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await addButton(page).click();
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/documents'),
     (await chooser).setFiles(file),
@@ -38,7 +41,7 @@ test('Show on the filing message lists the new documents first, from a search an
     const added = [];
     page.on('response', async (r) => { if (r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/documents') added.push((await r.json()).results[0].document_id); });
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    await addButton(page).click();
     await (await chooser).setFiles(files);
     await expect(message(page)).toContainText('2 filed', { timeout: 20000 });
     await page.getByRole('button', { name: 'Show', exact: true }).click();
@@ -46,7 +49,7 @@ test('Show on the filing message lists the new documents first, from a search an
   };
   const ids = await add();
   await expect(page).toHaveURL(/#\/library\?sort=added$/);
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+  await expect(page.locator('#q')).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));
   await add();
@@ -65,7 +68,7 @@ test('Show on the filing message lists the new documents first, from a search an
 // Adds two files from where the page is, and follows the message's Show.
 async function addAndShow(page, standin) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await addButton(page).click();
   await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
   await expect(message(page)).toContainText('2 filed', { timeout: 20000 });
   await page.getByRole('button', { name: 'Show', exact: true }).click();
@@ -130,7 +133,7 @@ test('Show on the filing message closes the filter sheet and shows the new files
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await addButton(page).click();
   await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
   await page.getByRole('button', { name: /^Filters/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Filters' });
@@ -335,7 +338,7 @@ test('after a reload, what had not arrived is named and what had is still follow
   });
   const sent = newPDF(standin);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await addButton(page).click();
   await (await chooser).setFiles([sent, { name: 'held.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF held') }]);
   await expect.poll(() => asked).toBe(2);
   page.on('dialog', (d) => d.accept());
@@ -344,6 +347,44 @@ test('after a reload, what had not arrived is named and what had is still follow
   await expect(rows.filter({ hasText: 'held.pdf' })).toContainText('Not sent: the page was reloaded');
   await expect(rows.filter({ hasText: 'held.pdf' }).locator('button')).toHaveText('Add again');
   await expect(rows.filter({ hasText: sent.name })).toContainText('Filed', { timeout: 20000 });
+});
+
+const stored = (page) => page.evaluate(() => sessionStorage.getItem('archive-tray'));
+const store = (page, person, rows) => page.evaluate((kept) => sessionStorage.setItem('archive-tray', JSON.stringify(kept)), { person, rows });
+
+test('another person is not shown the files stored in the tab, and their names do not stay', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await store(page, 999999, [{ name: 'theirs.pdf', state: 'failed', reason: 'Disk full' }]);
+  await page.reload();
+  await expect(account(page)).toBeVisible();
+  await expect.poll(() => stored(page)).toBeNull();
+  await expect(tray(page)).toHaveCount(0);
+});
+
+test('a stored file in a state the page does not know is left out', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  const { user } = await (await page.request.get('/api/me')).json();
+  await store(page, user.id, [{ name: 'odd.pdf', state: 'constructor' }, { name: 'known.pdf', state: 'failed', reason: 'Disk full' }]);
+  await page.reload();
+  await expect(tray(page)).toContainText('known.pdf');
+  await expect(tray(page)).not.toContainText('odd.pdf');
+});
+
+test('signing out drops the stored files', async ({ page, expectError }) => {
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : route.fallback()));
+  expectError(500, '/api/documents');
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'mine.pdf')]));
+  await expect.poll(() => stored(page)).toContain('mine.pdf');
+  expectError(401, '/api/me');
+  await signOutFromMenu(page);
+  await page.getByRole('button', { name: 'Sign out anyway' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(await stored(page)).toBeNull();
 });
 
 test('an unfolded tray is not closed by itself', async ({ page }) => {

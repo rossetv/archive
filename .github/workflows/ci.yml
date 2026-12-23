@@ -48,7 +48,7 @@ jobs:
   browser:
     name: browser (${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     # Browsers and their system packages come with the image, so no leg waits on an Ubuntu mirror.
     # Its version must be the one test/browser/package-lock.json has for @playwright/test.
     container:

@@ -348,7 +348,9 @@ seeded('the approval page lets another person sign in and approve the same reque
   await page.goto(`/oauth/authorize?${query}`);
   await expect(page.getByText(`(${standin.info.alex.email})`)).toBeVisible();
   await noSidewaysScroll(page);
+  const emptied = page.waitForRequest('**/api/logout/cache');
   await page.getByRole('button', { name: 'Sign out and use another account' }).click();
+  await emptied;
   await page.getByRole('link', { name: 'Use email and password' }).click();
   await page.getByLabel('Email').fill(standin.info.sam.email);
   await page.getByLabel('Password', { exact: true }).fill(standin.info.sam.password);

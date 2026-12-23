@@ -260,8 +260,7 @@ func (s *Server) switchAccount(w http.ResponseWriter, r *http.Request, userID, s
 		_ = s.Log.Write(r.Context(), seclog.SessionEnded, &userID, s.addr(r), map[string]any{"own": true})
 	}
 	pageHeaders(w)
-	// As signing out in the app does: a shared browser keeps none of the pictures.
-	w.Header().Set("Clear-Site-Data", `"cache"`)
+	// The sign-in page empties the browser's cache: asked for here, Chrome could hold this answer back for minutes.
 	s.toSignIn(w, r, req.path())
 }
 

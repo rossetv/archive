@@ -285,6 +285,9 @@ func TestAnotherAccountIsSignedInToAndComesBackToTheSameRequest(t *testing.T) {
 	if _, err := e.s.Auth.LookupSession(context.Background(), plain); !errors.Is(err, auth.ErrNoSession) {
 		t.Errorf("session = %v, want it ended", err)
 	}
+	if got := w.Header().Get("Clear-Site-Data"); got != "" {
+		t.Errorf("the answer waits for the cache: Clear-Site-Data = %q", got)
+	}
 	to, err := url.Parse(w.Header().Get("Location"))
 	if w.Code != http.StatusFound || err != nil || to.Host != "" || to.Path != "/" {
 		t.Fatalf("sent to %d %q, want sign-in on this site", w.Code, w.Header().Get("Location"))

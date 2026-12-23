@@ -2,7 +2,7 @@
 // page, when a session ends. Behind a gateway there is nothing to fill in, only why it did not let you in.
 import { h, codeField } from './dom.js';
 import { icon } from './icons.js';
-import { api, busy, passkey, recoverCommand, session, takeReturn, writeWaiting } from './api.js';
+import { api, busy, emptyCache, passkey, recoverCommand, session, takeReturn, writeWaiting } from './api.js';
 import { GATEWAY_SIGN_OUT, loadStyles } from './shell.js';
 import { leave } from './sheet.js';
 import { lock } from './steps.js';
@@ -238,6 +238,8 @@ export async function render(root, params, ctx) {
   const wanted = nextParam();
   if (wanted) session.set('archive-next', wanted);
   if (ctx.me()) return onward(ctx);
+  // The Claude approval page signs people out and sends them here; it runs no script to do this itself.
+  if (wanted) emptyCache();
   const on = await methods();
   if (on.mode === 'sso') gateway(root, on.stranger);
   else if (params.step === 'password') password(root, ctx);

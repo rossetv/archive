@@ -12,6 +12,8 @@ const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
+// The answer that keeps the value the document has.
+const keep = (page) => bar(page).locator('[data-main]');
 const toast = (page) => page.locator('.toasts');
 const question = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
 
@@ -122,12 +124,12 @@ test.describe('a second press that comes at once', () => {
       await page.goto(`/#/review/${id}`);
       await expect(bar(page)).toContainText('Two dates appear on it');
       await read_it(page);
-      await press(button(bar(page), 'Looks right'), page);
+      await press(keep(page), page);
       // Long enough for a second answer to have been saved.
       await read_it(page);
       await expect(bar(page)).toContainText('The top is cut off');
       expect((await read(page, id)).status).toBe('needs');
-      await press(button(bar(page), 'Looks right'), page);
+      await press(keep(page), page);
       await expect.poll(async () => (await read(page, id)).status).toBe('ready');
     });
   }
@@ -236,7 +238,7 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   await noSidewaysScroll(page);
 
   await read_it(page);
-  await button(bar(page), 'Looks right').click();
+  await keep(page).click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('Filed under 12 June 2025');
   expect((await read(page, first)).status).toBe('ready');
@@ -254,7 +256,7 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   await button(bar(page), 'Skip').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${third}$`));
   await read_it(page);
-  await button(bar(page), 'Another title').click();
+  await button(bar(page), 'Something else…').click();
   await read_it(page);
   await bar(page).getByRole('textbox', { name: 'Title' }).fill('Summer fair helpers');
   await page.keyboard.press('Enter');
@@ -270,7 +272,7 @@ test('the bar names the document, and leaves out the sender while that is the qu
   const name = bar(page).locator('.rv-name');
   await expect(name).toHaveText('Water bill · Hill Water');
   await read_it(page);
-  await button(bar(page), 'Looks right').click();
+  await keep(page).click();
   await expect(bar(page)).toContainText('Someone else signed it');
   await expect(name).toHaveText('Water bill');
 });
@@ -288,7 +290,7 @@ test('another sender keeps the other candidates until something is typed', async
   await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
   await page.goto(`/#/review/${id}`);
   await read_it(page);
-  await button(bar(page), 'Another sender').click();
+  await button(bar(page), 'Someone else…').click();
   const field = bar(page).getByRole('textbox', { name: 'Sender' });
   await expect(field).toHaveAttribute('placeholder', 'Type a name');
   const other = button(bar(page), 'Oakridge School');
@@ -299,6 +301,16 @@ test('another sender keeps the other candidates until something is typed', async
   await expect(other).toBeVisible();
 });
 
+test('with nothing suggested, the types in use are each one press away', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [doubt('type', 'It could be either', null)]);
+  const { values: [common] } = await (await page.request.get('/api/values/type?q=')).json();
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await button(bar(page), common.name).click();
+  await expect.poll(async () => (await read(page, id)).type?.name).toBe(common.name);
+});
+
 test('choosing a type marks the present one', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { type: { name: 'Invoice' } } });
@@ -306,7 +318,7 @@ test('choosing a type marks the present one', async ({ page, standin }) => {
   await doubts(page, id, [doubt('type', 'It could be either', 'Invoice')]);
   await page.goto(`/#/review/${id}`);
   await read_it(page);
-  await button(bar(page), 'Another type').click();
+  await button(bar(page), 'Something else…').click();
   await expect(button(bar(page), 'Invoice')).toHaveAttribute('aria-current', 'true');
   await expect(bar(page).locator('.chip[aria-current]')).toHaveCount(1);
 });
@@ -339,7 +351,7 @@ test('a failed save keeps what was typed and stays on the document', async ({ pa
   expectError(500, `/api/documents/${id}`);
   await page.goto(`/#/review/${id}`);
   await read_it(page);
-  await button(bar(page), 'Another title').click();
+  await button(bar(page), 'Something else…').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Kept while it fails');
   await read_it(page);
@@ -354,7 +366,7 @@ test('leaving with something typed asks once, and staying keeps it', async ({ pa
   await doubts(page, id, [doubt('title', 'The top is cut off', null)]);
   await page.goto(`/#/review/${id}`);
   await read_it(page);
-  await button(bar(page), 'Another title').click();
+  await button(bar(page), 'Something else…').click();
   const title = bar(page).getByRole('textbox', { name: 'Title' });
   await title.fill('Typed, not filed');
   await button(page, 'Leave review').click();
@@ -458,7 +470,7 @@ async function hold(page, url, method) {
 
 async function typeTitle(page, text) {
   await read_it(page);
-  await button(bar(page), 'Another title').click();
+  await button(bar(page), 'Something else…').click();
   const field = bar(page).getByRole('textbox', { name: 'Title' });
   await field.fill(text);
   return field;
@@ -681,7 +693,7 @@ test('Undo on the message asks before it loses what is typed on the next documen
   expect((await read(page, first)).status).toBe('needs');
 });
 
-test('Looks right does not put back a value someone else has corrected', async ({ page, standin, expectError }) => {
+test('keeping a value does not put back a value someone else has corrected', async ({ page, standin, expectError }) => {
   const [id] = await waiting(page, standin, 1);
   await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
   await doubts(page, id, [doubt('date', 'Two dates appear on it', '2025-06-12')]);
@@ -690,7 +702,7 @@ test('Looks right does not put back a value someone else has corrected', async (
   await expect(bar(page)).toContainText('12 June 2025');
   await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-03' } });
   await read_it(page);
-  await button(bar(page), 'Looks right').click();
+  await keep(page).click();
   await expect(toast(page)).toContainText('changed meanwhile');
   await expect(bar(page)).toContainText('3 June 2025');
   expect(await read(page, id)).toMatchObject({ status: 'needs', date: '2025-06-03' });
@@ -714,7 +726,7 @@ test('the bar of the question before does nothing while the next document loads'
   await page.goto(`/#/review/${first}`);
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await button(bar(page), 'Another title').click();
+  await button(bar(page), 'Something else…').click();
   await expect(bar(page).getByRole('textbox')).toHaveCount(0);
   release();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
@@ -730,7 +742,7 @@ test('a document hidden meanwhile is passed over, without its name', async ({ pa
   await expect(bar(page)).toContainText('12 June 2025');
   await page.route(`**/api/documents/${first}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
   await read_it(page);
-  await button(bar(page), 'Looks right').click();
+  await keep(page).click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('no longer here');
   await expect(toast(page)).not.toContainText('Private letter');
@@ -826,7 +838,7 @@ test('an answer to a document settled meanwhile moves on and offers no Undo', as
   expectError(409, `/api/documents/${first}`);
   await page.goto(`/#/review/${first}`);
   await read_it(page);
-  await button(bar(page), 'Looks right').click();
+  await keep(page).click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('was already sorted out');
   expect(await button(toast(page), 'Undo').count()).toBe(0);
@@ -1180,7 +1192,7 @@ test('Review is locked while an Undo from the message is on its way', async ({ p
   await button(toast(page), 'Undo').click();
   await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
   await page.keyboard.press('ArrowRight');
-  await button(bar(page), 'Another title').click({ force: true });
+  await button(bar(page), 'Something else…').click({ force: true });
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(bar(page).getByRole('textbox')).toHaveCount(0);
   release();
@@ -1419,7 +1431,7 @@ for (const [how, { settle, said, refused = 0 }] of Object.entries({
     await read_it(page);
     await button(bar(page), 'Mine').click();
     await read_it(page);
-    await button(bar(page), 'Another date').click();
+    await button(bar(page), 'Something else…').click();
     await bar(page).getByLabel('Date', { exact: true }).fill('2025-06-12');
     // Not Enter: on a phone the calendar opens with the field and takes it, choosing today.
     await button(bar(page), 'File it').click();

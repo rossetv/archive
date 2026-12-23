@@ -89,6 +89,52 @@ test.describe('settling', () => {
   });
 });
 
+test.describe('answering on the document’s page', () => {
+  test.use({ ownStandin: true });
+
+  async function asked(page, doubts) {
+    const { id } = await doubted(page);
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts } }));
+    await page.goto(`/#/doc/${id}`);
+    return { id, callout: page.locator('.doc-side .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
+  }
+
+  test('each question takes one press, a double click answers one only, and one Undo takes all back', async ({ page }) => {
+    const { callout, read } = await asked(page, [
+      { field: 'sender', why: 'The letterhead and the signature differ', others: [{ value: 'Oakridge School' }] },
+      { field: 'title', why: 'The top is cut off', others: [{ value: 'Fair helpers' }] },
+    ]);
+    const before = await read();
+    await callout.getByRole('button', { name: 'Oakridge School' }).dblclick();
+    await expect(callout).toContainText('What should it be called?');
+    expect((await read()).status).toBe('needs');
+    await page.waitForTimeout(400);
+    await callout.getByRole('button', { name: 'Fair helpers' }).click();
+    await expect(callout).toBeHidden();
+    expect(await read()).toMatchObject({ status: 'ready', title: 'Fair helpers', sender: { name: 'Oakridge School' } });
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await read()).status).toBe('needs');
+    expect((await read()).title).toBe(before.title);
+  });
+
+  test('a half-typed answer is asked about before leaving, and not once given up', async ({ page }) => {
+    const { id, callout } = await asked(page, [{ field: 'title', why: 'The top is cut off', others: [] }]);
+    await callout.getByRole('button', { name: 'Something else…' }).click();
+    const box = callout.getByRole('combobox', { name: 'What should it be called?' });
+    await box.fill('Half a ti');
+    await page.evaluate(() => { location.hash = '#/library'; });
+    const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await expect(question).toContainText('What you typed is not saved');
+    await question.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    await expect(box).toHaveValue('Half a ti');
+    await callout.getByRole('button', { name: 'Cancel' }).click();
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(question).toHaveCount(0);
+  });
+});
+
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 

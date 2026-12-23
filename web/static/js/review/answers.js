@@ -18,8 +18,10 @@ export const labelOf = (q, at, of) => LABEL[q.field] + (of > 1 ? `, ${at + 1} of
 // The value it has, what else the document suggests, and for a field with few values those most used here.
 export function choices({ doc, known }, q) {
   const now = current(doc, q.field);
-  const all = [now, ...q.others.map((c) => c.value)].filter(Boolean);
-  for (const name of known[q.field] || []) if (all.length < MOST && !all.some((v) => sameName(v, name))) all.push(name);
+  const all = [];
+  const add = (value) => { if (value && !all.some((v) => sameName(v, value))) all.push(value); };
+  [now, ...q.others.map((c) => c.value)].forEach(add);
+  for (const name of known[q.field] || []) if (all.length < MOST) add(name);
   return all;
 }
 

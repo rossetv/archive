@@ -61,8 +61,10 @@ function keyNotice(missing) {
 function asked(d) {
   const mine = st;
   const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting]);
-  if (mine.ask?.about === about) return mine.ask;
-  const ask = mine.ask = { about, at: 0, picks: {}, seen: {} };
+  const old = mine.ask;
+  // What was typed stays with its question; a save over a change made meanwhile is refused.
+  if (old && (old.about === about || old.byHand || (old.typing && old.typed))) return old;
+  const ask = mine.ask = { about, at: 0, picks: {}, seen: {}, since: -Infinity };
   // Without it, the notice offers what it can by itself.
   read(d.id).catch(() => null).then((data) => {
     // A page nobody could read is no question about a field.
@@ -72,16 +74,30 @@ function asked(d) {
   return ask;
 }
 
+// Whether something of the person's about this document is typed and not sent.
+export function halfAnswered() {
+  const { ask, doc } = st;
+  if (!ask || st.confirming || doc?.status !== 'needs' || doc.in_trash) return false;
+  // A date half filled in has no value, only bad input.
+  return !!(ask.byHand || (ask.typing && (ask.typed || st.root.querySelector('.callout input')?.validity.badInput)));
+}
+
+// A press this soon after a question appears was meant for the one before it, as was the second of a double click.
+function early(e) {
+  const age = e.timeStamp - st.ask.since;
+  return st.confirming || age < 350 || (e.detail > 1 && age < 1000);
+}
+
 // Takes one answer; the last one files the document with them all. The buttons outlive a redraw, so what is asked
 // is looked up when one is pressed.
-function take(value) {
+function take(value, byHand) {
   const { ask } = st;
-  if (st.confirming) return undefined;
+  ask.byHand ||= byHand;
   const { field } = ask.data.doubts[ask.at];
   ask.picks[field] = value;
   ask.seen[field] = current(ask.data.doc, field) ?? '';
   if (ask.at === ask.data.doubts.length - 1) return answer(ask.picks, ask.seen);
-  Object.assign(ask, { at: ask.at + 1, typing: false, typed: '' });
+  Object.assign(ask, { at: ask.at + 1, since: performance.now(), typing: false, typed: '' });
   draw();
   return undefined;
 }
@@ -101,20 +117,22 @@ function typedAnswer(field) {
       .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.map((v) => h('option', { value: v.name }))), () => {});
   };
   const send = (e) => {
+    if (early(e)) return;
     const box = e.target.closest('.c-actions').querySelector('input');
     const value = box.value.trim();
     if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
     box.dataset.done = 'true';
-    after(() => take(value));
+    after(() => take(value, true));
   };
   const cancel = () => after(() => {
     input.dataset.done = 'true';
     Object.assign(st.ask, { typing: false, typed: '' });
     draw();
   });
-  input.addEventListener('input', () => { ask.typed = input.value; suggest(); });
+  // Looked up anew: the box outlives a redraw.
+  input.addEventListener('input', () => { st.ask.typed = input.value; suggest(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); send(e); }
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) send(e); }
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
   });
   suggest();
@@ -125,7 +143,8 @@ function typedAnswer(field) {
 // The question the review asks, with the same answers.
 function question({ data, at, typing }) {
   const q = data.doubts[at];
-  const type = () => {
+  const type = (e) => {
+    if (early(e)) return;
     st.ask.typing = true;
     draw();
     st.root.querySelector('.callout input')?.focus();
@@ -133,9 +152,11 @@ function question({ data, at, typing }) {
   return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
     h('strong', null, `Needs a look${data.doubts.length > 1 ? `, ${at + 1} of ${data.doubts.length}` : ''}.`), ' ', q.why.replace(/[.!?]?$/, (end) => end || '.'),
     h('p', { class: 'c-ask' }, ASK[q.field]),
-    h('div', { class: 'c-actions answers', 'data-key': `ask-${at}-${!!typing}`, 'aria-busy': st.confirming && 'true' }, typing ? typedAnswer(q.field)
-      : [answerButtons(data, q, { collections: st.ctx.me()?.collections || [], pick: (value) => after(() => take(value)), other: type, small: true }),
-        h('button', { type: 'button', class: 'btn ghost small', onclick: () => openReview(st.ctx.navigate, st.doc.id) }, 'Review')])));
+    h('div', { class: 'c-actions answers', 'data-key': `ask-${at}-${!!typing}`, 'aria-busy': st.confirming && 'true',
+      // A key held down would answer the next question too.
+      onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, typing ? typedAnswer(q.field)
+      : [answerButtons(data, q, { collections: st.ctx.me()?.collections || [], pick: (value, e) => { if (!early(e)) after(() => take(value)); }, other: type, small: true }),
+        h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => { if (!early(e)) openReview(st.ctx.navigate, st.doc.id); } }, 'Review')])));
 }
 
 export function callout() {
@@ -149,7 +170,7 @@ export function callout() {
           st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete for good…'))));
   }
-  if (d.status !== 'needs') delete st.textless;
+  if (d.status !== 'needs') { delete st.textless; delete st.ask; }
   // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
   else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {

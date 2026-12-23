@@ -115,10 +115,11 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 	}
 	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(h.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone
+		h.old, h.new, g.fields, g.moved, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone
 		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
 				'[' || COALESCE(group_concat(CASE WHEN h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL) THEN h.id END), '') || ']' AS open,
-				SUM(h.undone_at IS NOT NULL) AS undone
+				SUM(h.undone_at IS NOT NULL) AS undone,
+				group_concat(DISTINCT h.field) AS fields, MAX(CASE WHEN h.field = 'collection' THEN h.new END) AS moved
 			FROM history h CROSS JOIN documents d ON d.id = h.document_id
 			WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
 				AND `+where+`
@@ -134,18 +135,22 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 	var open [][]int64 // of each row, the entries neither undone nor replaced
 	for rows.Next() {
 		var id, at, user int64
-		var batch, field, who, title string
-		var old, now sql.NullString
+		var batch, field, fields, who, title string
+		var old, now, moved sql.NullString
 		var list string
 		var docs, undone int
-		if err := rows.Scan(&id, &batch, &field, &at, &user, &who, &old, &now, &title, &docs, &list, &undone); err != nil {
+		if err := rows.Scan(&id, &batch, &field, &at, &user, &who, &old, &now, &fields, &moved, &title, &docs, &list, &undone); err != nil {
 			return nil, err
 		}
 		var pending []int64
 		if err := json.Unmarshal([]byte(list), &pending); err != nil {
 			return nil, err
 		}
-		row := claudeChange{ID: batch, At: settingsTime(at), What: documentWords(p, field, old.String, now.String, title, docs),
+		what := documentWords(p, field, old.String, now.String, title, docs)
+		if names := strings.Split(fields, ","); len(names) > 1 {
+			what = severalWords(p, names, moved.String, title, docs)
+		}
+		row := claudeChange{ID: batch, At: settingsTime(at), What: what,
 			Documents: docs, Who: who, Trash: field == "trash", Undone: len(pending) == 0 && undone > 0, Replaced: len(pending) == 0 && undone == 0, user: user}
 		row.Undo = "/api/bulk/" + batch + "/undo"
 		if batch == "" {
@@ -214,34 +219,27 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 	if docs == 1 {
 		them = inQuotes(title)
 	}
-	var value struct {
-		ID   int64
-		Name string
-	}
-	_ = json.Unmarshal([]byte(now), &value)
+	value := readValue(now)
 	switch field {
 	case "trash":
 		return "Moved " + them + " to Trash"
 	case "restored":
 		return "Took " + them + " out of the Trash"
 	case "collection":
-		to := "another collection"
-		if value.Name != "" && (p.AllCollections || slices.Contains(p.Collections, value.ID)) {
-			to = inQuotes(value.Name)
-		}
-		return "Moved " + them + " to " + to
+		return "Moved " + them + " to " + collectionWords(p, value)
 	case "tags":
 		var before, after []struct{ Name string }
 		_ = json.Unmarshal([]byte(old), &before)
 		_ = json.Unmarshal([]byte(now), &after)
-		verb, from, to := "Added", after, before
-		if len(after) < len(before) {
-			verb, from, to = "Removed", before, after
+		missing := func(from, in []struct{ Name string }) []struct{ Name string } {
+			return slices.DeleteFunc(slices.Clone(from), func(t struct{ Name string }) bool { return slices.Contains(in, t) })
 		}
-		for _, t := range from {
-			if !slices.Contains(to, t) {
-				return verb + " tag " + inQuotes(t.Name) + onDocument(docs, title)
-			}
+		added, removed := missing(after, before), missing(before, after)
+		switch {
+		case len(added) == 1 && len(removed) == 0:
+			return "Added tag " + inQuotes(added[0].Name) + onDocument(docs, title)
+		case len(removed) == 1 && len(added) == 0:
+			return "Removed tag " + inQuotes(removed[0].Name) + onDocument(docs, title)
 		}
 		return "Changed tags" + onDocument(docs, title)
 	default:
@@ -250,6 +248,47 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 		}
 		return "Set " + field + " to " + inQuotes(value.Name) + onDocument(docs, title)
 	}
+}
+
+type historyValue struct {
+	ID   int64
+	Name string
+}
+
+func readValue(recorded string) (v historyValue) {
+	_ = json.Unmarshal([]byte(recorded), &v)
+	return v
+}
+
+// collectionWords names a collection only to those who see it.
+func collectionWords(p authz.Principal, to historyValue) string {
+	if to.Name != "" && (p.AllCollections || slices.Contains(p.Collections, to.ID)) {
+		return inQuotes(to.Name)
+	}
+	return "another collection"
+}
+
+// severalWords names every detail a change to documents touched, a move first
+// as it decides who can read them.
+func severalWords(p authz.Principal, fields []string, moved, title string, docs int) string {
+	var names []string
+	for _, f := range []string{"title", "date", "sender", "type", "person", "note", "tags"} {
+		if slices.Contains(fields, f) {
+			names = append(names, f)
+		}
+	}
+	list := names[len(names)-1]
+	if len(names) > 1 {
+		list = strings.Join(names[:len(names)-1], ", ") + " and " + list
+	}
+	them, their := inQuotes(title), "its"
+	if docs != 1 {
+		them, their = "documents", "their"
+	}
+	if !slices.Contains(fields, "collection") {
+		return "Changed the " + list + " of " + them
+	}
+	return "Moved " + them + " to " + collectionWords(p, readValue(moved)) + ", and changed " + their + " " + list
 }
 
 // onDocument names the document where there is only one.

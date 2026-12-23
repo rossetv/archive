@@ -151,6 +151,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		out.Count, left = 0, nil
+		put := map[int64]bool{} // a document has one entry for each detail changed
 		// A change to a list is undone as a whole, with the right to manage settings.
 		var list bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?)", batch).Scan(&list); err != nil {
@@ -197,7 +198,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			_, err := e.undoRow(h.id)
 			switch {
 			case err == nil:
-				out.Count++
+				put[h.doc] = true
 				continue
 			case errors.Is(err, ErrInvalid):
 				why = strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
@@ -212,7 +213,9 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				left = append(left, Skipped{h.doc, why})
 			}
 		}
-		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Compare(a.ID, b.ID) })
+		out.Count = len(put)
+		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Why, b.Why)) })
+		left = slices.Compact(left)
 		return nil
 	})
 	if err == nil {

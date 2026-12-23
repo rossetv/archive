@@ -317,3 +317,72 @@ func TestActivityOffersUndoOnlyWhereTheDocumentsHistoryWould(t *testing.T) {
 		t.Error("undo offered for an edit of a document in the Trash")
 	}
 }
+
+func TestActivityNamesEveryFieldOfAnEditCollectionFirst(t *testing.T) {
+	e := newDocsEnv(t)
+	claude := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	title, note := "Gas bill", "paid"
+	_, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, api.PatchRequest{
+		Title: &title, Note: &note, Sender: &api.SetRef{Name: "Acme Ltd"}, Collection: &e.SamCol, AddTags: []api.SetRef{{Name: "tax"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
+	got, err := e.D.claudeChanged(context.Background(), p, 0)
+	want := "Moved ‘Gas bill’ to ‘Sam household’, and changed its title, sender, note and tags"
+	if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].What != want {
+		t.Fatalf("%+v %v, want %q", got, err, want)
+	}
+}
+
+func TestActivityNamesEveryFieldOfAnEditThatMovesNothing(t *testing.T) {
+	e := newDocsEnv(t)
+	title, note := "Gas bill", "paid"
+	if _, _, err := e.D.Store.EditAsOne(context.Background(), claudeFor(e.Alex, e.AlexCol), e.AlexDoc, api.PatchRequest{Title: &title, Note: &note}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := e.claudeRows(t, e.Alex); len(rows) != 1 || rows[0].What != "Changed the title and note of ‘Gas bill’" {
+		t.Errorf("%s", whats(rows))
+	}
+}
+
+func TestActivityDoesNotCallASwapOfTagsAnAddition(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol)
+	d, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{AddTags: []api.SetRef{{Name: "old"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{AddTags: []api.SetRef{{Name: "new"}}, RemoveTags: []int64{d.Tags[0].ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := whats(e.claudeRows(t, e.Alex)); !strings.HasPrefix(got, "Changed tags on ‘") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestUndoOfAnEditCountsDocumentsNotFields(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol)
+	title, note := "Gas bill", "paid"
+	edit := api.PatchRequest{Title: &title, Note: &note, Sender: &api.SetRef{Name: "Acme Ltd"}}
+	_, batch, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two of the three fields have been changed again since.
+	later, newer := "Water bill", "unpaid"
+	if _, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{Title: &later, Note: &newer}); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.call(e.Alex, "POST", "/api/bulk/"+batch+"/undo", nil)
+	var out api.BulkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("undo: %d %v %s", rec.Code, err, rec.Body)
+	}
+	if out.Count != 1 || len(out.Skipped) != 1 {
+		t.Errorf("count %d, skipped %+v, want one document of each", out.Count, out.Skipped)
+	}
+}

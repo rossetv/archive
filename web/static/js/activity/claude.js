@@ -55,7 +55,7 @@ function said(r, out) {
   const other = skipped.length - since;
   return [
     !count ? 'Nothing was put back' : r.trash ? `Brought back ${plural(count)} from Trash` : `Put back ${plural(count)}`,
-    since && (since === 1 ? '1 was changed since and stays as it is' : `${since} were changed since and stay as they are`),
+    since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
     other && `${other} could not be put back`,
   ].filter(Boolean).join('. ');
 }

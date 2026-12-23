@@ -1286,12 +1286,20 @@ func (t *tools) valueName(ctx context.Context, kind string, id int64) string {
 // logValueChange records a change to a sender, type, tag or person; detail
 // carries the names it involved.
 func (t *tools) logValueChange(ctx context.Context, kind, action string, id int64, detail map[string]any) {
+	maps.Copy(detail, map[string]any{"setting": "taxonomy", "kind": kind, "action": action, "id": id, "actor": "Claude"})
+	t.audit(ctx, seclog.SettingChanged, detail)
+}
+
+// audit adds a line to the security log.
+func (t *tools) audit(ctx context.Context, kind string, detail map[string]any) {
 	if t.SecLog == nil {
 		return
 	}
-	maps.Copy(detail, map[string]any{"setting": "taxonomy", "kind": kind, "action": action, "id": id, "actor": "Claude"})
 	uid := t.p.UserID
-	_ = t.SecLog.Write(ctx, seclog.SettingChanged, &uid, clientIPFrom(ctx), detail)
+	// What it tells of has happened, whether or not the caller is still there.
+	if err := t.SecLog.Write(context.WithoutCancel(ctx), kind, &uid, clientIPFrom(ctx), detail); err != nil {
+		slog.Error("mcp: write security log", "err", err)
+	}
 }
 
 type createValueIn struct {
@@ -1466,11 +1474,8 @@ func (t *tools) uploadLink(ctx context.Context, in uploadIn) (any, error) {
 		return nil, err
 	}
 	maxBytes := t.maxUpload()
-	if t.SecLog != nil {
-		uid := t.p.UserID
-		_ = t.SecLog.Write(ctx, seclog.UploadLinkIssued, &uid, clientIPFrom(ctx), map[string]any{
-			"actor": "Claude", "expires_at": l.ExpiresAt.UTC().Format(time.RFC3339), "max_bytes": maxBytes})
-	}
+	t.audit(ctx, seclog.UploadLinkIssued, map[string]any{
+		"actor": "Claude", "expires_at": l.ExpiresAt.UTC().Format(time.RFC3339), "max_bytes": maxBytes})
 	u := strings.TrimRight(base, "/") + "/drop/" + l.Token
 	target, rename := u, ""
 	if name == "" {

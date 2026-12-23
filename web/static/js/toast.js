@@ -1,4 +1,4 @@
-// The messages at the foot of the screen: one Undo, one with a button, one plain, and any still running.
+// The messages at the foot of the screen: one Undo, one with a button, one plain, and any still running; the tray stands among them.
 import { h } from './dom.js';
 import { icon } from './icons.js';
 
@@ -23,7 +23,7 @@ export function host() {
   addEventListener('keydown', undoKey);
 }
 
-function announce(text, undoable) {
+export function announce(text, undoable) {
   const hint = undoable && matchMedia('(pointer: fine)').matches ? '. Control Z undoes it.' : '';
   live.replaceChildren(h('span', null, text + hint));
 }
@@ -84,10 +84,16 @@ function close(item) {
   setTimeout(gone, 250);
 }
 
-// Fades el where it is and lets the messages that stay move into their places.
-function takeOut(el) {
+// Adds a box that is no message but stands among them, clear of every bar.
+export function pin(el) {
+  host();
+  stack.append(el);
+}
+
+// Fades el where it is and lets those that stay move into their places.
+export function takeOut(el) {
   const { top, left } = el.getBoundingClientRect();
-  const stayers = [...slots.values()].map((i) => [i.el, i.el.getBoundingClientRect().top]);
+  const stayers = [...stack.children].filter((other) => other !== el && !other.inert).map((other) => [other, other.getBoundingClientRect().top]);
   el.getAnimations().forEach((a) => a.cancel());
   el.classList.add('leaving');
   Object.assign(el.style, { top: `${top}px`, left: `${left}px` });
@@ -139,21 +145,12 @@ function setButtons(item, undo, action) {
   (item.button || document.getElementById('page'))?.focus({ preventScroll: true });
 }
 
-function setProgress(item, fraction) {
-  const on = typeof fraction === 'number';
-  item.pct.textContent = on ? ` ${Math.floor(fraction * 100)}%` : '';
-  item.meter.hidden = !on;
-  if (on) item.meter.style.setProperty('scale', `${fraction} 1`);
-}
-
 function create(slot) {
   leaving.get(slot)?.();
   const item = { slot, version: 0 };
   item.text = h('span');
-  item.pct = h('span', { class: 'pct', 'aria-hidden': 'true' });
   item.actions = h('span', { class: 'acts' });
-  item.meter = h('span', { class: 'meter', 'aria-hidden': 'true' });
-  const el = h('div', null, h('span', { class: 'dot' }), h('span', { class: 'msg' }, item.text, item.pct), item.actions, item.meter);
+  const el = h('div', null, h('span', { class: 'dot' }), h('span', { class: 'msg' }, item.text), item.actions);
   el.addEventListener('pointerenter', () => { item.hover = true; arm(item); });
   el.addEventListener('pointerleave', () => { item.hover = false; arm(item); });
   el.addEventListener('focusin', () => { item.focus = true; arm(item); });
@@ -171,7 +168,7 @@ export function clearToasts() {
 
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
 // The handle changes or closes this message only, not a later one that took its place.
-export function toast(text, { kind = '', undo, action, sticky = false, progress, dismiss } = {}) {
+export function toast(text, { kind = '', undo, action, sticky = false, dismiss } = {}) {
   host();
   if (kind === 'bad') failures++;
   // A plain failure has a place of its own, or the success that follows would wipe it.
@@ -194,7 +191,6 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
   item.text.textContent = text;
   setButtons(item, undo, action);
   if (focused) item.button?.focus({ preventScroll: true });
-  setProgress(item, progress);
   announce(text, Boolean(undo));
   queue();
   arm(item);
@@ -209,7 +205,6 @@ export function toast(text, { kind = '', undo, action, sticky = false, progress,
         queue();
       }
       if (next.action !== undefined) { setButtons(item, null, next.action); queue(); arm(item); }
-      if (next.progress !== undefined) setProgress(item, next.progress);
       if (next.text !== undefined && next.text !== item.text.textContent) {
         item.text.textContent = next.text;
         announce(next.text, false);

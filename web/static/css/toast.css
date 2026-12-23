@@ -20,8 +20,8 @@
 @media (width < 700px) {
   .toasts { bottom: calc(var(--safe-bottom) + 150px); }
   .on-doc .toasts { bottom: calc(var(--safe-bottom) + 84px); }
-  /* No bar above the tabs. All within :where(), for the rule below to still outweigh it. */
-  body:where(:not(.on-doc, .on-review):not(:has(#barhost > :not([hidden], .vh)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
+  /* No bar above the tabs. All within :where(), for the rules below to still outweigh it. */
+  body:where(:not(.on-doc, .on-review):not(:has(#barhost > :not([hidden], .vh, .in-list)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
 }
 /* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. A screen that
    lifts the messages over its own bar keeps its selector weak with :where(), or they stretch the whole height. */
@@ -56,20 +56,39 @@ html:has(.viewer-panel) .toasts { top: auto; bottom: calc(var(--safe-bottom) + v
   html:has(.viewer-panel) .toasts { justify-content: center; align-content: flex-end; align-items: flex-end; }
 }
 
-/* ---------- Upload report ---------- */
-/* Where a message pushes the sheet down, the results keep room for one from the start, so they do not jump. */
-@media (width >= 700px) and (height < 600px) {
-  html:has(.upload-report) { --toasts-room: calc(var(--safe-top) + max(var(--toasts-height, 0px), var(--size-bar-phone)) + var(--space-16)); }
-}
-.upload-report { list-style: none; display: grid; gap: var(--space-12); }
-.upload-report li { display: flex; gap: var(--space-8); align-items: flex-start; }
-.upload-report li > div { flex: 1; min-width: 0; }
-.upload-report li.ok .i { color: var(--colour-ok); }
-.upload-report li.bad .i { color: var(--colour-bad); }
-.upload-report .t { overflow-wrap: anywhere; }
-/* On a short screen only the rows scroll, so opening at the Retry button cannot push the first failures out of sight. */
-@media (height < 500px) {
-  .sheet-layer > .panel:has(.upload-report) { padding: var(--space-16) var(--space-24); }
-  .panel:has(.upload-report) .panel-body { min-height: 0; overflow-y: auto; gap: var(--space-8); margin-top: var(--space-8); }
-  .panel:has(.upload-report) .panel-foot { position: static; margin: var(--space-12) 0 0; padding: 0; background: none; }
+/* ---------- Tray ---------- */
+/* The files added here, in the look of a message: one line, and above it, once unfolded, a row for each file. */
+.tray { order: 1; flex-direction: column; align-items: stretch; gap: 0; }
+.toast.tray { padding: 0; }
+.tray.many { width: var(--width-toast-max); }
+.tray-line { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-bar-phone); padding: var(--space-8) var(--space-12) var(--space-8) 0; }
+.tray-fold { display: flex; flex: 1; align-items: center; gap: var(--space-10); min-width: 0; min-height: var(--size-control); padding-left: var(--space-20); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); text-align: left; }
+button.tray-fold:focus-visible { outline-offset: -2px; border-radius: var(--radius-toast); }
+button.tray-fold > .i:last-child { color: var(--colour-text-secondary); }
+@media (prefers-reduced-motion: no-preference) { button.tray-fold > .i:last-child { transition: rotate var(--duration-standard) var(--easing-spring); } }
+.tray.open button.tray-fold > .i:last-child { rotate: 180deg; }
+.tray .pct:not(:empty) { min-width: 0; }
+.tray .why { display: block; font-weight: var(--font-weight-regular); }
+.tray-list :is(.filed, .added, .same) > .i, .tray-line:is(.filed, .added, .same) .tray-fold > .i:first-child { color: var(--colour-ok); }
+.tray-list .failed > .i, .tray-line.failed .tray-fold > .i:first-child { color: var(--colour-bad); }
+.tray .dot:not(.busy, .warn) { background-color: var(--colour-neutral-dot); }
+/* In the middle of the room an icon takes, so that the words line up. */
+.tray .dot { margin-inline: calc((var(--size-icon-small) - var(--size-status-dot)) / 2); }
+.tray-list { max-height: min(45dvh, 340px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-8) 0; border-bottom: 1px solid var(--colour-line); }
+.tray:not(.open) .tray-list { display: none; }
+.tray-list li { position: relative; display: flex; align-items: center; gap: var(--space-10); min-height: var(--size-control-sheet); padding: var(--space-6) var(--space-12) var(--space-6) var(--space-20); font-weight: var(--font-weight-regular); }
+.tray-list li > div { flex: 1; min-width: 0; }
+.tray-list .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-list .fn { overflow-wrap: anywhere; }
+/* The whole row leads where its link does. */
+.tray-list a.btn { position: static; }
+@media (hover: hover) { .tray-list li:has(a):hover { background-color: var(--colour-fill-hover); } }
+/* It stands there for as long as files are on their way, so the end of the page must still come clear of it. */
+html:has(.tray) .page::after { content: ''; display: block; height: var(--toasts-height, 0px); }
+/* Beside a dialog there is room for the line alone, and none on the sign-in page, which may be another person's. */
+html:has(.overlay, .menu) .tray-list, body:has(.entry-screen:not([hidden])) .tray { display: none; }
+/* A short screen has room for one box. */
+@media (height < 500px) { .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
+@media (width < 700px) {
+  body:has(.bar.finding) .toasts { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-12)); }
 }

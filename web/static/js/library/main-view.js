@@ -8,7 +8,8 @@ import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
-import { list, chipFor, activeChips } from './rail.js';
+import { list, chipFor, activeChips, openFilters } from './rail.js';
+import { startSelecting } from './select.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
 import { placeBar } from './bar.js';
@@ -114,6 +115,7 @@ function paint(main) {
   const nothing = foundNothing();
   // With a type chosen the row stays: it is where the choice is taken off.
   const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+    h('button', { type: 'button', class: ['chip phone-only filters-chip', filterCount() && 'on'], 'data-key': 'filters', 'aria-haspopup': 'dialog', 'aria-label': filterCount() ? `Filters, ${filterCount()} on` : 'Filters', onclick: openFilters }, icon('filter', 's'), filterCount() > 0 && filterCount()),
     h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
@@ -130,6 +132,7 @@ function paint(main) {
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
     !nothing && h('div', { class: 'lib-tools' },
+      M.ctx.can('edit') && h('button', { type: 'button', class: 'btn ghost small select phone-only', 'aria-label': 'Select', onclick: startSelecting }, icon('check', 's')),
       sortButton(sort),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),

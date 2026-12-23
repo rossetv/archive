@@ -1,6 +1,6 @@
 // The Library: filter rail, arrivals, the list by month, a preview pane, search, selection and upload.
 import { h, clear } from './dom.js';
-import { loadStyles } from './shell.js';
+import { loadStyles, searchAsked } from './shell.js';
 import { put, T, M, plain, resetFilters, S } from './library/state.js';
 import { load, openView, goTo, writeAddress, keepPlace, keepAnswer, restore, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
@@ -55,6 +55,7 @@ export async function render(root, params, c) {
   drawBarCount();
 
   listen(window, 'archive:search', focusSearch);
+  if (searchAsked()) focusSearch();
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
   listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); releaseCard(); });

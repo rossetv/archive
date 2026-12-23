@@ -7,6 +7,7 @@ import { FACETS, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing 
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
 import { BACKWARDS } from './data.js';
+import { clearSearch } from './search.js';
 
 function facetItem(k, v, dot) {
   const on = S.f[k].has(v.value);
@@ -290,8 +291,11 @@ export function activeChips() {
   if (S.from) chip('From ' + fmtDate(S.from), () => { S.from = ''; changed(); });
   if (S.to) chip('To ' + fmtDate(S.to), () => { S.to = ''; changed(); });
   if (S.noDate) chip('No date', () => { S.noDate = false; changed(); });
-  if (!chips.length) return null;
-  return h('div', { class: 'active-chips' }, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: clearAll }, 'Clear all'));
+  // A phone's search box is out of sight while the list is read.
+  const searched = S.q && h('span', { class: 'chip on has-x phone-only' }, h('span', { class: 't', title: S.q }, `“${S.q}”`),
+    h('button', { type: 'button', class: 'x', 'aria-label': 'Clear search', onclick: clearSearch }, icon('close', 's')));
+  if (!chips.length) return searched && h('div', { class: 'active-chips phone-only' }, searched);
+  return h('div', { class: 'active-chips' }, searched, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: clearAll }, 'Clear all'));
 }
 
 // Phones get the filters in a sheet; each choice reloads the list behind it.

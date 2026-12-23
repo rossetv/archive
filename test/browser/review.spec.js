@@ -1468,3 +1468,31 @@ test('a locked file is said to have no pages, with no offer to read it again', a
   await expect(page.locator('.rv-sheet:not(.leaving)')).toHaveText('This file has no pages to show');
   await expect(button(bar(page), 'Try again')).toHaveCount(0);
 });
+
+test.describe('a small phone with long answers', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true });
+
+  test('nothing at the foot covers Leave or Details, with files added and an Undo offered', async ({ page }) => {
+    const long = (n) => `The Very Long Named Mutual Friendly Society of Householders, Tenants and Neighbours of the District ${n}`;
+    await page.route('**/api/documents/*/review', (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [doubt('sender', 'The letterhead and the signature differ', long(1), long(2), long(3))] },
+    }));
+    await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ json: { results: [{ error: 'only PDF, JPEG, PNG and HEIC files are accepted' }] } }) : route.fallback()));
+    await page.goto('/#/review');
+    await expect(bar(page)).toContainText('Very Long Named');
+    await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'a.txt'), new File(['x'], 'b.txt')]));
+    await page.getByRole('button', { name: /2 not added/ }).click();
+    const covered = () => page.evaluate(async () => {
+      const toasts = [...document.querySelectorAll('.toast:not(.leaving)')];
+      await Promise.all(toasts.flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
+      return ['Leave review', 'Details of this document'].filter((name) => {
+        const a = document.querySelector(`[aria-label="${name}"]`).getBoundingClientRect();
+        return toasts.some((t) => { const b = t.getBoundingClientRect(); return b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; });
+      });
+    });
+    expect(await covered()).toEqual([]);
+    await page.evaluate(async () => (await window.appModule('toast.js')).toast('Filed as Mutual Friendly Society', { undo: () => {} }));
+    expect(await covered()).toEqual([]);
+  });
+});

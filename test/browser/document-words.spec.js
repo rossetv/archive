@@ -19,7 +19,7 @@ async function show(page, isMobile, name) {
     await page.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: `Show ${name.toLowerCase()}` }).click();
     await expect(page.getByRole('menu')).toHaveCount(0);
-  } else await page.getByRole('button', { name, exact: true }).click();
+  } else await page.getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
 }
 
 // As the reader's own scroll, in every engine: the page has not asked for it.

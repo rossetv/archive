@@ -74,32 +74,47 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const origin = () => column.el.getBoundingClientRect().top;
   const sizes = () => ({ fit: fit(), room: room(), z: zoom, high });
 
+  // The part of a page its picture is drawn in: shown whole and centred, so not all of a box of another shape.
+  function pictured(s) {
+    const ratio = provider?.picture?.(s.n);
+    if (!ratio) return null;
+    const height = Math.min(s.h, s.w * ratio);
+    return { top: (s.h - height) / 2, h: height };
+  }
+  const whole = (s) => ({ top: 0, h: s.h });
+
   // The page nearest to a point of the window, how far across and down it that is, and what is left over beyond its edge.
-  function point(x, y) {
+  // onPicture: how far down the page's picture instead, so that it can be kept as the page takes the picture's shape.
+  function point(x, y, onPicture = false) {
     const from = origin();
     const away = (s) => Math.max(from + s.top - y, y - from - s.top - s.h, 0);
     const s = slots.reduce((best, one) => (away(one) < away(best) ? one : best));
-    const top = from + s.top;
-    const fy = s.h ? clamp((y - top) / s.h, 0, 1) : 0;
+    const picture = onPicture && pictured(s);
+    const box = picture || whole(s);
+    const top = from + s.top + box.top;
+    const fy = box.h ? clamp((y - top) / box.h, 0, 1) : 0;
     const { left, width } = s.leaf.getBoundingClientRect();
     const fx = width ? clamp((x - left) / width, 0, 1) : 0;
-    return { n: s.n, fx, fy, beside: x - left - fx * width, over: y - top - fy * s.h, x, y };
+    return { n: s.n, fx, fy, pic: Boolean(picture), beside: x - left - fx * width, over: y - top - fy * box.h, x, y };
   }
 
   // How far the window has to scroll for a place to be where it belongs.
   function gap(place) {
     if (place.home) return -port.scrollTop;
-    const y = place.y ?? view().top;
+    const y = place.foot ? view().bottom : place.y ?? view().top;
     const s = slots[place.n - 1];
     const top = origin() + s.top;
-    if (place.el?.isConnected) {
-      const r = place.el.getBoundingClientRect();
+    // An element, or what finds it, for one that is replaced by another as it is drawn.
+    const el = typeof place.el === 'function' ? place.el() : place.el;
+    if (el?.isConnected) {
+      const r = el.getBoundingClientRect();
       const at = r.top + (place.fy ?? 0) * r.height;
       // Noted as a way down the page, for when what is drawn anew takes el with it.
       place.down = s.h ? (at - top) / s.h : 0;
       return at - y;
     }
-    return top + (place.down ?? place.fy ?? 0) * s.h + (place.over ?? 0) - y;
+    const box = (place.pic && pictured(s)) || whole(s);
+    return top + box.top + (place.down ?? place.fy ?? 0) * box.h + (place.over ?? 0) - y;
   }
 
   /* ---------- the one writer of the scroll ---------- */
@@ -111,7 +126,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   /* ---------- keeping the place ---------- */
 
-  const reading = () => point(innerWidth / 2, view().line);
+  const reading = () => point(innerWidth / 2, view().line, true);
   function place() {
     if (run) return reading();
     // At the very top, what appears there is there to be seen.
@@ -229,13 +244,16 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   /* ---------- going to a page ---------- */
 
   // To the top of page n, or fy of the way down it, or to el, at y in the window or else below the top bar;
-  // home, to the very start. Resolves once there: true, or false if the reader or another go took over.
-  function go(n, { jump = false, fy = 0, el, y, home = false } = {}) {
+  // foot, with that at the foot of the window; home, to the very start; spot, back to what place once told.
+  // Resolves once there: true, or false if the reader or another go took over.
+  function go(n, { jump = false, fy, el, y, foot, home = false, spot } = {}) {
     if (over) return Promise.resolve(false);
     stopRun();
-    const to = { n: clamp(n, 1, slots.length), fy, el, y };
+    const to = { n: clamp(n, 1, slots.length), fy, el, y, foot };
+    // Gone back to, a spot is no page sent to: the counter goes by what is in view.
+    if (spot) Object.assign(to, { fy: spot.fy, over: spot.over, pic: spot.pic, y: spot.y < view().bottom ? spot.y : view().line, back: true });
     // What stands above the first page is shown with it, where there is room for both.
-    to.home = home || (to.n === 1 && !fy && !el && y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2);
+    to.home = home || (to.n === 1 && !to.fy && !el && !foot && to.y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2);
     aim = to;
     kept = null;
     if (jump || calm()) {
@@ -304,7 +322,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (top < v.bottom + innerHeight && top + s.h > v.top - innerHeight) fill(s);
       else if (filled.has(s) && !provider.keeps?.(s.n)) empty(s);
     }
-    now = aim?.n ?? (atEnd() ? slots.length : most.s.n);
+    now = (aim?.back ? null : aim?.n) ?? (atEnd() ? slots.length : most.s.n);
     first ??= most;
     last ??= most;
     const into = ({ s, top }, y) => s.n - 1 + (s.h ? clamp((y - top) / s.h, 0, 1) : 0);
@@ -423,7 +441,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         unlisten = next.listen((n) => {
           if (over) return;
           const s = slots[n - 1];
+          notice();
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
+          // A place noted before its page had a picture is noted again, on the picture.
+          if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1) kept = point(kept.x, kept.y, true);
           reshape();
           look();
         });
@@ -466,6 +487,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       }
       const v = view();
       if (kept && (kept.y < v.top || kept.y > v.bottom)) kept.y = v.line;
+      // Where they were sent may be below the window now, too.
+      if (aim?.y > v.bottom) aim.y = v.line;
       hold();
       across = innerWidth;
       look();

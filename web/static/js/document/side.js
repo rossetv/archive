@@ -72,13 +72,25 @@ function textField(key, el) {
 
 // A text box as high as what it holds.
 function grow(box) {
-  const fit = () => { box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px'; };
+  let fitted;
+  const fit = () => {
+    // Measured only when it may have changed: the box is one row while it is, which pulls up a reader at the foot.
+    const now = `${box.clientWidth} ${box.value}`;
+    if (now === fitted) return;
+    fitted = now;
+    box.style.height = 'auto';
+    box.style.height = box.scrollHeight + 'px';
+  };
+  box.fit = fit;
   box.addEventListener('input', fit);
   box.addEventListener('focus', fit);
   queueMicrotask(fit);
   requestAnimationFrame(fit);
   return box;
 }
+
+// At once, for whoever is about to measure what stands below them.
+export const fitBoxes = (within) => within.querySelectorAll('textarea').forEach((box) => box.fit?.());
 
 export function head() {
   const d = st.doc;

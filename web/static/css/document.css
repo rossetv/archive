@@ -112,6 +112,8 @@
    the paper and the details side by side. `.one` leaves the message page, which shares the frame, as it is. */
 @media screen {
   .docframe.one { grid-template-columns: minmax(0, 760px); }
+  /* The scroll is kept by hand: the browser anchoring it as well would move the reader twice. */
+  .docframe.one { overflow-anchor: none; }
   .docframe.one > .reader { min-width: 0; }
   .docframe.one > .doc-side { position: static; max-height: none; overflow: visible; padding: 0; gap: var(--space-20); }
   .doc-gutter { display: contents; }

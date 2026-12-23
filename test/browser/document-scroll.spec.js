@@ -162,6 +162,8 @@ test('what is being read stays on its line as the window changes width', async (
 });
 
 test('pages flown past are not asked for, and no more than two are on their way at once', async ({ page, samples }) => {
+  // As in a flick, which tells of no end until it is over. Told of one in every frame, the flight would be a row of stops.
+  await noScrollend(page);
   const seen = asked(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
@@ -592,5 +594,137 @@ test('details being read stay where they are as the document finishes being read
   await page.evaluate(async () => (await window.appModule('document.js')).load());
   await expect(leaf(page, 1)).toHaveCount(1);
   await frames(page);
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
+});
+
+// A landscape page still in a portrait page's box as its picture comes, so that the picture lies in the middle of it
+// with blank above and below.
+for (const [where, at] of [['the picture', 0.4], ['the blank above the picture', 0.1], ['the blank below the picture', 0.9]]) {
+  test(`with ${where} on the reading line, a page taking its picture’s shape leaves the picture where it is`, async ({ page, samples, expectError }) => {
+    await noShapes(page, samples.agreement, expectError);
+    const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+    await open(page, samples.agreement, 18);
+    await expect(picture(page, 18)).toBeVisible();
+    await barRisen(page);
+    const { line } = await between(page);
+    await leaf(page, 17).evaluate((el, [y, part]) => new Promise((done) => {
+      const r = el.getBoundingClientRect();
+      addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+      window.scrollBy({ top: r.top + r.height * part - y, behavior: 'instant' });
+    }), [line, at]);
+    await touch(picture(page, 18), 'touchstart', 1);
+    release();
+    await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+    expect(await shape(page, 17)).toBeGreaterThan(1);
+    // The part of its box the picture is drawn in, shown whole and centred.
+    const drawn = () => picture(page, 17).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const height = Math.min(r.height, r.width * el.naturalHeight / el.naturalWidth);
+      const top = r.top + (r.height - height) / 2;
+      return { top, height };
+    });
+    const was = await drawn();
+    // What is to stay: the spot of the picture on the line, or its edge nearer to the line.
+    const part = Math.min(1, Math.max(0, (line - was.top) / was.height));
+    await touch(picture(page, 18), 'touchend', 0);
+    await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+    const now = await drawn();
+    expect(Math.abs(now.top + part * now.height - (was.top + part * was.height))).toBeLessThanOrEqual(1);
+  });
+}
+
+test('the last page’s foot and a place gone to stay in a window made much shorter', async ({ page, samples }) => {
+  const { width } = page.viewportSize();
+  await page.setViewportSize({ width, height: 1100 });
+  await open(page, samples.agreement);
+  await expect(picture(page, 1)).toBeVisible();
+  await barRisen(page);
+  await page.keyboard.press('End');
+  const foot = async () => Math.abs(await leaf(page, 48).evaluate((el) => el.getBoundingClientRect().bottom) - (await between(page)).bottom);
+  await expect.poll(foot).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width, height: 420 });
+  await expect.poll(foot).toBeLessThanOrEqual(1);
+  // As a match of a search or a section of the details, put part of the way down the window.
+  await page.setViewportSize({ width, height: 1100 });
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.go(6, { y: 900, jump: true }));
+  await page.setViewportSize({ width, height: 420 });
+  await expect.poll(async () => {
+    const { top, bottom } = await between(page);
+    const y = await topOf(page, 6);
+    return y >= top - 1 && y <= bottom;
+  }).toBe(true);
+});
+
+// A narrow window, where the details follow the pages, with the section at `key` near the top of it.
+async function readingDetails(page, key) {
+  const section = page.locator(`.doc-side > [data-key="${key}"]`);
+  await expect(section).toBeVisible();
+  await section.evaluate((el) => new Promise((done) => {
+    addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+    window.scrollBy({ top: el.getBoundingClientRect().top - 20, behavior: 'instant' });
+  }));
+  return () => section.evaluate((el) => el.getBoundingClientRect().top);
+}
+const LONG_TITLE = 'Lease of the garden flat at the back of the house, signed by both parties';
+const titled = (page, id, extra) => page.route(`**/api/documents/${id}`, async (route) => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json(), ...extra() } });
+});
+const reread = (page) => page.evaluate(async () => (await window.appModule('document.js')).load());
+
+test('a notice being read stays where it is as the document finishes being read, under a long title', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  let reading = true;
+  await titled(page, samples.agreement, () => ({ title: LONG_TITLE, ...(reading ? { status: 'processing', step: 'classify' } : { status: 'needs' }) }));
+  // With nothing of the pages arriving, nothing later puts a move right.
+  await page.route(`**/api/documents/${samples.agreement}/{sizes,pages/*}`, () => {});
+  await open(page, samples.agreement);
+  const first = await page.locator('.doc-side > [data-key]').nth(1).getAttribute('data-key');
+  // A browser's own anchoring would hide a move, and not every browser has it.
+  await page.evaluate(() => { for (const el of [document.documentElement, document.body]) el.style.overflowAnchor = 'none'; });
+  const at = await readingDetails(page, first);
+  const was = await at();
+  reading = false;
+  await reread(page);
+  await expect(leaf(page, 1)).toHaveCount(1);
+  await frames(page);
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
+});
+
+test('a section drawn anew is the one kept, though the reader has not moved since the pages were built', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  let title = 'Lease';
+  await titled(page, samples.agreement, () => ({ title }));
+  await open(page, samples.agreement);
+  const at = await readingDetails(page, 'details');
+  // The pages are built anew, and the reader is put back at their section.
+  await page.evaluate(async () => {
+    (await window.appModule('document/state.js')).st.shown = '';
+    (await window.appModule('document.js')).draw();
+  });
+  await expect(leaf(page, 1)).toHaveCount(1);
+  const was = await at();
+  title = LONG_TITLE;
+  await reread(page);
+  await expect(page.locator('.doc-title')).toHaveValue(LONG_TITLE);
+  // As a picture of another shape would have it.
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.hold());
+  await frames(page);
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
+});
+
+test('a fraction of a pixel lost at each redraw does not add up in the details being read', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, samples.agreement);
+  const at = await readingDetails(page, 'details');
+  const was = await at();
+  for (let i = 1; i <= 16; i += 1) {
+    await page.evaluate(async (by) => {
+      // Too little to be put right on its own, as what rounding leaves behind.
+      document.querySelector('.pages-column').style.marginBottom = `${by}px`;
+      (await window.appModule('document.js')).draw();
+    }, i * 0.4);
+  }
   expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
 });

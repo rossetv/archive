@@ -51,6 +51,8 @@ export function pictures(doc, store) {
 
   return {
     box,
+    // The shape of the picture page n shows, height over width.
+    picture: (n) => (store.at(n).state === 'ok' ? store.at(n).ratio : null),
     draw(slot) {
       const p = store.at(slot.n);
       const state = p.state === 'idle' ? 'waiting' : p.state;

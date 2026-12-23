@@ -1,7 +1,7 @@
 // The pages or the text of the document.
 import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
-import { draw } from '../document.js';
+import { draw, atSection } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
 import { sayPage, showPage } from './bar.js';
@@ -40,7 +40,9 @@ export function reader() {
 // Between the pages and their words, in the scroll on screen.
 export function setMode(mode) {
   st.mode = mode === 'text' ? 'text' : 'page';
-  if (st.scroll) show();
+  if (!st.scroll) return;
+  show();
+  keepSoon();
 }
 
 function show() {
@@ -99,7 +101,7 @@ function scrolled() {
   const by = (n) => () => { scroll.next(n); };
   const home = () => { scroll.go(1, { home: true }); };
   // To the foot of the last page, which may be far below its top.
-  const end = () => { scroll.go(d.pages, { fy: 1, y: innerHeight - inset().bottom }); };
+  const end = () => { scroll.go(d.pages, { fy: 1, foot: true }); };
   const keys = layer({ ArrowLeft: by(-1), k: by(-1), ArrowRight: by(1), j: by(1), Home: home, End: end });
   const texts = textStore(mine.ctx.api, url(), mine.q);
   const find = mine.q ? finder({ q: mine.q, total: Math.max(1, d.pages), scroll, texts, line }) : null;
@@ -113,17 +115,19 @@ export function startPages() {
   if (!st.scroll || st.scroll.started) return;
   st.scroll.started = true;
   const { pages, find } = st.scroll;
-  const { page, jump, details } = st;
+  const { page, jump, details, spot } = st;
+  st.spot = null;
   st.jump = 0;
   st.details = null;
   pages.resize();
-  for (const { key, y } of details ?? []) {
-    const el = st.root.querySelector(`.doc-side > [data-key="${key}"]`);
-    if (!el) continue;
-    pages.go(Math.max(1, st.doc.pages), { jump: true, el, y });
+  const read = details?.find(({ key }) => st.root.querySelector(`.doc-side > [data-key="${key}"]`));
+  if (read) {
+    const { n, ...to } = atSection(read.key, read.y);
+    pages.go(n, { jump: true, ...to });
     return;
   }
-  if (page > 1 || scrollY > 1) pages.go(page, { jump: true });
+  if (spot?.at) pages.go(spot.at.n, { jump: true, spot: spot.at });
+  else if (page > 1 || scrollY > 1) pages.go(page, { jump: true });
   if (jump && st.mode === 'text') find?.land(jump);
 }
 
@@ -156,8 +160,8 @@ export function endPages() {
 
 addEventListener('resize', () => st?.scroll?.pages.resize());
 
-// The page goes into the address, so that a reload comes back to it: once the reader stands still, as WebKit
-// refuses the hundredth change in ten seconds.
+// The page goes into the address, and the spot on it into the entry's state, so that Back and a reload come back
+// to it: once the reader stands still, as WebKit refuses the hundredth change in ten seconds.
 const KEEP_MS = 300;
 let keeping = 0;
 function keepSoon() {
@@ -181,7 +185,7 @@ addEventListener('popstate', () => {
 
 function keepPage() {
   clearTimeout(keeping);
-  if (!st?.scroll || !here()) return;
+  if (!st?.scroll?.started || !here()) return;
   // A phone's extra history entry is on top while something is open: wait until it has gone.
   if (history.state?.overlay) { addEventListener('popstate', keepPage, { once: true }); return; }
   const [path, query] = location.hash.split('?');
@@ -190,9 +194,11 @@ function keepPage() {
   else q.delete('page');
   const rest = q.toString();
   const hash = rest ? `${path}?${rest}` : path;
-  if (hash === location.hash) return;
+  const { n, fy, over, pic, y } = st.scroll.pages.place;
+  const spot = { id: st.id, page: st.page, mode: st.mode, at: scrollY > 1 ? { n, fy, over, pic, y } : null };
+  if (hash === location.hash && JSON.stringify(spot) === JSON.stringify(history.state?.spot)) return;
   try {
-    replace(hash);
+    replace(hash, { spot });
   } catch {
     keepSoon();
   }

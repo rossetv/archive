@@ -75,6 +75,8 @@ test.describe('while page 17 is being read', () => {
       await open(page, samples.agreement);
       const side = page.locator('.doc-side');
       await expect(side.locator('.history')).toBeAttached();
+      // A browser's own anchoring would hide a move, and not every browser has it.
+      await page.evaluate(() => { for (const el of [document.documentElement, document.body]) el.style.overflowAnchor = 'none'; });
       await page.evaluate(() => new Promise((done) => {
         addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
         window.scrollBy({ top: document.querySelector('.doc-side').getBoundingClientRect().top + 100, behavior: 'instant' });
@@ -132,7 +134,7 @@ test('the panel is scrolled by itself when the details are taller than the windo
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test('Back from page 17 is one step to the list where it was left, and Forward and a reload come back to page 17', async ({ page, samples }) => {
+test('Back from page 17 is one step to the list where it was left, and Forward and a reload come back to the same spot', async ({ page, samples }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
@@ -145,15 +147,20 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   await expect.poll(restoration).toBe('manual');
   await leaf(page, 17).evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
   await expect(page).toHaveURL(/page=17/);
-  // Part of the way down it: coming back is to its top, not to where the scroll was.
+  // Part of the way down it, once that has been kept.
+  const kept = () => page.evaluate(() => JSON.stringify(history.state.spot?.at ?? null));
+  await expect.poll(kept).toContain('"n":17');
+  const before = await kept();
   await page.evaluate(() => scrollBy(0, 300));
   await expect.poll(() => topOf(page, 17)).toBeLessThan(0);
+  const spot = await topOf(page, 17);
+  await expect.poll(kept).not.toBe(before);
+  // On a short window the next page fills more of it by now.
+  const said = await counter(page).textContent();
 
   const there = () => expect(async () => {
-    await expect(counter(page)).toHaveText('17 of 48');
-    // At its top, below the bars, or at the top of the window where a phone on its side has none.
-    expect(await topOf(page, 17)).toBeGreaterThan(0);
-    expect(await topOf(page, 17)).toBeLessThan(150);
+    await expect(counter(page)).toHaveText(said);
+    expect(Math.abs(await topOf(page, 17) - spot)).toBeLessThanOrEqual(3);
   }).toPass();
   await page.goBack();
   await expect(page).toHaveURL(/#\/library$/);
@@ -168,6 +175,29 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   // By a new address, as each entry of the history remembers the setting for itself.
   await page.evaluate(() => { location.hash = '#/library'; });
   await expect.poll(restoration).toBe('auto');
+  // A link followed afresh goes to the top of its page.
+  await page.evaluate((id) => { location.hash = `#/doc/${id}?page=17`; }, samples.agreement);
+  await expect(counter(page)).toHaveText('17 of 48');
+  await expect.poll(() => topOf(page, 17)).toBeGreaterThan(0);
+  expect(await topOf(page, 17)).toBeLessThan(150);
+});
+
+test('a reload comes back to the same spot of the text', async ({ page, samples }) => {
+  await open(page, samples.agreement);
+  await expect(leaf(page, 1)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('document/reader.js')).setMode('text'));
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.go(6, { jump: true }));
+  await expect(leaf(page, 6).locator('.words')).toBeVisible();
+  const kept = () => page.evaluate(() => JSON.stringify([history.state.spot?.mode, history.state.spot?.at ?? null]));
+  await expect.poll(kept).toContain('"n":6');
+  const before = await kept();
+  await page.evaluate(() => scrollBy(0, 150));
+  await expect.poll(kept).not.toBe(before);
+  expect(await kept()).toContain('"text"');
+  const spot = await topOf(page, 6);
+  await page.reload();
+  await expect(leaf(page, 6).locator('.words')).toBeVisible();
+  await expect.poll(async () => Math.abs(await topOf(page, 6) - spot)).toBeLessThanOrEqual(3);
 });
 
 test('printing gives only the page being read, with its details and a note', async ({ page, samples }) => {

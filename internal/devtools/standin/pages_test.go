@@ -73,6 +73,10 @@ func TestThePagesFlagAddsLongMixedAndTallDocuments(t *testing.T) {
 		}
 	}
 
+	if got := shape("receipt", 1); got >= 0.2 {
+		t.Errorf("the receipt is %.2f wide for its height, not tall", got)
+	}
+
 	standing := func(name string, page int) int {
 		var text struct{ Text string }
 		s.send("GET", fmt.Sprintf("%s/text?page=%d", doc(name), page), "", &text)

@@ -74,7 +74,8 @@ function scrolled() {
   const column = () => mine.root.querySelector('.reader');
   const bar = () => mine.ctx.barHost.querySelector('.bar');
   const width = () => box.clientWidth;
-  const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: bar() ? innerHeight - bar().getBoundingClientRect().top + 8 : 0 });
+  // Where the bars stand at rest: they slide away and back as the reader scrolls, and the line read from is not to go with them.
+  const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: bar() ? innerHeight - bar().offsetTop + 8 : 0 });
   const line = () => {
     const { top, bottom } = inset();
     return top + (innerHeight - bottom - top) * 0.35;

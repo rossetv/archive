@@ -19,7 +19,8 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 // The room between the bars, and the line in it that a reader's eyes are taken to be on.
 const between = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
-  const bottom = document.querySelector('.bar.doc').getBoundingClientRect().top - 8;
+  // Where it rests, though it has slid away.
+  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
   return { top, bottom, line: top + (bottom - top) * 0.35 };
 });
 

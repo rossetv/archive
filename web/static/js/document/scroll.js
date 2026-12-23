@@ -27,6 +27,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const port = scroller ?? document.scrollingElement;
   const target = scroller ?? window;
   const events = new AbortController();
+  // Laid out for paper, only one page is there: where things are then says nothing of the reader.
+  const paper = matchMedia('print');
   const ears = { move: new Set(), still: new Set(), tap: new Set() };
   const dressers = [];
   const filled = new Set();
@@ -142,7 +144,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // at: a point() to keep instead of the reading line, sideways too.
   function hold(change, at) {
     // Off the screen there is no place to keep, and no width to lay out in.
-    if (over || !column.el.isConnected) return change?.();
+    if (over || paper.matches || !column.el.isConnected) return change?.();
     notice();
     // Moved by a change nobody told of: putting that right now would be one more jump. A window of another width is
     // told of, if only a moment later.
@@ -181,7 +183,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Told by where the scroll is, not only by its event, which comes a frame later: a page arriving in between would
   // take the reader back.
   function notice() {
-    if (run || Math.abs(port.scrollTop - known) <= 1.5) return;
+    if (run || paper.matches || Math.abs(port.scrollTop - known) <= 1.5) return;
     known = port.scrollTop;
     turns++;
     aim = kept = null;
@@ -239,6 +241,16 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   function lifted(e) {
     fingers = e.touches.length;
     if (!fingers) rest(STILL_MS);
+  }
+
+  // Back from the layout for paper, which had the browser move the window.
+  function printed() {
+    if (paper.matches || over || !column.el.isConnected) return;
+    const was = aim ?? kept;
+    if (was) shift(gap(was));
+    else known = port.scrollTop;
+    hold();
+    look();
   }
 
   /* ---------- going to a page ---------- */
@@ -304,7 +316,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const atEnd = () => port.scrollTop > 1 && port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
 
   function look() {
-    if (over || !provider) return;
+    if (over || paper.matches || !provider) return;
     notice();
     const v = view();
     const from = origin();
@@ -368,7 +380,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     sample = { t, y };
   }
   function ask() {
-    if (over || paused || !provider) return;
+    if (over || paused || paper.matches || !provider) return;
     const v = view();
     const list = new Set([now]);
     for (const { s, part } of shown(origin() - (run ? gap(aim) : 0), v)) if (part > 0) list.add(s.n);
@@ -390,6 +402,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const listen = (on, type, fn) => on.addEventListener(type, fn, { passive: true, signal: events.signal });
   listen(target, 'scroll', onScroll);
   listen(target, 'scrollend', rested);
+  listen(paper, 'change', printed);
+  // The note on a print may go only after that.
+  listen(window, 'afterprint', printed);
   listen(target, 'wheel', (e) => { if (!e.ctrlKey && !e.metaKey) takeOver(); });
   listen(target, 'touchstart', onTouch);
   listen(target, 'touchmove', takeOver);
@@ -476,6 +491,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     },
     // To be called once the pages are on screen, and as the room for them changes.
     resize() {
+      if (paper.matches) return;
       notice();
       const turned = innerWidth !== across;
       // A phone's bars come and go with the scroll, which is no change of the window.

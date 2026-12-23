@@ -25,6 +25,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/sandbox"
 )
 
@@ -146,7 +147,7 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 
 	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
 	h := healthz(a.Handler, a.DB.R, filepath.Join(c.data, "archive.db"), time.Now)
-	serr := serveUntilDone(ctx, ln, h)
+	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline)
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())
@@ -178,7 +179,7 @@ const shutdownTimeout = 5 * time.Second
 // serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
 // get their own context, cancelled only after Shutdown returns, so in-flight
 // uploads and writes finish instead of aborting on the signal.
-func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error {
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration) error {
 	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelReqs()
 	srv := &http.Server{
@@ -189,6 +190,14 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error 
 		// No ReadTimeout or WriteTimeout: they would cut long uploads, downloads and streams.
 		MaxHeaderBytes: 64 << 10,
 		BaseContext:    func(net.Listener) context.Context { return reqCtx },
+		// "OPTIONS *" goes to h, under its time limit, not to net/http's own answer.
+		DisableGeneralOptionsHandler: true,
+		// net/http refuses some requests before any handler, then still reads their body.
+		ConnState: func(c net.Conn, s http.ConnState) {
+			if s == http.StateActive {
+				_ = c.SetReadDeadline(time.Now().Add(bodyWait))
+			}
+		},
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

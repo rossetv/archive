@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +119,7 @@ func TestShutdownLetsInFlightRequestFinish(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, h) }()
+	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute) }()
 
 	type result struct {
 		code int
@@ -177,7 +179,7 @@ func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler()) }()
+	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler(), time.Minute) }()
 	defer func() {
 		cancel()
 		<-served
@@ -193,6 +195,82 @@ func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+// served runs the real server over h and returns a connection to it.
+func served(t *testing.T, h http.Handler, bodyWait time.Duration) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveUntilDone(ctx, ln, h, bodyWait) }()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = c.Close()
+		cancel()
+		<-done
+	})
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	return c, bufio.NewReader(c)
+}
+
+func TestARequestNoRouteTakesIsNotWaitedForWhenItsBodyStops(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, head string
+		want       int
+	}{
+		{"the server as a whole", "OPTIONS * HTTP/1.1\r\n", http.StatusBadRequest},
+		{"an expectation nobody meets", "POST / HTTP/1.1\r\nExpect: nothing\r\n", http.StatusExpectationFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			conn, br := served(t, http.NewServeMux(), 200*time.Millisecond)
+			if _, err := io.WriteString(conn, c.head+"Host: a\r\nContent-Length: 10\r\n\r\nabc"); err != nil {
+				t.Fatal(err)
+			}
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil {
+				t.Fatalf("no answer: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != c.want {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if _, err := io.Copy(io.Discard, br); err != nil {
+				t.Fatalf("connection kept: %v", err)
+			}
+		})
+	}
+}
+
+func TestARequestWithNoBodyOutlastsTheBodyWait(t *testing.T) {
+	t.Parallel()
+	const wait = 100 * time.Millisecond
+	conn, br := served(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			w.WriteHeader(http.StatusInternalServerError)
+		case <-time.After(3 * wait):
+		}
+	}), wait)
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: a\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
 }

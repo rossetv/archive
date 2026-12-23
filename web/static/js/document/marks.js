@@ -59,9 +59,19 @@ export function mountMarks({ scroll }) {
   const stop = scroll && frames(scroll);
   // The questions stand one at a time on a phone.
   const phone = matchMedia('(width < 700px)');
-  phone.addEventListener('change', draw);
+  const paper = matchMedia('print');
+  let drawn = phone.matches;
+  const redraw = () => {
+    // Laid out for paper, the window has the paper's width, and a redraw would take from the print what was put there.
+    if (paper.matches || phone.matches === drawn) return;
+    drawn = phone.matches;
+    draw();
+  };
+  phone.addEventListener('change', redraw);
+  addEventListener('afterprint', redraw);
   return () => {
     stop?.();
-    phone.removeEventListener('change', draw);
+    phone.removeEventListener('change', redraw);
+    removeEventListener('afterprint', redraw);
   };
 }

@@ -196,6 +196,50 @@ test('printing gives only the page being read, with its details and a note', asy
   await expect(counter(page)).toHaveText(`${n} of 48`);
 });
 
+// Records what the details hold as a print ends. Added before the page's own scripts, so that it is heard before
+// the page takes away what it put there for the paper.
+const watchPrint = (page) => page.addInitScript(() => addEventListener('afterprint', () => {
+  window.onPaper = [...document.querySelectorAll('.doc-side [data-key]')].map((el) => el.dataset.key);
+}));
+
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`a print from a window ${size.width} wide has the details, and leaves the page as it was`, async ({ page, samples, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium prints to a file');
+    await page.setViewportSize(size);
+    await watchPrint(page);
+    await readingPage17(page, samples.agreement);
+    const top = await topOf(page, 17);
+    const patches = [];
+    page.on('request', (r) => { if (r.method() === 'PATCH') patches.push(r); });
+    const beside = wide(page);
+    // Typed and not yet sent: a print is no reason to send it.
+    if (beside) await page.getByRole('textbox', { name: 'Note' }).evaluate((el) => { el.focus({ preventScroll: true }); el.value = 'Not sent'; });
+    await page.pdf();
+    expect(await page.evaluate(() => window.onPaper)).toEqual(expect.arrayContaining(['date', 'sender', 'tags', 'note', 'file']));
+    await expect(page.locator('.doc-side .drow[data-key="sender"]')).toHaveCount(beside ? 1 : 0);
+    await expect.poll(async () => Math.abs(await topOf(page, 17) - top)).toBeLessThanOrEqual(1);
+    if (beside) {
+      await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
+      expect(patches).toEqual([]);
+    }
+  });
+}
+
+test('a window made narrow while it is printing is drawn narrow once the print ends', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, samples.bill);
+  await expect(page.locator('.doc-side .drow[data-key="sender"]')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.locator('.doc-side .drow[data-key="sender"]')).toHaveCount(1);
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  await expect(page.getByRole('button', { name: /All details$/ })).toBeVisible();
+  await expect(page.locator('.doc-side .drow')).toHaveCount(0);
+});
+
 test('printing the text of a long document says that only one page of it is printed', async ({ page, samples }) => {
   await open(page, `${samples.bill}?q=Brindlewick`);
   await expect(leaf(page, 1, 3).locator('.words')).toBeVisible();

@@ -52,7 +52,12 @@ export function mountHead({ st, wide, els, onDraw }) {
   };
 
   // The boxes move to the other layout: what is being typed is handed over first, as leaving it would.
+  const paper = matchMedia('print');
+  let drawnWide = wide.matches;
   const cross = () => {
+    // Laid out for paper, the window has the paper's width, which says nothing of the window.
+    if (paper.matches || wide.matches === drawnWide) return;
+    drawnWide = wide.matches;
     const box = document.activeElement;
     // A question keeps what is typed into it, and draws it again.
     if (box.matches(':is(.doc-side, .doc-top, .doc-sheet) :is(input, textarea, select)') && !box.closest('.callout') && !box.dataset.done) {
@@ -75,7 +80,11 @@ export function mountHead({ st, wide, els, onDraw }) {
   const stop = onDraw(render);
   wide.addEventListener('change', cross);
   addEventListener('beforeprint', () => print(true), events);
-  addEventListener('afterprint', () => print(false), events);
+  addEventListener('afterprint', () => {
+    print(false);
+    // The window may have changed size meanwhile.
+    cross();
+  }, events);
   return () => {
     stop();
     events.abort();

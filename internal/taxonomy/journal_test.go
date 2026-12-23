@@ -2,6 +2,7 @@ package taxonomy_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -387,4 +388,40 @@ func TestUndoRefusesAMergeWhoseTargetCannotBeFound(t *testing.T) {
 	run(t, d, `UPDATE senders SET name = 'Zed' WHERE id = 2`)
 	counted(t, undo(t, s, admin, batch), 3, 0, 0)
 	want(t, d, before)
+}
+
+// threeTagsIntoOne merges three tags, all on document 2, into a fourth.
+
+func threeTagsIntoOne(t *testing.T) (*taxonomy.Service, *db.DB, []string) {
+	t.Helper()
+	s, d := setup(t)
+	run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'invoices'), (4, 'misc');
+		INSERT INTO document_tags VALUES (2, 4), (3, 2)`)
+	return s, d, []string{merge(t, s, taxonomy.Tag, 1, 3), merge(t, s, taxonomy.Tag, 2, 3), merge(t, s, taxonomy.Tag, 4, 3)}
+}
+
+func TestUndoingOneMergeKeepsTheTagALaterMergeAlsoGave(t *testing.T) {
+	s, d, batches := threeTagsIntoOne(t)
+	undo(t, s, admin, batches[0])
+	want(t, d, "1:Acme:bills 2:Acme:bills,invoices 3:Acme:invoices 4:Zed:bills")
+}
+
+func TestUndoingEveryMergeIntoATagInAnyOrderGivesTheOriginalTags(t *testing.T) {
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		t.Run(fmt.Sprint(order), func(t *testing.T) {
+			s, d, batches := threeTagsIntoOne(t)
+			for _, i := range order {
+				undo(t, s, admin, batches[i])
+			}
+			want(t, d, "1:Acme:bills 2:Acme:bills,misc,tax 3:Acme:tax 4:Zed:bills")
+		})
+	}
+}
+
+func TestUndoingATagMergeSkipsADocumentThatNoLongerHasTheTarget(t *testing.T) {
+	s, d := setup(t)
+	batch := merge(t, s, taxonomy.Tag, 1, 2)
+	run(t, d, `DELETE FROM document_tags WHERE document_id = 1`)
+	counted(t, undo(t, s, admin, batch), 2, 1, 0)
+	want(t, d, "1:Acme: 2:Acme:bills,tax 3:Acme: 4:Zed:bills")
 }

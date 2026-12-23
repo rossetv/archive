@@ -65,6 +65,12 @@ type PageSize struct {
 	Text int `json:"text"`
 }
 
+// MatchesResponse answers GET /api/documents/{id}/matches?q (perm view): the
+// pages whose text holds any word of q, in order.
+type MatchesResponse struct {
+	Pages []int `json:"pages"`
+}
+
 // PatchRequest is the body of PATCH /api/documents/{id} (perm edit). Absent
 // fields are kept. Date "" clears the date. A SetRef with both fields empty
 // clears the sender, type or person; a name not seen before creates it.

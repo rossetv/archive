@@ -592,6 +592,35 @@ func PageRanges(ctx context.Context, r DBTX, docID int64, page int, q string) (s
 	return "", nil, nil
 }
 
+// MatchingPages gives, in order, the pages of one document whose text holds any
+// word of q. It does not check scope, as PageRanges does not.
+func MatchingPages(ctx context.Context, r DBTX, docID int64, q string) ([]int, error) {
+	pages := []int{}
+	expr := anyTerm(q)
+	if expr == "" {
+		return pages, nil
+	}
+	first, last := docID*pageStride+1, (docID+1)*pageStride-1
+	rows, err := r.QueryContext(ctx, `SELECT rowid % ? FROM fts WHERE fts MATCH ? AND rowid BETWEEN ? AND ?
+		UNION SELECT rowid % ? FROM fts_extra WHERE fts_extra MATCH ? AND rowid BETWEEN ? AND ?
+		ORDER BY 1`, pageStride, expr, first, last, pageStride, expr, first, last)
+	if err != nil {
+		return nil, fmt.Errorf("search: matching pages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var page int
+		if err := rows.Scan(&page); err != nil {
+			return nil, fmt.Errorf("search: matching pages: %w", err)
+		}
+		pages = append(pages, page)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("search: matching pages: %w", err)
+	}
+	return pages, nil
+}
+
 // splitMarks removes the highlight markers and returns the rune ranges they enclosed.
 func splitMarks(s string) (string, [][2]int) {
 	var b strings.Builder

@@ -1,0 +1,230 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/taxonomy"
+)
+
+// claudeFor is the person's own principal as Claude carries it.
+func claudeFor(user int64, col ...int64) authz.Principal {
+	return authz.Principal{UserID: user, ViaClaude: true, Collections: col,
+		Perms: authz.View | authz.Edit | authz.Trash | authz.Restore | authz.ManageSettings}
+}
+
+func (e *docsEnv) sender(t *testing.T, doc int64, name string) int64 {
+	t.Helper()
+	if rec := e.json(e.Alex, "PATCH", docPath(doc, ""), api.PatchRequest{Sender: &api.SetRef{Name: name}}); rec.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+	var id int64
+	if err := e.DB.R.QueryRow(`SELECT id FROM senders WHERE name = ?`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
+	t.Helper()
+	rec := e.call(user, "GET", "/api/activity", nil)
+	var out struct {
+		Claude *claudeChanges `json:"claude"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("activity: %d %v %s", rec.Code, err, rec.Body)
+	}
+	if out.Claude == nil {
+		return nil
+	}
+	return out.Claude.Rows
+}
+
+func whats(rows []claudeChange) string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, fmt.Sprintf("%s [undo=%t undone=%t who=%q]", r.What, r.Undo != "", r.Undone, r.Who))
+	}
+	return strings.Join(out, "; ")
+}
+
+func TestActivityShowsEachReaderOnlyTheChangesOfClaudeTheyMayHearOf(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	id := e.sender(t, e.AlexDoc, "Acme Ltd")
+	claude := claudeFor(e.Alex, e.AlexCol)
+	if err := e.D.Taxonomy.Delete(ctx, claude, taxonomy.Sender, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "add_tag", Value: &api.SetRef{Name: "tax"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	// What a person did themselves is no part of the list.
+	other := e.addDoc(t, e.Alex, e.AlexCol, "Payslip", "application/pdf", strings.Repeat("c", 64))
+	e.trashDoc(t, other)
+
+	got := whats(e.claudeRows(t, e.Alex))
+	for _, want := range []string{"Deleted sender ‘Acme Ltd’ [undo=true undone=false who=\"\"]", "Added tag ‘tax’ on ‘" + alexTitle + "’ [undo=true"} {
+		if !strings.Contains(got, want) || len(e.claudeRows(t, e.Alex)) != 2 {
+			t.Errorf("Alex: %s, want two rows with %s", got, want)
+		}
+	}
+	// Robin edits Alex's collection but may not manage settings.
+	if got := whats(e.claudeRows(t, e.Robin)); !strings.HasPrefix(got, "Added tag") || strings.Contains(got, "Acme") {
+		t.Errorf("Robin: %s", got)
+	}
+	if rows := e.claudeRows(t, e.Sam); rows != nil {
+		t.Errorf("Sam, who sees none of it: %s", whats(rows))
+	}
+	viewer := authz.Principal{UserID: e.Robin, Perms: authz.View, Collections: []int64{e.AlexCol}}
+	if got, err := e.D.claudeChanged(ctx, viewer, 0); err != nil || got != nil {
+		t.Errorf("someone who may only view: %v %v", got, err)
+	}
+}
+
+func TestActivityOffersNoUndoOfATrashingWithoutTheRightToRestore(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	if err := e.D.Store.MoveToTrash(ctx, claudeFor(e.Alex, e.AlexCol), e.AlexDoc); err != nil {
+		t.Fatal(err)
+	}
+	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Trash, Collections: []int64{e.AlexCol}}
+	got, err := e.D.claudeChanged(ctx, p, 0)
+	if err != nil || got == nil || got.Rows[0].Undo != "" || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to Trash" {
+		t.Fatalf("without restore: %+v %v", got, err)
+	}
+	rows := e.claudeRows(t, e.Alex)
+	if len(rows) != 1 || !strings.HasPrefix(rows[0].Undo, "/api/history/") {
+		t.Fatalf("Alex: %s", whats(rows))
+	}
+	if rec := e.call(e.Alex, "POST", rows[0].Undo, nil); rec.Code != http.StatusOK {
+		t.Fatalf("undo: %d %s", rec.Code, rec.Body)
+	}
+	if got := whats(e.claudeRows(t, e.Alex)); !strings.Contains(got, "[undo=false undone=true") {
+		t.Errorf("after: %s", got)
+	}
+}
+
+func TestActivityNamesNoCollectionTheReaderDoesNotSee(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "set_collection", Value: &api.SetRef{ID: e.SamCol}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	sees := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
+	got, err := e.D.claudeChanged(ctx, sees, 0)
+	if err != nil || got == nil || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to ‘Sam household’" {
+		t.Fatalf("member: %+v %v", got, err)
+	}
+	// The document has since gone on to a collection this reader sees; where it went first stays unsaid.
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "set_collection", Value: &api.SetRef{ID: e.AlexCol}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	blind := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
+	got, err = e.D.claudeChanged(ctx, blind, 0)
+	if err != nil || got == nil || strings.Contains(whats(got.Rows), "Sam household") {
+		t.Fatalf("outsider: %+v %v", got, err)
+	}
+}
+
+func TestActivityNamesPeopleOnlyWhereSeveralUseClaude(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	for _, user := range []int64{e.Alex, e.Robin} {
+		doc := e.addDoc(t, user, e.AlexCol, "Bill of "+fmt.Sprint(user), "application/pdf", strings.Repeat(fmt.Sprint(user), 64)[:64])
+		if err := e.D.Store.MoveToTrash(ctx, claudeFor(user, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := whats(e.claudeRows(t, e.Alex))
+	if !strings.Contains(got, `who="Alex"`) || !strings.Contains(got, `who="Robin"`) {
+		t.Errorf("two people: %s", got)
+	}
+}
+
+func TestUndoOfAListChangeFromActivity(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	id := e.sender(t, e.AlexDoc, "Acme Ltd")
+	claude := claudeFor(e.Alex, e.AlexCol)
+	claude.AllCollections = true
+	newID, _, err := e.D.Taxonomy.Rename(ctx, claude, taxonomy.Sender, id, "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.D.Taxonomy.Rename(ctx, claude, taxonomy.Sender, newID, "Acme Group"); err != nil {
+		t.Fatal(err)
+	}
+	rows := e.claudeRows(t, e.Alex)
+	first, second := rows[1].Undo, rows[0].Undo
+	if !strings.HasPrefix(rows[0].What, "Renamed sender ‘Acme’") {
+		first, second = second, first
+	}
+	for _, user := range []int64{e.Robin, e.Sam} {
+		if rec := e.call(user, "POST", second, nil); rec.Code != http.StatusForbidden {
+			t.Errorf("user %d, who may not manage settings: %d %s", user, rec.Code, rec.Body)
+		}
+	}
+	rec := e.call(e.Alex, "POST", first, nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Undo ‘Acme’ renamed to ‘Acme Group’ first") {
+		t.Errorf("with a later change in the way: %d %s", rec.Code, rec.Body)
+	}
+	rec = e.call(e.Alex, "POST", second, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Brought back ‘Acme’ on 1 document") {
+		t.Errorf("undo: %d %s", rec.Code, rec.Body)
+	}
+	var name string
+	if err := e.DB.R.QueryRow(`SELECT s.name FROM documents d JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, e.AlexDoc).Scan(&name); err != nil && err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	if name != "Acme" {
+		t.Errorf("sender: %q", name)
+	}
+}
+
+func TestActivitySaysWhenALaterChangeStandsOverAnEdit(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	for _, name := range []string{"Acme", "Acme Ltd"} {
+		if _, err := e.D.Store.Bulk(ctx, claudeFor(e.Alex, e.AlexCol), api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "set_sender", Value: &api.SetRef{Name: name}}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := e.claudeRows(t, e.Alex)
+	var offered, replaced int
+	for _, r := range rows {
+		if r.Undo != "" && !r.Replaced {
+			offered++
+		}
+		if r.Undo == "" && r.Replaced && !r.Undone {
+			replaced++
+		}
+	}
+	if len(rows) != 2 || offered != 1 || replaced != 1 {
+		t.Errorf("rows: %+v", rows)
+	}
+}
+
+func TestActivityListsTwentyChangesUntilAskedForMore(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	for i := range 21 {
+		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
+		if err := e.D.Store.MoveToTrash(ctx, claudeFor(e.Alex, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]string{"/api/activity": `"more":true`, "/api/activity?claude=40": "‘Bill 0’"} {
+		if body := e.call(e.Alex, "GET", path, nil).Body.String(); !strings.Contains(body, want) || strings.Contains(body, "‘Bill 0’") != (path != "/api/activity") {
+			t.Errorf("%s: %s", path, body)
+		}
+	}
+}

@@ -73,6 +73,7 @@ export function forgetPerson() {
   sending = false;
   const old = rows;
   rows = [];
+  session.drop(KEPT);
   for (const r of old) r.abort?.abort();
   changed();
   clearToasts();
@@ -111,7 +112,7 @@ const review = (d) => can('edit') && (can('manage_settings') || !needsKey(d));
 function act(r) {
   if (waiting(r)) return { icon: 'close', name: `Cancel ${r.name}`, fn: () => cancel([r]) };
   if (canRetry(r)) return { label: 'Retry', name: `Retry ${r.name}`, fn: () => retry([r]) };
-  if (r.lost) return { label: 'Add again', name: `Add ${r.name} again`, fn: openPicker };
+  if (r.lost && can('upload')) return { label: 'Add again', name: `Add ${r.name} again`, fn: openPicker };
   if (r.state === 'needs' && review(r)) return { label: 'Review', name: `Review ${r.title}`, href: `#/review/${r.id}`, fn: () => openReview(navigate, r.id) };
   if (['filed', 'needs', 'same'].includes(r.state) && can('view')) return { label: 'Open', name: `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
   return null;
@@ -142,7 +143,9 @@ const KEPT = 'archive-tray';
 
 function keep() {
   const left = rows.filter((r) => !['filed', 'added', 'same', 'skipped'].includes(r.state));
-  if (!left.length || !me()) return session.drop(KEPT);
+  if (!left.length) return session.drop(KEPT);
+  // With the sign-in ended, what is kept stays for whoever it was to come back to.
+  if (!me()) return;
   session.set(KEPT, JSON.stringify({ person: me().user.id, rows: left.map(({ id, name, title, state, cause, reason, retry: again, lost }) => ({ id, name, title, state, cause, reason, retry: again, lost })) }));
 }
 
@@ -153,10 +156,20 @@ function restore() {
   if (person !== me().user.id) return;
   rows = left.map((r) => (waiting(r) || canRetry(r) ? { ...r, state: 'failed', retry: false, lost: true, reason: 'Not sent: the page was reloaded' } : r));
   changed();
+  // What the reload lost is worth seeing without a press.
+  if (rows.some((r) => r.lost)) fold(true);
+  // The reload is a fresh look, also for those no longer asked about on their own.
+  ask();
   follow();
 }
 
 /* ---------- what became of them ---------- */
+
+// The one line, and for a single file that did not arrive the reason, which the line shows beside it.
+function sayAll() {
+  const [only] = rows;
+  announce(rows.length === 1 && only.reason && ['failed', 'skipped'].includes(only.state) ? `${words(rows)}: ${only.reason}` : words(rows));
+}
 
 const turn = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -215,7 +228,7 @@ async function ask() {
       else Object.assign(r, { state: d.status === 'processing' ? 'read' : d.status === 'needs' ? 'needs' : 'filed', title: d.title || r.name, cause: d.cause, slow: false });
     }
     changed();
-    if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) announce(words(rows));
+    if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();
   } catch { /* asked again later */ } finally {
     asking = false;
   }
@@ -291,15 +304,15 @@ async function send() {
     changed();
   }
   sending = false;
-  const failed = rows.some((r) => r.batch && r.state === 'failed');
-  for (const r of rows) r.batch = false;
+  const failed = rows.some((r) => (r.batch || r.refused) && r.state === 'failed');
+  for (const r of rows) r.batch = r.refused = false;
   // The reasons are worth seeing without a press, so they come first.
   if (failed) {
     rows.sort((a, b) => (b.state === 'failed') - (a.state === 'failed'));
     changed();
     fold(true);
   }
-  announce(words(rows));
+  sayAll();
   if (!sent.length) return;
   const added = sent.filter((r) => r.state !== 'same').map((r) => r.id);
   dispatchEvent(new CustomEvent('archive:uploaded', { detail: added }));
@@ -312,11 +325,13 @@ async function send() {
 export function uploadFiles(files, skipped = []) {
   if (!can('upload') || !(files.length || skipped.length)) return;
   const fresh = files.map((file) => ({
-    file, name: file.name, ...(file.size > MAX_FILE ? { state: 'failed', reason: `Too large: ${size(file)}. The limit is ${LIMIT}.` } : { state: 'wait' }),
+    file, name: file.name, ...(file.size > MAX_FILE ? { state: 'failed', refused: true, reason: `Too large: ${size(file)}. The limit is ${LIMIT}.` } : { state: 'wait' }),
   }));
-  const names = new Set(files.map((f) => f.name));
-  // What is done has been said, and a file added again takes the place of the one that failed.
-  rows = rows.filter((r) => ['wait', 'send', 'read', 'needs'].includes(r.state) || (r.state === 'failed' && !names.has(r.name)))
+  // A file added again takes the place of the one that failed. Phones give every photo one name, so a file still
+  // offered for Retry, perhaps the only copy, is replaced by itself alone.
+  const replaces = (r) => files.some((f) => f.name === r.name && (!r.retry || (f.size === r.file.size && f.lastModified === r.file.lastModified)));
+  // What is done has been said, unless the sending it belongs to is still going.
+  rows = rows.filter((r) => (r.state === 'failed' ? !replaces(r) : ['wait', 'send', 'read', 'needs'].includes(r.state) || (sending && r.batch)))
     .concat(fresh, skipped.map((r) => ({ ...r, state: 'skipped' })));
   send();
 }

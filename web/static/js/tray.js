@@ -18,16 +18,22 @@ const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 /* ---------- words ---------- */
 
+// A very long name keeps its start and its end, or the one line would fill the screen.
+function short(name) {
+  const all = Array.from(name);
+  return all.length > 48 ? `${all.slice(0, 32).join('')}…${all.slice(-12).join('')}` : name;
+}
+
 const ONE = {
-  wait: (r) => `Uploading ${r.name}…`,
-  send: (r) => `Uploading ${r.name}…`,
-  read: (r) => (r.slow ? `${r.name} is still being read` : `Reading ${r.name}…`),
-  added: (r) => `${r.name} added`,
-  filed: (r) => `Filed: ${r.title}`,
-  same: (r) => `${r.name} is already in the archive`,
-  needs: (r) => `${r.title} needs a look`,
-  failed: (r) => r.name,
-  skipped: (r) => r.name,
+  wait: (r) => `Uploading ${short(r.name)}…`,
+  send: (r) => `Uploading ${short(r.name)}…`,
+  read: (r) => (r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`),
+  added: (r) => `${short(r.name)} added`,
+  filed: (r) => `Filed: ${short(r.title)}`,
+  same: (r) => `${short(r.name)} is already in the archive`,
+  needs: (r) => `${short(r.title)} needs a look`,
+  failed: (r) => short(r.name),
+  skipped: (r) => short(r.name),
 };
 
 const ROW = {
@@ -50,7 +56,8 @@ export function words(rows) {
   const needs = count(rows, 'needs');
   if (going) return `Uploading ${files(going)}…`;
   const failed = count(rows, 'failed');
-  if (reading) return (rows.some((r) => r.slow) ? `${files(reading)} still being read` : `Reading ${files(reading)}`) + (failed ? `, ${failed} not added` : '…');
+  const slow = rows.some((r) => r.slow);
+  if (reading) return (slow ? `${files(reading)} still being read` : `Reading ${files(reading)}`) + (failed ? `, ${failed} not added` : slow ? '' : '…');
   return [
     [count(rows, 'filed'), 'filed'], [count(rows, 'added'), 'added'], [needs, needs === 1 ? 'needs a look' : 'need a look'],
     [failed, 'not added'], [count(rows, 'same'), 'already here'], [count(rows, 'skipped'), 'skipped'],
@@ -145,10 +152,14 @@ function build() {
   pin(el);
 }
 
-// Closed in the end by itself, though not from under a pointer or the keyboard.
+// Closed in the end by itself, though not while unfolded, out of sight, or under a pointer or the keyboard.
 function leaveSoon(gone) {
   clearTimeout(timer);
-  timer = setTimeout(() => (hovered || el?.querySelector(':focus-visible') ? leaveSoon(gone) : gone()), LEAVE_MS);
+  timer = setTimeout(() => {
+    const held = open || hovered || document.hidden || !el?.getClientRects().length || el.querySelector(':focus-visible');
+    if (held) leaveSoon(gone);
+    else gone();
+  }, LEAVE_MS);
 }
 
 // rows: the files, first added first. act(row): what can be done about one. main and dismiss: the same for all of
@@ -171,7 +182,11 @@ export function drawTray(rows, { act, main, dismiss, gone }) {
   drawLine(rows, { main, dismiss });
   const items = rows.map((r) => drawRow(r, act(r)));
   // Put back only when they are not the same, or the list would lose its place and its focus.
-  if (items.length !== list.children.length || items.some((li, i) => li !== list.children[i])) list.replaceChildren(...items);
+  if (items.length !== list.children.length || items.some((li, i) => li !== list.children[i])) {
+    const held = list.contains(document.activeElement) && document.activeElement;
+    list.replaceChildren(...items);
+    if (held) (held.isConnected ? held : line.querySelector('button') || document.getElementById('page'))?.focus({ preventScroll: true });
+  }
   fold(open);
   progress(rows);
   if (rows.every((r) => DONE.has(r.state))) leaveSoon(gone);

@@ -4,6 +4,7 @@ const { account } = require('./support/session');
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
+const tray = (page) => page.getByRole('region', { name: 'Files being added' });
 
 async function upload(page, file) {
   const chooser = page.waitForEvent('filechooser');
@@ -19,11 +20,12 @@ test('an uploaded file arrives and is filed', async ({ page, standin }) => {
   const file = newPDF(standin);
   await page.goto('/#/library');
   const { document_id: id } = await upload(page, file);
-  await expect(message(page)).toContainText(`${file.name} added`);
+  await expect(tray(page)).toContainText(file.name);
 
   const doc = await filed(page, id);
   expect(doc.status).toBe('ready');
   expect(doc.sender.name).toBeTruthy();
+  await expect(message(page)).toContainText(`Filed: ${doc.title}`, { timeout: 20000 });
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(doc.title);
 });
@@ -38,7 +40,7 @@ test('Show on the filing message lists the new documents first, from a search an
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
     await (await chooser).setFiles(files);
-    await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+    await expect(message(page)).toContainText('2 filed', { timeout: 20000 });
     await page.getByRole('button', { name: 'Show', exact: true }).click();
     return added;
   };
@@ -65,7 +67,7 @@ async function addAndShow(page, standin) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
-  await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+  await expect(message(page)).toContainText('2 filed', { timeout: 20000 });
   await page.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(sorted(page, 'Recently added')).toBeVisible();
 }
@@ -128,12 +130,12 @@ test('Show on the filing message closes the filter sheet and shows the new files
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
   await page.getByRole('button', { name: /^Filters/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Filters' });
   await sheet.getByRole('button', { name: /^Bill/ }).click();
-  await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+  await expect(message(page)).toContainText('2 filed', { timeout: 20000 });
   await page.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/#\/library\?sort=added$/);
@@ -170,7 +172,7 @@ test('a file pasted outside a text field is added, and words or a paste into a f
   await paste(page.locator('body'), 'words');
   await paste(page.locator('#q'), 'file');
   await paste(page.locator('body'), 'file');
-  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('pasted.pdf');
+  await expect(tray(page)).toContainText('pasted.pdf');
   expect(sent).toEqual(['pasted.pdf']);
 });
 
@@ -186,10 +188,7 @@ test('a picture that comes with copied words is left, and a copied picture or fi
   };
   for (const [name, text] of Object.entries(clips)) {
     await paste(page.locator('body'), { name, text });
-    // The answer to one opens a dialog, and nothing is pasted under it.
-    if (name === 'cells') continue;
-    await page.getByRole('dialog', { name: 'Upload results' }).getByRole('button', { name: 'Close' }).first().click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    if (name !== 'cells') await expect(tray(page)).toContainText(`${name}.pdf`);
   }
   expect(sent).toEqual(['web.pdf', 'safari.pdf', 'finder.pdf']);
 });
@@ -198,18 +197,19 @@ test('nothing is pasted or dropped onto an open dialog', async ({ page }) => {
   const sent = await posted(page);
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
-  await paste(page.locator('body'), 'file');
-  const results = page.getByRole('dialog', { name: 'Upload results' });
-  await expect(results).toContainText('pasted.pdf');
+  await page.evaluate(async () => (await window.appModule('sheet.js')).sheet(document.createElement('p'), { label: 'Open dialog' }));
+  const dialog = page.getByRole('dialog', { name: 'Open dialog' });
+  await expect(dialog).toBeVisible();
   await paste(page.locator('body'), 'file');
   await drag(page, 'dragenter');
   await expect(veil(page)).toHaveCount(0);
   await drag(page, 'drop');
-  await results.getByRole('button', { name: 'Close' }).first().click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
   await drag(page, 'dragenter');
   await drag(page, 'drop');
-  await expect(results).toContainText('dragged.pdf');
-  expect(sent).toEqual(['pasted.pdf', 'dragged.pdf']);
+  await expect(tray(page)).toContainText('dragged.pdf');
+  expect(sent).toEqual(['dragged.pdf']);
 });
 
 test('a picture dragged from the page is not added again, and a drag from outside still is', async ({ page }) => {
@@ -229,7 +229,7 @@ test('a picture dragged from the page is not added again, and a drag from outsid
   await drag(page, 'dragenter');
   await expect(veil(page)).toHaveCount(1);
   await drag(page, 'drop');
-  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
+  await expect(tray(page)).toContainText('dragged.pdf');
   expect(sent).toEqual(['dragged.pdf']);
 });
 
@@ -237,9 +237,8 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
   const file = newPDF(standin);
   await page.goto('/#/library');
   const first = await upload(page, file);
-  await expect(message(page)).toContainText(`${file.name} added`);
   // The first one's filing is reported later: waited for, so that it cannot land on top of the answer to the second.
-  await expect(message(page)).toContainText('Filed: ');
+  await expect(message(page)).toContainText('Filed: ', { timeout: 20000 });
   const second = await upload(page, file);
   await expect(message(page)).toContainText(`${file.name} is already in the archive`);
   expect(second.document_id).toBe(first.document_id);
@@ -274,7 +273,7 @@ test('the drop sign shows on every page and goes with the drag', async ({ page }
   await drag(page, 'dragenter');
   await drag(page, 'drop');
   await expect(veil(page)).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Upload results' })).toContainText('dragged.pdf');
+  await expect(tray(page)).toContainText('dragged.pdf');
 });
 
 test('the drop sign goes when a drag leaves for nowhere, however many it was told it entered', async ({ page }) => {
@@ -298,22 +297,72 @@ test.describe('someone who may only view', () => {
   });
 });
 
-test('the upload results stay where they are when a message arrives', async ({ page }) => {
+test('on a short screen the tray waits behind a message, and comes back', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ json: { results: [{ name: 'a.txt', error: 'refused' }] } }) : route.fallback()));
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
   await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'a.txt')]));
-  const results = page.getByRole('dialog', { name: 'Upload results' });
-  const top = () => results.evaluate(async (el) => {
-    await Promise.all([el.parentElement, el, ...document.querySelectorAll('.toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
-    return el.getBoundingClientRect().top;
+  await expect(tray(page)).toBeVisible();
+  await page.evaluate(async () => { window.note = (await window.appModule('toast.js')).toast('Moved', { undo: () => {} }); });
+  await expect(tray(page)).toBeHidden();
+  await page.evaluate(() => window.note.close());
+  await expect(tray(page)).toBeVisible();
+});
+
+test('a new photo of the same name does not take the place of one still to be sent', async ({ page, expectError }) => {
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : route.fallback()));
+  expectError(500, '/api/documents');
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  const add = (words) => page.evaluate(async (text) => (await window.appModule('upload.js')).uploadFiles([new File([text], 'image.jpg')]), words);
+  await add('first photo');
+  await expect(tray(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  expectError(500, '/api/documents');
+  await add('a second, different photo');
+  await expect(tray(page).getByRole('button', { name: 'Retry 2 files' })).toBeVisible();
+});
+
+test('after a reload, what had not arrived is named and what had is still followed', async ({ page, standin }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  let asked = 0;
+  await page.route('**/api/documents', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return asked++ ? undefined : route.continue();
   });
-  const before = await top();
-  await page.evaluate(async () => (await window.appModule('toast.js')).toast('Filed: Water bill', { action: { label: 'Open', fn: () => {} } }));
-  await expect(page.locator('.toast')).toBeVisible();
-  expect(await top()).toBe(before);
+  const sent = newPDF(standin);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles([sent, { name: 'held.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF held') }]);
+  await expect.poll(() => asked).toBe(2);
+  page.on('dialog', (d) => d.accept());
+  await page.reload();
+  const rows = tray(page).getByRole('listitem');
+  await expect(rows.filter({ hasText: 'held.pdf' })).toContainText('Not sent: the page was reloaded');
+  await expect(rows.filter({ hasText: 'held.pdf' }).locator('button')).toHaveText('Add again');
+  await expect(rows.filter({ hasText: sent.name })).toContainText('Filed', { timeout: 20000 });
+});
+
+test('an unfolded tray is not closed by itself', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: 1, duplicate: true }] } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')]));
+  const fold = tray(page).getByRole('button', { name: '2 already here' });
+  await fold.click();
+  await page.mouse.move(0, 0);
+  // The press leaves no keyboard focus ring, which would hold it open by itself.
+  await page.clock.runFor(20_000);
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await fold.click();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(20_000);
+  await expect(tray(page)).toHaveCount(0);
 });
 
 test('the drop sign fades away, and goes at once where motion is reduced', async ({ page }) => {

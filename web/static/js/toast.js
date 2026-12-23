@@ -56,9 +56,11 @@ function queue() {
     arm(item);
   }
   // Hidden from under the keyboard, which goes on to what took its place.
-  if (left && !left.el.getClientRects().length) {
-    left.focus = false;
-    (front.el.querySelector('button') || document.querySelector('.overlay .panel') || document.getElementById('page'))?.focus({ preventScroll: true });
+  // The tray too, which a short screen hides behind a message.
+  const under = left?.el || [...stack.children].find((el) => el.matches('.tray') && el.contains(at));
+  if (under && !under.getClientRects().length) {
+    if (left) left.focus = false;
+    (front?.el.querySelector('button') || document.querySelector('.overlay .panel') || document.getElementById('page'))?.focus({ preventScroll: true });
   }
 }
 

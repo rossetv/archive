@@ -354,3 +354,37 @@ func TestARenameThatMergesIsRecordedAsAMerge(t *testing.T) {
 	undo(t, s, admin, batch)
 	want(t, d, before)
 }
+
+func TestUndoingARenameWaitsForALaterMergeIntoTheRenamedValue(t *testing.T) {
+	for kind, c := range map[string]struct{ renamed, merged int64 }{
+		taxonomy.Sender: {2, 1},
+		taxonomy.Tag:    {2, 1},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			s, d := setup(t)
+			before := docs(t, d)
+			first := rename(t, s, kind, c.renamed, "Renamed")
+			second := merge(t, s, kind, c.merged, c.renamed)
+			var blocked *taxonomy.LaterChangeError
+			if _, err := s.Undo(ctx, admin, first); !errors.As(err, &blocked) || blocked.Later.Batch != second {
+				t.Fatalf("err = %v %+v", err, blocked)
+			}
+			undo(t, s, admin, second)
+			undo(t, s, admin, first)
+			want(t, d, before)
+		})
+	}
+}
+
+func TestUndoRefusesAMergeWhoseTargetCannotBeFound(t *testing.T) {
+	s, d := setup(t)
+	before := docs(t, d)
+	batch := merge(t, s, taxonomy.Sender, 1, 2)
+	run(t, d, `UPDATE senders SET name = 'Elsewhere' WHERE id = 2`)
+	if _, err := s.Undo(ctx, admin, batch); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	run(t, d, `UPDATE senders SET name = 'Zed' WHERE id = 2`)
+	counted(t, undo(t, s, admin, batch), 3, 0, 0)
+	want(t, d, before)
+}

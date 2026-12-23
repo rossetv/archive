@@ -210,7 +210,8 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 }
 
 // blocked refuses c while a later change that still stands has renamed, merged
-// or deleted what c left behind, naming the newest of that chain.
+// or deleted what c left behind, or merged another value into what c renamed,
+// naming the newest of that chain.
 func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, c entry) error {
 	names := []string{c.NewName}
 	// A part undone change has already made the old value again.
@@ -219,17 +220,22 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, c entry) error 
 	}
 	for _, name := range names {
 		var later *entry
+		renamed := c.Action == ActionRename // name is still the value c renamed
 		for after := c.id; name != ""; {
-			next, err := scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action <> 'undo' AND c.old_name = ?
+			next, err := scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action <> 'undo'
+				AND (c.old_name = ? OR ? AND c.action = 'merge' AND c.new_name = ?)
 				AND (c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))
-				ORDER BY c.id LIMIT 1`, c.Kind, after, name))
+				ORDER BY c.id LIMIT 1`, c.Kind, after, name, renamed, name))
 			if errors.Is(err, sql.ErrNoRows) {
 				break
 			}
 			if err != nil {
 				return err
 			}
-			later, after, name = &next, next.id, next.NewName
+			later, after = &next, next.id
+			if next.OldName == name {
+				name, renamed = next.NewName, renamed && next.Action == ActionRename
+			}
 		}
 		if later == nil {
 			continue
@@ -308,6 +314,9 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 	if c.Action == ActionMerge {
 		if into, err = named(ctx, tx, k, c.NewName); err != nil {
 			return false, err
+		}
+		if into == 0 {
+			return false, store.ErrNotFound
 		}
 	}
 	reached, skipped, err := s.sortDocuments(ctx, tx, p, k, c, into, out)

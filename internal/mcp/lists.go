@@ -49,7 +49,11 @@ func (t *tools) removeValues(ctx context.Context, action, kind string, ids []int
 		all = append(all, pv)
 	}
 	if canAsk(ctx) {
-		if res, err := t.consent(ctx, action+"_value", args, all, removalWords(action, kind, all)); res != nil || err != nil {
+		words, err := t.removalWords(ctx, action, kind, ids, into, all)
+		if err != nil {
+			return nil, err
+		}
+		if res, err := t.consent(ctx, action+"_value", args, all, words); res != nil || err != nil {
 			return res, err
 		}
 	}
@@ -91,23 +95,34 @@ func (t *tools) removeValue(ctx context.Context, action, kind string, id, into i
 	return t.madeSince(ctx, before), nil
 }
 
-func removalWords(action, kind string, all []taxonomy.Preview) string {
+func (t *tools) removalWords(ctx context.Context, action, kind string, ids []int64, into int64, all []taxonomy.Preview) (string, error) {
 	const undoable = " You can undo this in Activity."
 	target := ""
 	if all[0].Into != "" {
-		target = " into " + shown(all[0].Into)
+		called, err := t.called(ctx, kind, into, all[0].Into)
+		if err != nil {
+			return "", err
+		}
+		target = " into " + called
+	}
+	var names []string
+	for i, pv := range all {
+		called, err := t.called(ctx, kind, ids[i], pv.From)
+		if err != nil {
+			return "", err
+		}
+		names = append(names, called)
 	}
 	if len(all) == 1 {
 		pv := all[0]
-		words := "Claude wants to " + action + " the " + kind + " " + shown(pv.From) + target + ": " + changing(pv.Documents)
+		words := "Claude wants to " + action + " the " + kind + " " + names[0] + target + ": " + changing(pv.Documents)
 		if target != "" {
 			words += ", and " + shown(pv.From) + " leaves the list"
 		}
-		return words + "." + undoable
+		return words + "." + undoable, nil
 	}
-	var names []string
-	for _, pv := range all {
-		names = append(names, shown(pv.From)+" ("+counted(pv.Documents)+")")
+	for i, pv := range all {
+		names[i] += " (" + counted(pv.Documents) + ")"
 	}
-	return fmt.Sprintf("Claude wants to %s %d %s%s: %s. They leave the list.", action, len(all), valueTables[kind], target, strings.Join(names, ", ")) + undoable
+	return fmt.Sprintf("Claude wants to %s %d %s%s: %s. They leave the list.", action, len(all), valueTables[kind], target, strings.Join(names, ", ")) + undoable, nil
 }

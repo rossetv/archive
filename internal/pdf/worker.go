@@ -96,7 +96,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 	// pdfium holds its thread until it is done with a page.
 	runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0)))
 	debug.SetMemoryLimit(goMemoryLimit)
-	requests, answers := make(chan request), gob.NewEncoder(out)
+	requests := make(chan request)
 	go func() {
 		for dec := gob.NewDecoder(in); ; {
 			var q request
@@ -114,7 +114,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 	}
 	// Only now: loading pdfium needs the cache folder.
 	sandbox.Enter()
-	if answers.Encode(ready) != nil || err != nil {
+	if imaging.SendAnswer(out, ready, nil) != nil || err != nil {
 		return
 	}
 	for q := range requests {
@@ -123,7 +123,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 			a = answer{}
 			a.setErr(err)
 		}
-		if answers.Encode(a) != nil || errors.Is(err, ErrFailed) {
+		if imaging.SendAnswer(out, a, a.images) != nil || errors.Is(err, ErrFailed) {
 			return
 		}
 		// A collection that began by itself would stop the watch on in too, until
@@ -493,7 +493,7 @@ func (w *worker) draw(q request, pg requests.Page) (a answer, err error) {
 	a.Width, a.Height = b.Dx(), b.Dy()
 	switch {
 	case tall:
-		a.Images, err = imaging.Slices(img, b.Dx())
+		a.images, err = imaging.Slices(img, b.Dx())
 	case q.Op == opThumb:
 		if sub, ok := img.(interface {
 			SubImage(image.Rectangle) image.Image
@@ -502,13 +502,13 @@ func (w *worker) draw(q request, pg requests.Page) (a answer, err error) {
 		}
 		var data []byte
 		data, err = imaging.EncodeThumb(img)
-		a.Images = [][]byte{data}
+		a.images = [][]byte{data}
 	default:
 		var buf bytes.Buffer
 		if err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
 			err = fmt.Errorf("pdf: encode: %w", err)
 		}
-		a.Images = [][]byte{buf.Bytes()}
+		a.images = [][]byte{buf.Bytes()}
 	}
 	return a, err
 }

@@ -290,7 +290,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
-		if classify.Field(cur.bits)&classify.FieldCollection == 0 {
+		stays := classify.Field(cur.bits)&classify.FieldCollection != 0
+		if !stays && !cur.awaiting {
+			if stays, err = rerunByClaude(ctx, tx, d.id); err != nil {
+				return err
+			}
+		}
+		if !stays {
 			target := set.Resolve(doc, res.MatchedRules)
 			if target == 0 && cur.awaiting {
 				target = cur.col.Int64
@@ -359,6 +365,15 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		p.Queue.Wake()
 	}
 	return err
+}
+
+// rerunByClaude reports whether Claude was the last to ask for the document to be
+// run again. Entries with no one behind them are Archive's own restarts, which
+// carry on what was asked before.
+func rerunByClaude(ctx context.Context, tx *sql.Tx, id int64) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT via_claude FROM history WHERE document_id = ?
+		AND field IN ('reread', 'reclassify') AND (user_id IS NOT NULL OR via_claude = 1) ORDER BY id DESC LIMIT 1), 0)`, id).Scan(&yes)
+	return yes, err
 }
 
 // missedPages lists the pages still to be read. A page leaves the list only

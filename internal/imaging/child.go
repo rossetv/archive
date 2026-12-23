@@ -1,9 +1,7 @@
 package imaging
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"io"
@@ -37,10 +35,10 @@ const (
 const jobWidth = "width="
 
 type answer struct {
-	Images        [][]byte // JPEGs
-	Width, Height int      // of an image that comes alone, or of the photo for jobSize
-	Kind          int      // the place in kinds of the error's kind, from 1
+	Width, Height int // of an image that comes alone, or of the photo for jobSize
+	Kind          int // the place in kinds of the error's kind, from 1
 	Err           string
+	images        [][]byte // JPEGs, which go beside the rest
 }
 
 // kinds are the errors that keep their identity on the way out of the child,
@@ -48,10 +46,10 @@ type answer struct {
 var kinds = []error{ErrTooLarge, ErrUnsupported, ErrBroken, ErrHEIC, ErrTooHeavy}
 
 func (a answer) image() []byte {
-	if len(a.Images) == 0 {
+	if len(a.images) == 0 {
 		return nil
 	}
-	return a.Images[0]
+	return a.images[0]
 }
 
 func (a answer) err() error {
@@ -106,7 +104,7 @@ func work(spec string) {
 		}
 	}
 	// A parent that cannot be answered sees the process end without one.
-	_ = gob.NewEncoder(os.Stdout).Encode(a)
+	_ = SendAnswer(os.Stdout, a, a.images)
 }
 
 // What runs as a photo's child and for how long; a test has a frozen stand-in
@@ -132,18 +130,39 @@ func ask(ctx context.Context, f *os.File, kind Kind, j job) (answer, error) {
 	if _, err := cmd.StdinPipe(); err != nil {
 		return answer{}, err
 	}
-	out, err := cmd.Output()
-	var a answer
-	if err == nil {
-		err = gob.NewDecoder(bytes.NewReader(out)).Decode(&a)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return answer{}, err
 	}
+	if err := cmd.Start(); err != nil {
+		return answer{}, fmt.Errorf("imaging: the photo's process: %w", err)
+	}
+	var a answer
+	a.images, err = ReadAnswer(out, &a)
+	a.Err = ErrText(a.Err)
+	if err == nil && a.err() == nil && j != jobSize {
+		most := MaxPictureBytes
+		if j == jobThumb {
+			most = MaxThumbBytes
+		}
+		err = CheckPictures(a.images, most)
+	}
+	answered := err == nil || errors.Is(err, ErrAnswer)
+	if answered {
+		cancel() // it has nothing more to say
+	}
+	ended := cmd.Wait()
 	switch {
 	case err == nil:
 		return a, a.err()
+	case answered:
+		return answer{}, fmt.Errorf("%w: %w", ErrBroken, err)
 	case ctx.Err() != nil:
 		return answer{}, ctx.Err()
 	case timed.Err() != nil:
 		return answer{}, ErrTooSlow
+	case ended != nil:
+		err = ended
 	}
 	return answer{}, fmt.Errorf("imaging: the photo's process: %w", err)
 }

@@ -41,7 +41,7 @@ func counted(t *testing.T, heavy imaging.Heavy, start time.Duration, f func(t *t
 				if len(s.files) == 0 || s.files[len(s.files)-1] != q.Path {
 					s.files = append(s.files, q.Path)
 				}
-				return answer{Pages: 200, Images: [][]byte{{1}}}, true
+				return answer{Pages: 200, images: [][]byte{{1}}}, true
 			})
 			end := s.end
 			s.end = func() {

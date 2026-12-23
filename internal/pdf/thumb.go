@@ -78,8 +78,9 @@ func SaveThumbnail(ctx context.Context, engine Opener, heavy imaging.Heavy, stor
 }
 
 // SaveSmallThumbnail keeps the small picture of the blob sha, made from the
-// larger one, or an empty one beside an empty one. Without the larger it does
-// nothing. It is best effort, like SaveThumbnail.
+// larger one, or an empty one beside an empty one or one that is too large for a
+// thumbnail. Without the larger it does nothing. It is best effort, like
+// SaveThumbnail.
 func SaveSmallThumbnail(ctx context.Context, store *files.Store, sha string) {
 	if f, err := store.OpenDerived(sha, SmallThumbVariant); err == nil {
 		_ = f.Close()
@@ -93,6 +94,10 @@ func SaveSmallThumbnail(ctx context.Context, store *files.Store, sha string) {
 	_ = f.Close()
 	if err == nil && len(data) > 0 {
 		data, err = imaging.Shrink(ctx, data, SmallThumbWidth)
+		if errors.Is(err, imaging.ErrTooLarge) {
+			slog.Warn("pdf: small thumbnail", "sha", sha, "err", err)
+			data, err = nil, nil
+		}
 	}
 	if err == nil {
 		err = store.PutDerived(sha, SmallThumbVariant, data)

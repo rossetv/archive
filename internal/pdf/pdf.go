@@ -410,8 +410,8 @@ type Size struct{ W, H float64 }
 // PageSizes returns the size of every page, in order, without reading the pages
 // themselves. A page whose size cannot be told is zero.
 func (d *Doc) PageSizes(ctx context.Context) ([]Size, error) {
-	// Every document has a page 1; the answer covers them all.
-	a, err := d.use(ctx, request{Op: opSizes, Page: 1})
+	// Asked by the last page, the answer covers them all.
+	a, err := d.use(ctx, request{Op: opSizes, Page: d.Pages})
 	return a.Sizes, err
 }
 
@@ -447,7 +447,7 @@ func (d *Doc) RenderPage(ctx context.Context, n int) (data []byte, w, h int, err
 // bottom.
 func (d *Doc) PageJPEGs(ctx context.Context, n int) ([][]byte, error) {
 	a, err := d.use(ctx, request{Op: opRead, Page: n})
-	return a.Images, err
+	return a.images, err
 }
 
 // ViewPage renders page n for the screen, sized by imaging.ViewSize.

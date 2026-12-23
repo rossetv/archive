@@ -564,9 +564,11 @@ test('pictures of pages left far behind are let go', async ({ page, samples }) =
 for (const [where, at] of [['the picture', 0.4], ['the blank above the picture', 0.1], ['the blank below the picture', 0.9]]) {
   test(`with ${where} on the reading line, a page taking its picture’s shape leaves the picture where it is`, async ({ page, samples, expectError }) => {
     await noShapes(page, samples.agreement, expectError);
+    // With no other page drawn, page 17 is all there is to read as it comes.
+    await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/pages/(?!17\\?)`));
     const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
-    await open(page, samples.agreement, 18);
-    await expect(picture(page, 18)).toBeVisible();
+    await open(page, samples.agreement, 17);
+    await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
     await barRisen(page);
     const { line } = await between(page);
     await leaf(page, 17).evaluate((el, [y, part]) => new Promise((done) => {
@@ -574,7 +576,7 @@ for (const [where, at] of [['the picture', 0.4], ['the blank above the picture',
       addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
       window.scrollBy({ top: r.top + r.height * part - y, behavior: 'instant' });
     }), [line, at]);
-    await touch(picture(page, 18), 'touchstart', 1);
+    await touch(leaf(page, 17), 'touchstart', 1);
     release();
     await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
     expect(await shape(page, 17)).toBeGreaterThan(1);
@@ -588,7 +590,7 @@ for (const [where, at] of [['the picture', 0.4], ['the blank above the picture',
     const was = await drawn();
     // What is to stay: the spot of the picture on the line, or its edge nearer to the line.
     const part = Math.min(1, Math.max(0, (line - was.top) / was.height));
-    await touch(picture(page, 18), 'touchend', 0);
+    await touch(leaf(page, 17), 'touchend', 0);
     await expect.poll(() => shape(page, 17)).toBeLessThan(1);
     const now = await drawn();
     expect(Math.abs(now.top + part * now.height - (was.top + part * was.height))).toBeLessThanOrEqual(1);
@@ -921,4 +923,22 @@ test('a scroll made while pinch zoomed is not taken back, though the window then
     return [zoomed, read()];
   });
   expect(moved).toEqual([260, 260]);
+});
+
+test('a text that comes above a drawn one under a resting finger does not move it as the finger lifts', async ({ page, samples }) => {
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await show(page, 'Text');
+  await expect(leaf(page, 18).locator('.words')).toBeVisible();
+  await scrollAbove(page, 100);
+  const words = leaf(page, 18).locator('.words');
+  await touch(words, 'touchstart', 1);
+  const [was, height] = [await topOf(page, 18), await heightOf(page, 17)];
+  release();
+  await expect(leaf(page, 17).locator('.words')).toHaveCount(1);
+  await frames(page);
+  await touch(words, 'touchend', 0);
+  await expect.poll(() => heightOf(page, 17)).not.toBe(height);
+  expect(Math.abs(await topOf(page, 18) - was)).toBeLessThan(1);
 });

@@ -247,6 +247,17 @@ func (d *Doc) use(ctx context.Context, q request) (answer, error) {
 	return d.e.ask(ctx, q)
 }
 
+// Size is a page's width and height as displayed, in points.
+type Size struct{ W, H float64 }
+
+// PageSizes returns the size of every page, in order, without reading the pages
+// themselves. A page whose size cannot be told is zero.
+func (d *Doc) PageSizes(ctx context.Context) ([]Size, error) {
+	// Every document has a page 1; the answer covers them all.
+	a, err := d.use(ctx, request{Op: opSizes, Page: 1})
+	return a.Sizes, err
+}
+
 // Text is the text layer of a page, cut at limits.MaxPageTextBytes, and the
 // bytes the page holds.
 type Text struct {

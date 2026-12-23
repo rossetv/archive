@@ -25,7 +25,8 @@ var tagFlags = []string{
 // Line returns s as one trimmed line of at most max runes, each run of spaces
 // and line breaks written as one space. Control, format and broken characters
 // are left out, except a zero-width joiner or non-joiner directly between two
-// visible characters (the first of a run of them), one variation selector
+// visible characters (the first of a run of them) that are not both Latin, Greek
+// or Cyrillic letters, digits or common punctuation, one variation selector
 // (U+FE00 to U+FE0F, U+E0100 to U+E01EF) directly after a visible character and
 // the tag characters of the England, Scotland and Wales flags.
 func Line(s string, max int) string {
@@ -38,7 +39,8 @@ func Line(s string, max int) string {
 func Cut(s string, max int) (line string, cut bool) {
 	var b strings.Builder
 	n, space, join := 0, false, rune(0)
-	bare := false // the last rune written is visible and has no selector yet
+	bare := false  // the last rune written is visible and has no selector yet
+	plain := false // the last letter or other base written has no use for joiners
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		unit := s[i : i+size]
@@ -69,6 +71,11 @@ func Cut(s string, max int) (line string, cut bool) {
 		case r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf):
 			continue
 		}
+		// A combining mark is part of the character before it.
+		mark := unicode.IsMark(r)
+		if plain && (mark || joinless(r)) {
+			join = 0
+		}
 		need := utf8.RuneCountInString(unit)
 		if space || join != 0 {
 			need++
@@ -83,6 +90,18 @@ func Cut(s string, max int) (line string, cut bool) {
 		}
 		b.WriteString(unit)
 		n, space, join, bare = n+need, false, 0, true
+		if !mark {
+			plain = joinless(r)
+		}
 	}
 	return b.String(), false
+}
+
+// joinless reports whether no spelling puts a joiner between r and another such
+// rune. Emoji are symbols, so they are not among them.
+func joinless(r rune) bool {
+	if unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic) {
+		return true
+	}
+	return unicode.Is(unicode.Common, r) && (unicode.IsDigit(r) || unicode.IsPunct(r))
 }

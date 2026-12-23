@@ -42,6 +42,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   let kept = null;
   // The scroll as last seen or set here. Any other is the reader's doing, or the browser's for them.
   let known = port.scrollTop;
+  // How often the reader has moved the scroll.
+  let turns = 0;
   let run = null;
   let moving = false;
   let fingers = 0;
@@ -161,6 +163,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   function notice() {
     if (run || Math.abs(port.scrollTop - known) <= 1.5) return;
     known = port.scrollTop;
+    turns++;
     aim = kept = null;
     stir();
   }
@@ -191,6 +194,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   function takeOver() {
     if (!run) return;
     stopRun();
+    turns++;
     aim = null;
     stir();
   }
@@ -288,7 +292,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         last = one;
       }
       if (top < v.bottom + innerHeight && top + s.h > v.top - innerHeight) fill(s);
-      else if (filled.has(s)) empty(s);
+      else if (filled.has(s) && !provider.keeps?.(s.n)) empty(s);
     }
     now = aim?.n ?? (atEnd() ? slots.length : most.s.n);
     first ??= most;
@@ -373,6 +377,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     get now() { return now; },
     get seen() { return seen; },
     get z() { return zoom; },
+    get turns() { return turns; },
     // Whether a page is wider than the room there is.
     get wide() { return column.width > room() + 1; },
     go,
@@ -396,6 +401,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     },
     // Puts what a provider draws in the pages, and leaves the reader at the same place of the same page.
     use(next) {
+      // What was gone to leaves with what drew it: the reader is kept on the spot they see.
+      if (aim?.el) aim = kept = null;
       hold(() => {
         [...filled].forEach(empty);
         unlisten?.();
@@ -404,10 +411,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         unlisten = next.listen((n) => {
           if (over) return;
           const s = slots[n - 1];
-          if (filled.has(s)) provider.draw(s);
+          if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           reshape();
           look();
         });
+        slots.filter((s) => provider.keeps?.(s.n)).forEach(fill);
       });
       if (column.el.isConnected) look();
     },

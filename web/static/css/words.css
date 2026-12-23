@@ -1,0 +1,18 @@
+/* The words of the pages in the one scroll, set on the ground of the screen rather than on paper. */
+.pages.reading-words > .open-full { display: none; }
+.reading-words .pages-column.photo { background: none; box-shadow: none; }
+.pages.reading-words .leaf.paper[data-state] { background: none; box-shadow: none; color: var(--colour-text-primary); cursor: auto; }
+.reading-words .leaf.paper > .face { mix-blend-mode: normal; }
+.reading-words .face { align-content: start; }
+.words-page { align-self: start; padding-bottom: var(--space-12); user-select: text; }
+.slot:not(:first-child) .words-page { border-top: 1px solid var(--colour-line); padding-top: var(--space-16); }
+.words-n { margin-bottom: var(--space-12); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); }
+.words { font-size: var(--font-size-headline); line-height: var(--line-height-reading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pages.reading-words .words mark { padding: 1px 2px; margin: 0 -2px; background: var(--colour-accent-wash-strong); color: inherit; }
+.pages.reading-words .words mark.on { background: var(--colour-mark); color: var(--colour-ink); }
+.words-none { color: var(--colour-text-tertiary); }
+.words-fail { color: var(--colour-text-secondary); }
+.words-wait { display: grid; gap: var(--space-14); }
+.words-wait i { height: var(--size-skeleton-line); border-radius: 6px; background: var(--colour-fill); }
+.words-wait i:nth-of-type(2n) { width: 84%; }
+.words-wait i:nth-of-type(3n) { width: 60%; }

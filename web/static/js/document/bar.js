@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
 import { uncovered } from '../steps.js';
-import { beingRead, pageless } from './reader.js';
+import { beingRead, pageless, setMode } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
@@ -33,8 +33,7 @@ function actions() {
 
 // The pages or their text, at the page being read.
 function view(mode) {
-  if (mode === 'text') st.jump = st.page;
-  st.mode = mode;
+  setMode(mode);
   draw();
 }
 
@@ -156,7 +155,7 @@ async function restoreHere() {
 export function drawBar() {
   const { ctx, doc: d } = st;
   st.said ??= st.page;
-  const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
+  const paged = d.pages > 1 && !d.photo && !beingRead(d);
   const here = place();
   const acts = actions().length > 0;
   const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },

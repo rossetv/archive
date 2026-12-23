@@ -21,7 +21,7 @@ export function recentRow(d) {
     h('span', { class: 'side' },
       h('span', { class: 'date' }, when(d.added_at)),
       h('span', { class: 'kind' }, (d.type && d.type.name) || '')));
-  // What a refresh compares, so that the picture laid over the drawing later does not make the row look changed.
-  row.dataset.as = row.innerHTML;
+  // What a refresh compares, so that the picture laid over the drawn thumbnail later does not make the row look changed.
+  row.dataset.as = JSON.stringify([d.title, d.file, viaText(d.via), when(d.added_at), d.type?.name, thumb(d).className]);
   return row;
 }

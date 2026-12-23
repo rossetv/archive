@@ -234,7 +234,7 @@ export function swap(stage, content, how) {
 // On a page the browser has zoomed, one finger pans it.
 const zoomed = () => (window.visualViewport?.scale ?? 1) >= 1.05;
 const letPan = (stage) => stage?.classList.toggle('zoomed', zoomed());
-window.visualViewport?.addEventListener('resize', () => letPan(document.querySelector('.rv-stage')));
+globalThis.visualViewport?.addEventListener('resize', () => letPan(document.querySelector('.rv-stage')));
 
 // A finger moving sideways turns to another document; a tap asks to see closer or the whole page.
 export function gestures(stage, { active, canBack, next, back, tap }) {

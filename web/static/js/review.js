@@ -372,7 +372,7 @@ function answer(value, byHand) {
       return;
     }
     const picks = { ...step.picks };
-    Object.assign(step, { done: 'filed', summary: summary(picks) });
+    Object.assign(step, { done: 'filed', summary: summary(picks), partly: false });
     step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
@@ -393,21 +393,47 @@ function toastFiled(step, ctx, text) {
   ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
 }
 
+// Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
+// words that say so and the document as it now is.
+async function takeAll(step, ctx) {
+  const had = step.undo.length;
+  for (;;) {
+    try {
+      await takeBack(step.undo);
+      return {};
+    } catch (e) {
+      step.partly ||= step.undo.length < had;
+      if (!(e.status >= 400 && e.status < 500)) throw e;
+      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+      // An undo whose answer was lost has still been done: the rest is sent without it.
+      const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+      const left = step.undo.filter((id) => !undone.has(id));
+      if (left.length < step.undo.length) {
+        step.partly = true;
+        step.undo.splice(0, step.undo.length, ...left);
+        continue;
+      }
+      // Refused with the document still as it was saved: the server's own reason stands.
+      if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
+      step.undo.length = 0;
+      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.` };
+    }
+  }
+}
+
 // Takes a filed step back, on this screen or after it has been left.
 async function undo(step, ctx) {
-  const had = step.undo.length;
-  let refused = '';
+  const mine = R;
+  const seq = mine?.seq;
+  let doc, refused;
   try {
-    await takeBack(step.undo);
+    ({ doc, refused } = await takeAll(step, ctx));
   } catch (e) {
-    if (!(e.status >= 400 && e.status < 500)) throw e;
-    const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
-    // Refused with the document still as it was saved: the server's own reason stands.
-    if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
-    refused = `${step.undo.length < had ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.`;
-    step.undo.length = 0;
-    if (doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
+    // Some of it may have been taken back, answered or not.
+    if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
+    throw e;
   }
+  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
   const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
   step.done = null;
   step.data = null;

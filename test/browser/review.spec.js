@@ -1012,3 +1012,46 @@ test('an Undo that fails on the way can be pressed again', async ({ page, standi
   await button(bar(page), 'Undo').click();
   await expect.poll(async () => (await read(page, first)).status).toBe('needs');
 });
+
+// The first undo asked for reaches the server, and its answer is lost.
+async function loseAnUndo(page, expectError) {
+  await page.route('**/api/history/*/undo', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+}
+
+test('an Undo whose answer was lost is finished by pressing it again', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await loseAnUndo(page, expectError);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('Not undone');
+  // What was done already is refused the second time round.
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(bar(page)).toContainText('The top is cut off');
+  await expect(toast(page)).not.toContainText('changed elsewhere');
+  const now = await read(page, first);
+  expect([now.status, now.title === 'First filed']).toEqual(['needs', false]);
+});
+
+test('an Undo whose answer was lost after Review was left still shows on the document page', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeVisible();
+  await page.evaluate(async (wanted) => {
+    const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+    openReview(navigate, wanted);
+  }, id);
+  await read_it(page);
+  await (await typeTitle(page, 'Filed in Review')).press('Enter');
+  await button(page, 'Leave review').click();
+  await expect(title).toHaveValue('Filed in Review');
+  await loseAnUndo(page, expectError);
+  await button(toast(page), 'Undo').click();
+  // What the server holds once the first entry has gone back.
+  await expect(page.getByRole('main')).toContainText('The AI couldn’t read this one.');
+});

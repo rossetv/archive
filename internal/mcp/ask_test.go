@@ -439,3 +439,16 @@ func TestATitleAPersonSetCountsThoughItIsTheFileName(t *testing.T) {
 		t.Errorf("asked %q, %d renamed", who.asked, n)
 	}
 }
+
+func TestAQuestionNamesANewTagOnce(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "add_tags": []m{{"name": "Car"}, {"name": " car"}, {"name": "tax"}}})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "tags ‘Car’ and ‘tax’ added.") {
+		t.Errorf("asked %q", who.asked)
+	}
+}

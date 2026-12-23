@@ -384,10 +384,13 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		if !has(tag) {
-			on = append(on, shown(name))
+		if !has(tag) && !slices.ContainsFunc(on, func(n string) bool { return db.SameName(n, name) }) {
+			on = append(on, name)
 		}
 		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
+	}
+	for i := range on {
+		on[i] = shown(on[i])
 	}
 	var gone []string
 	for _, r := range off {

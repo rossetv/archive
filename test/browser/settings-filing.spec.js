@@ -23,11 +23,10 @@ async function open(page, name, heading) {
 
 test('a built-in rule says what the AI is told', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
-  await expect(page.getByText('Use the date the document is about')).toBeVisible();
-  const rest = page.getByText('If no date can be found', { exact: false });
-  await expect(rest).toBeHidden();
-  await page.getByLabel('More about Document date').click();
-  await expect(rest).toBeVisible();
+  const closed = page.getByRole('button', { name: /^Edit rule \d+: Document date/ });
+  await expect(closed).toContainText('Use the date the document is about');
+  await closed.click();
+  await expect(page.getByRole('textbox', { name: /^Rule \d+$/ })).toHaveValue(/If no date can be found/);
   await noSidewaysScroll(page);
 });
 
@@ -197,11 +196,17 @@ test('moving or deleting a filing rule keeps the keyboard among the rules', asyn
 
 test('a change put back leaves nothing to save', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
-  const first = page.getByRole('switch').first();
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
-  await first.click();
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
+  const rule = page.getByRole('textbox', { name: 'Rule 1', exact: true });
+  const was = await rule.inputValue();
+  await rule.fill(`${was} And more.`);
   await expect(bar).toBeVisible();
-  await first.click();
+  await rule.fill(was);
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('button', { name: 'Move rule 1 down' }).press('Enter');
+  await expect(bar).toBeVisible();
+  await page.getByRole('button', { name: 'Move rule 2 up' }).press('Enter');
   await expect(bar).toHaveCount(0);
 });
 
@@ -268,10 +273,12 @@ test('a long rule of your own shows all its words on a narrow screen', async ({ 
   const long = 'Anything from the council about the flat on the corner goes with the household papers, unless it names a person. '.repeat(2).trim();
   await page.route('**/api/rules', async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), own: [long] } });
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, rules: [{ id: body.rules[0].id, text: long }] } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, 'rules', 'Classification rules');
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
   const rule = page.getByRole('textbox', { name: 'Rule 1' });
   await expect(rule).toHaveValue(long);
   await expect.poll(() => rule.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);

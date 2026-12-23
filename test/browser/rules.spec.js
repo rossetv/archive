@@ -1,0 +1,236 @@
+const { test, expect } = require('./support/fixtures');
+
+const PATH = '/#/settings/rules';
+
+async function open(page) {
+  await page.goto(PATH);
+  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
+}
+
+const rulesOf = async (page) => (await page.request.get('/api/rules')).json();
+const texts = async (page) => (await rulesOf(page)).rules.map((r) => r.text);
+const nameOf = (text) => text.split(':')[0];
+
+// Every default is named, so the names on screen are the order on screen.
+const shown = (page) => page.locator('.rules-list .rule-say b');
+const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
+const edit = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
+const field = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+const arrow = (page, n, way) => page.getByRole('button', { name: `Move rule ${n} ${way}` });
+const putBack = (page) => page.getByRole('button', { name: 'Put back a default' });
+const addRule = (page) => page.getByRole('button', { name: 'Add rule' });
+
+// A phone shows a rule's buttons only once it is open.
+async function remove(page, n) {
+  await edit(page, n).click();
+  await page.getByRole('button', { name: `Delete rule ${n}` }).click();
+}
+
+async function save(page) {
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(bar(page)).toHaveCount(0);
+}
+
+const middle = async (locator) => {
+  const box = await locator.boundingBox();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.y, bottom: box.y + box.height };
+};
+
+// Presses the handle of the row at from and holds the pointer where that row lies over the one at to.
+async function dragTo(page, from, to) {
+  const rows = page.locator('.rules-list .rule');
+  const grip = await middle(rows.nth(from).locator('.grip'));
+  const source = await middle(rows.nth(from));
+  const target = await middle(rows.nth(to));
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x, grip.y + (to > from ? target.bottom - source.bottom : target.top - source.top), { steps: 5 });
+}
+
+async function drag(page, from, to) {
+  await dragTo(page, from, to);
+  await page.mouse.up();
+}
+
+const moved = (list, from, to) => {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+};
+
+test.describe('a saved change', () => {
+  test.use({ ownStandin: true });
+
+  test('defaults edited and deleted stay so after a reload, and only the missing originals are put back', async ({ page }) => {
+    await open(page);
+    const { defaults } = await rulesOf(page);
+    const names = defaults.map(nameOf);
+    const edited = `${defaults[2]} Also for the made-up garden club.`;
+    await edit(page, 3).click();
+    await field(page, 3).fill(edited);
+    await field(page, 3).press('Enter');
+    await remove(page, 5);
+    await remove(page, 1);
+    await save(page);
+    await page.reload();
+    const left = [defaults[1], edited, defaults[3], ...defaults.slice(5)];
+    await expect(shown(page)).toHaveText(left.map(nameOf));
+    expect(await texts(page)).toEqual(left);
+
+    await putBack(page).click();
+    await expect(page.getByRole('menuitem')).toHaveText([names[0], names[2], names[4], 'All 3']);
+    await page.getByRole('menuitem', { name: names[4] }).click();
+    await expect(shown(page)).toHaveText([names[4], ...left.map(nameOf)]);
+    await putBack(page).click();
+    await page.getByRole('menuitem', { name: 'All 2' }).click();
+    await expect(putBack(page)).toHaveCount(0);
+    await save(page);
+    expect(await texts(page)).toEqual([defaults[0], defaults[2], defaults[4], ...left]);
+  });
+
+  test('a rule dragged by its handle stays where it was dropped, and Escape puts it back', async ({ page }) => {
+    // Tall enough for every row, so that no drop comes near an edge that scrolls.
+    await page.setViewportSize({ width: page.viewportSize().width, height: 1600 });
+    await open(page);
+    let order = (await rulesOf(page)).defaults.map(nameOf);
+    await dragTo(page, 0, 3);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(shown(page)).toHaveText(order);
+    await expect(bar(page)).toHaveCount(0);
+
+    for (const [from, to] of [[0, 1], [3, 2], [0, 7]]) {
+      await drag(page, from, to);
+      order = moved(order, from, to);
+      await expect(shown(page)).toHaveText(order);
+    }
+    await save(page);
+    await page.reload();
+    await expect(shown(page)).toHaveText(order);
+  });
+
+  test('a list emptied says so after a reload, and takes every default back at once', async ({ page }) => {
+    await open(page);
+    const { defaults } = await rulesOf(page);
+    for (let i = 0; i < defaults.length; i += 1) await remove(page, 1);
+    const none = page.getByText('No rules. The AI files documents by its own judgement.');
+    await expect(none).toBeVisible();
+    await save(page);
+    await page.reload();
+    await expect(none).toBeVisible();
+    expect(await texts(page)).toEqual([]);
+    await putBack(page).click();
+    await page.getByRole('menuitem', { name: `All ${defaults.length}` }).click();
+    await expect(shown(page)).toHaveText(defaults.map(nameOf));
+    await expect(putBack(page)).toHaveCount(0);
+  });
+});
+
+test('a rule dragged by a finger moves while the page stays still', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium-phone', 'only Chromium can be sent touches, and only a phone has a finger');
+  await open(page);
+  const names = (await rulesOf(page)).defaults.map(nameOf);
+  // Room to scroll, or a page that followed the finger could not show it.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(100);
+  const rows = page.locator('.rules-list .rule');
+  const grip = await middle(rows.nth(3).locator('.grip'));
+  const by = (await middle(rows.nth(1))).top - (await middle(rows.nth(3))).top;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: grip.x, y, id: 1 }] });
+  // Upwards, which is the way a finger scrolls a page that is at its top.
+  await touch('touchStart', grip.y);
+  for (let i = 1; i <= 8; i += 1) await touch('touchMove', grip.y + (by * i) / 8);
+  await touch('touchEnd');
+  await expect(shown(page)).toHaveText(moved(names, 3, 1));
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('a rule held at the bottom edge scrolls the page and lands below what was in view', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
+  await open(page);
+  const names = (await rulesOf(page)).defaults.map(nameOf);
+  await expect(shown(page).last()).not.toBeInViewport();
+  const grip = await middle(page.locator('.rules-list .grip').first());
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x, 495, { steps: 5 });
+  await expect.poll(() => page.evaluate(() => Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight)).toBe(true);
+  await page.mouse.up();
+  await expect(shown(page)).toHaveText(moved(names, 0, names.length - 1));
+});
+
+test('the arrows move a rule by keyboard, and the keyboard goes with it', async ({ page }, testInfo) => {
+  await open(page);
+  const { defaults } = await rulesOf(page);
+  const last = defaults.length;
+  await edit(page, last).click();
+  await expect(arrow(page, last, 'down')).toBeDisabled();
+  await edit(page, 1).click();
+  await expect(arrow(page, 1, 'up')).toBeDisabled();
+
+  const up = await arrow(page, 1, 'up').boundingBox();
+  const down = await arrow(page, 1, 'down').boundingBox();
+  if (testInfo.project.name.endsWith('phone')) {
+    const words = await field(page, 1).boundingBox();
+    expect(down.y).toBe(up.y);
+    expect(down.x).toBeGreaterThanOrEqual(up.x + up.width);
+    expect(up.y).toBeGreaterThanOrEqual(words.y + words.height);
+  } else {
+    expect(down.x).toBe(up.x);
+    expect(down.y).toBeGreaterThanOrEqual(up.y + up.height);
+  }
+
+  await arrow(page, 1, 'down').press('Enter');
+  await expect(arrow(page, 2, 'down')).toBeFocused();
+  await expect(field(page, 2)).toHaveValue(defaults[0]);
+  // At the end of the list the arrow that was pressed is off, so the other takes the keyboard.
+  await edit(page, last - 1).click();
+  await arrow(page, last - 1, 'down').press('Enter');
+  await expect(arrow(page, last, 'up')).toBeFocused();
+});
+
+test('a closed rule shows two lines with its name in bold, and the open one the exact text', async ({ page }) => {
+  const rest = 'anything about the made-up allotment goes with the garden papers, unless it names a person. '.repeat(4).trim();
+  const long = `Allotment: ${rest}`;
+  await page.route('**/api/rules', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, rules: [{ id: body.rules[0].id, text: long }] } });
+  });
+  await open(page);
+  const closed = edit(page, 1);
+  await expect(closed).toHaveAccessibleName(`Edit rule 1: Allotment ${rest}`);
+  await expect(closed.locator('b')).toHaveText('Allotment');
+  await expect(closed.locator('b')).toHaveCSS('font-weight', '600');
+  const lines = await closed.locator('.two-lines').evaluate((el) => ({
+    shown: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+    cut: el.scrollHeight > el.clientHeight,
+  }));
+  expect(lines).toEqual({ shown: 2, cut: true });
+  await closed.click();
+  await expect(field(page, 1)).toHaveValue(long);
+});
+
+test('neither adding a rule nor putting a default back goes past the most there can be', async ({ page }) => {
+  await page.route('**/api/rules', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const rules = Array.from({ length: body.max - 1 }, (_, i) => ({ id: `made-up-${i}`, text: `Made-up rule ${i + 1}.` }));
+    await route.fulfill({ response: res, json: { ...body, rules } });
+  });
+  await open(page);
+  const { max, defaults } = await rulesOf(page);
+  await putBack(page).click();
+  // There is room for one, so all of them are not on offer.
+  await expect(page.getByRole('menuitem')).toHaveText(defaults.map(nameOf));
+  await page.getByRole('menuitem', { name: nameOf(defaults[0]) }).click();
+  await expect(page.locator('.rules-list .rule-say')).toHaveCount(max);
+  await expect(addRule(page)).toBeDisabled();
+  await expect(putBack(page)).toBeDisabled();
+
+  await remove(page, max);
+  await addRule(page).click();
+  await expect(field(page, max)).toBeFocused();
+  await expect(addRule(page)).toBeDisabled();
+  await expect(putBack(page)).toBeDisabled();
+});

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -62,6 +63,9 @@ type Config struct {
 	AIOptions []ai.Option
 	// Base, when set, replaces the public URL as the base of a recovery link.
 	Base string
+	// DropReadDeadline is the time a body without a sign-in has to arrive; zero,
+	// as outside tests, means limits.DropReadDeadline.
+	DropReadDeadline time.Duration
 }
 
 const (
@@ -222,7 +226,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 			slog.Error("app: write security log", "err", err)
 		}
 	}
-	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited}, reg)
+	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited, DropReadDeadline: cfg.DropReadDeadline}, reg)
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
@@ -232,13 +236,15 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	mux.Handle("/mcp", mcpHandler)
 	mux.Handle("/mcp/", mcpHandler)
 	mux.Handle("/", shell)
+	// Over the mux, so that /mcp and the mux's own redirects have the limit too.
+	limited := web.ReadWithin(cmp.Or(cfg.DropReadDeadline, limits.DropReadDeadline), mux)
 	a.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Past the mux, which would answer an untidy path with a redirect.
 		if web.UnderDrop(r.URL) {
 			shell.ServeHTTP(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		limited.ServeHTTP(w, r)
 	})
 	return a, nil
 }
@@ -272,6 +278,7 @@ func (a *App) mountPublic(reg *web.Registry) {
 func (a *App) accessTokenFirst(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		r = r.WithContext(context.WithValue(r.Context(), mcpWriterKey{}, w))
 		if tok := cfaccess.TokenFrom(r); tok != "" {
 			mode, err := a.Settings.SignIn(r.Context())
 			if err != nil {
@@ -336,6 +343,9 @@ type mcpVerifier struct {
 // mcpAddrKey carries the caller's address from the request to Verify.
 type mcpAddrKey struct{}
 
+// mcpWriterKey carries the response writer to Verify, to lift the body's time limit.
+type mcpWriterKey struct{}
+
 const (
 	maxSeenTokens   = 1000
 	refusedLogEvery = time.Hour
@@ -343,6 +353,14 @@ const (
 )
 
 func (v *mcpVerifier) Verify(ctx context.Context, token string) (authz.Principal, error) {
+	p, err := v.verify(ctx, token)
+	if w, ok := ctx.Value(mcpWriterKey{}).(http.ResponseWriter); ok && err == nil {
+		web.LiftReadDeadline(w)
+	}
+	return p, err
+}
+
+func (v *mcpVerifier) verify(ctx context.Context, token string) (authz.Principal, error) {
 	mode, err := v.a.Settings.SignIn(ctx)
 	if err != nil {
 		return authz.Principal{}, err

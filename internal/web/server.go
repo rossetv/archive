@@ -85,7 +85,7 @@ func New(d Deps, reg *Registry) http.Handler {
 	if d.DropReadDeadline == 0 {
 		d.DropReadDeadline = limits.DropReadDeadline
 	}
-	return readWithin(d.DropReadDeadline, s.protect(dropDoor(d, compress(s.mux))))
+	return ReadWithin(d.DropReadDeadline, s.protect(dropDoor(d, compress(s.mux))))
 }
 
 // UnderDrop says whether a request is for /drop or anything below it, in any
@@ -130,9 +130,9 @@ func dropDoor(d Deps, next http.Handler) http.Handler {
 	})
 }
 
-// readWithin gives every body a short time to arrive, so that an unknown sender
-// cannot hold a connection. The guard lifts it for someone signed in.
-func readWithin(d time.Duration, next http.Handler) http.Handler {
+// ReadWithin gives every body a short time to arrive, so that an unknown sender
+// cannot hold a connection. It is lifted for someone signed in.
+func ReadWithin(d time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// With no body the server is already reading for a hang-up, and a deadline would look like one.
 		if r.ContentLength != 0 {
@@ -141,6 +141,9 @@ func readWithin(d time.Duration, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// LiftReadDeadline lets the rest of a body take as long as it needs.
+func LiftReadDeadline(w http.ResponseWriter) { setReadDeadline(w, time.Time{}) }
 
 func setReadDeadline(w http.ResponseWriter, t time.Time) {
 	err := http.NewResponseController(w).SetReadDeadline(t)

@@ -92,6 +92,10 @@ func logWords(e seclog.Entry) (group, what string) {
 			}
 			what = fmt.Sprintf(w, int(n))
 		}
+	case seclog.UploadLinkUsed:
+		if dup, _ := e.Detail["duplicate"].(bool); dup {
+			what = "Used an upload link for a file already there"
+		}
 	case seclog.HeldAccepted:
 		if kept, _ := e.Detail["kept"].(bool); kept {
 			what = "Tried to file held mail, but nothing was filed"

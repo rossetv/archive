@@ -161,9 +161,9 @@ func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T)
 	write(seclog.UploadRefused, nil, map[string]any{"reason": "unknown, used or expired link", "count": 120, "last": 1767270660, "many_addresses": true})
 	got := e.latest(t, 4)
 	want := []logLine{
-		{Who: "Unknown", What: "120 uploads with an unknown, used or expired link were refused", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
-		{Who: "Unknown", What: "An upload was refused", Subject: "it could not be accepted"},
-		{Who: "Unknown", What: "An upload was refused", Subject: "too many tries from one address"},
+		{Who: "Not signed in", What: "120 uploads with an unknown, used or expired link were refused", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
+		{Who: "Not signed in", What: "An upload was refused", Subject: "it could not be accepted"},
+		{Who: "Not signed in", What: "An upload was refused", Subject: "too many tries from one address"},
 		{Who: "Alex", What: "Used an upload link", Subject: "document 12"},
 	}
 	for i := range want {
@@ -206,5 +206,21 @@ func TestAFilteredSecurityLogShowsItsRowsHoweverManyOthersAreNewer(t *testing.T)
 	}
 	if body := e.ok(t, 200, "GET", "/api/security-log?kind=no-such-group", ""); strings.Contains(body, `"what"`) {
 		t.Errorf("an unknown filter: %s", body)
+	}
+}
+
+func TestSecurityLogSaysAnUploadedFileWasAlreadyThere(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	log := seclog.New(e.f.DB)
+	for _, duplicate := range []bool{false, true} {
+		if err := log.Write(context.Background(), seclog.UploadLinkUsed, &e.f.Alex, "192.0.2.1",
+			map[string]any{"document_id": 12, "duplicate": duplicate}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := e.latest(t, 2)
+	if !strings.Contains(got[0].What, "already") || strings.Contains(got[1].What, "already") {
+		t.Errorf("%+v", got)
 	}
 }

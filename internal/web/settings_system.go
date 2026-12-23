@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -653,6 +654,9 @@ func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) string {
 		return email
 	}
 	switch {
+	// Whoever sends to an upload link shows no sign-in.
+	case e.Kind == seclog.UploadRefused:
+		return "Not signed in"
 	case e.Detail["actor"] == "system/CLI":
 		return "The recover command"
 	case e.Detail["expired"] == true:
@@ -954,6 +958,11 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 
 	logCard := card("log", "Security log", "info", logSummary)
 	logCard.At = logAt
+	// It has no settings page: there is nothing here to set.
+	filesCard := api.HealthPart{Key: "files", Title: "Opening files", State: "ok", Summary: "PDFs and photos are opened closed off from the rest"}
+	if missing := sandbox.Status(); len(missing) > 0 {
+		filesCard.State, filesCard.Summary = "warn", strings.Join(missing, " ")
+	}
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
@@ -962,6 +971,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("rules", "Classification rules", "info", rules),
 		card("taxonomy", "Tags, types and senders", "info", taxonomy),
 		logCard,
+		filesCard,
 	}, Todo: todo})
 }
 

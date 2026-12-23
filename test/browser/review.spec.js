@@ -528,6 +528,23 @@ test.describe('under two fingers', () => {
     await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
   });
 
+  test('a second finger on something over Review ends the swipe too', async ({ page, standin }) => {
+    const { id } = await piled(page, standin);
+    // Stands for a message, which lies outside the view.
+    await page.evaluate(() => {
+      const over = document.body.appendChild(document.createElement('div'));
+      over.style.cssText = 'position: fixed; left: 0; top: 600px; width: 100%; height: 80px; z-index: 999';
+    });
+    const hand = await fingers(page);
+    await hand.down([1, 300]);
+    await hand.move([1, 240]);
+    await hand.down([1, 240], [2, 100, 640]);
+    await hand.move([1, 30], [2, 100, 640]);
+    await hand.up();
+    await expect(sheet(page)).toHaveAttribute('style', /^$/);
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  });
+
   test('a second finger ends the swipe, also once the first has lifted', async ({ page, standin }) => {
     const { id, other } = await piled(page, standin);
     const hand = await fingers(page);
@@ -544,6 +561,23 @@ test.describe('under two fingers', () => {
     await swipe(page, 300, 30);
     await expect(page).toHaveURL(new RegExp(`#/review/${other}$`));
   });
+});
+
+test('the bar rises above the keyboard, on a zoomed page too, and not for the zoom alone', async ({ page, standin }) => {
+  await answerFirstPages(page);
+  const [id] = await waiting(page, standin, 1);
+  await page.goto(`/#/review/${id}`);
+  await loaded(page, 1);
+  // What a browser reports, by the scale of the zoom and the height a keyboard takes.
+  const screen = (scale, keys, offsetTop = 0) => page.evaluate(([scale, keys, offsetTop]) => {
+    const report = { scale, height: (innerHeight - keys) / scale, offsetTop };
+    for (const [name, value] of Object.entries(report)) Object.defineProperty(visualViewport, name, { configurable: true, get: () => value });
+    visualViewport.dispatchEvent(new Event('resize'));
+    return getComputedStyle(document.querySelector('.rv-bar')).getPropertyValue('--rv-kb');
+  }, [scale, keys, offsetTop]);
+  expect(await screen(1, 300)).toBe('300px');
+  expect(await screen(2.7, 0, 200)).toBe('0px');
+  expect(await screen(2.7, 300, 200)).toBe('300px');
 });
 
 test.describe('with something typed and not sent', () => {

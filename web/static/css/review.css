@@ -23,8 +23,6 @@ body.on-review #app .page { padding: 0; }
 /* The page scrolls down; a finger moving sideways turns to the next one. */
 .rv-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }
 .rv-stage.zoomed { touch-action: auto; }
-/* A zoomed screen is shorter to the script too, which would lift the bar as for a keyboard. */
-.rv-stage.zoomed ~ .rv-bar { --rv-kb: 0px; }
 .rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
 .rv-sheet { position: absolute; inset: 0; overflow: hidden auto; padding: calc(var(--safe-top) + var(--space-96)) 0 calc(var(--rv-bar, 90px) + var(--space-64)); scrollbar-width: none; will-change: transform; }
 /* The pages keep their own place as they load, the same way in every browser. */

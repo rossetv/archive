@@ -241,9 +241,12 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
   let g = null;
   // Already zoomed, when Review was come to from a page that was.
   letPan(stage);
+  // A second finger anywhere makes it a pinch, not a swipe or a tap.
+  const second = (e) => { if (e.pointerType === 'touch' && !e.isPrimary) end({ type: 'pointercancel' }); };
   stage.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !e.isPrimary || !active()) return;
     g = { x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, on: false, el: stage.querySelector('.rv-sheet:not(.leaving)') };
+    addEventListener('pointerdown', second, true);
   });
   stage.addEventListener('pointermove', (e) => {
     if (!g || !e.isPrimary) return;
@@ -257,6 +260,7 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
     if (!g) return;
     const { on, dx, el, t, x, y } = g;
     g = null;
+    removeEventListener('pointerdown', second, true);
     if (on) {
       const fast = Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45 && Math.abs(dx) > 24;
       const go = e.type === 'pointerup' && (Math.abs(dx) > 84 || fast);
@@ -272,8 +276,4 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
   };
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', end);
-  // A second finger anywhere on the screen makes it a pinch, not a swipe or a tap.
-  stage.parentNode.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' && !e.isPrimary) end({ type: 'pointercancel' });
-  });
 }

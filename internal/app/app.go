@@ -195,7 +195,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
-	a.Uploads.Stopping, a.StopUploads = context.WithCancel(context.Background())
+	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
+	a.Uploads.Stopping, a.StopUploads = stopping, stopUploads
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}

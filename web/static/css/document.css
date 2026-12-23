@@ -16,7 +16,6 @@
 .photo-stage > div:first-child { display: grid; justify-items: center; width: 100%; }
 .paper.scan img, .photo-stage img { cursor: zoom-in; }
 .photo-stage img.tall { width: min(86%, 480px); max-width: none; max-height: none; }
-.open-full { position: absolute; top: var(--space-8); right: var(--space-8); display: grid; place-items: center; width: var(--size-touch); height: var(--size-touch); border-radius: var(--radius-pill); background: var(--colour-scrim); color: var(--colour-paper); }
 .photo-stage img { display: block; max-width: 86%; max-height: 80vh; height: auto; box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
 .page-wait, .page-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-20); text-align: center; }
 .page-wait { pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
@@ -44,40 +43,6 @@
 .bar.tight .count { padding: 0 var(--space-4); }
 .bar.doc.tight .sep { margin: 0 var(--space-2); }
 .bar.doc.tight .seg button { padding: 0 var(--space-8); }
-/* The full-screen viewer is a sheet that takes the whole window. */
-.sheet-layer:has(.viewer-panel) { place-items: stretch; padding: 0; }
-.panel.viewer-panel { max-width: none; max-height: none; height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; }
-.panel.viewer-panel .grabber { display: none; }
-.viewer { position: relative; display: flex; flex-direction: column; height: 100%; padding-bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); background: var(--colour-bg); }
-.viewer-stage { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
-.viewer-stage.scrolls { cursor: grab; }
-.viewer-stage.dragging { cursor: grabbing; }
-.viewer-page { flex: none; margin: auto; }
-.viewer-page img { display: block; max-width: none; height: auto; }
-.viewer-page { background: var(--colour-paper); isolation: isolate; }
-.viewer-page img { mix-blend-mode: multiply; box-shadow: var(--elevation-page); }
-.viewer-page.photo { background: none; }
-.viewer-page.photo img { mix-blend-mode: normal; }
-.viewer-page .page-fail { pointer-events: auto; }
-.viewer .bar { position: absolute; bottom: calc(var(--safe-bottom) + var(--space-20)); }
-.viewer .bar .count { padding: 0 var(--space-8); }
-.viewer .bar .tool:disabled { opacity: var(--opacity-disabled); }
-.viewer .bar .zoom { min-width: 4.5em; font-variant-numeric: tabular-nums; }
-.viewer .viewer-close { position: absolute; top: calc(var(--safe-top) + var(--space-14)); right: calc(var(--safe-right) + var(--space-14)); width: var(--size-touch); padding: 0; }
-@media (orientation: landscape) and (height < 500px) {
-  .viewer { padding-inline: var(--safe-left) var(--safe-right); padding-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-16)); }
-  .viewer .bar { bottom: calc(var(--safe-bottom) + var(--space-8)); }
-  /* Or a scrollbar that takes room appears beside a page already fitted to the width, and pushes it sideways. */
-  .viewer-stage { scrollbar-gutter: stable; }
-}
-/* Six controls and a count on the narrowest phone. */
-@media (width < 400px) {
-  .viewer .bar { gap: 0; max-width: calc(100% - var(--space-8)); }
-  .viewer .bar .tool { padding: 0; }
-  .viewer .bar .count { padding: 0 var(--space-4); }
-  .viewer .bar .sep { margin: 0 var(--space-2); }
-  .viewer .bar .zoom { min-width: 3.5em; }
-}
 @media (width < 700px) {
   .bar.doc > :is(.seg, .get), .bar.doc .pages > button, .bar.doc .docs .count > .i { display: none; }
   /* Out of sight, and still said when a page turns. */

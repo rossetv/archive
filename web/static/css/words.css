@@ -1,5 +1,4 @@
 /* The words of the pages in the one scroll, set on the ground of the screen rather than on paper. */
-.pages.reading-words > .open-full { display: none; }
 .reading-words .pages-column.photo { background: none; box-shadow: none; }
 .pages.reading-words .leaf[data-state] { background: none; box-shadow: none; color: var(--colour-text-primary); cursor: auto; }
 .reading-words .leaf.paper > .face { mix-blend-mode: normal; }

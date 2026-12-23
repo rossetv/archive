@@ -3,14 +3,12 @@ import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
 import { draw, atSection } from '../document.js';
 import { replace } from '../router.js';
-import { icon } from '../icons.js';
 import { sayPage, showPage } from './bar.js';
 import { layer } from './keys.js';
 import { pageStore } from './pages.js';
 import { pictures } from './pictures.js';
 import { pageScroll } from './scroll.js';
 import { can, st, url } from './state.js';
-import { openViewer } from './viewer.js';
 import { words, textStore, finder } from './words.js';
 
 // A trashed document is not being read any further: its pages are shown as they are.
@@ -83,9 +81,7 @@ function scrolled() {
   };
   const scroll = pageScroll({ doc: d, inset, fit: width, room: width });
   mine.pages = d.pages ? pageStore(d) : null;
-  const open = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: scroll.el.querySelector(`.slot:nth-child(${st.page}) img:not(.page-soft)`), onClose: (n) => st === mine && st.scroll?.pages.go(n, { jump: true }) });
-  box.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: open }, icon('expand')), scroll.el);
-  scroll.on('tap', open);
+  box.append(scroll.el);
   scroll.on('move', () => {
     if (!here()) return;
     mine.scroll.place = scroll.place;

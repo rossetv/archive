@@ -49,12 +49,6 @@ html:has(.overlay) .toasts { left: 0; right: 0; top: calc(var(--safe-top) + var(
   .sheet-layer { transition: padding-top var(--duration-standard) var(--easing-out); }
   .sheet-layer > .panel:not(.dragging), html:has(.toast) .drop.sheetable:not(.dragging) { transition: translate var(--duration-sheet) var(--easing-spring), max-height var(--duration-standard) var(--easing-out); }
 }
-/* The full-screen viewer has its Close at the top and its bar at the foot: messages sit just above the bar. */
-html:has(.viewer-panel) { --toasts-room: 0px; }
-html:has(.viewer-panel) .toasts { top: auto; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); justify-content: flex-end; }
-@media (width >= 700px) and (height < 600px) {
-  html:has(.viewer-panel) .toasts { justify-content: center; align-content: flex-end; align-items: flex-end; }
-}
 
 /* ---------- Tray ---------- */
 /* The files added here, in the look of a message: one line, and above it, once unfolded, a row for each file. */

@@ -100,7 +100,10 @@ for (const [name, { keys, at }] of Object.entries(PAGES)) {
 }
 
 // A press this soon after a question appears was meant for the one before it, and is ignored; a person reading takes longer.
-const read_it = (page) => page.waitForTimeout(500);
+const read_it = async (page) => {
+  await expect(bar(page)).toBeVisible();
+  await page.waitForTimeout(500);
+};
 
 test.describe('a second press that comes at once', () => {
   test.use({ hasTouch: true });

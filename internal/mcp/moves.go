@@ -300,8 +300,7 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		to   *string
 		was  string
 	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
-		// A date put right is everyday work and is not asked about.
-		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, f.was != "" && f.name != "date")
+		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, f.was != "")
 	}
 	for _, f := range []struct {
 		name string

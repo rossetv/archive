@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -93,7 +94,7 @@ func lookup(kind string) (kindInfo, error) {
 }
 
 func cleanName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = cleantext.Line(name, maxName+1)
 	if name == "" || len(name) > maxName {
 		return "", ErrBadName
 	}

@@ -230,3 +230,17 @@ func TestDetectNeedsAHEICBrandNotJustTheContainer(t *testing.T) {
 		t.Errorf("a HEIC major brand: %q %v", k, ok)
 	}
 }
+
+func TestDimensionsAreThoseOfTheUprightPhoto(t *testing.T) {
+	t.Parallel()
+	for o := 1; o <= 8; o++ {
+		path := jpegWithOrientation(t, 40, 30, o)
+		_, w, h, err := ToJPEG(context.Background(), nil, path, JPEG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dw, dh, err := Dimensions(path, JPEG); err != nil || dw != w || dh != h {
+			t.Errorf("orientation %d: %dx%d %v, the photo is shown %dx%d", o, dw, dh, err, w, h)
+		}
+	}
+}

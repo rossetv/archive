@@ -618,6 +618,44 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   await expect(bar.getByRole('status')).toHaveText('p. 1 of 12');
 });
 
+test('a slow Restore shows that it is working, and neither button sends it again', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  const release = await holdRestores(page);
+  let sent = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/restore')) sent++; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  const inNotice = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Restore' });
+  await inBar.click();
+  await expect(inBar).toHaveAttribute('aria-busy', 'true');
+  await expect(inNotice).toHaveAttribute('aria-busy', 'true');
+  await inNotice.click({ force: true });
+  release();
+  await expect(inBar).toHaveCount(0);
+  expect(sent).toBe(1);
+});
+
+test('a Restore whose answer was lost is said to be done when it is asked for again', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.route(`**/api/documents/${id}/restore`, async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/restore`);
+  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  await inBar.click();
+  await expect(inBar).not.toHaveAttribute('aria-busy', 'true');
+  expectError(404, `/api/documents/${id}/restore`);
+  await inBar.click();
+  await expect(page.locator('.toasts')).toContainText('Restored');
+  await expect(inBar).toHaveCount(0);
+});
+
 test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);

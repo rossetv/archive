@@ -145,12 +145,8 @@ function step(label, glyph, by, end) {
   return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
 }
 
-async function restoreHere(e) {
-  const button = e.currentTarget;
-  if (button.ariaBusy) return;
-  button.setAttribute('aria-busy', 'true');
+async function restoreHere() {
   await restore();
-  button.removeAttribute('aria-busy');
   // The button has gone with the Trash, and would take the keyboard with it.
   if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
 }
@@ -171,7 +167,8 @@ export function drawBar() {
       paged && h('span', { class: 'sep' })),
     // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
     d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
-    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', onclick: restoreHere }, icon('restore', 's'), 'Restore'),
+    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
+      st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
@@ -223,7 +220,7 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-pressed']) {
+      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }

@@ -34,6 +34,8 @@ type moves struct {
 	how, into string
 	// lose is what a question says before and after the documents of changed.
 	lose [2]string
+	// was is what the call replaces, so that a yes is not to what came there since.
+	was []any
 	// undoes is the whole question where the call undoes a change that was not
 	// Claude's own for this person.
 	undoes string
@@ -46,7 +48,15 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 	if err := t.movesCapped(ctx, m); err != nil {
 		return nil, nil, err
 	}
-	change, err := digest(tool, args, []any{m.trash, m.moved, m.shared, m.changed, m.lost, m.how, m.into, m.lose, m.undoes})
+	var named []string
+	for _, ids := range [][]int64{m.trash, m.shared, m.changed} {
+		them, list, err := t.naming(ctx, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		named = append(named, them, list)
+	}
+	change, err := digest(tool, args, []any{m.trash, m.moved, m.shared, m.changed, m.lost, m.how, m.into, m.lose, m.was, m.undoes, named})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -208,6 +218,9 @@ func (t *tools) refiling(ctx context.Context, ids []int64, to int64) (m moves, e
 		return m, err
 	}
 	m.moved = idsOf(docs)
+	for _, d := range docs {
+		m.was = append(m.was, d.collection)
+	}
 	shared, err := t.Store.ReadByOthers(ctx, t.p, to)
 	if err != nil || !shared {
 		return m, err
@@ -321,9 +334,10 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		}
 		details = append(details, becomes("collection", to))
 	}
-	changes := func(what string, differs, loses bool) {
+	changes := func(what string, was any, differs, loses bool) {
 		if differs {
 			details = append(details, what)
+			m.was = append(m.was, was)
 		}
 		if differs && loses {
 			m.lost = []int64{in.ID}
@@ -340,7 +354,7 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		to := strings.TrimSpace(*f.to)
 		// A new document's title is its file's name, which nobody gave it.
 		given := f.was != "" && (f.name != "title" || f.was != d.File.Name)
-		changes(becomes(f.name, to), to != f.was, given)
+		changes(becomes(f.name, to), f.was, to != f.was, given)
 	}
 	for _, f := range []struct {
 		name string
@@ -354,7 +368,7 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		changes(becomes(f.name, name), to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+		changes(becomes(f.name, name), f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
 	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
@@ -373,8 +387,8 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	for _, r := range off {
 		gone = append(gone, shown(r.Name))
 	}
-	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", len(on) > 0, false)
-	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", len(gone) > 0, true)
+	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", nil, len(on) > 0, false)
+	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", off, len(gone) > 0, true)
 	if len(details) > 0 {
 		m.changed = []int64{in.ID}
 		m.lose = [2]string{"change ", ": " + strings.Join(details, ", ")}
@@ -419,5 +433,16 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)
 	m.changed = m.lost
+	if err != nil || in.Op == "remove_tag" || len(docs) == 0 {
+		return m, err
+	}
+	list, err := json.Marshal(m.lost)
+	if err != nil {
+		return m, err
+	}
+	var was string
+	err = t.DB.R.QueryRowContext(ctx, "SELECT json_group_array(v) FROM (SELECT "+kind+"_id AS v FROM documents WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)", //nolint:gosec // kind is one of the bulk ops'
+		string(list)).Scan(&was)
+	m.was = []any{was}
 	return m, err
 }

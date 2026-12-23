@@ -71,6 +71,19 @@ test('a press on a frame brings its answer into view and gives it the keyboard',
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('the number that ties a question to its frame can be read on its badge', async ({ page, samples }) => {
+  await open(page, samples.certificate);
+  const ratio = await page.locator('.c-ask > .asked-n').first().evaluate((el) => {
+    const light = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const { color, backgroundColor } = getComputedStyle(el);
+    const [high, low] = [light(color), light(backgroundColor)].sort((a, b) => b - a);
+    return (high + 0.05) / (low + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(4.5);
+});
+
 test('the page line is told which pages have a question', async ({ page, samples }) => {
   test.skip(page.viewportSize().width < 1060, 'the line stands on a wide window');
   await open(page, samples.certificate);

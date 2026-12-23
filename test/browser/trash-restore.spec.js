@@ -578,6 +578,9 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
     const bar = page.getByRole('toolbar', { name: 'Document' });
     await expect(bar.getByText('In Trash')).toBeInViewport();
     expect(await oneRow(bar)).toBe(true);
+    // Other machines draw text wider: there is room for that too.
+    await bar.evaluate((el) => el.querySelectorAll('*').forEach((n) => { n.style.letterSpacing = '1px'; }));
+    expect(await oneRow(bar), 'in wider text').toBe(true);
     await bar.getByRole('button', { name: 'Restore' }).click();
     await expect(bar.getByText('In Trash')).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);

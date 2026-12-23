@@ -149,9 +149,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const start = from + other.top;
     return { ...point(on.x, clamp(view().line, start, start + other.h), true), spare: true };
   }
-  // Which page holds a noted place changes as pages are drawn.
+  // Which page holds a noted place changes as pages are drawn. Not the one noted across a change of what fills
+  // them: that is where the reader was, and waits for its page.
   function renote() {
-    if (!kept || (!kept.spare && drawn(slots[kept.n - 1])) || Math.abs(gap(kept)) > 1) return;
+    if (!kept || kept.firm || (!kept.spare && drawn(slots[kept.n - 1])) || Math.abs(gap(kept)) > 1) return;
     const better = reading();
     if (better.n !== kept.n) kept = better;
   }
@@ -166,6 +167,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     return column.lay((n) => provider.box(n, s), Math.round(s.fit * zoom), stays);
   }
 
+  const atFoot = () => port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
+  // Whether an end of the scroll is in the way of going by px.
+  const stopped = (by) => (by > 0 ? atFoot() : port.scrollTop <= 1);
+
   // Runs what may change sizes, and has the reader see the same thing at the same height in the same frame.
   // at: a point() to keep instead of the reading line, sideways too.
   function hold(change, at) {
@@ -174,7 +179,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     notice();
     // Moved by a change nobody told of: putting that right now would be one more jump. A window of another width is
     // told of, if only a moment later.
-    if (innerWidth === across && kept && Math.abs(gap(kept)) > 1) kept = null;
+    // Not so where there was no room to scroll to it: the place is kept for when there is.
+    const off = kept ? gap(kept) : 0;
+    if (innerWidth === across && Math.abs(off) > 1 && !stopped(off)) kept = null;
     const was = at ?? place();
     const result = change?.();
     pending = false;
@@ -342,7 +349,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   }
 
   // A phone's window grows as its bars slide away, which the root element's height does not tell.
-  const atEnd = () => port.scrollTop > 1 && port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
+  const atEnd = () => port.scrollTop > 1 && atFoot();
 
   function look() {
     if (over || paper.matches || !provider) return;
@@ -363,7 +370,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (top < v.bottom + innerHeight && top + s.h > v.top - innerHeight) fill(s);
       else if (filled.has(s) && !provider.keeps?.(s.n)) empty(s);
     }
-    now = (aim?.back ? null : aim?.n) ?? (atEnd() ? slots.length : most.s.n);
+    now = (aim?.back ? null : aim?.n) ?? (port.scrollTop <= 1 ? 1 : atEnd() ? slots.length : most.s.n);
     first ??= most;
     last ??= most;
     const into = ({ s, top }, y) => s.n - 1 + (s.h ? clamp((y - top) / s.h, 0, 1) : 0);
@@ -486,8 +493,12 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (over) return next.end();
       // What was gone to leaves with what drew it: the reader is kept on the spot they see.
       if (aim?.el) aim = kept = null;
-      // All is drawn anew, so the page on the line is the one to keep.
-      else if (kept?.spare) kept = onLine();
+      notice();
+      // All is drawn anew, so it is the page on the line that is kept.
+      if (provider && column.el.isConnected && port.scrollTop > 1) {
+        if (!kept || kept.spare) kept = onLine();
+        kept.firm = true;
+      }
       hold(() => {
         [...filled].forEach(empty);
         unlisten?.();

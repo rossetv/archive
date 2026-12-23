@@ -733,3 +733,113 @@ test('a switch to the text while the page on the line is still to come opens at 
   expect(now.label).toBe(was.label);
   expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
 });
+
+const show = (page, name) => page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
+// Every text in the window is in, and laid out at its own height.
+const textShown = async (page) => {
+  await expect(page.locator('.reader .words').first()).toBeAttached();
+  await page.waitForFunction(() => [...document.querySelectorAll('.reader .leaf[aria-busy]')].every((el) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom < 0 || r.top > innerHeight;
+  }));
+  await frames(page);
+};
+
+for (const [where, doc, of, n, scroll] of [
+  ['most of the way down a tall receipt', 'receipt', 1, 1, 0.8],
+  ['on the last page of a bill', 'bill', 3, 3, 0.4],
+  ['at the very end of a long document', 'agreement', 48, 48, null],
+]) {
+  test(`to the text and back, twice, leaves a reader ${where} where they were`, async ({ page, samples }) => {
+    await open(page, samples[doc], n);
+    await expect(picture(page, n, of)).toBeVisible();
+    await barRisen(page);
+    const { line } = await between(page);
+    // Not waited for by its event: a short last page may have no further to go.
+    await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), scroll === null ? 1e7 : await leaf(page, n, of).evaluate((el, [y, part]) => el.getBoundingClientRect().top + el.offsetHeight * part - y, [line, scroll]));
+    await frames(page);
+    await barRisen(page);
+    const at = () => page.evaluate(() => scrollY);
+    const was = await at();
+    for (let i = 0; i < 2; i += 1) {
+      await show(page, 'Text');
+      await textShown(page);
+      await show(page, '(Page|Photo)');
+      await expect(picture(page, n, of)).toBeVisible();
+      await frames(page);
+      expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+test('a text that comes after the switch to it opens as far down as the page was read, though its place began too short', async ({ page, samples }) => {
+  await open(page, samples.receipt);
+  await expect(picture(page, 1, 1)).toBeVisible();
+  await barRisen(page);
+  const { line } = await between(page);
+  const down = () => leaf(page, 1, 1).evaluate((el, y) => { const r = el.getBoundingClientRect(); return (y - r.top) / r.height; }, line);
+  await scrollBy(page, await leaf(page, 1, 1).evaluate((el, y) => el.getBoundingClientRect().top + el.offsetHeight * 0.6 - y, line));
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.receipt}/text\\?page=`));
+  await show(page, 'Text');
+  await expect(leaf(page, 1, 1)).toHaveAttribute('aria-busy', 'true');
+  release();
+  await textShown(page);
+  expect(Math.abs(await down() - 0.6)).toBeLessThan(0.02);
+});
+
+const onLabel = async (page) => (await onTheLine(page)).label;
+for (const [how, move] of [
+  ['scrolled', (page) => scrollBy(page, 900)],
+  ['gone to another page', async (page) => {
+    await page.keyboard.press('ArrowRight');
+    // There, and not only on the way.
+    await expect.poll(() => onLabel(page)).toBe('Page 18 of 48');
+  }],
+]) {
+  test(`back from the text, a reader who has ${how} there is at the page they read in it`, async ({ page, samples }) => {
+    await open(page, samples.agreement, 17);
+    await expect(picture(page, 17)).toBeVisible();
+    await show(page, 'Text');
+    await textShown(page);
+    const before = await onLabel(page);
+    // No picture comes from here on, to put right afterwards what the switch got wrong.
+    await holdBack(page, `**/api/documents/${samples.agreement}/pages/*`);
+    await move(page);
+    const read = await onLabel(page);
+    expect(read).not.toBe(before);
+    // Looked at in the same task as the press, before anything that arrives can put it right.
+    const { line } = await between(page);
+    expect(await page.evaluate((y) => {
+      [...document.querySelectorAll('.bar.doc button')].find((b) => /^Pages?$/.test(b.textContent.trim())).click();
+      return [...document.querySelectorAll('.reader .leaf')].find((el) => el.getBoundingClientRect().bottom > y).getAttribute('aria-label');
+    }, line)).toBe(read);
+  });
+}
+
+test('back from a text still partly to come, a reader who has not scrolled is where they were', async ({ page, samples }) => {
+  await open(page, samples.agreement, 17);
+  await expect(picture(page, 17)).toBeVisible();
+  await barRisen(page);
+  const { line } = await between(page);
+  await scrollBy(page, await topOf(page, 17) + await heightOf(page, 17) * 0.6 - line);
+  const spot = await onTheLine(page);
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
+  await show(page, 'Text');
+  await expect(leaf(page, 18).locator('.words')).toBeAttached();
+  // The page on the line comes after the one below it.
+  release();
+  await textShown(page);
+  await show(page, '(Page|Photo)');
+  await expect(picture(page, 17)).toBeVisible();
+  await frames(page);
+  expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+});
+
+test('at the very top of the text the first page is the one named, though the next one fills more of the window', async ({ page, samples }) => {
+  await open(page, samples.agreement);
+  await expect(picture(page, 1)).toBeVisible();
+  await show(page, 'Text');
+  await textShown(page);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(counter(page)).toHaveText('1 of 48');
+});

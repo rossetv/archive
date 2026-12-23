@@ -75,8 +75,8 @@ async function mayLeave(mine) {
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
   for (const el of fields(mine, 'input')) if (!el.dataset.done) el.commit?.();
-  // A typed answer is saved with no draft of its own.
-  const answering = () => mine.confirming && mine.ask?.hand.size;
+  // Answers are saved with no draft of their own.
+  const answering = () => mine.confirming && Object.keys(mine.ask?.picks ?? {}).length;
   // Only what was typed or picked is worth waiting for, and not for ever.
   if (Object.values(mine.drafts).some((d) => !d.failed) || answering()) await patiently(mine.queue);
   const said = () => {

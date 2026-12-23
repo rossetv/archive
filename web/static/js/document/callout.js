@@ -8,7 +8,7 @@ import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { answerButtons, ASK } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
-import { current, onScreen, read, shown } from '../review/step.js';
+import { changes, current, onScreen, read, shown } from '../review/step.js';
 import { setQuestions } from './marks.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
@@ -70,36 +70,59 @@ function asked(d) {
   const old = mine.ask;
   // What was typed stays with its question; a save over a change made meanwhile is refused.
   if (old && (old.about === about || old.hand.size || typed(old))) return old;
-  const ask = mine.ask = { about, at: old?.at ?? 0, picks: {}, seen: {}, hand: new Set(), open: new Set(), typed: {} };
+  const ask = mine.ask = { about, at: old?.at ?? 0, picks: { ...old?.picks }, seen: { ...old?.seen }, hand: new Set(), open: new Set(), typed: {} };
   // Without it, the notice offers what it can by itself.
   read(d.id).catch(() => null).then((data) => {
     // A page nobody could read is no question about a field.
     ask.data = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
     ask.since = performance.now();
-    if (ask.data) carry(ask, old);
+    if (ask.data) carry(ask);
+    else ask.picks = {};
     if (st === mine && mine.ask === ask) draw();
   });
   return ask;
 }
 
+// Whether an answer was picked to what the field still says.
+const stands = (ask, doc, field) => (current(doc, field) ?? '') === ask.seen[field];
+
 // What was answered before stands, where the field is still asked about and says what it did.
-function carry(ask, old) {
+function carry(ask) {
   ask.at = Math.min(ask.at, ask.data.doubts.length - 1);
-  for (const [field, value] of Object.entries(old?.picks ?? {})) {
-    if (!ask.data.doubts.some((q) => q.field === field) || (current(ask.data.doc, field) ?? '') !== old.seen[field]) continue;
-    ask.picks[field] = value;
-    ask.seen[field] = old.seen[field];
+  for (const field of Object.keys(ask.picks)) {
+    if (ask.data.doubts.some((q) => q.field === field) && stands(ask, ask.data.doc, field)) continue;
+    delete ask.picks[field];
+    delete ask.seen[field];
   }
+}
+
+// Whether the server files a document that needs a look for this value alone.
+function files(d, key, typed) {
+  if (d.status !== 'needs' || d.in_trash || !typed) return false;
+  if (d.fix === key && ['date', 'sender', 'collection'].includes(key)) return true;
+  if (d.cause !== 'doubt' || !['title', 'date', 'sender', 'type'].includes(key)) return false;
+  // A title or date in other capitals is a change to the server; a sender or type is the same name.
+  return key === 'title' || key === 'date' ? typed.trim() !== (d[key] || '') : !sameName(typed, d[key]?.name || '');
+}
+
+// A save in the details, with the answers picked and not yet sent where it files the document: there is no asking
+// after that. What was set by hand wins over what was picked for the same field.
+export function withPicks({ doc, ask }, body, key, typed) {
+  if (!ask || !files(doc, key, typed)) return body;
+  const fields = Object.keys(ask.picks).filter((field) => field !== key && stands(ask, doc, field));
+  if (!fields.length) return body;
+  const only = (from) => Object.fromEntries(fields.map((field) => [field, from[field]]));
+  return { ...changes(doc, only(ask.picks)), ...body, seen: only(ask.seen) };
 }
 
 const typed = (ask) => [...ask.open].some((field) => ask.typed[field]);
 
-// Whether something of the person's about this document is typed and not sent.
+// Whether something of the person's about this document is typed or picked and not sent.
 export function halfAnswered() {
   const { ask, doc } = st;
   if (!ask || st.confirming || doc?.status !== 'needs' || doc.in_trash) return false;
   // A date half filled in has no value, only bad input.
-  return !!(ask.hand.size || typed(ask) || (ask.open.size && [...st.root.querySelectorAll('.callout input')].some((el) => el.validity.badInput)));
+  return !!(Object.keys(ask.picks).length || typed(ask) || (ask.open.size && [...st.root.querySelectorAll('.callout input')].some((el) => el.validity.badInput)));
 }
 
 // A press this soon after a question appears was meant for the one before it, as was the second of a double click.
@@ -134,9 +157,9 @@ function take(field, value, byHand) {
   return undefined;
 }
 
-async function send(ask) {
+async function send(ask, seen = ask.seen) {
   const mine = st;
-  await answer(ask.picks, ask.seen);
+  await answer(ask.picks, seen);
   // Still asked: it did not go through.
   if (st !== mine || mine.ask !== ask || mine.doc.status !== 'needs') return;
   ask.failed = true;
@@ -286,6 +309,13 @@ function turn(by) {
   draw();
 }
 
+// Accepts what is on screen, and with it the answers already picked.
+function keepIt() {
+  const { ask, doc } = st;
+  if (!Object.keys(ask.picks).length) looksRight();
+  else after(() => send(ask, { ...onScreen(doc), ...ask.seen }));
+}
+
 // The questions the review asks, with the same answers.
 function questions(d, marked) {
   const { ask } = st;
@@ -310,10 +340,10 @@ function questions(d, marked) {
       h('strong', { role: 'status' }, h('span', { class: 'vh' }, 'Needs a look. '), heading),
       one && h('span', { class: 'ask-turn' }, arrow(-1, 'Previous question', 'chevron-left'), arrow(1, 'Next question', 'chevron-right'))),
     doubts.map((q, i) => (!one || i === at) && question(q, i, of > 1 ? i + 1 : 0)),
-    ask.failed && !left && h('div', { class: 'ask-unsaved', 'data-key': 'unsaved' }, h('p', { role: 'alert' }, 'Not saved. Your answers are still here.'),
+    !left && !st.confirming && !typed(ask) && h('div', { class: 'ask-unsaved', 'data-key': 'unsaved' }, ask.failed && h('p', { role: 'alert' }, 'Not saved. Your answers are still here.'),
       h('button', { type: 'button', class: 'btn primary small', onclick: () => after(() => { st.ask.failed = false; return send(st.ask); }) }, 'Save answers')),
     h('div', { class: 'ask-foot c-actions', 'data-key': 'foot' },
-      keep && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-disabled': st.confirming && 'true', onclick: (e) => { if (!early(e)) looksRight(); } }, 'Keep it as it is'),
+      keep && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-disabled': st.confirming && 'true', onclick: (e) => { if (!early(e)) keepIt(); } }, 'Keep it as it is'),
       h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => { if (!early(e)) openReview(st.ctx.navigate, st.doc.id); } }, 'Review'))));
 }
 

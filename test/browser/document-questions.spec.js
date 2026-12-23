@@ -1,5 +1,6 @@
 // The open questions about a document, and their possible answers framed on the paper.
 const { test, expect } = require('./support/fixtures');
+const { openDetails } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
 
@@ -81,10 +82,13 @@ test('someone who may not edit is offered nothing and sees no frames', async ({ 
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), actions: [] } });
   });
+  const reviews = [];
+  page.on('request', (r) => { if (r.url().endsWith('/review')) reviews.push(r.url()); });
   await page.goto(`/#/doc/${samples.certificate}`);
   await expect(page.locator('.callout')).toContainText('Needs a look.');
   await expect(page.locator('.callout').getByRole('button')).toHaveCount(0);
   await expect(page.locator('.asked-box')).toHaveCount(0);
+  expect(reviews).toEqual([]);
 });
 
 // A narrow window: the question, which stands above the paper, is read after the reader has gone on down it.
@@ -134,7 +138,7 @@ test.describe('answering', () => {
     await expect(page.locator('.asked-box')).toHaveCount(0);
     expect(sent).toHaveLength(1);
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
-    const history = page.locator('.doc-side [data-key="history"]');
+    const history = (await openDetails(page)).locator('[data-key="history"]');
     await history.getByRole('button', { name: 'History' }).click();
     for (let left = 2; left; left--) {
       await history.getByRole('button', { name: 'Undo' }).first().click();
@@ -181,10 +185,130 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
   });
 
+  test('leaving while picked answers are on their way asks first', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+      if (route.request().method() === 'PATCH') await held;
+      await route.fallback();
+    });
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page.getByRole('dialog')).toContainText('Your answer is still being saved. If that fails, it is lost.');
+    release();
+    await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+  });
+
   test('it can be kept as it is', async ({ page, samples }) => {
     await open(page, samples.certificate);
     await button(page, 'Keep it as it is').click();
     await expect(card(page)).toHaveCount(0);
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-11-03', sender: { name: FIRST } });
   });
+
+  for (const [where, size] of [['a narrow window', { width: 390, height: 844 }], ['a wide window', { width: 1280, height: 800 }]]) {
+    test.describe(`on ${where}`, () => {
+      const next = async (page) => {
+        if (!phone(page)) return;
+        await button(page, 'Next question').click();
+        await page.waitForTimeout(400);
+      };
+      const settle = async (page, id) => {
+        await page.setViewportSize(size);
+        await open(page, id);
+        return patches(page);
+      };
+      const byHand = async (page, row, name) => {
+        const panel = await openDetails(page);
+        await panel.getByRole('button', { name: row }).click();
+        const input = panel.getByRole('combobox');
+        await input.fill(name);
+        await input.press('Enter');
+      };
+
+      test('keeping it as it is sends the answers already picked with it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.waitForTimeout(400);
+        await button(page, 'Keep it as it is').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(sent).toEqual([expect.objectContaining({ confirm: true, sender: { name: SECOND }, seen: expect.objectContaining({ sender: FIRST, date: '2026-11-03' }) })]);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-11-03', sender: { name: SECOND } });
+      });
+
+      test('a save in the details that settles the document takes the picked answers with it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        const panel = await openDetails(page);
+        const note = panel.getByRole('textbox', { name: 'Note' });
+        await note.fill('In the hall drawer');
+        await note.blur();
+        await expect.poll(async () => (await read(page, samples.certificate)).note).toBe('In the hall drawer');
+        expect(sent).toEqual([{ note: 'In the hall drawer' }]);
+        await byHand(page, /^Type:/, 'Boiler record');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).toMatchObject({ type: { name: 'Boiler record' }, sender: { name: SECOND }, seen: { sender: FIRST } });
+        expect(await read(page, samples.certificate)).toMatchObject({ type: { name: 'Boiler record' }, sender: { name: SECOND }, date: '2026-11-03' });
+      });
+
+      test('a value set by hand in the details wins over the answer picked for it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await byHand(page, /^Sender:/, 'Written By Hand');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toEqual([{ sender: { name: 'Written By Hand' } }]);
+        expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Written By Hand' } });
+      });
+
+      test('a title corrected only in its capitals files the document with the picked answer too', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        const title = page.getByRole('textbox', { name: 'Title' });
+        const loud = (await title.inputValue()).toUpperCase();
+        await title.fill(loud);
+        await title.press('Enter');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toEqual([expect.objectContaining({ title: loud, sender: { name: SECOND } })]);
+      });
+
+      test('leaving with an answer picked asks first', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.evaluate(() => { location.hash = '#/library'; });
+        const asked = page.getByRole('dialog');
+        await expect(asked).toContainText('What you typed is not saved. If you leave, it is lost.');
+        await asked.getByRole('button', { name: 'Keep editing' }).click();
+        await expect(card(page)).toBeAttached();
+        expect(sent).toEqual([]);
+      });
+
+      test('once a cancelled correction leaves nothing to answer, the answers can be saved', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.waitForTimeout(400);
+        if (phone(page)) {
+          await button(page, 'Previous question').click();
+          await page.waitForTimeout(400);
+        }
+        await card(page).locator('[data-q="0"]').getByRole('button', { name: 'Someone else…' }).click();
+        await card(page).getByRole('textbox').or(card(page).getByRole('combobox')).fill('Somebody New');
+        await next(page);
+        await button(page, '11 March 2026').click();
+        if (phone(page)) {
+          await button(page, 'Previous question').click();
+          await page.waitForTimeout(400);
+        }
+        expect(sent).toEqual([]);
+        await button(page, 'Cancel').click();
+        await button(page, 'Save answers').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(sent).toEqual([expect.objectContaining({ confirm: true, sender: { name: SECOND }, date: '2026-03-11' })]);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
+      });
+    });
+  }
 });

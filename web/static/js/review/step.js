@@ -73,7 +73,7 @@ export function said(title, picks) {
   return named;
 }
 
-function changes(doc, picks) {
+export function changes(doc, picks) {
   const body = {};
   for (const [field, value] of Object.entries(picks)) {
     // Naming the collection it is already in answers a rule that may still claim it.

@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
+const { openDetails } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages > 1 && !d.photo);
@@ -8,7 +9,8 @@ const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
 test('the keyboard stays with the tags through adding and removing them, and saving is said', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  const add = page.getByRole('button', { name: 'Add tag' });
+  const panel = await openDetails(page);
+  const add = panel.getByRole('button', { name: 'Add tag' });
   for (const name of ['Garden', 'Roof']) {
     await add.press('Enter');
     await page.getByRole('combobox', { name: 'New tag' }).fill(name);
@@ -16,13 +18,14 @@ test('the keyboard stays with the tags through adding and removing them, and sav
     await expect(page.getByRole('button', { name: `Remove tag ${name}` })).toBeVisible();
     await expect(add).toBeFocused();
   }
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeAttached();
+  // Said under the title, which stands behind the sheet of a narrow window.
+  await expect(page.locator('#savepill')).toContainText('Saved');
   const chips = await page.locator('.tags-edit .x').evaluateAll((all) => all.map((x) => x.ariaLabel));
   const following = chips[chips.indexOf('Remove tag Garden') + 1];
   await page.getByRole('button', { name: 'Remove tag Garden' }).press('Enter');
   await expect(page.getByRole('button', { name: 'Remove tag Garden' })).toHaveCount(0);
   await expect(following ? page.getByRole('button', { name: following, exact: true }) : add).toBeFocused();
-  await page.getByRole('button', { name: 'History' }).press('Enter');
+  await panel.getByRole('button', { name: 'History' }).press('Enter');
   await page.locator('.history').getByRole('button', { name: 'Undo' }).first().press('Enter');
   await expect(page.getByRole('button', { name: 'Remove tag Garden' })).toBeVisible();
   await expect(page.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
@@ -34,7 +37,8 @@ test('Enter keeps the keyboard in the title, and a note left by Tab keeps it whe
   const title = page.getByRole('textbox', { name: 'Title' });
   await title.fill('Roof survey');
   await title.press('Enter');
-  await expect(page.locator('.history')).toContainText('Roof survey');
+  await expect.poll(async () => (await stored(page, id)).title).toBe('Roof survey');
+  await expect(page.locator('#savepill')).toContainText('Saved');
   await expect(title).toBeFocused();
   await title.press('End');
   await title.pressSequentially(' draft');
@@ -48,12 +52,13 @@ test('Enter keeps the keyboard in the title, and a note left by Tab keeps it whe
     if (route.request().method() === 'PATCH') await held;
     await route.continue();
   });
-  const note = page.getByRole('textbox', { name: 'Note' });
+  const panel = await openDetails(page);
+  const note = panel.getByRole('textbox', { name: 'Note' });
   await note.fill('In the blue folder');
   await note.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   const place = () => page.evaluate(() => [document.activeElement.nodeName, document.activeElement.closest('[data-key]')?.dataset.key]);
   const went = await place();
-  expect(went[0]).toBe('BUTTON');
+  await expect(panel.getByRole('link', { name: 'Download' })).toBeFocused();
   const entries = page.locator('.history .ev');
   const before = await entries.count();
   release();
@@ -70,7 +75,7 @@ test('after the callout’s button has done its work the keyboard is on the page
     await route.fulfill({ json: doc });
   });
   await page.goto(`/#/doc/${id}`);
-  const callout = page.locator('.doc-side .callout');
+  const callout = page.locator('.callout');
   await callout.getByLabel('Date of the document').fill('2026-02-03');
   await callout.getByRole('button', { name: 'Set date' }).press('Enter');
   await expect(callout).toHaveCount(0);
@@ -121,7 +126,7 @@ test('the bar keeps the keyboard when an action of its menu changes what it hold
     await route.fulfill({ json: { ...await res.json(), status: 'processing', step: 'classify' } });
   });
   await page.goto(`/#/doc/${doc.id}`);
-  const more = page.getByRole('button', { name: 'More actions' });
+  const more = (await openDetails(page)).getByRole('button', { name: 'More actions' });
   await more.press('Enter');
   await page.getByRole('menuitem', { name: 'File again with AI' }).press('Enter');
   await expect(bar(page).getByRole('status')).toHaveCount(0);
@@ -139,9 +144,93 @@ for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in S
         await route.fulfill({ json: { ...doc, status: 'needs', fix: 'retry', cause: 'no_key', reason: 'Set a model and its key in Settings' } });
       });
       await page.goto(`/#/doc/${id}`);
-      const callout = page.locator('.doc-side .callout');
+      const callout = page.locator('.callout');
       await expect(callout).toContainText(says);
       await expect(callout.getByRole('link', { name: 'Settings, AI providers' })).toHaveCount(links);
     });
   });
 }
+
+const SIZES = [['a narrow window', { width: 390, height: 844 }], ['a wide window', { width: 1280, height: 800 }]];
+const stored = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+
+for (const [where, size] of SIZES) {
+  test(`on ${where} what is discarded is never sent`, async ({ page, standin, expectError, browserName }) => {
+    await page.setViewportSize(size);
+    const { id } = await addDocument(page, standin);
+    const before = await stored(page, id);
+    const sent = [];
+    let failing = true;
+    await page.route(`**/api/documents/${id}`, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return failing ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback();
+    });
+    expectError(500, `/api/documents/${id}`);
+    expectError(500, `/api/documents/${id}`);
+    await page.goto(`/#/doc/${id}`);
+    const panel = await openDetails(page);
+    const leave = () => page.evaluate(() => document.activeElement.blur());
+    const row = panel.getByRole('button', { name: /^Sender:/ });
+    const sender = panel.getByRole('combobox', { name: 'Sender' });
+    await row.click();
+    await sender.fill('Nobody Ltd');
+    await sender.press('Enter');
+    await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
+    const note = panel.getByRole('textbox', { name: 'Note' });
+    await note.fill('Never this');
+    await note.blur();
+    await expect(panel.getByText('Not saved', { exact: true })).toHaveCount(2);
+    failing = false;
+
+    const discard = panel.getByRole('button', { name: 'Discard' });
+    await row.click();
+    await expect(sender).toHaveValue('Nobody Ltd');
+    await discard.first().click();
+    await leave();
+    await note.click();
+    await note.press('End');
+    await note.pressSequentially(' at all');
+    await discard.click();
+    await expect(note).toHaveValue('');
+    await leave();
+    // Longer than the moment a box the keyboard has left takes to hand its value over.
+    await page.waitForTimeout(500);
+    expect(sent).toHaveLength(2);
+    expect(await stored(page, id)).toMatchObject({ sender: before.sender, note: before.note ?? '' });
+
+    // The headless WebKit ignores typing in a date field.
+    if (browserName === 'webkit') return;
+    await panel.getByRole('button', { name: /^Date:/ }).click();
+    // A day taken out leaves half a date.
+    await page.keyboard.press('Backspace');
+    await leave();
+    await expect(panel.getByText('Not saved: not a real date')).toBeVisible();
+    await discard.click();
+    await expect(panel.getByLabel('Date', { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: /^Date:/ })).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(await stored(page, id)).toMatchObject({ date: before.date });
+  });
+}
+
+test('in the sheet the keyboard goes to what takes the place of what was pressed', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  const add = panel.getByRole('button', { name: 'Add tag' });
+  await add.press('Enter');
+  await panel.getByRole('combobox', { name: 'New tag' }).fill('Garden');
+  await page.keyboard.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Remove tag Garden' })).toBeVisible();
+  // The last chip, so that "Add tag" is what takes its place.
+  const last = (await panel.locator('.tags-edit .x').evaluateAll((all) => all.map((x) => x.ariaLabel))).at(-1);
+  await panel.getByRole('button', { name: last, exact: true }).press('Enter');
+  await expect(panel.getByRole('button', { name: last, exact: true })).toHaveCount(0);
+  await expect(add).toBeFocused();
+  await panel.getByRole('button', { name: 'History' }).press('Enter');
+  await panel.locator('.history').getByRole('button', { name: 'Undo' }).first().press('Enter');
+  await expect(panel.getByRole('button', { name: last, exact: true })).toBeVisible();
+  await expect(panel.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
+});

@@ -150,11 +150,11 @@ test('documents added this week are offered once the server counts them', async 
 
 test('a filter taken off after its search failed no longer looks pressed', async ({ page, expectError }) => {
   const filters = await openFilters(page);
-  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
   expectError(500, '/api/documents');
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.click();
-  await expect(page.getByText('The disk is full').first()).toBeVisible();
+  await expect(page.getByText('The search didn’t go through.').first()).toBeVisible();
   await bill.click();
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
   await expect(bill).toHaveAttribute('aria-pressed', 'false');
@@ -163,10 +163,10 @@ test('a filter taken off after its search failed no longer looks pressed', async
 test('the filter sheet says a filter failed, and counts nothing', async ({ page, expectError }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const filters = await openFilters(page);
-  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
   expectError(500, '/api/documents');
   await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  await expect(filters.getByRole('alert')).toContainText('The disk is full');
+  await expect(filters.getByRole('alert')).toContainText('The search didn’t go through.');
   await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
 });
 

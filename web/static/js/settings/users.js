@@ -155,12 +155,15 @@ function inviteDialog(ctx, { groups, collections, draw }) {
       const who = name.value.trim() || email.value.trim();
       const only = ticked(picks);
       const madeFor = JSON.stringify([who, only]);
-      let own = only.length && made?.madeFor === madeFor ? made : null;
+      // Read on every press: a group may have changed since, or be there although its answer was lost.
+      const now = only.length ? (await api.get('/api/groups')).groups : [];
+      // The mark goes with any edit, after which the group may give other than what is ticked.
+      let own = only.length && made?.madeFor === madeFor && now.some((g) => g.id === made.id && g.for_invite) ? made : null;
       const fresh = only.length > 0 && !own;
       if (fresh) {
-        // Read again: a group whose answer was lost is there all the same, and holds its name.
-        const { groups: now } = await api.get('/api/groups');
-        const group = await api.post('/api/groups', { name: ownGroupName(now, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true });
+        const group = await api.post('/api/groups', { name: ownGroupName(now, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true })
+          // Whatever became of the group, the invite was never sent.
+          .catch((e) => { throw Object.assign(e, { unanswered: false }); });
         own = made = { id: group.id, madeFor };
       }
       let link;

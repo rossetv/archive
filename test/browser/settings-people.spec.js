@@ -344,7 +344,7 @@ test('an invite whose answer was lost says its link may be waiting to be renewed
 });
 
 // Presses Create for one collection only, losing the answer to the first POST at url, then presses again.
-async function inviteTwice(page, url, name, lose) {
+async function inviteTwice(page, url, name, lose, { said = 'may or may not have been saved', between } = {}) {
   let lost = false;
   await page.route(url, async (route) => {
     if (route.request().method() !== 'POST' || lost) return route.fallback();
@@ -358,17 +358,19 @@ async function inviteTwice(page, url, name, lose) {
   await dialog.getByLabel('Email', { exact: true }).fill(`${name.replace(' ', '.').toLowerCase()}@example.com`);
   await dialog.locator('.perm-grid').getByRole('checkbox').first().click();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
+  await expect(dialog.getByRole('alert')).toContainText(said);
+  await between?.();
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
 }
 
-for (const { what, url, name, lose } of [
+for (const { what, url, name, lose, said } of [
   { what: 'the invite never arrived', url: '**/api/invites', name: 'Sam Again', lose: (route) => route.abort() },
-  { what: 'the group made for it got no answer', url: '**/api/groups', name: 'Kim Again', lose: async (route) => { await route.fetch(); await route.abort(); } },
+  // With no invite sent, nothing is in doubt.
+  { what: 'the group made for it got no answer', url: '**/api/groups', name: 'Kim Again', lose: async (route) => { await route.fetch(); await route.abort(); }, said: 'Can’t reach the archive' },
 ]) {
   test(`an invite for some collections can be made again when ${what}`, async ({ page, expectError }) => {
     expectError(0, url.slice(2));
-    await inviteTwice(page, url, name, lose);
+    await inviteTwice(page, url, name, lose, { said });
     await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
   });
 }
@@ -379,4 +381,24 @@ test('pressing again after an invite whose answer was lost uses the same group',
   await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
   const { groups } = await (await page.request.get('/api/groups')).json();
   expect(groups.filter((g) => g.name.startsWith('Shared with Lee Again')).map((g) => g.name)).toEqual(['Shared with Lee Again']);
+});
+
+test('a group changed meanwhile is not used again', async ({ page, playwright, standin, expectError }) => {
+  expectError(0, '/api/invites');
+  let changed;
+  const widen = () => asAdmin(playwright, standin, async (api) => {
+    const { groups, collections } = await (await api.get('/api/groups')).json();
+    const group = groups.find((g) => g.name === 'Shared with Max Again');
+    changed = group.id;
+    const answer = await api.patch(`/api/groups/${group.id}`, { data: { name: group.name, perms: group.perms, all_collections: false, collection_ids: collections.slice(0, 2).map((c) => c.id), version: group.version } });
+    expect(answer.status(), await answer.text()).toBe(200);
+  });
+  await inviteTwice(page, '**/api/invites', 'Max Again', (route) => route.abort(), { between: widen });
+  await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
+  const { invites } = await (await page.request.get('/api/invites')).json();
+  const ids = invites.find((i) => i.name === 'Max Again').groups.map((g) => g.id);
+  expect(ids).toHaveLength(1);
+  expect(ids).not.toContain(changed);
+  const { groups } = await (await page.request.get('/api/groups')).json();
+  expect(groups.find((g) => g.id === ids[0]).collections).toHaveLength(1);
 });

@@ -203,6 +203,11 @@ function unfinished(d) {
   const { ask } = mine;
   if (!ask?.data) return false;
   if (mine.confirming) return true;
+  // The page shows someone else's change to what an answer is held for: asked about now, not refused over it first.
+  if (ask.filed && [...ask.open, ...Object.keys(ask.picks)].some((field) => current(ask.data.doc, field) !== current(d, field))) {
+    renew(mine, ask, { ...ask.data, doc: d });
+    ask.since = performance.now();
+  }
   const waits = Object.entries(answers(ask)).some(([field, answer]) => !says(d, field, answer));
   if (!waits && !ask.open.size) return false;
   if (!ask.filed) {

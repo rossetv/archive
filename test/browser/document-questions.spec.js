@@ -383,6 +383,26 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
   });
 
+  test('a change by someone else that the filed page shows does not refuse the next answer', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await typeAnswer(page, 0, 'Somebody New');
+    release();
+    await expect(page.locator('#savepill')).toContainText('Saved');
+    await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
+    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+    await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
+    await expect(card(page).locator('[data-q="0"] input')).toHaveValue('Somebody New');
+    await page.waitForTimeout(400);
+    await button(page, 'File it').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Somebody New' } });
+  });
+
   test('an answer still being typed does not go out with a save of the title that waited its turn', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

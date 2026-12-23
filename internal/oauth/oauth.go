@@ -284,9 +284,16 @@ func (s *Server) Clients(ctx context.Context) ([]Client, error) {
 }
 
 // RevokeClient removes a client with all its codes and tokens, so it can no
-// longer sign in or refresh and its access tokens stop working at once.
+// longer sign in or refresh and its access tokens stop working at once. The
+// upload links of the people who were connected through it go too.
 func (s *Server) RevokeClient(ctx context.Context, id int64) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		// Before the delete takes the codes and tokens that name the people.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM upload_links WHERE user_id IN (
+			SELECT t.user_id FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id WHERE c.id = ?1
+			UNION SELECT o.user_id FROM oauth_codes o JOIN oauth_clients c ON c.client_id = o.client_id WHERE c.id = ?1)`, id); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id)
 		if err != nil {
 			return err
@@ -298,8 +305,8 @@ func (s *Server) RevokeClient(ctx context.Context, id int64) error {
 	})
 }
 
-// RevokeUserClient ends one person's connection through a client: their tokens
-// and unused codes. The registration and other people's connections stay.
+// RevokeUserClient ends one person's connection through a client: their tokens,
+// unused codes and upload links. The registration and other people's connections stay.
 func (s *Server) RevokeUserClient(ctx context.Context, clientRowID, userID int64) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var n int64
@@ -317,18 +324,28 @@ func (s *Server) RevokeUserClient(ctx context.Context, clientRowID, userID int64
 		if n == 0 {
 			return auth.ErrNotFound
 		}
-		return nil
+		// A link does not say which connection made it, so all the person's go.
+		return endUploadLinks(ctx, tx, userID)
 	})
 }
 
-// RevokeAll ends every token and unused code the server has issued, so nobody
+// endUploadLinks removes a person's upload links, which also stops uploads under way.
+func endUploadLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM upload_links WHERE user_id = ?`, userID)
+	return err
+}
+
+// RevokeAll ends every token, unused code and upload link the server has issued, so nobody
 // stays connected across a change of sign-in mode.
 func (s *Server) RevokeAll(ctx context.Context) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL`, s.now().Unix()); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM oauth_codes`)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_codes`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM upload_links`)
 		return err
 	})
 }

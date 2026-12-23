@@ -398,7 +398,24 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(shown).toHaveText('Copied');
   await page.keyboard.press('Escape');
   await expect(report).toHaveCount(0);
+  // The report's own message is the newest, so it is in front until it is dismissed.
+  await shown.filter({ hasText: 'wasn’t sent' }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
+});
+
+test('on a short screen many messages do not run off its top', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    for (let n = 1; n <= 8; n++) toast(`Upload ${n} stopped`, { sticky: true, dismiss: () => {} });
+  });
+  const shown = page.locator('.toast:not(.leaving):visible');
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toBeInViewport({ ratio: 1 });
+  // Each has its turn as the one in front goes.
+  await shown.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(shown).toHaveText(/Upload 7 stopped/);
 });
 
 test('a file over the limit is named with its size and the limit before anything is sent', async ({ page }) => {

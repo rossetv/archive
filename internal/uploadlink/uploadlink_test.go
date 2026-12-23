@@ -732,3 +732,12 @@ func TestAnUploadSucceedsWhenTheSecurityLogCannotBeWritten(t *testing.T) {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
 	}
 }
+
+func TestARefusalDoesNotLeaveTheLongDeadlineForTheRestOfTheBody(t *testing.T) {
+	e := setup(t)
+	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
+	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), strings.NewReader("just text")))
+	if w.Code != 415 || w.at.After(time.Now().Add(limits.DropReadDeadline)) {
+		t.Fatalf("code=%d deadline %v away", w.Code, time.Until(w.at))
+	}
+}

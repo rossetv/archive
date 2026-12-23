@@ -291,12 +291,13 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent()))
 		return
 	}
-	err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limits.UploadDeadline))
-	if err != nil && !errors.Is(err, http.ErrNotSupported) {
-		slog.Warn("upload link: set read deadline", "err", err)
-	}
+	readWithin(w, limits.UploadDeadline)
 
 	res, p, err := s.ingest(w, r, token, c, max)
+	if err != nil {
+		// The server reads on through what is left of the body before it answers.
+		readWithin(w, limits.DropReadDeadline)
+	}
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
 		s.logRefused(r, c.userID, accountGone)
@@ -347,6 +348,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// readWithin gives the sender d from now to send what is read of the request.
+func readWithin(w http.ResponseWriter, d time.Duration) {
+	err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("upload link: set read deadline", "err", err)
+	}
 }
 
 // dead answers for a link that cannot be claimed.

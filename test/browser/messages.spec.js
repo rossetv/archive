@@ -289,6 +289,57 @@ test('a filed document is announced by its title, asking only while the page is 
   await expect(tray(page).getByRole('link', { name: 'Open Water bill' })).toBeVisible();
 });
 
+test('other news while a check is on its way does not make a second one', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = 0;
+  await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
+  await page.route('**/api/documents/9001', async (route) => {
+    asked++;
+    await held;
+    await route.fulfill({ json: { id: 9001, status: 'processing' } });
+  });
+  await pick(page, ['a.pdf']);
+  await expect(message(page)).toHaveText('Reading a.pdf…');
+  const hear = (names) => page.evaluate((list) => {
+    for (const name of list) (name === 'visibilitychange' ? document : window).dispatchEvent(new Event(name));
+  }, names);
+  await hear(['visibilitychange']);
+  await expect.poll(() => asked).toBe(1);
+  await hear(['visibilitychange', 'hashchange', 'archive:count', 'archive:looked', 'archive:me']);
+  const answered = page.waitForResponse('**/api/documents/9001');
+  release();
+  await (await answered).finished();
+  // A request the page sends at once is out before one of the test's own is answered.
+  await page.evaluate(() => fetch('/healthz'));
+  expect(asked).toBe(1);
+});
+
+test('an answer heard while a check is on its way is checked once more', async ({ page }) => {
+  await page.clock.install();
+  await library(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = 0;
+  await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
+  await page.route('**/api/documents/9001', async (route) => {
+    if (++asked === 2) await held;
+    await route.fulfill({ json: { id: 9001, status: 'needs', title: 'Water bill' } });
+  });
+  await pick(page, ['a.pdf']);
+  await expect(message(page)).toHaveText('Reading a.pdf…');
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await look();
+  await expect(message(page)).toHaveText('Water bill needs a look');
+  await look();
+  await expect.poll(() => asked).toBe(2);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  release();
+  await expect.poll(() => asked).toBe(3);
+});
+
 test('the app stops asking about files that are never filed', async ({ page }) => {
   await page.clock.install();
   await library(page);

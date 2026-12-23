@@ -217,12 +217,12 @@ let asking = false;
 let askAgain = false;
 
 // Asks once what became of the files being read, and of those that need a look.
-async function ask() {
+async function ask(answered) {
   const open = rows.filter((r) => r.state === 'read' || unsettled(r));
   if (!open.length || !can('view')) return;
-  // What is heard while the server is asked may not be in its answer.
+  // An answer heard while the server is asked may not be in what it says; other news can wait.
   if (asking) {
-    askAgain = true;
+    askAgain ||= Boolean(answered) && rows.some(unsettled);
     return;
   }
   asking = true;
@@ -279,10 +279,10 @@ function hearNews() {
   // An answer given anywhere has the app ask who is signed in again; with nothing held, a reload may have.
   addEventListener('archive:me', () => {
     if (!rows.length) restore();
-    else if (rows.some(unsettled)) ask();
+    else if (rows.some(unsettled)) ask(true);
   });
   // An answer given in Review, or a page that has just asked the server itself.
-  addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(); });
+  addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(true); });
   // The badge changed, or Activity has just read what is being filed.
   for (const news of ['archive:count', 'archive:looked']) addEventListener(news, () => { if (rows.some((r) => r.slow)) ask(); });
   addEventListener('hashchange', () => { fold(false); ask(); });

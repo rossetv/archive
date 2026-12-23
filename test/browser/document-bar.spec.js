@@ -78,6 +78,23 @@ test('a page typed in the counter is gone to, past the end means the last, and a
   await expect(counter(page)).toHaveText('48 of 48');
 });
 
+test('in a narrow window with no keyboard up, the page box stays above the tabs', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 500, height: 800 });
+  await open(page, samples.agreement);
+  await goTo(page).click();
+  await expect(box(page)).toBeFocused();
+  await expect.poll(() => box(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  })).toBe(true);
+  await box(page).fill('17');
+  // Only a finger has a button for it.
+  const go = bar(page).getByRole('button', { name: 'Go', exact: true });
+  if (await go.isVisible()) await go.click();
+  else await box(page).press('Enter');
+  await expect(counter(page)).toHaveText('17 of 48');
+});
+
 test.describe('typing a page number on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

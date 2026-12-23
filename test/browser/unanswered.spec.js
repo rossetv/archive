@@ -573,3 +573,45 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     await expect(toast(page)).not.toContainText('Filed');
   });
 });
+
+for (const twin of [true, false]) {
+  test(`in Review, a change of apostrophe that never arrived ${twin ? 'is not called saved where both spellings are stored' : 'reads as saved where the name has one spelling'}`, async ({ page, standin, expectError }) => {
+    await standin.control('/ai', { mode: 'error400' });
+    const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: newPDF(standin) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    await filed(page, id);
+    await standin.control('/ai', { mode: 'ok' });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'sender', why: 'Hard to read', others: [{ value: 'Lee’s' }] }] },
+    }));
+    const values = [{ id: 9001, name: 'Lee’s' }, ...(twin ? [{ id: 9002, name: "Lee's" }] : [])];
+    await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values } }));
+    // The first answer is made and its reply lost, with the line down; the second never arrives.
+    let changes = 0;
+    let down = false;
+    for (let i = 0; i < 20; i++) expectError(0, standin.url);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() === 'PATCH') {
+        if (!changes++) { await route.fetch(); down = true; }
+        return route.abort();
+      }
+      if (down) return route.abort();
+      await route.fallback();
+    });
+    await page.goto(`/#/review/${id}`);
+    await expect(bar(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(bar(page), 'Lee’s').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    down = false;
+    await page.waitForTimeout(400);
+    await button(bar(page), 'Another sender').click();
+    const field = bar(page).getByRole('textbox', { name: 'Sender' });
+    await field.fill("Lee's");
+    await field.press('Enter');
+    await expect.poll(() => changes).toBe(2);
+    if (twin) await expect(toast(page)).toContainText('Not saved');
+    else await expect(toast(page)).toContainText('Filed from Lee');
+    expect((await read(page, id)).sender.name).toBe('Lee’s');
+  });
+}

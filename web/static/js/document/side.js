@@ -1,7 +1,7 @@
 // Title, details, tags, note and history.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtDate, fmtSize, when, viaText, thisCentury, sameName } from '../common.js';
+import { fmtDate, fmtSize, when, viaText, thisCentury, sameName, spelled } from '../common.js';
 import { draw } from '../document.js';
 import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo } from './actions.js';
@@ -292,8 +292,8 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
     if (st !== mine || input.dataset.done) return;
     input.dataset.done = 'true';
     const name = input.value.trim();
-    // The very spelling first: two stored names may differ by an apostrophe alone.
-    const hit = known.find((v) => v.name.toLowerCase() === name.toLowerCase()) || known.find((v) => sameName(v.name, name));
+    // Only the very spelling goes by its id. The server, which knows every stored name, matches any other.
+    const hit = known.find((v) => spelled(v.name, name));
     pick(name, !name ? {} : hit ? { id: hit.id } : { name });
   };
   input.commit = commit;

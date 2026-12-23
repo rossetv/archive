@@ -18,11 +18,12 @@ function actions() {
   const d = st.doc;
   const items = [];
   if (!d.in_trash) {
-    if (can('rerun')) {
+    // Reading a locked file again cannot open it.
+    if (can('rerun') && d.cause !== 'locked') {
       items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
         { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
     }
-    if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
+    if (can('trash')) items.push(...(items.length ? [{ sep: true }] : []), { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
     if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
     if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });

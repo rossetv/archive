@@ -514,6 +514,13 @@ test.describe('a file with no pages', () => {
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
     await expect(page.locator('.doc-side .file small')).not.toContainText('page');
 
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
+    // Nothing to divide from leaves no dividing line.
+    await expect(page.getByRole('menu').locator('.m-sep:first-child, .m-sep + .m-sep')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
     // While it is being read the count is not known, which is not the same as none.
     await page.route(`**/api/documents/${id}`, async (route) => {
       const response = await route.fetch();

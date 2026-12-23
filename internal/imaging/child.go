@@ -181,5 +181,11 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 	if errors.Is(err, ErrTooSlow) && heavy.rest(key) > 1 && j == jobRead {
 		err = ErrGivenUp
 	}
+	// Ended by a signal that was not ours, most likely for memory: a picture
+	// being looked at rests, or each view of a list would try it again.
+	var exit *exec.ExitError
+	if j != jobRead && errors.As(err, &exit) && !exit.Exited() {
+		heavy.rest(key)
+	}
 	return a, err
 }

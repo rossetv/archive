@@ -194,6 +194,42 @@ test('moving or deleting a filing rule keeps the keyboard among the rules', asyn
   await expect(at(0, 'Delete rule')).toBeFocused();
 });
 
+test('each button of a filing rule takes the clicks on all of its width', async ({ page }) => {
+  await fakeRules(page, ['a', 'b', 'c'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+  await open(page, 'collections', 'Collections');
+  const buttons = page.locator('.rule').nth(1).getByRole('button');
+  await expect(buttons).toHaveCount(4);
+  await buttons.first().scrollIntoViewIfNeeded();
+  const reached = await buttons.evaluateAll((all) => all.map((b) => {
+    const { left, right, top, height } = b.getBoundingClientRect();
+    return [left + 1, (left + right) / 2, right - 1].map((x) => document.elementFromPoint(x, top + height / 2)?.closest('button')?.ariaLabel);
+  }));
+  expect(reached).toEqual(['Move up', 'Move down', 'Edit rule', 'Delete rule'].map((name) => [name, name, name]));
+});
+
+// On a phone, by tap as well as by key, so that no press meant for a moved rule lands on Discard or Save.
+for (const by of ['tap', 'key']) {
+  test(`a filing rule moved by ${by} keeps its buttons clear of the bars`, async ({ page }, testInfo) => {
+    test.skip(by === 'tap' && !testInfo.project.name.endsWith('phone'), 'a finger');
+    await page.setViewportSize({ width: 390, height: 664 });
+    await fakeRules(page, [...'abcdefghijkl'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+    await open(page, 'collections', 'Collections');
+    const at = (i, name) => page.locator('.rule').nth(i).getByRole('button', { name });
+    const move = async (from, to, name) => {
+      if (by === 'tap') await at(from, name).tap();
+      else await at(from, name).press('Enter');
+      await expect(page.locator('.rule').nth(to)).toContainText('a@example.com');
+      const reached = await at(to, 'Edit rule').evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return [top + 1, bottom - 1].map((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+      });
+      expect(reached, `${name} from ${from + 1}`).toEqual([true, true]);
+    };
+    for (let i = 0; i < 11; i++) await move(i, i + 1, 'Move down');
+    for (let i = 11; i > 0; i--) await move(i, i - 1, 'Move up');
+  });
+}
+
 test('a change put back leaves nothing to save', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
   const bar = page.getByRole('region', { name: 'Unsaved changes' });

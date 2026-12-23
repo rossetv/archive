@@ -64,9 +64,9 @@ func TestAStoredFileThatCannotBeMarkedForCleanUpIsNamedInTheLog(t *testing.T) {
 		hold(d, time.Hour)
 		data := pdf("a")
 		_, err := s.Ingest(context.Background(), principal(1, 1), up("bill.pdf", data))
+		time.Sleep(time.Hour)
 		if sum := sha256.Sum256(data); err == nil || !strings.Contains(log.String(), hex.EncodeToString(sum[:])) {
 			t.Fatalf("err = %v, log = %q", err, log.String())
 		}
-		time.Sleep(time.Hour)
 	})
 }

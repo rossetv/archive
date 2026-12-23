@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,6 +33,27 @@ func TestALinkIsGivenBackWhenTheDatabaseStaysBusyPastAFinishedUpload(t *testing.
 		}
 		if c := e.post(token, pdf("a")).Code; c != http.StatusOK {
 			t.Fatalf("sent again: %d", c)
+		}
+	})
+}
+
+func TestADatabaseWaitThatRunsOutIsNotTheSendersHangUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := setup(t)
+		token := e.link(t)
+		ctx, gone := context.WithCancel(context.Background())
+		body := &onEOF{r: pdf("a"), fn: func() {
+			e.hold(3 * time.Minute)
+			time.AfterFunc(time.Minute, gone)
+		}}
+		rec := httptest.NewRecorder()
+		e.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop/"+token, body))
+		var tries int
+		if err := e.d.R.QueryRow(`SELECT tries FROM upload_links`).Scan(&tries); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusInternalServerError || tries != 0 {
+			t.Fatalf("code=%d tries=%d", rec.Code, tries)
 		}
 	})
 }

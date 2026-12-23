@@ -465,7 +465,8 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 		err = errors.Join(gone, err)
 	}
 	// Once the file is stored it is past what the sender can break.
-	if err != nil && !errors.Is(err, ingest.ErrNotRecorded) && (body.err != nil || r.Context().Err() != nil) {
+	if err != nil && !errors.Is(err, ingest.ErrNotRecorded) && !errors.Is(err, context.DeadlineExceeded) &&
+		(body.err != nil || r.Context().Err() != nil) {
 		err = fmt.Errorf("%w: %w", errHungUp, err)
 	}
 	return res, p, err

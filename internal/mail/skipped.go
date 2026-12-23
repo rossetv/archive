@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/emersion/go-message"
+
+	"github.com/rossetv/archive/internal/limits"
 )
 
 const (
@@ -34,7 +36,7 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 	var text string
 	switch outcome {
 	case "skipped: message too large":
-		text = "Message too large"
+		text = fmt.Sprintf("Message too large (over %d MB)", limits.MaxUploadBytes>>20)
 	case "skipped: unreadable message":
 		text = "Message could not be read"
 	case "dropped: too large to hold":

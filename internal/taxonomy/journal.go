@@ -338,7 +338,7 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			return false, store.ErrNotFound
 		}
 	}
-	id, err := revive(ctx, tx, k, c)
+	id, err := revive(ctx, tx, k, c, into)
 	if err != nil {
 		return false, err
 	}
@@ -446,11 +446,15 @@ func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Princip
 }
 
 // revive makes the removed value again by name, or takes the one of that name
-// made since. It keeps the old id when that is free.
-func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry) (int64, error) {
+// made since, never into, the merge's own target. It keeps the old id when that
+// is free.
+func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) (int64, error) {
 	id, err := db.Named(ctx, tx, k.table, c.OldName, 0)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return id, err
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if err == nil && id != into {
+		return id, nil
 	}
 	r, err := tx.ExecContext(ctx, "INSERT INTO "+k.table+" (id, name) VALUES ((SELECT ? WHERE NOT EXISTS (SELECT 1 FROM "+k.table+" WHERE id = ?)), ?)", //nolint:gosec // table names come from a fixed map
 		c.oldID, c.oldID, c.OldName)

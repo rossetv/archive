@@ -425,3 +425,12 @@ func TestUndoingATagMergeSkipsADocumentThatNoLongerHasTheTarget(t *testing.T) {
 	counted(t, undo(t, s, admin, batch), 2, 1, 0)
 	want(t, d, "1:Acme: 2:Acme:bills,tax 3:Acme: 4:Zed:bills")
 }
+
+func TestUndoingAMergeOfNamesThatDifferByAnApostropheMakesTheOldOneAgain(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `INSERT INTO senders (id, name) VALUES (8, 'Sam''s'), (9, 'Sam’s');
+		UPDATE documents SET sender_id = 8 WHERE id = 4`)
+	before := docs(t, d)
+	counted(t, undo(t, s, admin, merge(t, s, taxonomy.Sender, 8, 9)), 1, 0, 0)
+	want(t, d, before)
+}

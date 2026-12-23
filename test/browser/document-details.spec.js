@@ -333,3 +333,19 @@ test('a tablet turned while a field is being typed in leaves the keyboard on tha
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.locator('#page')).toBeFocused();
 });
+
+test.describe('printing', () => {
+  test.use({ ownStandin: true });
+
+  test('a change drawn while the page is laid out for paper leaves a wide window its details', async ({ page, samples }) => {
+    await open(page, samples.bill, WIDE);
+    await page.emulateMedia({ media: 'print' });
+    // The paper's width.
+    await page.setViewportSize(NARROW);
+    await page.evaluate(async () => (await window.appModule('document/state.js')).patch({ title: 'Printed' }, 'title', 'Printed'));
+    await page.setViewportSize(WIDE);
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await expect(side(page).locator('.drow[data-key="sender"]')).toBeVisible();
+  });
+});

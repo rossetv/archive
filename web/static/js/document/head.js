@@ -39,7 +39,11 @@ export function mountHead({ st, wide, els, onDraw }) {
     close.focus({ preventScroll: true });
   };
 
+  const paper = matchMedia('print');
+  let drawnWide = wide.matches;
   const render = () => {
+    // Drawn at the paper's width, so that the check once it has printed sees the difference.
+    if (paper.matches) drawnWide = wide.matches;
     if (wide.matches) {
       els.head.replaceChildren();
       return;
@@ -55,8 +59,6 @@ export function mountHead({ st, wide, els, onDraw }) {
   };
 
   // The boxes move to the other layout: what is being typed is handed over first, as leaving it would.
-  const paper = matchMedia('print');
-  let drawnWide = wide.matches;
   // The browser takes the keyboard from what the new width hides before it tells of the width.
   let hidden = null;
   document.addEventListener('focusout', (e) => {

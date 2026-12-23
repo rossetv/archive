@@ -159,7 +159,7 @@ func (d *Docs) fileSizes(ctx context.Context, sha, mime string) ([]pdf.Size, err
 	if !ok {
 		return nil, errors.Join(pdf.ErrInvalid, errors.New("unrenderable type "+mime))
 	}
-	w, h, err := imaging.Dimensions(path, kind)
+	w, h, err := imaging.Dimensions(ctx, d.Heavy, path, kind)
 	if err != nil {
 		return nil, err
 	}

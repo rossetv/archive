@@ -13,14 +13,7 @@ const search = (n, q = FOUND) => `q=${encodeURIComponent(q)}${n ? `&page=${n}` :
 const stood = (page) => page.locator('.reader mark.on');
 
 // Once the pages are up, through the bar as a person would.
-async function show(page, isMobile, name) {
-  await expect(page.locator('.bar.doc')).toBeVisible();
-  if (isMobile) {
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: `Show ${name.toLowerCase()}` }).click();
-    await expect(page.getByRole('menu')).toHaveCount(0);
-  } else await page.getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
-}
+const show = (page, name) => page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
 
 // As the reader's own scroll, in every engine: the page has not asked for it.
 const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
@@ -31,7 +24,8 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 // What is on the line a reader's eyes are taken to be on, as a page and how far down it that is.
 const onTheLine = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
-  const bottom = document.querySelector('.bar.doc').getBoundingClientRect().top - 8;
+  // Where it rests, though it has slid away.
+  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
   const y = top + (bottom - top) * 0.35;
   const on = [...document.querySelectorAll('.leaf')].find((el) => el.getBoundingClientRect().bottom > y);
   const r = on.getBoundingClientRect();
@@ -64,9 +58,9 @@ const step = (page, way) => page.evaluate(async (name) => (await window.appModul
 const at = (page) => page.evaluate(async () => (await window.appModule('document/words.js')).matches.at);
 const listed = async (page, id, q = FOUND) => (await (await page.request.get(`/api/documents/${id}/matches?q=${encodeURIComponent(q)}`)).json()).pages;
 
-test('the words of every page stand in one scroll, each under its number, and stay once read', async ({ page, isMobile, samples }) => {
+test('the words of every page stand in one scroll, each under its number, and stay once read', async ({ page, samples }) => {
   await open(page, samples.bill);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(said(page, 1, 3)).toContainText('Your water bill');
   await expect(page.locator('.reader').getByRole('heading', { name: /^Page \d$/ })).toHaveText(['Page 1', 'Page 2', 'Page 3']);
   await expect(counter(page)).toHaveText('1 of 3');
@@ -75,16 +69,16 @@ test('the words of every page stand in one scroll, each under its number, and st
   await expect(counter(page)).toHaveText('3 of 3');
 });
 
-test('a text once shown is still there far away from it', async ({ page, isMobile, samples }) => {
+test('a text once shown is still there far away from it', async ({ page, samples }) => {
   await open(page, samples.agreement);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(said(page, 1)).toBeVisible();
   await page.keyboard.press('End');
   await expect(said(page, 48)).toBeVisible();
   await expect(said(page, 1)).toHaveCount(1);
 });
 
-test('switching between pages and text keeps the page and about how far down it', async ({ page, isMobile, samples }) => {
+test('switching between pages and text keeps the page and about how far down it', async ({ page, samples }) => {
   await open(page, samples.agreement, 'page=17');
   await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
   await barRisen(page);
@@ -93,7 +87,7 @@ test('switching between pages and text keeps the page and about how far down it'
   const was = await onTheLine(page);
   expect(was.label).toBe('Page 17 of 48');
 
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(said(page, 17)).toBeVisible();
   await expect(said(page, 18)).toBeVisible();
   await expect(counter(page)).toHaveText(/^1[78] of 48$/);
@@ -101,31 +95,31 @@ test('switching between pages and text keeps the page and about how far down it'
   expect(inText.label).toBe(was.label);
   expect(Math.abs(inText.down - was.down)).toBeLessThan(0.02);
 
-  await show(page, isMobile, 'Page');
+  await show(page, 'Page');
   await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
   const back = await onTheLine(page);
   expect(back.label).toBe(was.label);
   expect(Math.abs(back.down - was.down)).toBeLessThan(0.02);
 });
 
-test('switching to the pages from a match keeps the spot, not the top of its page', async ({ page, isMobile, samples }) => {
+test('switching to the pages from a match keeps the spot, not the top of its page', async ({ page, samples }) => {
   await open(page, samples.agreement, search(23));
   await expect.poll(() => uncovered(page)).toBe(true);
   await barRisen(page);
   const was = await onTheLine(page);
-  await show(page, isMobile, 'Page');
+  await show(page, 'Page');
   await expect(page.getByRole('img', { name: 'Page 23 of 48', exact: true })).toBeVisible();
   const now = await onTheLine(page);
   expect(now.label).toBe(was.label);
   expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
 });
 
-test('a text that comes late above what is being read moves nothing', async ({ page, isMobile, samples }) => {
+test('a text that comes late above what is being read moves nothing', async ({ page, samples }) => {
   // Far longer than its count of characters foretells: one word to a line.
   const release = await holdBack(page, textOf(samples.agreement, 17), { page: 17, total_pages: 48, text: 'word\n'.repeat(60), ranges: [] });
   await open(page, samples.agreement, 'page=18');
   await expect(page.getByRole('img', { name: 'Page 18 of 48', exact: true })).toBeVisible();
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(said(page, 18)).toBeVisible();
   await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
   await barRisen(page);
@@ -217,11 +211,11 @@ test('a reader who turns the wheel while the next match is fetched is left where
   expect(await at(page)).toEqual({ n: 23, i: last });
 });
 
-test('next does nothing while the pages are shown', async ({ page, isMobile, samples }) => {
+test('next does nothing while the pages are shown', async ({ page, samples }) => {
   await open(page, samples.agreement, search(23));
   await expect.poll(() => uncovered(page)).toBe(true);
   const was = await at(page);
-  await show(page, isMobile, 'Page');
+  await show(page, 'Page');
   await expect(page.getByRole('img', { name: 'Page 23 of 48', exact: true })).toBeVisible();
   const asked = [];
   page.on('request', (r) => { if (r.url().includes('/text?')) asked.push(r.url()); });
@@ -240,14 +234,14 @@ test('a document with no match in its words opens quietly', async ({ page, sampl
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test('pages flown past are not asked for', async ({ page, isMobile, samples }) => {
+test('pages flown past are not asked for', async ({ page, samples }) => {
   const seen = [];
   page.on('request', (r) => {
     const n = /\/text\?page=(\d+)/.exec(r.url())?.[1];
     if (n) seen.push(Number(n));
   });
   await open(page, samples.book);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(said(page, 1, 500)).toBeVisible();
   await page.evaluate(() => new Promise((done) => {
     const to = document.querySelectorAll('.slot')[399].getBoundingClientRect().top + scrollY;
@@ -263,12 +257,12 @@ test('pages flown past are not asked for', async ({ page, isMobile, samples }) =
   expect(seen.filter((p) => p > 12 && p < n - 8)).toEqual([]);
 });
 
-test('a page whose text fails says so in its place and can be tried again', async ({ page, isMobile, samples, expectError }) => {
+test('a page whose text fails says so in its place and can be tried again', async ({ page, samples, expectError }) => {
   const path = `/api/documents/${samples.bill}/text`;
   await page.route(textOf(samples.bill, 2), (route) => route.fulfill({ status: 500 }), { times: 1 });
   expectError(500, path);
   await open(page, samples.bill);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   const alert = leaf(page, 2, 3).getByRole('alert');
   await expect(alert).toBeVisible();
   await expect(said(page, 1, 3)).toBeVisible();
@@ -278,10 +272,10 @@ test('a page whose text fails says so in its place and can be tried again', asyn
   await expect(alert).toHaveCount(0);
 });
 
-test('a page with no text says so', async ({ page, isMobile, samples }) => {
+test('a page with no text says so', async ({ page, samples }) => {
   await page.route(textOf(samples.bill, 2), (route) => route.fulfill({ json: { page: 2, total_pages: 3, text: '', ranges: [] } }));
   await open(page, samples.bill);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect(leaf(page, 2, 3)).toContainText('No text on this page');
 });
 
@@ -293,12 +287,12 @@ test('the first text asked for is that of the page the search found', async ({ p
   expect(seen[0]).toBe(23);
 });
 
-test('no text waiting its turn is asked for once the pages are covered', async ({ page, isMobile, samples }) => {
+test('no text waiting its turn is asked for once the pages are covered', async ({ page, samples }) => {
   const seen = [];
   page.on('request', (r) => { if (r.url().includes('/text?')) seen.push(r.url()); });
   const release = await holdBack(page, `**/api/documents/${samples.book}/text?*`);
   await open(page, samples.book);
-  await show(page, isMobile, 'Text');
+  await show(page, 'Text');
   await expect.poll(() => seen.length).toBe(3);
   await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.pause());
   release();

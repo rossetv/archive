@@ -249,6 +249,24 @@ test.describe('answering', () => {
     await expect(toast(page)).not.toContainText('null');
   });
 
+  test('answers that a save before them carried still show as Saved', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    const note = page.getByRole('textbox', { name: 'Note' });
+    await note.fill('In the hall drawer');
+    await note.blur();
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    release();
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator('#savepill')).toContainText('Saved');
+  });
+
   test('leaving while picked answers are on their way asks first', async ({ page, samples }) => {
     await open(page, samples.certificate);
     let release;

@@ -256,7 +256,7 @@ export async function answer(ask, keep) {
     return !!there;
   });
   mine.confirming = false;
-  if (ok && (beaten || idle)) wroteNothing(mine);
+  if (ok && beaten) wroteNothing(mine);
   // Before the redraw, which would send answers held on a filed document that show no failure.
   if (!ok) ask.failed ||= 'Not saved.';
   if (st === mine) draw();

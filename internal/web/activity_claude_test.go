@@ -213,18 +213,21 @@ func TestActivitySaysWhenALaterChangeStandsOverAnEdit(t *testing.T) {
 	}
 }
 
-func TestActivityListsTwentyChangesUntilAskedForMore(t *testing.T) {
+func TestActivityListsFiveChangesUntilAskedForMore(t *testing.T) {
 	e := newDocsEnv(t)
 	ctx := context.Background()
-	for i := range 21 {
+	for i := range 6 {
 		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
 		if err := e.D.Store.MoveToTrash(ctx, claudeFor(e.Alex, e.AlexCol), doc); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for path, want := range map[string]string{"/api/activity": `"more":true`, "/api/activity?claude=40": "‘Bill 0’"} {
-		if body := e.call(e.Alex, "GET", path, nil).Body.String(); !strings.Contains(body, want) || strings.Contains(body, "‘Bill 0’") != (path != "/api/activity") {
-			t.Errorf("%s: %s", path, body)
-		}
+	first := e.call(e.Alex, "GET", "/api/activity", nil).Body.String()
+	if strings.Contains(first, "‘Bill 0’") || !strings.Contains(first, "‘Bill 1’") || !strings.Contains(first, `"more":true`) {
+		t.Errorf("at first: %s", first)
+	}
+	asked := e.call(e.Alex, "GET", "/api/activity?claude=25", nil).Body.String()
+	if !strings.Contains(asked, "‘Bill 0’") || strings.Contains(asked, `"more":true`) {
+		t.Errorf("asked for more: %s", asked)
 	}
 }

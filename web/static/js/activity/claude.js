@@ -5,7 +5,8 @@ import { when } from '../common.js';
 import { act, load } from '../activity.js';
 import { A } from './ui.js';
 
-const PAGE = 20;
+const FIRST = 5;
+const STEP = 20;
 const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
 export function changedByClaude() {
@@ -17,7 +18,7 @@ export function changedByClaude() {
 }
 
 function more() {
-  A.st.changes = (A.st.changes || PAGE) + PAGE;
+  A.st.changes = (A.st.changes || FIRST) + STEP;
   return load();
 }
 

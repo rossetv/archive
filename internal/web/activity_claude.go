@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	claudePage = 20
-	claudeMost = 200
+	claudeFirst = 5
+	claudeMost  = 200
 )
 
 // claudeChange is one row of Activity's list of what Claude changed. Undo is
@@ -53,7 +53,7 @@ type undoneChange struct {
 // claudeChanged lists, newest first, what Claude changed that p may hear of, or
 // nil when there is nothing.
 func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, limit int) (*claudeChanges, error) {
-	limit = min(max(limit, claudePage), claudeMost)
+	limit = min(max(limit, claudeFirst), claudeMost)
 	rows, err := d.claudeDocuments(ctx, p, limit+1)
 	if err != nil {
 		return nil, err

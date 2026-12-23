@@ -192,7 +192,7 @@ test('a double click neither opens and closes it, nor closes and opens it', asyn
 
 for (const [way, shut] of [
   ['the close button', (page) => button(page, 'Close').click()],
-  ['a press on the paper', (page) => press(page, near(page, 2, 3), 0.4, 0.3)],
+  ['a press on the paper', (page) => page.mouse.click(...centre(page))],
   ['Esc', (page) => page.keyboard.press('Escape')],
   ['0', (page) => page.keyboard.press('0')],
 ]) {
@@ -308,8 +308,9 @@ test('pages built anew while it is open leave the reader at the page looked at',
     (await window.appModule('document.js')).draw();
   });
   await expect(view(page)).toHaveCount(0);
-  await expect(leaf(page, 31, 40)).toBeInViewport();
   await expect(page.locator('.bar.doc .at .count')).toHaveText('31 of 40');
+  const under = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop));
+  await expect.poll(async () => Math.abs((await at(leaf(page, 31, 40), 0, 0)).y - await under())).toBeLessThanOrEqual(1);
 });
 
 test('the Text view does not open it', async ({ page, samples }) => {

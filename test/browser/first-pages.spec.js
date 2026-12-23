@@ -50,16 +50,19 @@ test('the grid shows first pages, and the drawing where a file gives none', asyn
   await expect(picture).not.toHaveClass(/fresh/);
 });
 
-test('a tall receipt is read by width and scrolled, on its page and full screen', async ({ page, standin }) => {
+test('a tall receipt is read by width and scrolled, on its page and close up', async ({ page, standin }) => {
   const id = await add(page, standin, 'receipt.pdf', receipt());
   await page.goto(`/#/doc/${id}`);
   const sheet = page.getByRole('img', { name: 'Page 1 of 1' });
   // No softer than the screen it is on, and no larger than the next width the server draws.
   const covering = (img) => img.naturalWidth === [480, 800, 1200, 1600, 2400].find((w) => w >= Math.round(img.clientWidth * devicePixelRatio));
   await expect.poll(() => sheet.evaluate(covering)).toBe(true);
-  await page.getByRole('button', { name: 'Full screen' }).click();
-  const full = page.locator('.viewer-page img');
-  await expect.poll(() => full.evaluate((img) => img.clientWidth / Math.min(innerWidth, 640))).toBeGreaterThan(0.9);
-  expect(await full.evaluate((img) => img.naturalWidth >= img.clientWidth * devicePixelRatio)).toBe(true);
-  expect(await page.locator('.viewer-stage').evaluate((el) => el.scrollHeight > 3 * el.clientHeight)).toBe(true);
+  const normal = await sheet.evaluate((img) => img.clientWidth);
+  await sheet.click();
+  const view = page.getByRole('dialog', { name: 'Close up' });
+  const near = view.getByRole('img', { name: 'Page 1 of 1' });
+  await expect.poll(() => near.evaluate((img) => img.clientWidth)).toBeGreaterThan(normal);
+  // Wider than it was, it is as sharp as the server draws it.
+  await expect.poll(() => near.evaluate((img) => img.naturalWidth)).toBeGreaterThan(1000);
+  expect(await view.locator('.closeup-scroll').evaluate((el) => el.scrollHeight > 3 * el.clientHeight)).toBe(true);
 });

@@ -24,7 +24,7 @@ test('a link to a document asks for its modules before it is known who is signed
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
   await page.goto(`/#/doc/${id}`);
-  await expect.poll(() => asked).toEqual(expect.arrayContaining(['document', 'document/viewer', 'document/reader']));
+  await expect.poll(() => asked).toEqual(expect.arrayContaining(['document', 'document/closeup', 'document/reader']));
   answer();
   await expect(page.getByRole('textbox', { name: 'Note' })).toBeVisible();
   expect(twice(asked)).toEqual([]);

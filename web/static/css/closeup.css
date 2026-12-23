@@ -20,6 +20,8 @@
   .sheet-layer > .panel.closeup-panel { animation: fade-in var(--duration-quick) var(--easing-out) both; }
 }
 @media (width < 700px) {
+  /* The normal page's own margins, so that at 100% the paper is no wider than the window. */
+  .closeup-pad { padding-inline: max(var(--safe-left), var(--space-16)) max(var(--safe-right), var(--space-16)); }
   .closeup .bar { bottom: calc(var(--safe-bottom) + var(--space-14)); max-width: calc(100% - var(--space-8)); padding: 0 var(--space-4); }
   .closeup .bar .tool { padding: 0 var(--space-10); }
   .closeup .percent { min-width: 40px; }

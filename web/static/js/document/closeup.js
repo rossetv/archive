@@ -131,7 +131,8 @@ function view(from, gesture) {
     const { at, k, to } = pinch;
     pinch = null;
     scroll.el.style.transform = scroll.el.style.transformOrigin = '';
-    if (!to) return;
+    // Nothing to lay out anew, which would also stop a page on its way.
+    if (!to || (k === 1 && to[0] === at.x && to[1] === at.y)) return;
     scroll.setZoom(scroll.z * k, { ...at, x: to[0], y: to[1] });
     say();
   }

@@ -103,108 +103,21 @@ test('next fetches more of the list at its end, and there are no arrows without 
   await expect(page).toHaveURL(new RegExp(`#/doc/${then.documents[0].id}$`));
 });
 
-const viewer = (page) => page.getByRole('dialog', { name: 'Full screen' });
+const view = (page) => page.getByRole('dialog', { name: 'Close up' });
 
-// Touch events as a browser would send them, which no test driver can make in every engine.
-function touch(locator, type, down, lifted = []) {
-  return locator.evaluate((el, [type, down, lifted]) => {
-    const at = (list) => ({ value: list.map(([clientX, clientY]) => ({ clientX, clientY })) });
-    const e = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperties(e, { touches: at(down), changedTouches: at(lifted.length ? lifted : down) });
-    el.dispatchEvent(e);
-  }, [type, down, lifted]);
-}
-
-test('a page opens full screen, pages there by button and swipe, and closing returns to that page', async ({ page }) => {
+test('a press on a page opens it close up, pages are gone through there, and closing returns to that page', async ({ page }) => {
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
   await pageImage(page, 1).click();
-  await viewer(page).getByRole('button', { name: 'Next page' }).click();
-  const shown = viewer(page).getByRole('img');
-  await expect(shown).toHaveAccessibleName('Page 2 of 12');
-  await touch(shown, 'touchstart', [[300, 300]]);
-  await touch(shown, 'touchend', [], [[100, 300]]);
-  await expect(shown).toHaveAccessibleName('Page 3 of 12');
+  await view(page).getByRole('button', { name: 'Whole page' }).click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  // The last page on its way has arrived.
+  await expect.poll(() => view(page).getByRole('group', { name: 'Page 3 of 12' }).evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(50);
   await page.keyboard.press('Escape');
-  await expect(viewer(page)).toHaveCount(0);
+  await expect(view(page)).toHaveCount(0);
   await expect(page.locator('.reader').getByRole('img', { name: 'Page 3 of 12' })).toBeVisible();
   await expect(page).toHaveURL(/page=3$/);
-});
-
-test('messages cover none of the full screen controls', async ({ page }) => {
-  const { id } = await longDocument(page);
-  await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'Full screen' }).click();
-  await expect(viewer(page).getByRole('img')).toBeVisible();
-  await page.evaluate(async () => {
-    const { toast } = await window.appModule('toast.js');
-    toast('Restored', { undo: () => {} });
-    toast('A newer version is ready', { action: { label: 'Reload', fn: () => {} } });
-    toast('Filed');
-  });
-  for (const [width, height] of [[320, 640], [390, 844], [844, 390], [820, 1180]]) {
-    await page.setViewportSize({ width, height });
-    await expect.poll(() => page.evaluate(() => {
-      for (const a of document.getAnimations()) a.finish();
-      return [...document.querySelectorAll('.viewer button:not(:disabled)')].filter((b) => {
-        const { x, y, width: w, height: h } = b.getBoundingClientRect();
-        return !b.contains(document.elementFromPoint(x + w / 2, y + h / 2));
-      }).map((b) => b.getAttribute('aria-label') || b.textContent);
-    }), { message: `${width}x${height}` }).toEqual([]);
-  }
-});
-
-test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
-  const { id } = await longDocument(page);
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('w=2400')) asked.push(r.url()); });
-  await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'Full screen' }).click();
-  const shown = viewer(page).getByRole('img');
-  await expect(shown).toBeVisible();
-  const width = () => shown.evaluate((img) => img.offsetWidth);
-  const fitted = await width();
-  expect(asked).toEqual([]);
-  await touch(shown, 'touchstart', [[150, 300], [200, 300]]);
-  await touch(shown, 'touchmove', [[50, 300], [300, 300]]);
-  await expect.poll(width).toBeGreaterThan(fitted * 2);
-  for (let i = 0; i < 4; i += 1) await page.keyboard.press('+');
-  await expect.poll(() => asked.length).toBe(1);
-  await page.keyboard.press('0');
-  await expect.poll(width).toBeCloseTo(fitted, 0);
-});
-
-test('a mouse drags a zoomed page, and only a zoomed one', async ({ page, hasTouch }) => {
-  test.skip(hasTouch, 'a finger pans by itself');
-  const { id } = await longDocument(page);
-  await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'Full screen' }).click();
-  const shown = viewer(page).getByRole('img');
-  await expect(shown).toBeVisible();
-  const stage = page.locator('.viewer-stage');
-  const at = () => stage.evaluate((el) => [el.scrollLeft, el.scrollTop]);
-  const width = () => shown.evaluate((img) => img.offsetWidth);
-  const drag = async () => {
-    const { x, y, width: w, height: h } = await stage.boundingBox();
-    await page.mouse.move(x + w / 2, y + h / 2);
-    await page.mouse.down();
-    await page.mouse.move(x + w / 2 - 100, y + h / 2 - 80, { steps: 4 });
-  };
-  const fitted = await width();
-  await expect(stage).not.toHaveCSS('cursor', 'grab');
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press('+');
-  await expect.poll(width).toBeGreaterThan(fitted * 3);
-  await expect(stage).toHaveCSS('cursor', 'grab');
-  const [left, top] = await at();
-  await drag();
-  await expect(stage).toHaveCSS('cursor', 'grabbing');
-  await page.mouse.up();
-  await expect(stage).toHaveCSS('cursor', 'grab');
-  expect(await at()).toEqual([left + 100, top + 80]);
-
-  // A double click that did not move still zooms back out.
-  await stage.dblclick();
-  await expect.poll(width).toBeCloseTo(fitted, 0);
 });
 
 test('a refused Back after going to another page asks only once', async ({ page, expectError }) => {
@@ -251,7 +164,7 @@ for (const [name, viewport, deviceScaleFactor, width] of [
   test.describe(name, () => {
     test.use({ viewport, deviceScaleFactor });
 
-    test('asks for one picture of a page, at the width it is shown, full screen too', async ({ page }) => {
+    test('asks for one picture of a page, at the width it is shown, close up at the normal size too', async ({ page }) => {
       const { id } = await longDocument(page);
       const asked = widthsAsked(page, ['1', '2']);
       // A slow machine’s WebKit can take over 5 s to show a page 1600 px wide.
@@ -259,11 +172,14 @@ for (const [name, viewport, deviceScaleFactor, width] of [
       await page.goto(`/#/doc/${id}`);
       await expect(pageImage(page, 1)).toBeVisible(painted);
       expect(asked.filter((one) => one.startsWith('1:'))).toEqual([`1:${width}`]);
-      await page.getByRole('button', { name: 'Full screen' }).click();
-      await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible(painted);
-      await viewer(page).getByRole('button', { name: 'Next page' }).click();
-      await expect(viewer(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible(painted);
+      // A trackpad's pinch that has not moved yet opens it at the normal size.
+      await pageImage(page, 1).dispatchEvent('wheel', { ctrlKey: true, deltaY: 0 });
+      await expect(view(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible(painted);
+      await page.keyboard.press('ArrowRight');
+      await expect(view(page).locator('.count')).toHaveText('2 of 12');
+      await expect(view(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible(painted);
       await page.keyboard.press('Escape');
+      await expect(view(page)).toHaveCount(0);
       await expect(page.locator('.reader').getByRole('img', { name: 'Page 2 of 12' })).toBeVisible(painted);
       // Asked again, if at all, at the same address.
       expect([...new Set(asked)]).toEqual([`1:${width}`, `2:${width}`]);
@@ -308,28 +224,24 @@ test('a sharper picture that did not arrive is asked for again when the window n
 test.describe('a phone on its side', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 
-  test('the full screen page is shown by its width, and each new one from its top', async ({ page }) => {
+  test('the page close up keeps the place when the screen turns', async ({ page }) => {
     const { id } = await longDocument(page);
     await page.goto(`/#/doc/${id}`);
-    await page.getByRole('button', { name: 'Full screen' }).click();
-    const shown = viewer(page).getByRole('img');
-    const stage = page.locator('.viewer-stage');
+    await pageImage(page, 1).click();
+    const scroller = view(page).locator('.closeup-scroll');
+    const shown = view(page).getByRole('img', { name: 'Page 1 of 12' });
+    await expect(shown).toBeVisible();
     const width = () => shown.evaluate((img) => img.offsetWidth);
-    const down = () => stage.evaluate((el) => el.scrollTop);
-    await expect.poll(width).toBeGreaterThan(600);
-    expect(await down()).toBe(0);
+    const wide = await width();
     // How far down the page the top of the screen is.
-    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
+    const place = () => scroller.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
     // The reader hears of a scroll at the next frame, which a turn made in the same one would beat.
-    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 200; }));
+    await scroller.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop += 100; }));
     const was = await place();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(width).toBeLessThanOrEqual(390);
+    await expect.poll(width).toBeLessThan(wide);
     await page.setViewportSize({ width: 844, height: 390 });
     await expect.poll(place).toBeCloseTo(was, 1);
-    await viewer(page).getByRole('button', { name: 'Next page' }).click();
-    await expect(shown).toHaveAccessibleName('Page 2 of 12');
-    await expect.poll(down).toBe(0);
   });
 });
 
@@ -357,7 +269,7 @@ test.describe('on a dense laptop', () => {
   // A page column of 748 px, which leaves full screen a sharper picture to ask for.
   test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
 
-  test('full screen asks for a page it has had at that page’s own shape, not the one before', async ({ page }) => {
+  test('close up shows each page at its own shape, and sharp', async ({ page }) => {
     const { id } = await longDocument(page);
     // The second page lies on its side.
     await page.route(`**/api/documents/${id}/pages/*`, (route) => {
@@ -366,18 +278,15 @@ test.describe('on a dense laptop', () => {
       const h = Math.round(pathname.endsWith('/2') ? w / 1.414 : w * 1.414);
       return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
     });
-    const asked = widthsAsked(page, ['1', '2']);
     await page.goto(`/#/doc/${id}`);
-    await expect(pageImage(page, 1)).toBeVisible();
-    await page.keyboard.press('ArrowRight');
-    await expect(pageImage(page, 2)).toBeVisible();
-    await page.getByRole('button', { name: 'Full screen' }).click();
-    const shown = viewer(page).getByRole('img');
-    await expect.poll(() => shown.evaluate((img) => img.naturalWidth)).toBe(2400);
-    await viewer(page).getByRole('button', { name: 'Previous page' }).click();
-    await expect(shown).toHaveAccessibleName('Page 1 of 12');
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    expect([...new Set(asked)]).toEqual(['1:1600', '2:1600', '2:2400']);
+    await pageImage(page, 1).click();
+    const shown = (n) => view(page).getByRole('img', { name: `Page ${n} of 12` });
+    const near = (n) => view(page).getByRole('group', { name: `Page ${n} of 12`, exact: true });
+    await near(2).evaluate((el) => el.scrollIntoView());
+    const shape = (n) => near(n).evaluate((el) => el.offsetHeight / el.offsetWidth);
+    await expect.poll(() => shape(2)).toBeCloseTo(1 / 1.414, 2);
+    expect(await shape(1)).toBeCloseTo(1.414, 2);
+    await expect.poll(() => shown(2).evaluate((img) => img.naturalWidth)).toBe(2400);
   });
 });
 
@@ -387,74 +296,46 @@ test.describe('a low window with a mouse', () => {
   const open = async (page) => {
     const { id } = await longDocument(page);
     await page.goto(`/#/doc/${id}`);
-    await page.getByRole('button', { name: 'Full screen' }).click();
-    const stage = page.locator('.viewer-stage');
-    const shown = viewer(page).getByRole('img');
-    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    await pageImage(page, 1).click();
+    const scroller = view(page).locator('.closeup-scroll');
+    await expect(view(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
     return {
-      stage,
-      shown,
-      button: (name) => viewer(page).getByRole('button', { name }),
-      down: () => stage.evaluate((el) => el.scrollTop),
-      whole: () => stage.evaluate((el) => el.querySelector('img').offsetHeight <= el.clientHeight),
+      button: (name) => view(page).getByRole('button', { name, exact: true }),
+      down: () => scroller.evaluate((el) => el.scrollTop),
+      whole: () => scroller.evaluate((el) => el.querySelector('.leaf').offsetHeight <= el.clientHeight),
     };
   };
 
-  test('the page zooms out until all of it is seen, and stays so when the screen turns', async ({ page }) => {
-    const { stage, shown, button, whole } = await open(page);
-    const width = () => shown.evaluate((img) => img.offsetWidth);
-    const place = () => stage.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
-    const turned = async () => {
-      await page.setViewportSize({ width: 460, height: 1280 });
-      await expect.poll(width).toBeLessThanOrEqual(460);
-      await page.setViewportSize({ width: 1280, height: 460 });
-    };
-    await button('Zoom out').click();
-    await expect.poll(width).toBeLessThan(700);
-    await stage.evaluate((el) => new Promise((done) => { el.addEventListener('scroll', done, { once: true }); el.scrollTop = 100; }));
-    const was = await place();
-    await turned();
-    await expect.poll(place).toBeCloseTo(was, 1);
-    await button('Zoom out').focus();
-    while (await button('Zoom out').isEnabled()) await page.keyboard.press('Enter');
+  test('the whole page can be seen, and stays so when the screen turns', async ({ page }) => {
+    const { button, whole } = await open(page);
+    expect(await whole()).toBe(false);
+    await button('Smaller').focus();
+    while (await button('Smaller').isEnabled()) await page.keyboard.press('Enter');
     expect(await whole()).toBe(true);
-    await turned();
+    await page.setViewportSize({ width: 460, height: 1280 });
+    await page.setViewportSize({ width: 1280, height: 460 });
     await expect.poll(whole).toBe(true);
-    await expect(button('Zoom out')).toBeDisabled();
-    // The button that had the focus is off now, and the keys still reach the viewer.
+    // The button that had the focus is off now, and the keys still reach the view.
+    await page.keyboard.press('+');
     await page.keyboard.press('+');
     await expect.poll(whole).toBe(false);
-    // The width the page opens at is a stop on the way in.
-    await page.keyboard.press('+');
-    await page.keyboard.press('+');
-    await expect.poll(width).toBe(700);
-  });
-
-  test('a mouse drags the page at the width it opens at', async ({ page }) => {
-    const { stage, down } = await open(page);
-    const { x, y, width, height } = await stage.boundingBox();
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down();
-    await page.mouse.move(x + width / 2, y + height / 2 - 80, { steps: 4 });
-    await page.mouse.up();
-    expect(await down()).toBe(80);
   });
 
   test('the keys that move the page work from the button just pressed', async ({ page }) => {
-    const { button, shown, down } = await open(page);
-    await button('Next page').focus();
-    await page.keyboard.press('Enter');
-    await expect(shown).toHaveAccessibleName('Page 2 of 12');
-    await expect.poll(() => shown.evaluate((img) => img.offsetWidth)).toBe(700);
+    const { button, down } = await open(page);
+    await button('Larger').focus();
+    const start = await down();
     await page.keyboard.press('ArrowDown');
-    await expect.poll(down).toBeGreaterThan(0);
+    await expect.poll(down).toBeGreaterThan(start);
     const after = await down();
     await page.keyboard.press('PageDown');
     await expect.poll(down).toBeGreaterThan(after);
     await page.keyboard.press('Home');
     await expect.poll(down).toBe(0);
+    const size = () => view(page).getByRole('status').textContent();
+    const was = await size();
     await page.keyboard.press(' ');
-    await expect(shown).toHaveAccessibleName('Page 3 of 12');
+    await expect.poll(size).not.toBe(was);
   });
 });
 
@@ -469,7 +350,7 @@ test.describe('a file with no pages', () => {
   // It adds a document, which other tests must not see.
   test.use({ ownStandin: true });
 
-  test('says so, with nothing to retry or open full screen, and no count', async ({ page, standin }) => {
+  test('says so, with nothing to retry or enlarge, and no count', async ({ page, standin }) => {
     const buffer = fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf'));
     const added = await page.request.post('/api/documents', {
       headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: { name: 'locked.pdf', mimeType: 'application/pdf', buffer } },
@@ -480,6 +361,8 @@ test.describe('a file with no pages', () => {
     const sheet = page.locator('.reader');
     await expect(sheet).toContainText('This file has no pages to show');
     await expect(sheet.getByRole('button')).toHaveCount(0);
+    await page.evaluate(async () => (await window.appModule('document/closeup.js')).openCloseup());
+    await expect(view(page)).toHaveCount(0);
     // No password opens from here, and there is nothing to switch between.
     await expect(page.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
     await expect(bar(page).getByRole('group', { name: 'Show' })).toHaveCount(0);

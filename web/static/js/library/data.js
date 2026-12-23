@@ -8,7 +8,7 @@ import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
-import { setList, getPlace, setPlace, setAnswer, getAnswer } from './context.js';
+import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -21,7 +21,6 @@ const MOST = 200;
 function addressQuery() {
   const p = filterParams();
   if (S.sort) p.set('sort', S.sort);
-  if (S.sortBefore !== undefined) p.set('once', '1');
   if (S.view === 'grid') p.set('view', 'grid');
   return p.toString();
 }
@@ -35,8 +34,6 @@ function readAddress(text) {
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
-  if (!p.has('once')) S.sortBefore = undefined;
-  else if (S.sortBefore === undefined) S.sortBefore = S.sort;
   S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : null;
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }
@@ -46,7 +43,11 @@ export function openView() {
   const place = getPlace();
   const at = location.hash.indexOf('?');
   if (at >= 0) readAddress(location.hash.slice(at + 1));
-  else if (!M.known && place) readAddress(place.query);
+  else if (!M.known) {
+    if (place) readAddress(place.query);
+    // The kept place may be of an order that was only its address's.
+    S.sort = getSort();
+  }
   M.known = true;
   return place && place.query === addressQuery() ? place : null;
 }

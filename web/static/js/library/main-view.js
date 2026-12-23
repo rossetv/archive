@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
+import { setSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
@@ -231,8 +232,15 @@ export function redrawMain(keep) {
 // The arrivals card's rows come and go on their own.
 const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
+// Only an order picked here is remembered: one that came with an address is that address's own.
+function choose(sort) {
+  S.sort = sort;
+  setSort(sort);
+  changed();
+}
+
 function sortMenu(e) {
-  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; S.sortBefore = undefined; changed(); } }));
-  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => { S.sort = null; S.sortBefore = undefined; changed(); } });
+  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => choose(k) }));
+  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => choose(null) });
   M.ctx.menu(e.currentTarget, items);
 }

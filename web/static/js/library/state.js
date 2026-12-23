@@ -1,6 +1,7 @@
 // What the Library holds, shared by its modules.
 import { clear } from '../dom.js';
 import { ENTRY } from '../api.js';
+import { getSort } from './context.js';
 
 export const PAGE = 60;
 export const BULK_CAP = 500;
@@ -28,7 +29,7 @@ export const title = (d) => d.title || d.file;
 
 // Kept between visits so coming back from a document finds the same search and filters.
 export const S = {
-  q: '', sort: null, sortBefore: undefined, view: 'list', from: '', to: '', noDate: false, senderFind: '',
+  q: '', sort: null, view: 'list', from: '', to: '', noDate: false, senderFind: '',
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
   moreSenders: false, moreTags: false,
 };
@@ -42,8 +43,8 @@ export function resetFilters() {
 
 // Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 addEventListener('hashchange', () => {
-  // A sort chosen for one visit ends when the person goes to another section; a document is part of the visit.
-  if (S.sortBefore !== undefined && !/^#\/(library|doc|review)\b/.test(location.hash)) Object.assign(S, { sort: S.sortBefore, sortBefore: undefined });
+  // An address's own order lasts until the person goes to another section; a document is part of the visit.
+  if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
   Object.assign(S, { sort: null, view: 'list', senderFind: '', moreSenders: false, moreTags: false });

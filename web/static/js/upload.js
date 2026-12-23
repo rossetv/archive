@@ -3,7 +3,8 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
 import { can, me, setMe } from './shell.js';
-import { navigate } from './router.js';
+import { navigate, replace } from './router.js';
+import { uncovered } from './steps.js';
 import { sheet, leave, closeSheet } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
 import { getPlace, setPlace } from './library/context.js';
@@ -129,12 +130,20 @@ function report(rows, user) {
   lists.add(box);
 }
 
+const turn = () => new Promise((resolve) => setTimeout(resolve));
+
 // The Library with the latest additions first and no search or filter in the way, at its top, in the view last used.
-// `once` keeps that sort from becoming the person's own.
-function showAdded() {
+async function showAdded() {
   const last = location.hash.startsWith('#/library') ? location.hash : getPlace()?.query;
-  const hash = `#/library?sort=added&once=1${last?.includes('view=grid') ? '&view=grid' : ''}`;
+  const hash = `#/library?sort=added${last?.includes('view=grid') ? '&view=grid' : ''}`;
   closeSheet();
+  await uncovered();
+  // What the closing sheet left unwritten is written first, or it would take the place of the new address. That
+  // write waits one turn itself, which may have been asked for after this one, hence two.
+  await turn();
+  await turn();
+  // A bare address is not read again on Back, so this one is made to say what it shows.
+  if (location.hash === '#/library') replace('#/library?');
   // At the top before leaving, so that no place further down is kept for the same address.
   scrollTo(0, 0);
   setPlace(null);

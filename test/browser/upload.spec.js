@@ -43,7 +43,7 @@ test('Show on the filing message lists the new documents first, from a search an
     return added;
   };
   const ids = await add();
-  await expect(page).toHaveURL(/#\/library\?sort=added&once=1$/);
+  await expect(page).toHaveURL(/#\/library\?sort=added$/);
   await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));
@@ -60,6 +60,45 @@ test('Show on the filing message lists the new documents first, from a search an
   await expect(sort('Newest')).toBeVisible();
 });
 
+// Adds two files from where the page is, and follows the message's Show.
+async function addAndShow(page, standin) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await (await chooser).setFiles([newPDF(standin), newPDF(standin)]);
+  await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(sorted(page, 'Recently added')).toBeVisible();
+}
+const sorted = (page, name) => page.getByRole('button', { name: `Sort: ${name}` });
+async function open(page, screen) {
+  await page.evaluate((hash) => { location.hash = hash; }, `#/${screen}`);
+  await expect(page.getByRole('heading', { level: 1, name: screen === 'activity' ? 'Activity' : 'Library' })).toBeVisible();
+}
+
+for (const reloaded of ['on the list Show led to', 'on another screen']) {
+  test(`the chosen order comes back after Show, with a reload ${reloaded}`, async ({ page, standin }) => {
+    await page.goto('/#/library');
+    await sorted(page, 'Newest').click();
+    await page.getByText('Title A–Z').click();
+    await expect(sorted(page, 'Title')).toBeVisible();
+    await addAndShow(page, standin);
+    if (reloaded === 'on the list Show led to') await page.reload();
+    await expect(sorted(page, 'Recently added')).toBeVisible();
+    await open(page, 'activity');
+    if (reloaded === 'on another screen') await page.reload();
+    await open(page, 'library');
+    await expect(sorted(page, 'Title')).toBeVisible();
+  });
+}
+
+test('Back after Show returns to the order the list had', async ({ page, standin }) => {
+  await page.goto('/#/library');
+  await expect(sorted(page, 'Newest')).toBeVisible();
+  await addAndShow(page, standin);
+  await page.goBack();
+  await expect(sorted(page, 'Newest')).toBeVisible();
+});
+
 test('Show on the filing message closes the filter sheet and shows the new files', async ({ page, standin }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/library');
@@ -73,7 +112,7 @@ test('Show on the filing message closes the filter sheet and shows the new files
   await expect(message(page)).toContainText('2 documents filed', { timeout: 20000 });
   await page.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/library\?sort=added&once=1$/);
+  await expect(page).toHaveURL(/#\/library\?sort=added$/);
   await expect(page.getByRole('button', { name: 'Sort: Recently added' })).toBeVisible();
   await expect(page.locator('#results .page-head .sub')).not.toContainText(' of ');
 });

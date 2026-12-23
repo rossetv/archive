@@ -11,6 +11,7 @@ import { me } from '../shell.js';
 
 const LIST = 'archive-list';
 const PLACE = 'archive-place';
+const SORT = 'archive-sort';
 
 function keep(key, value) {
   if (me()) session.set(key, JSON.stringify({ person: me().user.id, value }));
@@ -33,6 +34,10 @@ export const clearList = () => session.drop(LIST);
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 
+// The order last picked in the sort menu, or null.
+export const setSort = (sort) => keep(SORT, sort);
+export const getSort = () => kept(SORT) ?? null;
+
 // The last answer the Library showed, for coming back without a wait. In memory only, for one person with the
 // access they had then. A recovery session has no list.
 let answer = null;
@@ -48,6 +53,7 @@ export function forget() {
   answer = null;
   clearList();
   session.drop(PLACE);
+  session.drop(SORT);
   session.drop(PERSON);
   // What one recovery finished says nothing of the next.
   session.drop('archive-secured');

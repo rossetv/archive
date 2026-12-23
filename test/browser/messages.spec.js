@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
+const { openDetails } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -629,6 +630,7 @@ test('the results say how many were left out once, and which were never sent', a
 test('undoing a move to Trash says which document, in the message that offered it', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   const box = page.locator('.toast', { has: page.getByRole('button', { name: 'Undo' }) });
   await box.evaluate((el) => { el.dataset.mark = 'first'; });

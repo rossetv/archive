@@ -3,6 +3,7 @@ const { test, expect } = require('./support/fixtures');
 const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
+const { openDetails, closeDetails } = require('./support/helpers');
 
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
@@ -24,9 +25,11 @@ async function unsaved(page, standin, expectError, answer = (d) => d.dismiss()) 
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
   expectError(500, `/api/documents/${id}`);
   const note = page.getByRole('textbox', { name: 'Note' });
+  await openDetails(page);
   await note.fill('Not saved');
   await note.blur();
   await expect(page.getByText('Not saved', { exact: true }).last()).toBeVisible();
+  await closeDetails(page);
   const questions = [];
   page.on('dialog', (d) => { questions.push(d.type()); answer(d); });
   return questions;

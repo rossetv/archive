@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
+const { openDetails, closeDetails } = require('./support/helpers');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 
@@ -17,6 +18,8 @@ test('a refused Undo shows the document as it is now and says why', async ({ pag
   await change(page, standin, id, { title: `${title}, theirs` });
 
   expectError(400, `/api/history/${history.find((entry) => entry.can_undo).id}/undo`);
+  await openDetails(page);
+  await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
 
   await expect(field).toHaveValue(`${title}, theirs`);
@@ -36,9 +39,12 @@ test('a refused save keeps what was typed beside the newer values, to send again
   await field.fill(`${title}, mine`);
   await field.press('Enter');
 
+  await openDetails(page);
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('written elsewhere');
   await expect(field).toHaveValue(`${title}, mine`);
   await expect(page.locator('.toasts')).toContainText('What you typed is kept');
+  // The title's Retry stands above the paper, behind the sheet.
+  await closeDetails(page);
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await page.reload();

@@ -1,6 +1,7 @@
 // A change whose answer was lost, on a document's page and in Review.
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
+const { openDetails } = require('./support/helpers');
 
 // Every test changes documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -140,7 +141,7 @@ test.describe('on the document page', () => {
       json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'title', why: 'The top is cut off', others: [{ value: 'Fair helpers' }] }] },
     }));
     await page.goto(`/#/doc/${id}`);
-    const pick = page.locator('.doc-side .callout').getByRole('button', { name: 'Fair helpers' });
+    const pick = page.locator(':is(.doc-side, .doc-top) .callout').getByRole('button', { name: 'Fair helpers' });
     await expect(pick).toBeVisible();
     await page.waitForTimeout(400);
     const line = await losing(page, standin, expectError, `**/api/documents/${id}`);
@@ -151,7 +152,7 @@ test.describe('on the document page', () => {
     await page.waitForTimeout(400);
     // The line coming back may have read it first, which takes the question away.
     await pick.click({ timeout: 2000 }).catch(() => {});
-    await expect(page.locator('.doc-side .callout')).toBeHidden();
+    await expect(page.locator(':is(.doc-side, .doc-top) .callout')).toBeHidden();
     await expect(toast(page)).toContainText('Filed as “Fair helpers”');
     await expect(toast(page)).not.toContainText('sorted out');
     expect(line.sent).toBe(1);
@@ -167,7 +168,7 @@ test.describe('on the document page', () => {
     await expect(toast(page)).toContainText(DOUBT);
     line.down = false;
     await look.click();
-    await expect(page.locator('.doc-side .callout')).toBeHidden();
+    await expect(page.locator(':is(.doc-side, .doc-top) .callout')).toBeHidden();
     await expect(toast(page)).toContainText('Marked as looking right');
     await expect(toast(page)).not.toContainText(/changed|sorted out/);
     expect(line.sent).toBe(1);
@@ -177,6 +178,7 @@ test.describe('on the document page', () => {
     const { id, title } = await addDocument(page, standin);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, '**/api/history/*/undo', { method: 'POST' });
+    await openDetails(page);
     await page.getByRole('button', { name: 'History' }).click();
     await page.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
     await expect(page.getByRole('textbox', { name: 'Title' })).not.toHaveValue(title);
@@ -191,7 +193,7 @@ test.describe('on the document page', () => {
     await filed(page, id);
     await standin.control('/ai', { mode: 'ok' });
     await page.goto(`/#/doc/${id}`);
-    const again = page.locator('.doc-side .callout').getByRole('button', { name: 'Try again' });
+    const again = page.locator(':is(.doc-side, .doc-top) .callout').getByRole('button', { name: 'Try again' });
     await expect(again).toBeVisible();
     expectError(0, standin.url);
     await page.route(`**/api/documents/${id}/rerun`, async (route) => {
@@ -208,6 +210,7 @@ test.describe('on the document page', () => {
     const { id } = await addDocument(page, standin);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, `**/api/documents/${id}/trash`, { method: 'POST' });
+    await openDetails(page);
     await button(page, 'Move to Trash').click();
     await expect(page).toHaveURL(/#\/library/);
     await expect(toast(page)).toContainText('moved to Trash');
@@ -218,9 +221,9 @@ test.describe('on the document page', () => {
     expect((await page.request.post(`/api/documents/${id}/trash`, { headers: headers(standin) })).ok()).toBe(true);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, `**/api/documents/${id}/restore`, { method: 'POST' });
-    await page.locator('.doc-side .callout').getByRole('button', { name: 'Restore' }).click();
+    await page.locator(':is(.doc-side, .doc-top) .callout').getByRole('button', { name: 'Restore' }).click();
     await expect(toast(page)).toContainText('Restored');
-    await expect(page.locator('.doc-side .callout')).toBeHidden();
+    await expect(page.locator(':is(.doc-side, .doc-top) .callout')).toBeHidden();
   });
 });
 

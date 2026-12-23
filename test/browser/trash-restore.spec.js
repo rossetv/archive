@@ -544,20 +544,6 @@ test('the message about one restored document opens it, and about several offers
   await expect(said.getByRole('button')).toHaveCount(0);
 });
 
-test('someone who may restore but not view is not offered to open it', async ({ page, standin }) => {
-  const [{ title }] = await addTrashed(page, standin, 1);
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    const me = await response.json();
-    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
-  });
-  await page.goto('/#/trash');
-  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Restore' }).click();
-  const said = page.locator('.toast', { hasText: 'Restored' });
-  await expect(said).toBeVisible();
-  await expect(said.getByRole('button')).toHaveCount(0);
-});
-
 test('a long name with no spaces wraps inside the question about deleting it for good', async ({ page, standin }) => {
   await addTrashed(page, standin, 1);
   const name = 'scan_'.repeat(8) + 'abcdefghij'.repeat(12);

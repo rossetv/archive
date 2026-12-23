@@ -99,11 +99,11 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(s, "list_documents", "List documents", "List documents with filters, newest first by default. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
 	add(s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
-	add(s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, person, collection, note or tags. Your edits count as set by a person, so a later re-classify keeps them. Set sender, type or person to an empty object to clear it.", destructive, t.edit)
-	add(s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, set_type, set_sender, set_person (value), set_collection (value.id), trash. To clear a sender, type or person, pass value {}.", limits.MCPBulkCap), destructive, t.bulk)
+	add(s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, person, collection, note or tags. Your edits count as set by a person, so a later re-classify keeps them. Set sender, type or person to an empty object to clear it."+farReaching, destructive, t.edit)
+	add(s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, set_type, set_sender, set_person (value), set_collection (value.id), trash. To clear a sender, type or person, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
 	add(s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept.", destructive, t.rerun)
-	add(s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. A person must empty the Trash; you cannot.", destructive, t.trash)
-	add(s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash.", idempotent, t.restore)
+	add(s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. A person must empty the Trash; you cannot."+farReaching, destructive, t.trash)
+	add(s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash."+farReaching, idempotent, t.restore)
 	add(s, "undo", "Undo a change", "Take back changes (\"undo that\"): give batch (from the change's answer) to undo that whole change, a merge, delete or rename included, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped says which or how many. An undo cannot itself be undone, and a later change to the same list value has to be undone first.", destructive, t.undo)
 	add(s, "looks_right", "Accept a document as right", "Settle a document that needs a look (status needs) after checking it, for example with get_documents and get_page_image: its details are accepted as they are. With no_date true, record instead that a document waiting on a date (fix date) has none. To correct details, use edit_document.", additive, t.looksRight)
 	add(s, "get_page_image", "See a page", "See one page of a document as a picture, for layout, signatures, stamps, handwriting or to check the text that was read. Pages are numbered from 1 up to the document's pages.", readOnly, t.pageImage)
@@ -118,6 +118,9 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 
 // add registers a tool. A failure becomes a tool error whose text never
 // carries more than the mapped message.
+// farReaching ends the description of a tool that may meet a question or a cap.
+const farReaching = " Past a few documents the person may be asked first, and there is an hourly cap."
+
 func add[In any](s *sdk.Server, name, title, desc string, ann *sdk.ToolAnnotations, fn func(context.Context, In) (any, error)) {
 	sdk.AddTool(s, &sdk.Tool{Name: name, Title: title, Description: desc, Annotations: ann, InputSchema: inputSchema[In]()},
 		func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {

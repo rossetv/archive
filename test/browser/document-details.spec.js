@@ -172,6 +172,16 @@ for (const [where, size] of [['beside', WIDE], ['above', NARROW]]) {
   });
 }
 
+test('a file with no pages offers Download on the page wherever its details are out of sight', async ({ page, samples }) => {
+  await page.route(`**/api/documents/${samples.bill}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), pages: 0, page_sizes: [] } });
+  });
+  await page.route('**/api/documents/*/text?*', (route) => route.fulfill({ json: { text: '', ranges: [] } }));
+  await open(page, samples.bill, { width: 820, height: 1180 });
+  await expect(page.locator('.reader').getByRole('link', { name: 'Download' })).toBeVisible();
+});
+
 test.describe('someone who may only read', () => {
   test.use({ user: 'robin' });
 

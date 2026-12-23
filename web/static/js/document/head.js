@@ -7,6 +7,7 @@ import { callout } from './callout.js';
 import { along, head, summary, details, tags, note, actions, historyList, fitBoxes } from './side.js';
 
 export function mountHead({ st, wide, els, onDraw }) {
+  const events = new AbortController();
   const fillSheet = () => {
     const panel = st.sheet?.panel;
     if (!panel) return;
@@ -52,11 +53,22 @@ export function mountHead({ st, wide, els, onDraw }) {
     draw();
   };
 
+  // Paper has no sheet to open: what a narrow window keeps in one is laid under the pages for as long as it prints.
+  const print = (on) => {
+    if (wide.matches) return;
+    const side = st.root.querySelector('.docframe > .doc-side');
+    side.replaceChildren(...(on ? [details(), tags(), note(), historyList()] : []));
+    fitBoxes(side);
+  };
+
   render();
   const stop = onDraw(render);
   wide.addEventListener('change', cross);
+  addEventListener('beforeprint', () => print(true), events);
+  addEventListener('afterprint', () => print(false), events);
   return () => {
     stop();
+    events.abort();
     wide.removeEventListener('change', cross);
   };
 }

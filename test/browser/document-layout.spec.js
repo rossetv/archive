@@ -185,6 +185,9 @@ test('printing gives only the page being read, with its details and a note', asy
   expect(await page.locator('.slot').evaluateAll((all) => all.filter((el) => getComputedStyle(el).display !== 'none').length)).toBe(1);
   await expect(page.locator('.leaf:visible')).toHaveAttribute('aria-label', `Page ${n} of 48`);
   await expect(page.locator('.doc-title')).toBeVisible();
+  // What a narrow window keeps in a sheet is on the paper too, and nothing that is only for pressing.
+  for (const value of ['.drow[data-key="sender"]', '[data-key="tags"]', 'textarea[aria-label="Note"]', '.drow[data-key="file"]']) await expect(page.locator(value)).toBeVisible();
+  await expect(page.locator('.history, .history-h, .along, .summary, .acts-row').filter({ visible: true })).toHaveCount(0);
   await expect(page.locator('.reader')).toContainText(`Only page ${n} of 48 is printed here.`);
   await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

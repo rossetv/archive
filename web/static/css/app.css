@@ -748,10 +748,12 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 /* ---------- print: a document's page and details, without the frame ---------- */
 @media print {
   .bg, .top, .nav, .fade-top, .fade-bottom, #barhost, .toasts, .overlay, .menu, .menu-layer,
-  .pager-strip, #savepill, .chip .x, .chip.outline, .c-actions, .doc-side section:has(> .history) { display: none !important; }
+  .pager-strip, #savepill, .chip .x, .chip.outline, .c-actions, .along, .summary, .acts-row, .history-h, .history { display: none !important; }
   .page, .on-doc .page { padding: 0; }
   .docframe { display: block; }
   .doc-side { margin-top: var(--space-24); }
   .paper, .photo-stage img, .field { box-shadow: none; }
+  /* The file and how it came in are part of the details; the history folded with them is not. */
+  .past > .fold { grid-template-rows: 1fr; visibility: visible; }
   .paper.scan img, .photo-stage img { max-width: 100%; max-height: 90vh; margin: 0 auto; object-fit: contain; }
 }

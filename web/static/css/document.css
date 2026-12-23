@@ -27,8 +27,8 @@
 .paper.waiting { place-items: start center; }
 /* No page to keep the shape of, and the reason for that is under it. */
 .paper.waiting.none { aspect-ratio: auto; padding-block: var(--space-28); }
-/* The bar offers Download itself where it has the room. */
-@media (width >= 700px) { .paper.waiting .get { display: none; } }
+/* The details beside the paper offer Download. */
+@media (width >= 1060px) and (height >= 500px) { .paper.waiting .get { display: none; } }
 .pager-strip .thumb img { position: absolute; top: 0; left: 0; width: 100%; height: auto; opacity: 1; mix-blend-mode: multiply; }
 /* The drawing stays until the page's own picture has come. */
 .pager-strip .thumb:not(.has-page) img { opacity: 0; }
@@ -94,4 +94,4 @@
   .docframe.one > .doc-side { position: sticky; top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); align-self: start; max-height: calc(100dvh - var(--safe-top) - var(--space-96) + var(--space-12)); margin-right: calc(-1 * var(--space-14)); padding: 0 var(--space-14) var(--space-40) var(--space-10); overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - var(--space-40)), transparent); }
   .docframe.one > .doc-side > * { flex: none; }
 }
-@media print { .doc-gutter, .doc-top, .doc-closeup { display: none; } }
+@media print { .doc-gutter, .doc-closeup { display: none; } }

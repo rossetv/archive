@@ -726,10 +726,11 @@ test('opening the sender selects the old name, so that typing replaces it', asyn
 
 test('a name typed with another apostrophe than the stored one is that name, even when the answer is lost', async ({ page, standin, expectError }) => {
   const { id } = await addDocument(page, standin);
+  // Names no other test looks for: the server is shared.
   const other = await addDocument(page, standin);
   const change = async (doc, data) => (await page.request.patch(`/api/documents/${doc}`, { headers: headers(standin), data })).json();
   // Another document has both names, so that they are among those offered.
-  await change(other.id, { sender: { name: 'O’Brien' }, add_tags: [{ name: 'Sam’s' }] });
+  await change(other.id, { sender: { name: 'O’Hara' }, add_tags: [{ name: 'Max’s' }] });
   await change(id, { sender: {} });
   await page.goto(`/#/doc/${id}`);
   // Each change is made, and its answer never arrives.
@@ -751,7 +752,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   expectError(0, `/api/documents/${id}`);
   await page.getByRole('button', { name: 'Sender: not set. Add' }).click();
-  await type('sender', page.locator('[data-field="sender"]'), "O'Brien");
+  await type('sender', page.locator('[data-field="sender"]'), "O'Hara");
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].sender).toEqual({ id: expect.any(Number) });
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
@@ -759,7 +760,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   expectError(0, `/api/documents/${id}`);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Sam's");
+  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   await expect.poll(() => sent.length).toBe(2);
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
@@ -767,7 +768,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   // The document has it already, so there is nothing to send.
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "sam's");
+  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   expect(sent).toHaveLength(2);
 });

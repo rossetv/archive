@@ -931,6 +931,29 @@ test.describe('turning a phone', () => {
       expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
     }
   });
+
+  test('a text read near its end is back at the same line once the phone is turned back', async ({ page, samples, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chrome is emulated as a phone that turns');
+    await open(page, samples.agreement, 17);
+    await expect(picture(page, 17)).toBeVisible();
+    await show(page, 'Text');
+    await textShown(page);
+    await barRisen(page);
+    const { line } = await between(page);
+    await scrollBy(page, await leaf(page, 17).evaluate((el, y) => el.getBoundingClientRect().top + el.offsetHeight * 0.97 - y, line));
+    await textShown(page);
+    await barRisen(page);
+    const spot = await onTheLine(page);
+    const column = () => leaf(page, 17).evaluate((el) => el.offsetWidth);
+    const upright = await column();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(column).toBeGreaterThan(upright);
+    await textShown(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(column).toBe(upright);
+    await textShown(page);
+    expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+  });
 });
 
 test('a scroll made while pinch zoomed is not taken back, though the window then calls itself narrower', async ({ page, samples }) => {

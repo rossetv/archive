@@ -636,7 +636,12 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       }
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
-      hold(() => { if (turned) setTail(0); });
+      hold(() => {
+        if (!turned) return;
+        setTail(0);
+        // And once more after this, as a text can be measured only once its page has its width.
+        lay();
+      });
       if (!pinched()) {
         across = innerWidth;
         turning = 0;

@@ -481,7 +481,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	// A move to the Trash leaves its document out of the live ones.
 	if me := id.Principal; me.Has(authz.Trash) || me.Has(authz.Restore) || me.Has(authz.EmptyTrash) {
 		trash, trashArgs := authz.Visible(me, "d", authz.InTrash)
-		vis, args = "("+vis+" OR h.field = 'trash' AND "+trash+")", append(args, trashArgs...)
+		vis, args = "("+vis+" OR h.field IN ('trash', 'restored') AND "+trash+")", append(args, trashArgs...)
 	}
 	// Each line names a document.
 	if !id.Principal.Has(authz.View) {
@@ -515,6 +515,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 var claudeWords = map[string][2]string{
 	"person":     {"Changed the person on ", ""},
 	"trash":      {"Moved ", " to the Trash"},
+	"restored":   {"Took ", " out of the Trash"},
 	"reread":     {"Asked for ", " to be read again"},
 	"reclassify": {"Asked for ", " to be filed again"},
 	"confirmed":  {"Marked ", " as looking right"},

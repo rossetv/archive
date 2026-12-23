@@ -88,15 +88,15 @@ func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, limit int) 
 	return out, nil
 }
 
-// claudeDocuments are Claude's bulk edits, and its single moves to the Trash or
-// to another collection, on the documents p sees.
+// claudeDocuments are Claude's bulk edits, and its single moves to or from the
+// Trash or to another collection, on the documents p sees.
 func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int) ([]claudeChange, error) {
 	var may []string
 	if p.Has(authz.Edit) {
-		may = append(may, "h.field <> 'trash'")
+		may = append(may, "h.field NOT IN ('trash', 'restored')")
 	}
 	if p.Has(authz.Trash) || p.Has(authz.Restore) {
-		may = append(may, "h.field = 'trash'")
+		may = append(may, "h.field IN ('trash', 'restored')")
 	}
 	if !p.Has(authz.View) || may == nil {
 		return nil, nil
@@ -106,7 +106,7 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
 		vis, args = "("+vis+" OR "+trash+")", append(args, trashArgs...)
 	}
-	where := `h.via_claude = 1 AND (h.batch IS NOT NULL OR h.field IN ('trash', 'collection'))
+	where := `h.via_claude = 1 AND (h.batch IS NOT NULL OR h.field IN ('trash', 'restored', 'collection'))
 		AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
 		AND (` + strings.Join(may, " OR ") + `) AND ` + vis
 	batches, singles, err := d.claudeNewest(ctx, where, args, limit)
@@ -222,6 +222,8 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 	switch field {
 	case "trash":
 		return "Moved " + them + " to Trash"
+	case "restored":
+		return "Took " + them + " out of the Trash"
 	case "collection":
 		to := "another collection"
 		if value.Name != "" && (p.AllCollections || slices.Contains(p.Collections, value.ID)) {

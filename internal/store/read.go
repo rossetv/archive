@@ -551,6 +551,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "trash" {
 		return "Moved to Trash"
 	}
+	if field == fieldRestored {
+		return "Taken out of the Trash"
+	}
 	if field == "confirmed" {
 		return "Marked as looking right"
 	}

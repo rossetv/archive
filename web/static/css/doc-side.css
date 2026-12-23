@@ -45,7 +45,6 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 /* The line down the marks runs on past a group, unless the history ends there. */
 .ev-group > .fold .ev:last-child::before { display: block; }
 .ev-group:last-child .fold .ev:last-child::before, .ev-group:last-child > .ev-fold[aria-expanded='false']::before { display: none; }
-@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
 
 /* The history, folded away with the file's name and how it came in. */
 .past { border-top: 1px solid var(--colour-line); }
@@ -56,6 +55,8 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .past:has(.history-h[aria-expanded='true']) > .fold { grid-template-rows: 1fr; visibility: visible; }
 /* A group left open inside a folded history must not come with it. */
 .past:not(:has(.history-h[aria-expanded='true'])) .fold .fold { visibility: hidden; }
+/* After every transition it takes away. */
+@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
 
 /* The way back and along the list. */
 .along { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); }

@@ -376,3 +376,9 @@ test('tabbing down a tall panel keeps the focused row clear of its faded foot', 
   }
   expect(under).toEqual([]);
 });
+
+test('someone who asked for less motion sees the history open without a turning arrow', async ({ page, samples }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, samples.bill, WIDE);
+  await expect(side(page).locator('.history-h > .i')).toHaveCSS('transition-duration', '0s');
+});

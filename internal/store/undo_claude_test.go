@@ -175,3 +175,72 @@ func TestPuttingBackClaudesUndoOfItsOwnEditBringsBackAllOfIt(t *testing.T) {
 		batch = out.Batch
 	}
 }
+
+func TestPuttingBackWhatClaudeUndidSettlesTheLookItAskedFor(t *testing.T) {
+	const undated = "UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date is missing', doc_date = NULL, doubt = 0 WHERE id = 1"
+	one, noDate := int64(1), ""
+	for name, c := range map[string]struct {
+		before string
+		mine   api.PatchRequest
+		look   string
+	}{
+		"the AI's doubt": {"", api.PatchRequest{Title: str("Mine")}, doubtedState},
+		"a missing date": {undated, api.PatchRequest{Date: str("2020-01-02")}, "needs_look/date/The date is missing/0"},
+		"no date":        {undated, api.PatchRequest{Date: &noDate, Confirm: true}, "needs_look/date/The date is missing/0"},
+		"a collection": {"UPDATE documents SET status = 'ready', step = '', reason = '', awaiting_rules = 1 WHERE id = 1;" +
+			"INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (1, 'ai', 'payslips', 2)",
+			api.PatchRequest{Collection: &one}, "needs_look/collection/Choose a collection/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := doubted(t)
+			if c.before != "" {
+				exec(t, s, c.before)
+			}
+			who := boss
+			who.AllCollections = true
+			claude := who
+			claude.ViaClaude = true
+			doc, err := s.Edit(ctx, who, 1, c.mine)
+			if err != nil || state(t, s) != settledState {
+				t.Fatalf("%s %v", state(t, s), err)
+			}
+			undo := func() string {
+				t.Helper()
+				_, batch, err := s.UndoAsOne(ctx, claude, doc.History[0].ID)
+				if err != nil || state(t, s) != c.look {
+					t.Fatalf("undone: %s %v", state(t, s), err)
+				}
+				return batch
+			}
+			if _, err := s.UndoBatch(ctx, who, undo()); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(t, s); got != settledState {
+				t.Errorf("put back: %s", got)
+			}
+		})
+	}
+}
+
+func TestPuttingBackAfterANewReadingKeepsItsJudgement(t *testing.T) {
+	ctx := context.Background()
+	s := doubted(t)
+	claude := boss
+	claude.ViaClaude = true
+	doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{Title: str("Mine")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, batch, err := s.UndoAsOne(ctx, claude, doc.History[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, "INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reclassify')")
+	if _, err := s.UndoBatch(ctx, boss, batch); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s); got != doubtedState {
+		t.Errorf("put back: %s", got)
+	}
+}

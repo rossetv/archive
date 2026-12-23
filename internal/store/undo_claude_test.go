@@ -65,3 +65,81 @@ func TestClaudesUndoOfAPersonsEditCanBePutBackFieldByField(t *testing.T) {
 		t.Errorf("put back: %s, want %s", got, after)
 	}
 }
+
+func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
+	name := func(n string) *api.SetRef { return &api.SetRef{Name: n} }
+	one, two := int64(1), int64(2)
+	for field, c := range map[string]struct{ mine, later api.PatchRequest }{
+		"title":      {api.PatchRequest{Title: str("Mine")}, api.PatchRequest{Title: str("Later")}},
+		"note":       {api.PatchRequest{Note: str("mine")}, api.PatchRequest{Note: str("later")}},
+		"date":       {api.PatchRequest{Date: str("2020-01-02")}, api.PatchRequest{Date: str("2021-01-02")}},
+		"sender":     {api.PatchRequest{Sender: name("Mine")}, api.PatchRequest{Sender: name("Later")}},
+		"type":       {api.PatchRequest{Type: name("Mine")}, api.PatchRequest{Type: name("Later")}},
+		"person":     {api.PatchRequest{Person: name("Mine")}, api.PatchRequest{Person: name("Later")}},
+		"collection": {api.PatchRequest{Collection: &two}, api.PatchRequest{Collection: &one}},
+		"tags":       {api.PatchRequest{AddTags: []api.SetRef{{Name: "mine"}}}, api.PatchRequest{AddTags: []api.SetRef{{Name: "later"}}}},
+	} {
+		t.Run(field, func(t *testing.T) {
+			ctx := context.Background()
+			s := doubted(t)
+			who := boss
+			who.AllCollections = true
+			claude := who
+			claude.ViaClaude = true
+			state := func() string {
+				t.Helper()
+				var out string
+				if err := s.db.R.QueryRow(`SELECT concat_ws('|', set_by_person, title, note, doc_date, sender_id, type_id, person_id, collection_id,
+					(SELECT group_concat(tag_id) FROM document_tags WHERE document_id = 1)) FROM documents WHERE id = 1`).Scan(&out); err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			edit := func(r api.PatchRequest) {
+				t.Helper()
+				if _, err := s.Edit(ctx, who, 1, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			last := func() (id int64) {
+				t.Helper()
+				if err := s.db.R.QueryRow(`SELECT MAX(id) FROM history WHERE field = ?`, field).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			undoAndPutBack := func() {
+				t.Helper()
+				_, batch, err := s.UndoAsOne(ctx, claude, last())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.UndoBatch(ctx, who, batch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(t, s, `UPDATE documents SET collection_id = 1, set_by_person = 0, status = 'ready', step = '', doubt = 0`)
+			exec(t, s, `DELETE FROM history`)
+			edit(c.mine)
+			want := state()
+			undoAndPutBack()
+			if got := state(); got != want {
+				t.Fatalf("put back: %s, want %s", got, want)
+			}
+			edit(c.later)
+			if _, err := s.Undo(ctx, who, last()); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(); got != want {
+				t.Errorf("after another edit was undone: %s, want %s", got, want)
+			}
+			edit(c.later)
+			exec(t, s, `UPDATE documents SET set_by_person = 0`)
+			want = state()
+			undoAndPutBack()
+			if got := state(); got != want {
+				t.Errorf("one that was not marked: %s, want %s", got, want)
+			}
+		})
+	}
+}

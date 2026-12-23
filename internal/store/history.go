@@ -241,11 +241,7 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 		return err
 	}
 	if !set {
-		bit := specs[field].bit
-		if field == "tags" {
-			bit = classify.FieldTags
-		}
-		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(bit), d.id); err != nil {
+		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(markOf(field)), d.id); err != nil {
 			return err
 		}
 	}
@@ -283,10 +279,15 @@ func (e *editor) unconfirm(d *docState, old string) error {
 }
 
 // setBefore reports whether field was marked as set by a person before the
-// entry, so that undoing it can leave the mark as it was. The collection and
-// the Trash are reported as set: an upload can choose a collection without a
+// entry, so that undoing it can leave the mark as it was: as the entry recorded
+// it, else from the entries before it. Unrecorded, the collection and the Trash
+// are reported as set: an upload can choose a collection without a
 // history entry, and the Trash has no mark.
 func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
+	var was sql.NullBool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT was_set FROM history WHERE id = ?", hid).Scan(&was); err != nil || was.Valid {
+		return was.Bool, err
+	}
 	if field == "collection" || field == fieldTrash {
 		return true, nil
 	}

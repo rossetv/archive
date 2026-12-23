@@ -98,6 +98,10 @@ func (e *editor) undoEntry(hid int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	marked, err := e.marked(doc, field)
+	if err != nil {
+		return 0, err
+	}
 	if _, err := e.undoRow(hid); err != nil {
 		return 0, err
 	}
@@ -111,7 +115,7 @@ func (e *editor) undoEntry(hid int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return doc, e.log(doc, field, was, is)
+	return doc, e.logMarked(doc, field, was, is, sql.NullBool{Bool: marked, Valid: true})
 }
 
 // held is what the document has in a field, as a history entry records it.

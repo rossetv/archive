@@ -135,7 +135,8 @@ export function leaveRows(page) {
 /* ---------- the keyboard's place ---------- */
 
 const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
-const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled'));
+// One that is not shown, such as a phone's closed rule's arrows, cannot take the focus.
+const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled') && x.getClientRects().length);
 const nameOf = (el) => el.getAttribute('aria-label') || el.textContent;
 const ROWS = 'tr,.rule,.srow';
 // What tells a row from the others after it has been drawn anew.

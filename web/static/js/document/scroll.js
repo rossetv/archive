@@ -159,7 +159,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Which page holds a noted place changes only once all is still, and not for one noted across a change of what
   // fills the pages: that is where the reader was, and waits for its page.
   function renote() {
-    if (!kept || kept.firm || pending || moving || fingers || Math.abs(gap(kept)) > 1) return;
+    // Nor for a window not yet laid out for, where no page is at its height.
+    if (!kept || kept.firm || pending || moving || fingers || widthChanged() || Math.abs(gap(kept)) > 1) return;
     const better = reading();
     if (better.n !== kept.n) kept = better;
   }

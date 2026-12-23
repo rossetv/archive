@@ -109,7 +109,8 @@ async function recently(action, call, gateway, gone) {
       if (gone?.()) throw new Error('Cancelled.');
       grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
     } catch (failed) {
-      throw gateway && !gone?.() ? new Error(STALE) : failed;
+      // Only the check was lost: the change itself was never sent.
+      throw gateway && !gone?.() ? new Error(STALE) : Object.assign(failed, { unanswered: false });
     }
     return call({ headers: { 'X-Archive-Stepup': grant.token } });
   }

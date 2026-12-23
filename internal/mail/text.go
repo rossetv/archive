@@ -65,7 +65,7 @@ func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string,
 	}
 	if mr := e.MultipartReader(); mr != nil {
 		if nesting >= maxNesting {
-			return "", true, false
+			return "", true, true
 		}
 		var all []string
 		var chosen string
@@ -95,7 +95,10 @@ func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string,
 		return text, plain, cut || long
 	}
 	switch {
-	case mediaType == "message/rfc822" && forwarded < maxForwardDepth:
+	case mediaType == "message/rfc822":
+		if forwarded >= maxForwardDepth {
+			return "", true, true
+		}
 		inner, err := message.Read(e.Body)
 		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
 			return "", true, false
@@ -159,11 +162,8 @@ func tidy(s string) (text string, cut bool) {
 }
 
 var (
-	tagAttribute = regexp.MustCompile(`([^\s=/"'>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?`)
-	hidingStyle  = regexp.MustCompile(`(?:^|;)(?:display:none|visibility:hidden|opacity:0)(?:!important)?(?:;|$)`)
-	// No height hides only what may not spill over.
-	noHeight = regexp.MustCompile(`(?:^|;)max-height:0(?:px|%)?(?:!important)?(?:;|$)`)
-	noSpill  = regexp.MustCompile(`(?:^|;)overflow:hidden(?:!important)?(?:;|$)`)
+	// A value cut off before its closing quote is still all value.
+	tagAttribute = regexp.MustCompile(`([^\s=/"'>]+)(?:\s*=\s*("[^"]*"?|'[^']*'?|[^\s"'>]+))?`)
 )
 
 // Elements whose content is not text to read, and may hold "<".
@@ -264,8 +264,8 @@ func htmlText(src string) string {
 				}
 			}
 		case !voidElements[name] && !strings.HasSuffix(attrs, "/"):
-			for len(open) > 0 && endsUnclosed(open[len(open)-1], name) {
-				popTo(len(open) - 1)
+			for i := closedBy(open, name); i >= 0; i = closedBy(open, name) {
+				popTo(i)
 			}
 			if len(open) < maxOpen {
 				open = append(open, name)
@@ -352,13 +352,43 @@ func hides(name, attrs string) bool {
 		case "hidden":
 			return true
 		case "style":
-			style := strings.ToLower(strings.Join(strings.Fields(html.UnescapeString(strings.Trim(a[2], `"'`))), ""))
-			if hidingStyle.MatchString(style) || noHeight.MatchString(style) && noSpill.MatchString(style) {
+			if hidingStyle(html.UnescapeString(strings.Trim(a[2], `"'`))) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// hidingStyle reads a style as a browser does: of two values the later wins,
+// unless only the earlier is important.
+func hidingStyle(style string) bool {
+	value, important := map[string]string{}, map[string]bool{}
+	for _, declaration := range strings.Split(strings.ToLower(strings.Join(strings.Fields(style), "")), ";") {
+		property, v, _ := strings.Cut(declaration, ":")
+		v, marked := strings.CutSuffix(v, "!important")
+		if marked || !important[property] {
+			value[property], important[property] = v, marked
+		}
+	}
+	// No height hides only what may not spill over.
+	noHeight := value["max-height"] == "0" || value["max-height"] == "0px" || value["max-height"] == "0%"
+	return value["display"] == "none" || value["visibility"] == "hidden" || value["opacity"] == "0" || noHeight && value["overflow"] == "hidden"
+}
+
+// closedBy is where in open the element is that an opening tag ends without its
+// being closed, or -1.
+func closedBy(open []string, name string) int {
+	for i := len(open) - 1; i >= 0; i-- {
+		if endsUnclosed(open[i], name) {
+			return i
+		}
+		// Inline elements and these do not keep a list item or a paragraph open.
+		if _, block := blockElements[open[i]]; block && open[i] != "div" && open[i] != "p" && open[i] != "address" {
+			break
+		}
+	}
+	return -1
 }
 
 // endsUnclosed reports whether an opening tag ends an element that need not be closed.

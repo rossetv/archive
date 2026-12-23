@@ -54,6 +54,10 @@ func TestHeldTextIsThePlainPartOrElseTheMarkupsWords(t *testing.T) {
 		"an empty comment":            {"Content-Type: text/html", "One<!--> two<!---> three", "One two three"},
 		"for readers without scripts": {"Content-Type: text/html", "<noscript>Seen</noscript>", "Seen"},
 		"no height but overflowing":   {"Content-Type: text/html", `<div style="max-height:0">Seen</div><div style="max-height:0;overflow:hidden">Unseen</div>`, "Seen"},
+		"a later style wins":          {"Content-Type: text/html", `<div style="display:none;display:block">Seen</div>`, "Seen"},
+		"a long value saying hidden":  {"Content-Type: text/html", `<div title="a hidden b ` + strings.Repeat("x", maxAttributes) + `">Seen</div>`, "Seen"},
+		"the next item":               {"Content-Type: text/html", "<ul><li hidden><a>x<li>Real body</li></ul>", "Real body"},
+		"the next paragraph":          {"Content-Type: text/html", "<div><p hidden><a>x<p>Real body</div>", "Real body"},
 		"nothing to read":             {"Content-Type: text/html", "<div><img src=x></div><script>unclosed", ""},
 		"a file and no words":         {"Content-Type: application/pdf", "%PDF-1.4", ""},
 	} {
@@ -73,6 +77,22 @@ func TestLongHeldTextIsCutAndSaysSo(t *testing.T) {
 	// Words past what is read of the markup are not known to be there, so it says it was cut.
 	if got, cut := wordsOf(t, "Content-Type: text/html", "<p>Start</p><!--"+strings.Repeat("x\r\n", maxTextSource/3)+"--><p>End</p>"); got != "Start" || !cut {
 		t.Errorf("%q, cut %v", got, cut)
+	}
+}
+
+func TestWordsNestedTooDeepAreSaidToBeLeftOut(t *testing.T) {
+	forwards, parts := "Content-Type: text/plain\r\n\r\nDeep", "Content-Type: text/plain\r\n\r\nDeep"
+	for range maxForwardDepth + 1 {
+		forwards = "Content-Type: message/rfc822\r\n\r\n" + forwards
+	}
+	for i := range maxNesting + 1 {
+		parts = fmt.Sprintf("Content-Type: multipart/mixed; boundary=b%d\r\n\r\n--b%[1]d\r\n%s\r\n--b%[1]d--", i, parts)
+	}
+	for name, raw := range map[string]string{"forwards": forwards, "multiparts": parts} {
+		contentType, body, _ := strings.Cut(raw, "\r\n\r\n")
+		if got, cut := wordsOf(t, contentType, body); got != "" || !cut {
+			t.Errorf("%s: %q, cut %v", name, got, cut)
+		}
 	}
 }
 

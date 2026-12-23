@@ -93,13 +93,7 @@ func (d *Docs) heldText(w http.ResponseWriter, r *http.Request) {
 	if !mayDecideHeld(w, r) {
 		return
 	}
-	// Reading a large message's words takes memory, so it takes the heavy slot.
-	if err := d.Heavy.Acquire(r.Context()); err != nil {
-		docsFail(w, err)
-		return
-	}
-	text, cut, err := d.Mail.HeldText(r.Context(), id)
-	d.Heavy.Release()
+	text, cut, err := d.heldWords(r.Context(), id)
 	if errors.Is(err, mail.ErrUnreadable) {
 		Error(w, http.StatusUnprocessableEntity, "the words of this email cannot be read")
 		return
@@ -110,6 +104,15 @@ func (d *Docs) heldText(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	JSON(w, http.StatusOK, api.HeldTextResponse{Text: text, Cut: cut})
+}
+
+// heldWords takes the heavy slot: reading a large message's words takes memory.
+func (d *Docs) heldWords(ctx context.Context, id int64) (string, bool, error) {
+	if err := d.Heavy.Acquire(ctx); err != nil {
+		return "", false, err
+	}
+	defer d.Heavy.Release()
+	return d.Mail.HeldText(ctx, id)
 }
 
 func (d *Docs) heldFiles(w http.ResponseWriter, r *http.Request) {

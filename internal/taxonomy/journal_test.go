@@ -391,7 +391,6 @@ func TestUndoRefusesAMergeWhoseTargetCannotBeFound(t *testing.T) {
 }
 
 // threeTagsIntoOne merges three tags, all on document 2, into a fourth.
-
 func threeTagsIntoOne(t *testing.T) (*taxonomy.Service, *db.DB, []string) {
 	t.Helper()
 	s, d := setup(t)
@@ -438,6 +437,24 @@ func TestUndoingAMergeOfNamesThatDifferByAnApostropheMakesTheOldOneAgain(t *test
 // homeAdmin may change the lists but sees only what is in Home.
 var homeAdmin = authz.Principal{UserID: 7, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
 
+func TestOnlyThoseWhoMayChangeSettingsSeeTheChanges(t *testing.T) {
+	s, _ := setup(t)
+	if _, err := s.Changes(ctx, homeGuy, false, 0); !errors.Is(err, taxonomy.ErrForbidden) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSomeoneElsesUndoneChangeStaysHidden(t *testing.T) {
+	s, _ := setup(t)
+	batch := merge(t, s, taxonomy.Sender, 1, 2)
+	undo(t, s, admin, batch)
+	for _, b := range []string{batch, last(t, s)} {
+		if _, err := s.Undo(ctx, homeAdmin, b); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("err = %v", err)
+		}
+	}
+}
+
 func TestALaterChangeSaysNothingAboutItselfToSomeoneWithPartialSight(t *testing.T) {
 	s, _ := setup(t)
 	first := merge(t, s, taxonomy.Sender, 1, 2)
@@ -445,5 +462,25 @@ func TestALaterChangeSaysNothingAboutItselfToSomeoneWithPartialSight(t *testing.
 	var blocked *taxonomy.LaterChangeError
 	if _, err := s.Undo(ctx, homeAdmin, first); !errors.As(err, &blocked) || blocked.Later != (taxonomy.Change{}) {
 		t.Errorf("err = %v %+v", err, blocked)
+	}
+}
+
+func TestUndoingARenameNeedsReachOfEveryDocumentWithTheValue(t *testing.T) {
+	s, d := setup(t)
+	batch := rename(t, s, taxonomy.Sender, 1, "Acme Ltd")
+	before := docs(t, d)
+	if _, err := s.Undo(ctx, homeAdmin, batch); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("err = %v", err)
+	}
+	want(t, d, before)
+}
+
+func TestUndoingARenameDoesNotTellOfAHiddenValueHoldingTheOldName(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `UPDATE documents SET sender_id = 3 WHERE id = 1`)
+	batch := rename(t, s, taxonomy.Sender, 3, "Globex")
+	run(t, d, `INSERT INTO senders (id, name) VALUES (9, 'Unused'); UPDATE documents SET sender_id = 9 WHERE id = 4`)
+	if _, err := s.Undo(ctx, homeAdmin, batch); !errors.Is(err, taxonomy.ErrNameUnusable) {
+		t.Errorf("err = %v", err)
 	}
 }

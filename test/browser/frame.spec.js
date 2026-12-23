@@ -295,14 +295,15 @@ test('without View there is no Activity tab, its address says why, and nothing o
   await expect(nav.getByRole('link', { name: 'Activity' })).toHaveCount(0);
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
   await expect(page.locator('.toast:not(.leaving) .msg')).toContainText('own.pdf added');
-  await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toHaveCount(0);
+  const open = page.locator('.toasts').getByRole('button', { name: /^Open/ }).or(page.locator('.toasts').getByRole('link'));
+  await expect(open).toHaveCount(0);
   // The list of what happened to each file offers no way in either.
   await page.route('**/api/documents', async (route) => { await route.fallback(); refuse = !refuse; });
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['x'], 'a.pdf'), new File(['x'], 'b.pdf')] } })));
-  const report = page.getByRole('dialog');
+  const report = page.getByRole('region', { name: 'Files being added' });
   await expect(report).toContainText('Not a PDF');
   await expect(report).toContainText('Added');
-  await expect(report.getByRole('link')).toHaveCount(0);
+  await expect(open).toHaveCount(0);
 });
 
 test.describe('the one bar at the foot of a phone', () => {

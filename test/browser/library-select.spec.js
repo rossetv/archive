@@ -175,7 +175,8 @@ test('the Search key of a touch keyboard shows the results and puts the keyboard
   const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
-  await expect(search).not.toBeFocused();
+  // A phone puts the box itself away with the keyboard.
+  await expect(page.locator('#q')).not.toBeFocused();
   await expect(page.locator('#results .match').first()).toBeVisible();
   await expect(page).toHaveURL(/#\/library\?q=invoice/);
 });

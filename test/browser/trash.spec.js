@@ -97,7 +97,14 @@ test('somebody who may empty the Trash but not restore sees it with no Restore',
   });
   await page.goto('/#/trash');
   await page.reload();
-  await expect(page.locator('a[data-tab="trash"]')).toBeVisible();
+  // A phone's bar leaves Trash to the account menu.
+  if (page.viewportSize().width >= 700) await expect(page.locator('a[data-tab="trash"]')).toBeVisible();
+  else {
+    await page.getByRole('button', { name: /^Account/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'Trash' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  }
   const row = page.locator('.li', { hasText: title });
   await expect(row.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeVisible();

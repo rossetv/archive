@@ -231,3 +231,28 @@ func TestActivityListsFiveChangesUntilAskedForMore(t *testing.T) {
 		t.Errorf("asked for more: %s", asked)
 	}
 }
+
+func TestActivityCountsEveryDocumentOfAHalfUndoneBulkEdit(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol)
+	second := e.addDoc(t, e.Alex, e.AlexCol, "Bill", "application/pdf", strings.Repeat("c", 64))
+	third := e.addDoc(t, e.Alex, e.AlexCol, "Payslip", "application/pdf", strings.Repeat("d", 64))
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc, second}, Op: "add_tag", Value: &api.SetRef{Name: "tax"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.D.Store.MoveToTrash(ctx, claude, third); err != nil {
+		t.Fatal(err)
+	}
+	var entry int64
+	if err := e.DB.R.QueryRow(`SELECT max(id) FROM history WHERE document_id = ? AND field = 'tags'`, second).Scan(&entry); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.call(e.Alex, "POST", fmt.Sprintf("/api/history/%d/undo", entry), nil); rec.Code != http.StatusOK {
+		t.Fatalf("undo: %d %s", rec.Code, rec.Body)
+	}
+	rows := e.claudeRows(t, e.Alex)
+	if len(rows) != 2 || !rows[0].Trash || rows[1].Documents != 2 || rows[1].Undo == "" || rows[1].Undone {
+		t.Errorf("rows: %s %+v", whats(rows), rows)
+	}
+}

@@ -106,30 +106,37 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
 		vis, args = "("+vis+" OR "+trash+")", append(args, trashArgs...)
 	}
-	// The one max() makes the bare columns come from the newest entry, passing over one a rule made by the way.
-	//nolint:gosec // may is fixed text and vis comes from authz.Visible, which binds its values
-	rows, err := d.DB.R.QueryContext(ctx, `SELECT MAX(h.id + 1000000000000 * (COALESCE(h.new, '') NOT LIKE '%"by_list":true%' AND COALESCE(h.old, '') NOT LIKE '%"by_list":true%')),
-		h.id, COALESCE(h.batch, ''), h.field, MAX(h.at), COALESCE(h.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COUNT(DISTINCT h.document_id),
-		SUM(h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)),
-		SUM(h.undone_at IS NOT NULL)
-		FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id
-		WHERE h.via_claude = 1 AND (h.batch IS NOT NULL OR h.field IN ('trash', 'collection'))
-			AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
-			AND (`+strings.Join(may, " OR ")+`) AND `+vis+`
-		GROUP BY COALESCE(h.batch, h.id) ORDER BY MAX(h.at) DESC, MAX(h.id) DESC LIMIT ?`,
-		append(args, limit)...)
+	where := `h.via_claude = 1 AND (h.batch IS NOT NULL OR h.field IN ('trash', 'collection'))
+		AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
+		AND (` + strings.Join(may, " OR ") + `) AND ` + vis
+	batches, singles, err := d.claudeNewest(ctx, where, args, limit)
+	if err != nil || len(batches)+len(singles) == 0 {
+		return nil, err
+	}
+	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
+	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(h.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''),
+		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.pending, g.undone
+		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
+				SUM(h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)) AS pending,
+				SUM(h.undone_at IS NOT NULL) AS undone
+			FROM history h CROSS JOIN documents d ON d.id = h.document_id
+			WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
+				AND `+where+`
+			GROUP BY COALESCE(h.batch, h.id)) g
+		JOIN history h ON h.id = g.id JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id
+		ORDER BY g.at DESC, g.id DESC`,
+		append([]any{jsonList(singles), jsonList(batches)}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []claudeChange
 	for rows.Next() {
-		var pick, id, at, user int64
+		var id, at, user int64
 		var batch, field, who, title string
 		var old, now sql.NullString
 		var docs, pending, undone int
-		if err := rows.Scan(&pick, &id, &batch, &field, &at, &user, &who, &old, &now, &title, &docs, &pending, &undone); err != nil {
+		if err := rows.Scan(&id, &batch, &field, &at, &user, &who, &old, &now, &title, &docs, &pending, &undone); err != nil {
 			return nil, err
 		}
 		row := claudeChange{ID: batch, At: settingsTime(at), What: documentWords(p, field, old.String, now.String, title, docs),
@@ -150,6 +157,41 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, limit int
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+// claudeNewest picks the newest limit changes among the entries where keeps,
+// reading no further back than the last of them.
+func (d *Docs) claudeNewest(ctx context.Context, where string, args []any, limit int) (batches []string, singles []int64, err error) {
+	//nolint:gosec // as in claudeDocuments
+	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, '')
+		FROM history h INDEXED BY history_claude CROSS JOIN documents d ON d.id = h.document_id
+		WHERE `+where+` ORDER BY h.at DESC, h.id DESC`, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	seen := map[string]bool{}
+	for len(batches)+len(singles) < limit && rows.Next() {
+		var id int64
+		var batch string
+		if err := rows.Scan(&id, &batch); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case batch == "":
+			singles = append(singles, id)
+		case !seen[batch]:
+			seen[batch] = true
+			batches = append(batches, batch)
+		}
+	}
+	return batches, singles, rows.Err()
+}
+
+// jsonList is v as json_each reads it.
+func jsonList[T int64 | string](v []T) string {
+	b, _ := json.Marshal(append([]T{}, v...))
+	return string(b)
 }
 
 func inQuotes(name string) string { return "‘" + cleantext.Line(name, 200) + "’" }

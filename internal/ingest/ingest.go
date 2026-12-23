@@ -73,7 +73,7 @@ type Input struct {
 type Result struct {
 	DocumentID int64
 	// Duplicate is true when an existing document was returned and nothing new
-	// was created: an exact copy the uploader can see, or a repeated ingest key.
+	// was created: an exact copy the uploader may view or owns, or a repeated ingest key.
 	Duplicate bool
 }
 
@@ -88,7 +88,7 @@ type Service struct {
 }
 
 // Ingest stores the file and creates its document, or returns the existing
-// document for a repeated ingest key or an exact copy in the principal's scope.
+// document for a repeated ingest key or an exact copy the principal may view or owns.
 // Once the file is stored a cancelled ctx no longer stops it, and every error
 // is also ErrNotRecorded.
 func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Result, error) {
@@ -200,6 +200,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 
 	vis, args := authz.Visible(p, "d", authz.Live)
+	if !p.Has(authz.View) {
+		vis, args = vis+" AND d.owner_id = ?", append(args, p.UserID)
+	}
 	var dup int64
 	err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE d.sha256 = ? AND `+vis+` ORDER BY d.id LIMIT 1`,
 		append([]any{sha}, args...)...).Scan(&dup)

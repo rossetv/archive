@@ -277,7 +277,7 @@ test('proxies that got no answer leave both parts typed, and say sign-in was not
   const sent = page.waitForRequest((r) => r.method() === 'PUT');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const move = page.getByRole('dialog').getByRole('button', { name: 'Move' });
-  if (await move.isVisible()) await move.click();
+  await move.click();
   await sent;
   await page.clock.runFor(61_000);
   await expect(page.locator('.savebar')).toContainText(/the sign-in settings were not sent/i);

@@ -221,6 +221,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   function notice() {
     if (run || paper.matches || Math.abs(port.scrollTop - known) <= 1.5) return;
     known = port.scrollTop;
+    // As a window turns, a browser may move the scroll by a little of its own.
+    if (innerWidth !== across) return;
     turns++;
     aim = kept = null;
     stir();
@@ -556,7 +558,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       }
       const v = view();
       const [top, bottom] = kept?.spare ? ends() : [v.top, v.bottom];
-      if (kept && (kept.y < top || kept.y > bottom)) kept.y = v.line;
+      if (kept) {
+        // A place pulled into a smaller window goes back to its height once there is room for it again.
+        kept.rest ??= kept.y;
+        kept.y = kept.rest < top || kept.rest > bottom ? v.line : kept.rest;
+      }
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
       hold();

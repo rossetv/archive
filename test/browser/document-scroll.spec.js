@@ -863,3 +863,35 @@ test('where no text is in yet, the page the reader stopped at keeps its top as i
   await frames(page);
   expect(Math.abs(await topOf(page, 23) - was)).toBeLessThanOrEqual(1);
 });
+
+test.describe('turning a phone', () => {
+  // As a phone's Chrome, which moves the scroll by a little of its own as it turns.
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the line being read is kept, however often the phone is turned', async ({ page, samples, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chrome is emulated as a phone that turns');
+    await open(page, samples.agreement, 20);
+    await expect(picture(page, 20)).toBeVisible();
+    await barRisen(page);
+    const { line } = await between(page);
+    await scrollBy(page, await leaf(page, 20).evaluate((el, y) => el.getBoundingClientRect().top + el.offsetHeight * 0.78 - y, line));
+    await barRisen(page);
+    const was = await onTheLine(page);
+    const column = () => leaf(page, 20).evaluate((el) => el.offsetWidth);
+    const upright = await column();
+    for (let turn = 1; turn <= 3; turn += 1) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect.poll(column).toBeGreaterThan(upright);
+      await frames(page);
+      const sideways = await onTheLine(page);
+      expect(sideways.label).toBe(was.label);
+      expect(Math.abs(sideways.down - was.down)).toBeLessThan(0.02);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(column).toBe(upright);
+      await frames(page);
+      const now = await onTheLine(page);
+      expect(now.label).toBe(was.label);
+      expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
+    }
+  });
+});

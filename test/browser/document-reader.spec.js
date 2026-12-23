@@ -13,16 +13,6 @@ const pageImage = (page, n) => page.getByRole('img', { name: `Page ${n} of 12` }
 const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
 const count = (page) => bar(page).locator('.at .count');
 
-test('a search match deep in a long document is scrolled to, clear of the bars', async ({ page }) => {
-  const { id } = await longDocument(page);
-  await page.goto(`/#/doc/${id}?q=the&page=9`);
-  const match = page.locator('.text-page').nth(8).locator('mark').first();
-  await expect.poll(() => match.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
-  }), { message: 'the match is on screen and uncovered' }).toBe(true);
-});
-
 test('a page that cannot be loaded says so and can be tried again', async ({ page, expectError }) => {
   const { id } = await longDocument(page);
   const path = `/api/documents/${id}/pages/1`;

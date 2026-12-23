@@ -6,7 +6,7 @@ import { settles } from './document/callout.js';
 import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
-import { cameFrom, needsKey, whenBack, late, ran, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
+import { cameFrom, needsKey, whenBack, late, ran, askOn, patiently, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
 import { arrived, asAsked, current, file, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
@@ -17,7 +17,12 @@ let R = null;
 let message;
 const LOSE = 'What you typed is not saved. If you leave, it is lost.';
 // What leaving would lose, or may not have been kept.
-const lossSaid = () => (R.steps.some((s) => !s.done && s.lost) ? LEFT_IN_DOUBT : LOSE);
+const lossSaid = () => {
+  if (R.steps.some((s) => !s.done && s.lost)) return LEFT_IN_DOUBT;
+  // Nothing typed is waiting but what is on its way.
+  const sending = R.answering && R.steps.every((s) => s.done || s === cur() || !s.typed.size);
+  return sending ? 'Your answer is still being saved. If that fails, it is lost.' : LOSE;
+};
 // The question about leaving while it is open.
 let leaving = null;
 
@@ -135,8 +140,19 @@ function fresh(step, kept = {}) {
 export function canLeave() {
   if (!typed()) return true;
   // A second ask while the first is still being answered gets the same answer.
-  leaving ||= askLeave(R.ctx, lossSaid()).answer.finally(() => { leaving = null; });
+  leaving ||= mayLeave(R).finally(() => { leaving = null; });
   return leaving;
+}
+
+async function mayLeave(mine) {
+  const saved = mine.answering;
+  // An answer on its way is worth waiting for, and not for ever.
+  if (saved) await patiently(saved);
+  if (R !== mine || !typed()) return true;
+  const words = h('span', null, lossSaid());
+  const question = askLeave(mine.ctx, words);
+  if (!saved) return question.answer;
+  return askOn(question, words, saved, () => (R === mine && typed() ? lossSaid() : ''));
 }
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
@@ -435,7 +451,8 @@ function answer(value, byHand) {
 }
 
 function submit(step) {
-  sending(async (stillHere) => {
+  const mine = R;
+  mine.answering = sending(async (stillHere) => {
     const ctx = R.ctx;
     const title = nameOf(step);
     let result;
@@ -480,7 +497,7 @@ function submit(step) {
     step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
-  });
+  }).finally(() => { mine.answering = null; });
 }
 
 // An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.

@@ -1248,3 +1248,48 @@ test('someone who leaves before a settled document is found out is still told', 
   release();
   await expect(toast(page)).toContainText('What you changed was not sent.');
 });
+
+test.describe('leaving while the last answer is being saved', () => {
+  // Types a title, sends it and leaves before the server has answered; end answers it.
+  async function left(page, standin) {
+    const [id] = await waiting(page, standin, 1);
+    await doubts(page, id, ONE_FIELD);
+    await page.goto('/#/activity');
+    await page.goto(`/#/review/${id}`);
+    let end;
+    const ended = new Promise((resolve) => { end = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await (await ended)(route);
+    });
+    await (await typeTitle(page, 'Mine')).press('Enter');
+    await page.getByRole('button', { name: 'Leave review' }).click();
+    await expect(question(page)).toContainText('still being saved', { timeout: 10_000 });
+    return { id, end };
+  }
+
+  test('the question goes, and Review with it, once the save ends well', async ({ page, standin }) => {
+    const { id, end } = await left(page, standin);
+    end((route) => route.continue());
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/activity$/);
+    expect((await read(page, id)).title).toBe('Mine');
+  });
+
+  test('the question says the answer is not saved once the save fails', async ({ page, standin, expectError }) => {
+    const { id, end } = await left(page, standin);
+    expectError(500, `/api/documents/${id}`);
+    end((route) => route.fulfill({ status: 500, json: { error: 'something went wrong' } }));
+    await expect(question(page)).toContainText('What you typed is not saved');
+    await button(question(page), 'Keep editing').click();
+    await expect(bar(page).getByRole('textbox')).toHaveValue('Mine');
+  });
+
+  test('the question says the answer may not have been saved once its reply is lost', async ({ page, standin, expectError }) => {
+    const { end } = await left(page, standin);
+    for (let i = 0; i < 5; i++) expectError(0, standin.url);
+    await page.route('**/api/documents/*', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+    end((route) => route.abort());
+    await expect(question(page)).toContainText('may not have been saved');
+  });
+});

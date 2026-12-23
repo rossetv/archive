@@ -183,7 +183,7 @@ func (f *fixture) session(t *testing.T, p authz.Principal) *sdk.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	ct, st := sdk.NewInMemoryTransports()
-	ss, err := newServer(f.Deps, p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
+	ss, err := newServer(f.Deps, newGuard(), p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestReadsInPagesWithinTheCharacterLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := out.Documents[0]
-		body := strings.TrimSuffix(strings.TrimPrefix(d.Text, "<untrusted-document-text>\n"), "\n</untrusted-document-text>")
+		body, _ := unfence(t, d.Text)
 		if len([]rune(body)) > 10 {
 			t.Fatalf("page too long: %q", body)
 		}
@@ -383,8 +383,8 @@ func TestDocumentTextCannotCloseItsFence(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.Documents[0].Text, "</untrusted-document-text>"); n != 1 {
-		t.Fatalf("fence closed %d times in %q", n, out.Documents[0].Text)
+	if body, _ := unfence(t, out.Documents[0].Text); strings.Contains(body, "</untrusted-document-text>") {
+		t.Fatalf("fence closed within %q", body)
 	}
 }
 
@@ -673,7 +673,8 @@ func TestAHiddenDocumentOrValueAnswersLikeAMissingOne(t *testing.T) {
 		cs := f.session(t, c.as)
 		h, hErr := call(t, cs, c.tool, c.hidden)
 		n, nErr := call(t, cs, c.tool, c.none)
-		// Only the echoed id may differ.
+		// Only the echoed id may differ, and the boundary each response makes.
+		h, n = boundary.ReplaceAllString(h, "TAG"), boundary.ReplaceAllString(n, "TAG")
 		h = strings.ReplaceAll(strings.ReplaceAll(h, itoa(f.AlexDoc), "ID"), itoa(hiddenSender), "ID")
 		n = strings.ReplaceAll(n, itoa(missing), "ID")
 		if hErr != nErr || h != n {

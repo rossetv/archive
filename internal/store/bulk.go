@@ -64,7 +64,8 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 	return r, nil
 }
 
-func newBatch() string {
+// NewBatch returns the id under which the history entries of one action are kept.
+func NewBatch() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
@@ -91,10 +92,11 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 		return api.BulkResponse{}, invalid("between 1 and %d ids", limit)
 	}
 	ids := slices.Compact(slices.Sorted(slices.Values(req.IDs)))
-	out := api.BulkResponse{Batch: newBatch()}
+	out := api.BulkResponse{Batch: NewBatch()}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		out.Count = 0
 		e := s.newEditor(ctx, tx, p, out.Batch)
+		e.bulk = true
 		var patch api.PatchRequest
 		if req.Op != "trash" {
 			var err error
@@ -141,7 +143,8 @@ func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) 
 
 // UndoBatchSkips is UndoBatch that also lists the documents it left, by id. One
 // p cannot see is listed, as not found, only when p made the change. A trashed
-// document someone has since restored is listed too.
+// document someone has since restored is listed too. The batch it answers with is
+// the undo's own where Claude's undo is recorded, so that it can be undone.
 func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, []Skipped, error) {
 	if !p.Has(authz.View) {
 		return api.BulkResponse{}, nil, ErrNotFound
@@ -149,7 +152,16 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 	out := api.BulkResponse{Batch: batch}
 	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		out.Count, left = 0, nil
+		out.Batch, out.Count, left = batch, 0, nil
+		put := map[int64]bool{} // a document has one entry for each detail changed
+		// A change to a list is undone as a whole, with the right to manage settings.
+		var list bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?)", batch).Scan(&list); err != nil {
+			return err
+		}
+		if list {
+			return invalid("this is a change to a list, not to documents")
+		}
 		rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
 			WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
 		if err != nil {
@@ -172,7 +184,12 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 		if err := rs.Close(); err != nil {
 			return err
 		}
-		e := s.newEditor(ctx, tx, p, "")
+		e := s.newEditor(ctx, tx, p, NewBatch())
+		defer func() {
+			if e.recorded {
+				out.Batch = e.batch
+			}
+		}()
 		for _, h := range entries {
 			var why string
 			// Restoring a document uses up the entry of its trashing.
@@ -185,10 +202,10 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				}
 				continue
 			}
-			_, err := e.undoRow(h.id)
+			_, err := e.undoEntry(h.id)
 			switch {
 			case err == nil:
-				out.Count++
+				put[h.doc] = true
 				continue
 			case errors.Is(err, ErrInvalid):
 				why = strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
@@ -203,7 +220,9 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				left = append(left, Skipped{h.doc, why})
 			}
 		}
-		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Compare(a.ID, b.ID) })
+		out.Count = len(put)
+		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Why, b.Why)) })
+		left = slices.Compact(left)
 		return nil
 	})
 	if err == nil {

@@ -107,7 +107,7 @@ func TestMeaningResultsShowWhatMatchedAndWho(t *testing.T) {
 	person := exec(t, f, `INSERT INTO people (name) VALUES ('Robin')`)
 	exec(t, f, `UPDATE documents SET person_id = ? WHERE id = ?`, person, f.SamDoc)
 	out := ok[meaningOut](t, f.session(t, f.Sam), "search_documents", m{"query": "when was the boiler serviced", "mode": "meaning"})
-	if d := out.Documents[0]; !strings.Contains(d.Snippet, "boiler was serviced") || !strings.HasPrefix(d.Snippet, "<untrusted-document-text>") || d.Person != "Robin" {
+	if d := out.Documents[0]; !strings.Contains(d.Snippet, "boiler was serviced") || !fenced.MatchString(d.Snippet) || d.Person != "Robin" {
 		t.Fatalf("%+v", d)
 	}
 }

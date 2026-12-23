@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -28,5 +30,13 @@ func TestANameTypedInCapitalsIsTheSameValueWhateverItsLetters(t *testing.T) {
 	bulk("remove_tag", "ÄRGER", 1)
 	if n := one[int](t, s, "SELECT COUNT(*) FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = 'Ärger'"); n != 0 {
 		t.Error("the tag named in capitals was not taken off")
+	}
+}
+
+func TestANameOverTheLimitIsRefusedWhereverItWouldBeCut(t *testing.T) {
+	s := newStore(t)
+	long := strings.Repeat("s", maxNameRunes) + " more"
+	if _, err := s.Edit(context.Background(), alex, 1, api.PatchRequest{Sender: &api.SetRef{Name: long}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("err = %v", err)
 	}
 }

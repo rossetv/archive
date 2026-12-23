@@ -1,0 +1,302 @@
+package mcp
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/archive/internal/authz"
+)
+
+// person answers every question the same way and keeps the words asked.
+type person struct {
+	action string
+	asked  []string
+}
+
+func (p *person) options() *sdk.ClientOptions {
+	return &sdk.ClientOptions{ElicitationHandler: func(_ context.Context, r *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+		p.asked = append(p.asked, r.Params.Message)
+		return &sdk.ElicitResult{Action: p.action}, nil
+	}}
+}
+
+// byHand is a client that can be asked and leaves the answering to the test.
+func byHand() *sdk.ClientOptions {
+	o := (&person{}).options()
+	o.MultiRoundTrip = &sdk.MultiRoundTripOptions{Disabled: true}
+	return o
+}
+
+func send(t *testing.T, cs *sdk.ClientSession, name string, args any, state, action string) *sdk.CallToolResult {
+	t.Helper()
+	p := &sdk.CallToolParams{Name: name, Arguments: args, RequestState: state}
+	if action != "" {
+		p.InputResponses = sdk.InputResponseMap{questionID: &sdk.ElicitResult{Action: action}}
+	}
+	res, err := cs.CallTool(context.Background(), p)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return res
+}
+
+func (f *fixture) insert(t *testing.T, query string, args ...any) int64 {
+	t.Helper()
+	var id int64
+	if err := f.DB.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(query, args...)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) docs(t *testing.T, n int, collection int64) []int64 {
+	t.Helper()
+	var out []int64
+	for i := range n {
+		out = append(out, f.insert(t, `INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, source, created_at, updated_at)
+			VALUES (?, ?, 'Payslip', 'ready', 'p.pdf', 'application/pdf', ?, 'upload', 1, 1)`, collection, f.Alex.UserID, fmt.Sprintf("%032d%032d", f.count(t, `SELECT COUNT(*) FROM documents`), i)))
+	}
+	return out
+}
+
+// shared makes a collection that Alex and Sam both read.
+func (f *fixture) shared(t *testing.T) int64 {
+	t.Helper()
+	id := f.insert(t, `INSERT INTO collections (name) VALUES ('Home')`)
+	f.insert(t, `INSERT INTO group_collections (group_id, collection_id) SELECT id, ? FROM groups`, id)
+	f.Alex.Collections = append(f.Alex.Collections, id)
+	f.Deps.Verifier.(tokenVerifier).by["alex-token"] = f.Alex
+	return id
+}
+
+func (f *fixture) secondTag(t *testing.T) int64 {
+	t.Helper()
+	id := f.insert(t, `INSERT INTO tags (name) VALUES ('bills')`)
+	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, f.AlexDoc, id)
+	return id
+}
+
+func TestAMergeADeleteAndAMergingRenameAreMadeOnlyOnAYes(t *testing.T) {
+	calls := map[string]func(from, into int64) m{
+		"merge_values": func(from, into int64) m { return m{"kind": "tag", "from_id": from, "into_id": into} },
+		"delete_value": func(from, _ int64) m { return m{"kind": "tag", "id": from} },
+		"rename_value": func(from, _ int64) m { return m{"kind": "tag", "id": from, "name": "bills"} },
+	}
+	for tool, args := range calls {
+		for _, action := range []string{"accept", "decline", "cancel"} {
+			t.Run(tool+" "+action, func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				bills := f.secondTag(t)
+				who := &person{action: action}
+				text, isErr := call(t, dial(t, f.serve(t), "alex-token", who.options()), tool, args(f.AlexTag, bills))
+				if len(who.asked) != 1 || !strings.HasPrefix(who.asked[0], "Archive: ") || !strings.Contains(who.asked[0], "‘"+alexTag+"’") || !strings.Contains(who.asked[0], "1 document") {
+					t.Errorf("asked %q", who.asked)
+				}
+				gone := f.count(t, `SELECT COUNT(*) FROM tags WHERE id = ?`, f.AlexTag) == 0
+				if yes := action == "accept"; gone != yes || isErr == yes {
+					t.Errorf("made %v, error %v: %s", gone, isErr, text)
+				}
+			})
+		}
+	}
+}
+
+func TestAnAppThatCannotAskStillChangesTheLists(t *testing.T) {
+	for name, connect := range map[string]func(t *testing.T, f *fixture) *sdk.ClientSession{
+		"no elicitation": func(t *testing.T, f *fixture) *sdk.ClientSession { return dial(t, f.serve(t), "alex-token", nil) },
+		"older protocol": func(t *testing.T, f *fixture) *sdk.ClientSession {
+			srv := f.serve(t)
+			cs, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, (&person{action: "decline"}).options()).Connect(context.Background(),
+				&sdk.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: bearerClient("alex-token"), DisableStandaloneSSE: true},
+				&sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cs.Close() })
+			return cs
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			text, isErr := call(t, connect(t, f), "delete_value", m{"kind": "tag", "id": f.AlexTag})
+			if isErr || f.count(t, `SELECT COUNT(*) FROM tags WHERE id = ?`, f.AlexTag) != 0 {
+				t.Errorf("not deleted: %s", text)
+			}
+		})
+	}
+}
+
+func TestNoQuestionForWhatTheAccountMayNotDo(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	// Alex's own documents and values, without the right to trash or to manage the lists.
+	reader := f.Alex
+	reader.Perms = authz.View | authz.Edit
+	f.Deps.Verifier.(tokenVerifier).by["reader-token"] = reader
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "reader-token", who.options())
+	for tool, args := range map[string]m{
+		"delete_value": {"kind": "tag", "id": f.AlexTag},
+		"bulk_edit":    {"ids": ids, "op": "trash"},
+	} {
+		if text, isErr := call(t, cs, tool, args); !isErr || text != "not allowed for this account" {
+			t.Errorf("%s: %v %q", tool, isErr, text)
+		}
+	}
+	if len(who.asked) != 0 {
+		t.Errorf("asked %q", who.asked)
+	}
+}
+
+func TestAYesCountsOnceForTheSamePersonAndChangeAndNotForLong(t *testing.T) {
+	var offset atomic.Int64
+	f := newFixture(t)
+	f.Deps.Now = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
+	other := f.Alex
+	other.UserID = f.Sam.UserID
+	f.Deps.Verifier.(tokenVerifier).by["other-token"] = other
+	ids := f.docs(t, 11, f.AlexCol)
+	srv := f.serve(t)
+	cs := dial(t, srv, "alex-token", byHand())
+	args := m{"ids": ids, "op": "trash"}
+	trashed := func() int { return f.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NOT NULL`) }
+	asked := func(res *sdk.CallToolResult, why string) string {
+		t.Helper()
+		if res.RequestState == "" || trashed() != 0 {
+			t.Fatalf("%s: went through: %+v", why, res.Content)
+		}
+		return res.RequestState
+	}
+	state := asked(send(t, cs, "bulk_edit", args, "", ""), "first call")
+	asked(send(t, cs, "bulk_edit", m{"ids": append(ids, f.AlexDoc), "op": "trash"}, state, "accept"), "another change")
+	asked(send(t, dial(t, srv, "other-token", byHand()), "bulk_edit", args, state, "accept"), "another person")
+	asked(send(t, cs, "bulk_edit", args, state+"x", "accept"), "altered state")
+	offset.Store(int64(answerFor + time.Minute))
+	asked(send(t, cs, "bulk_edit", args, state, "accept"), "expired")
+	offset.Store(0)
+	if res := send(t, cs, "bulk_edit", args, state, "accept"); res.IsError || trashed() != 11 {
+		t.Fatalf("yes: %d trashed, %+v", trashed(), res.Content)
+	}
+	for _, id := range ids {
+		send(t, cs, "restore_from_trash", m{"id": id}, "", "")
+	}
+	asked(send(t, cs, "bulk_edit", args, state, "accept"), "used twice")
+}
+
+func TestTrashingIsAskedAboutPastTenSinceTheLastYes(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 23, f.AlexCol)
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	call(t, cs, "bulk_edit", m{"ids": ids[:9], "op": "trash"})
+	call(t, cs, "move_to_trash", m{"id": ids[9]})
+	if len(who.asked) != 0 {
+		t.Fatalf("asked within ten: %q", who.asked)
+	}
+	call(t, cs, "move_to_trash", m{"id": ids[10]})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "moved 10 there") {
+		t.Fatalf("asked %q", who.asked)
+	}
+	call(t, cs, "bulk_edit", m{"ids": ids[11:21], "op": "trash"})
+	if len(who.asked) != 1 {
+		t.Fatalf("asked again within ten of the yes: %q", who.asked)
+	}
+	who.action = "decline"
+	call(t, cs, "move_to_trash", m{"id": ids[21]})
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NOT NULL`); len(who.asked) != 2 || n != 21 {
+		t.Fatalf("asked %d times, %d trashed", len(who.asked), n)
+	}
+}
+
+func TestAnAppThatCannotAskTrashesPastTen(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	text, isErr := call(t, dial(t, f.serve(t), "alex-token", nil), "bulk_edit", m{"ids": ids, "op": "trash"})
+	if isErr || f.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NOT NULL`) != 12 {
+		t.Errorf("got %s", text)
+	}
+}
+
+func TestMovesIntoWhatOthersReadStopAtTenWhereThePersonCannotBeAsked(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	cs := dial(t, f.serve(t), "alex-token", nil)
+	in := func(c int64) int { return f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, c) }
+	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
+	text, isErr := call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "title": "moved"})
+	if !isErr || !strings.Contains(text, "in Archive now") || in(home) != 10 {
+		t.Fatalf("eleventh: %v %s, %d in Home", isErr, text, in(home))
+	}
+	// Into what only Alex reads, and edits that move nothing, go on.
+	if text, isErr := call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": f.AlexCol}}); isErr {
+		t.Fatalf("back: %s", text)
+	}
+	if text, isErr := call(t, cs, "edit_document", m{"id": ids[10], "title": "renamed"}); isErr {
+		t.Fatalf("title: %s", text)
+	}
+}
+
+func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	move := func(to int64) string {
+		t.Helper()
+		text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "set_collection", "value": m{"id": to}})
+		if isErr {
+			t.Fatal(text)
+		}
+		return batchOf(t, text)
+	}
+	move(home)
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move 11 documents into ‘Home’") {
+		t.Fatalf("move: asked %q", who.asked)
+	}
+	out := move(f.AlexCol)
+	if len(who.asked) != 1 {
+		t.Fatalf("moving out: asked %q", who.asked)
+	}
+	who.action = "decline"
+	if _, isErr := call(t, cs, "undo", m{"batch": out}); !isErr || len(who.asked) != 2 || !strings.Contains(who.asked[1], "bring back 11 documents into ‘Home’") || f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, home) != 0 {
+		t.Fatalf("undo: asked %q", who.asked)
+	}
+	// Restoring one at a time counts up.
+	f.insert(t, `UPDATE documents SET collection_id = ?, trashed_at = 1 WHERE owner_id = ? AND title = 'Payslip'`, home, f.Alex.UserID)
+	who.action = "decline"
+	for _, id := range ids {
+		call(t, cs, "restore_from_trash", m{"id": id})
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 {
+		t.Errorf("restore: %d restored, asked %q", n, who.asked[2:])
+	}
+}
+
+func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
+	f := newFixture(t)
+	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y ʼaʻ b‛")
+	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, f.AlexDoc, bad)
+	who := &person{action: "decline"}
+	call(t, dial(t, f.serve(t), "alex-token", who.options()), "delete_value", m{"kind": "tag", "id": bad})
+	if len(who.asked) != 1 || strings.Contains(who.asked[0], "\n") || strings.Count(who.asked[0], "’") != 1 || strings.ContainsAny(who.asked[0], "ʼʻ‛") {
+		t.Errorf("asked %q", who.asked)
+	}
+}

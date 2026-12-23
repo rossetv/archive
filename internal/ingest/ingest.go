@@ -18,6 +18,7 @@ import (
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
@@ -294,27 +295,20 @@ func Sniff(data []byte) (mime string, ok bool) {
 	}
 }
 
-// cleanName keeps the last path element of a client-supplied name, as valid
-// UTF-8 without control or invisible format characters, capped in length.
+// cleanName keeps the last path element of a client-supplied name, as one line
+// of cleaned text, capped in length.
 func cleanName(name string) string {
 	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
 	// Cut before the work below, however long a name was sent.
-	name = strings.ToValidUTF8(name[:min(len(name), 4*limits.MaxFileNameBytes)], "")
+	name = name[:min(len(name), 4*limits.MaxFileNameBytes)]
+	// A line break in a file name is left out, not turned into a space.
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
 	}, name)
-	runes := 0
-	for i := range name {
-		if runes == maxFilename {
-			name = name[:i]
-			break
-		}
-		runes++
-	}
-	name = strings.TrimSpace(name)
+	name = cleantext.Line(name, maxFilename)
 	if name == "." || name == "/" {
 		return ""
 	}
@@ -331,7 +325,7 @@ var extensions = map[string][]string{
 
 // unseen reports a rune that cannot start the name of a downloaded file.
 func unseen(r rune) bool {
-	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Join_Control, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // DownloadName is the name a stored document of type mime is downloaded under:

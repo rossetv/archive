@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -64,6 +65,8 @@ type Deps struct {
 	// store.ErrNotFound for any other.
 	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)
 	PublicURL func(ctx context.Context) (string, error)
+	// Now is the clock of a question's expiry and the hourly caps; nil is time.Now.
+	Now func() time.Time
 	// ClientIP names the caller's address for the security log; nil leaves it blank.
 	ClientIP func(*http.Request) string
 }
@@ -81,9 +84,10 @@ func clientIPFrom(ctx context.Context) string {
 // New returns the handler to mount at /mcp.
 func New(d Deps) http.Handler {
 	cache := sdk.NewSchemaCache()
+	g := newGuard()
 	inner := sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
 		p, _ := r.Context().Value(principalKey{}).(authz.Principal)
-		return newServer(d, p, cache)
+		return newServer(d, g, p, cache)
 	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := authenticate(d.Verifier, w, r)

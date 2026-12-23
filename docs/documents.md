@@ -2,7 +2,7 @@
 
 ## Add
 
-Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read.
+Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read. One document has at most 1,000 page pictures sent to the AI; at that limit it names the pages it could not read, and **Retry now** on the document carries on.
 
 On a phone, **Trash** and **Settings** are under your initials.
 

@@ -162,16 +162,21 @@ test('the match landed on stays put as the texts above it come in', async ({ pag
 
 test('a reader who scrolls before the text has come is left where they are', async ({ page, samples }) => {
   const release = await holdBack(page, textOf(samples.agreement, 23));
+  // Tall enough for the next page to be read below the one still to come.
+  await page.setViewportSize({ width: page.viewportSize().width, height: 1600 });
   await open(page, samples.agreement, search(23));
   await expect(leaf(page, 23)).toHaveAttribute('aria-busy', 'true');
   await barRisen(page);
   await scrollBy(page, 120);
-  const spot = await onTheLine(page);
+  // What can be read is what stays: the text already shown below, not the place of the one to come.
+  await expect(said(page, 24)).toBeInViewport();
+  const below = () => said(page, 24).evaluate((el) => el.getBoundingClientRect().top);
+  const was = await below();
   release();
   await expect(said(page, 23)).toBeVisible();
   // What comes a frame or two after the text would have moved it by now.
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+  expect(Math.abs(await below() - was)).toBeLessThanOrEqual(1);
   await expect(stood(page)).toHaveCount(0);
 });
 

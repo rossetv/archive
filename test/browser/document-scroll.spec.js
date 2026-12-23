@@ -843,3 +843,23 @@ test('at the very top of the text the first page is the one named, though the ne
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(counter(page)).toHaveText('1 of 48');
 });
+
+test('where no text is in yet, the page the reader stopped at keeps its top as its text arrives', async ({ page, samples }) => {
+  // Only the text of page 23 ever comes, far longer than its count of characters foretells.
+  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=(?!23(&|$))`));
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=23(&|$)`),
+    (route) => route.fulfill({ json: { page: 23, total_pages: 48, text: 'word\n'.repeat(60), ranges: [] } }));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await show(page, 'Text');
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.go(23, { jump: true }));
+  await expect(leaf(page, 23)).toHaveAttribute('aria-busy', 'true');
+  await barRisen(page);
+  await scrollBy(page, 120);
+  await expect(counter(page)).toHaveText('23 of 48');
+  const [was, height] = [await topOf(page, 23), await heightOf(page, 23)];
+  release();
+  await expect.poll(() => heightOf(page, 23)).toBeGreaterThan(height * 2);
+  await frames(page);
+  expect(Math.abs(await topOf(page, 23) - was)).toBeLessThanOrEqual(1);
+});

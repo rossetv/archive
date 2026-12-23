@@ -136,8 +136,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const top = scroller ? scroller.getBoundingClientRect().top : 0;
     return [top, top + (scroller ? scroller.clientHeight : innerHeight)];
   }
-  // The place to keep: on the reading line, unless nothing is drawn there and a page in the window is. Then on that
-  // page, so that it does not move as the one on the line takes its height.
+  // The place to keep: on the reading line, unless nothing is drawn there. Then a page in the window that is drawn
+  // does not move as the one on the line takes its height; with none, the page named keeps its top.
   function reading() {
     const on = onLine();
     if (drawn(slots[on.n - 1])) return on;
@@ -145,7 +145,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const from = origin();
     const shows = (s) => drawn(s) && from + s.top < bottom && from + s.top + s.h > top;
     const other = slots.slice(on.n).find(shows) ?? slots.slice(0, on.n - 1).findLast(shows);
-    if (!other) return on;
+    if (!other) return { ...on, n: now, fy: 0, over: on.y - from - slots[now - 1].top, pic: false };
     const start = from + other.top;
     return { ...point(on.x, clamp(view().line, start, start + other.h), true), spare: true };
   }
@@ -512,7 +512,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           if (!run && column.el.isConnected && !paper.matches) place();
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           // A place noted before its page had a picture is noted again, on the picture.
-          if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1) kept = point(kept.x, kept.y, true);
+          if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1 && point(kept.x, kept.y).n === n) kept = point(kept.x, kept.y, true);
           reshape();
           look();
         });

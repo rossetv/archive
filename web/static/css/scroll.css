@@ -12,6 +12,7 @@
 .layer { pointer-events: none; }
 /* A page that turns out to have another shape is shown whole in the room there was, until that can change. */
 .face img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.leaf.covered > .face > :first-child { visibility: hidden; }
 /* The box multiplies, not its pictures: two stacked while one fades in would print the ink twice. */
 .paper > .face { mix-blend-mode: multiply; }
 /* A page that has not come is a place, not a sheet. */

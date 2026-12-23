@@ -34,6 +34,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const ears = { move: new Set(), still: new Set(), tap: new Set() };
   const dressers = [];
   const filled = new Set();
+  // Pages drawn but not yet at their own height, each with what stood there before.
+  const covered = new Map();
   let provider = null;
   let unlisten = null;
   let zoom = 1;
@@ -141,7 +143,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Drawn at the height it will keep, with a real part of it between the bars.
   function readable(s, v = view(), from = origin()) {
     const top = from + s.top;
-    return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && provider.box(s.n, sizes()).h === s.h;
+    return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && sized(s);
   }
   // The place to keep: on the reading line if that page can be read; else on the nearest that can be, above first so
   // that the top of the one still to come stays; with none, the page named keeps its top.
@@ -172,7 +174,22 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   function lay(stays) {
     const s = sizes();
-    return column.lay((n) => provider.box(n, s), Math.round(s.fit * zoom), stays);
+    const waits = column.lay((n) => provider.box(n, s), Math.round(s.fit * zoom), stays);
+    for (const one of covered.keys()) if (sized(one)) uncover(one);
+    return waits;
+  }
+  const sized = (s) => provider.box(s.n, sizes()).h === s.h;
+  // Shown before it has its height, it would be seen to move as it takes it. A picture is kept in place by itself.
+  function cover(s, stood) {
+    if (!drawn(s) || pictured(s) || sized(s)) return;
+    covered.set(s, stood);
+    s.leaf.classList.add('covered');
+    s.face.append(...stood);
+  }
+  function uncover(s) {
+    covered.get(s)?.forEach((el) => el.remove());
+    covered.delete(s);
+    s.leaf.classList.remove('covered');
   }
 
   const atFoot = () => port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
@@ -406,6 +423,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   }
   function empty(s) {
     filled.delete(s);
+    uncover(s);
     s.face.replaceChildren();
     s.key = '';
     s.layers.forEach((layer) => layer.remove());
@@ -528,10 +546,12 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           notice();
           // Noted before the page is drawn: what shows something now is what stays.
           if (!run && column.el.isConnected && !paper.matches) place();
+          const stood = s && !drawn(s) ? [...s.face.children] : null;
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           // A place noted before its page had a picture is noted again, on the picture.
           if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1 && point(kept.x, kept.y).n === n) kept = point(kept.x, kept.y, true);
           reshape();
+          if (stood) cover(s, stood);
           look();
         });
         slots.filter((s) => provider.keeps?.(s.n)).forEach(fill);

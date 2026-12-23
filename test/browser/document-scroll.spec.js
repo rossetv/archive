@@ -1013,3 +1013,24 @@ for (const how of ['late', 'by Retry']) {
     expect(Math.abs(await topOf(page, 22) - was)).toBeLessThan(1);
   });
 }
+
+test('a text that comes above a drawn one under a finger shows only once it has its own height', async ({ page, samples }) => {
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await show(page, 'Text');
+  await expect(leaf(page, 18).locator('.words')).toBeVisible();
+  await scrollAbove(page, 100);
+  const height = await heightOf(page, 17);
+  await touch(leaf(page, 18), 'touchstart', 1);
+  release();
+  await expect(leaf(page, 17).locator('.words')).toBeAttached();
+  await frames(page);
+  expect(await heightOf(page, 17)).toBe(height);
+  await expect(leaf(page, 17).locator('.words')).toBeHidden();
+  await expect(leaf(page, 17).locator('.words-wait')).toBeVisible();
+  await touch(leaf(page, 18), 'touchend', 0);
+  await expect(leaf(page, 17).locator('.words')).toBeVisible();
+  expect(await heightOf(page, 17)).not.toBe(height);
+  await expect(leaf(page, 17).locator('.words-wait')).toHaveCount(0);
+});

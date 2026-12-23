@@ -28,7 +28,11 @@ export function focusSearch() {
   if (T.empty) return nothingToSearch();
   if (!T.input?.isConnected) return;
   T.searchEl.classList.add('finding');
+  // Someone already typing here keeps their place.
+  if (document.activeElement === T.input) return;
   T.input.focus();
+  // So that typing replaces the last search.
+  T.input.select();
 }
 
 // An empty archive has no search box: the press is answered, and the keyboard is not left on nothing.

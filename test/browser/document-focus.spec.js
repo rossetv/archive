@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, closeDetails } = require('./support/helpers');
+const { openDetails, closeDetails, searchBox } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages > 1 && !d.photo);
@@ -308,4 +308,20 @@ test('"/" with a change that was not saved asks before leaving', async ({ page, 
   await closeDetails(page);
   await page.keyboard.press('/');
   await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
+});
+
+test('"/" after a search takes its words as a whole, so what is typed replaces them', async ({ page }) => {
+  await page.goto('/#/library');
+  const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
+  await (await searchBox(page)).fill('tax notice');
+  await found;
+  const [{ id }] = await seeded(page);
+  await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('/');
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('tax notice');
+  await page.keyboard.type('rent');
+  await expect(box).toHaveValue('rent');
 });

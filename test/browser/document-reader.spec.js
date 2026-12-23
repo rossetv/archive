@@ -492,6 +492,13 @@ test.describe('a low window with a mouse', () => {
   });
 });
 
+// A phone closes a menu by a step back in history, which a reload begun meanwhile can collide with.
+async function escapeMenu(page) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
+}
+
 test.describe('a file with no pages', () => {
   // It adds a document, which other tests must not see.
   test.use({ ownStandin: true });
@@ -519,7 +526,7 @@ test.describe('a file with no pages', () => {
     await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
     // Nothing to divide from leaves no dividing line.
     await expect(page.getByRole('menu').locator('.m-sep:first-child, .m-sep + .m-sep')).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await escapeMenu(page);
 
     // Saying it looks right takes its cause away, not the lock.
     expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
@@ -528,7 +535,7 @@ test.describe('a file with no pages', () => {
     await page.getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await escapeMenu(page);
 
     // While it is being read the count is not known, which is not the same as none.
     await page.route(`**/api/documents/${id}`, async (route) => {

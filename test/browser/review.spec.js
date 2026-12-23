@@ -1116,6 +1116,43 @@ test('an Undo that answers after the person has gone on leaves them where they a
   await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
 });
 
+const TWO_FIELDS = [doubt('title', 'The top is cut off', null), doubt('sender', 'Two names appear on it', 'Oakridge School', 'Harbour Library')];
+
+// Both ways the Undo can come to nothing once the person has agreed to lose what they typed.
+for (const [name, undoFails] of [
+  ['is lost on the way', async (page, expectError) => {
+    await page.route('**/api/history/*/undo', (route) => route.abort(), { times: 1 });
+    expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  }],
+  ['is refused', async (page, expectError, standin, first) => {
+    await change(page, standin, first, { title: 'Changed elsewhere' });
+    await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 400, json: { error: 'Invalid request' } }));
+    expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  }],
+]) {
+  test(`an Undo from the message that ${name} leaves each answer under the question it was given to`, async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await doubts(page, first, ONE_FIELD);
+    await doubts(page, second, TWO_FIELDS);
+    await page.goto(`/#/review/${first}`);
+    await read_it(page);
+    await (await typeTitle(page, 'First filed')).press('Enter');
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await read_it(page);
+    await (await typeTitle(page, 'Typed title')).press('Enter');
+    await expect(bar(page)).toContainText('Two names appear on it');
+    await undoFails(page, expectError, standin, first);
+    await button(toast(page), 'Undo').click();
+    await button(question(page), 'Leave').click();
+    await expect(toast(page)).toContainText(/Not undone|changed elsewhere/);
+    const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${second}`));
+    await read_it(page);
+    await button(bar(page), 'Harbour Library').click();
+    const { title, sender } = (await saved).postDataJSON();
+    expect([title, sender]).toEqual(['Typed title', { name: 'Harbour Library' }]);
+  });
+}
+
 test('Undo while the next document is still loading asks nothing about the answer just saved', async ({ page, standin }) => {
   const [first, second] = await waiting(page, standin, 2);
   for (const id of [first, second]) await doubts(page, id, ONE_FIELD);

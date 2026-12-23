@@ -387,14 +387,15 @@ function toastFiled(step, ctx, text) {
     if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
     // While another loads, the bar still holds what was typed for the answer just saved.
+    let left;
     if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
       if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
       // Going back rewrites the address.
       await uncovered();
-      if (R?.steps.includes(step)) fresh(cur());
+      left = cur();
     }
     // Nothing else is answered or turned to until the server has, as with the bar's Undo.
-    if (R?.steps.includes(step)) return sending(() => undo(step, ctx), 'Not undone', step, back);
+    if (R?.steps.includes(step)) return sending(() => undo(step, ctx, left), 'Not undone', step, back);
     await undo(step, ctx);
   };
   ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
@@ -428,8 +429,9 @@ async function takeAll(step, ctx) {
   }
 }
 
-// Takes a filed step back, on this screen or after it has been left.
-async function undo(step, ctx) {
+// Takes a filed step back, on this screen or after it has been left. left is the step whose typed answers the
+// person has agreed to lose by turning back, and keeps them unless that happens.
+async function undo(step, ctx, left) {
   const mine = R;
   const seq = mine?.seq;
   let doc, refused;
@@ -459,6 +461,7 @@ async function undo(step, ctx) {
     tell();
     return;
   }
+  if (left && left !== step) fresh(left);
   const i = R.trail.lastIndexOf(step);
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;

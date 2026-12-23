@@ -307,6 +307,24 @@ test('a second delete of a document restored meanwhile does not claim the first 
   await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Not found');
 });
 
+test('a document deleted for good by someone else is said to be gone', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  await fakePasskey(page);
+  let gone = false;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    gone ||= route.request().method() === 'DELETE';
+    return gone ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.fallback();
+  });
+  for (let i = 0; i < 2; i++) expectError(404, `/api/documents/${id}`);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await expect(said(page, 'This document is no longer here')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/trash$/);
+});
+
 for (const [name, second, check] of [
   ['finds nothing left, however that came about', { json: { count: 0 } }, (page) => expect(said(page, 'The Trash is empty now')).toBeVisible()],
   ['says it may have gone through, with more there now', { status: 409, json: { error: 'The Trash changed', stale: true } },

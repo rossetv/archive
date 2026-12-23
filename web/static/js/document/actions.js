@@ -110,7 +110,7 @@ export async function deleteForever() {
   if (deletePending()) return ctx.toast(DELETING);
   let failed = false;
   let lost = false;
-  let already = false;
+  let gone = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
@@ -120,8 +120,9 @@ export async function deleteForever() {
       try {
         await sendDelete(token, (opts) => ctx.api.del(path, undefined, opts));
       } catch (e) {
-        already = lost && e.status === 404 && await isGone(ctx.api, d.id);
-        if (already) return;
+        // Restored meanwhile is a "not found" too, and that one is still here.
+        gone = e.status === 404 && await isGone(ctx.api, d.id);
+        if (gone) return;
         lost ||= e.lost;
         failed = true;
         throw e;
@@ -131,7 +132,8 @@ export async function deleteForever() {
   if (done) {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
-    ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+    // Deleted, or hidden from this person since: both are true of "no longer here".
+    ctx.toast(!gone ? 'Deleted for good' : lost ? ALREADY : 'This document is no longer here', { kind: 'ok' });
   } else if (failed && st === mine) await load();
 }
 

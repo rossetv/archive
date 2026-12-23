@@ -39,15 +39,27 @@ for (const [view, show] of Object.entries(views)) {
 
 test('a picture flying to its place in the grid takes no press meant for another card', async ({ page }) => {
   await expect(entry).toBeVisible();
-  // Long enough to be held part way.
-  await page.evaluate(() => document.documentElement.style.setProperty('--duration-sheet', '60s'));
+  await expect(page.locator('#results .entry .thumb.has-image').nth(1)).toBeVisible();
+  // Each flight is stopped as it starts, so that none can land before it is looked at.
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    window.flights = [];
+    Element.prototype.animate = function held(...args) {
+      const flight = animate.apply(this, args);
+      if (this.matches('.cards .thumb')) {
+        flight.pause();
+        window.flights.push(flight);
+      }
+      return flight;
+    };
+  });
   await page.getByRole('button', { name: 'Grid' }).click();
+  await page.waitForFunction(() => window.flights.length > 1);
   const { flying, stolen } = await page.evaluate(() => {
-    const flights = document.getAnimations().filter((a) => a.effect.target.matches('.cards .thumb'));
+    const { flights } = window;
     const seen = new Set();
     for (let part = 1; part < 100; part++) {
       for (const a of flights) {
-        a.pause();
         a.currentTime = a.effect.getTiming().duration * part / 100;
       }
       for (const card of document.querySelectorAll('.cards .entry')) {

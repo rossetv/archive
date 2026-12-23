@@ -49,8 +49,8 @@ func PlainQuotes(s string) string { return quotes.Replace(s) }
 func Cut(s string, max int) (line string, cut bool) {
 	var b strings.Builder
 	n, space, join := 0, false, rune(0)
-	bare := false  // the last rune written is visible and has no selector yet
-	plain := false // the last letter or other base written has no use for joiners
+	bare := false                  // the last rune written is visible and has no selector yet
+	plain := false                 // the last letter or other base written has no use for joiners
 	virama, joined := false, false // the last rune written is one, or the joiner after one
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])

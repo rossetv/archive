@@ -29,7 +29,7 @@ func (c *Client) Classify(ctx context.Context, model, system, rules, user string
 func (c *Client) anthropicStructured(ctx context.Context, model string, system, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
 	// Output that broke the schema is thrown away; asking once more usually works.
 	raw, u, broken, err := c.anthropicCall(ctx, model, system, content, schema)
-	if broken {
+	if ask, ok := ctx.Value(askAgainKey{}).(func() bool); broken && (!ok || ask()) {
 		var again Usage
 		raw, again, _, err = c.anthropicCall(ctx, model, system, content, schema)
 		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
@@ -89,9 +89,10 @@ func (c *Client) anthropicCall(ctx context.Context, model string, system, conten
 
 func (c *Client) openAIStructured(ctx context.Context, model, instructions string, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
 	body, err := c.do(ctx, "POST", "/v1/responses", map[string]any{
-		"model":        model,
-		"instructions": instructions,
-		"input":        []any{map[string]any{"role": "user", "content": content}},
+		"model":             model,
+		"instructions":      instructions,
+		"max_output_tokens": maxOpenAIOutput,
+		"input":             []any{map[string]any{"role": "user", "content": content}},
 		"text": map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "answer", "schema": schema, "strict": true}},
 	})
@@ -99,7 +100,10 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 		return nil, Usage{}, err
 	}
 	var r struct {
-		Status string `json:"status"`
+		Status     string `json:"status"`
+		Incomplete struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
 		Output []struct {
 			Type    string `json:"type"`
 			Content []struct {
@@ -119,6 +123,10 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 		return nil, Usage{}, malformed()
 	}
 	u := Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Details.Cached}
+	// Cut off for length, however whole what is left of it looks.
+	if r.Status == "incomplete" && r.Incomplete.Reason == "max_output_tokens" {
+		return nil, u, malformed()
+	}
 	for _, o := range r.Output {
 		for _, ct := range o.Content {
 			switch ct.Type {
@@ -134,3 +142,14 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 	}
 	return nil, u, malformed()
 }
+
+type askAgainKey struct{}
+
+// WithAskAgain has ask say, before a request is sent a second time, whether it
+// may be: a caller that counts what it sends must hear of that one too.
+func WithAskAgain(ctx context.Context, ask func() bool) context.Context {
+	return context.WithValue(ctx, askAgainKey{}, ask)
+}
+
+// maxOpenAIOutput bounds one answer, reasoning included.
+const maxOpenAIOutput = 32000

@@ -153,6 +153,9 @@ func TestClassifyOpenAIStrictSchema(t *testing.T) {
 	if err != nil || string(got) != `{"k":1}` {
 		t.Fatalf("got %s err %v", got, err)
 	}
+	if cap.body["max_output_tokens"] != float64(32000) {
+		t.Fatalf("max_output_tokens = %v", cap.body["max_output_tokens"])
+	}
 	if ins := cap.body["instructions"].(string); !strings.Contains(ins, "sys") || !strings.Contains(ins, "rules") {
 		t.Fatalf("instructions = %q", ins)
 	}
@@ -417,6 +420,20 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 	}
 }
 
+func TestTheCallerCanForbidAskingASecondTime(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"stop_reason":"schema_enforcement_failed","content":[]}`)
+		calls++
+	}))
+	defer s.Close()
+	ctx := WithAskAgain(context.Background(), func() bool { return false })
+	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(ctx, "m", "", "", "u", json.RawMessage(`{}`))
+	if calls != 1 || KindOf(err) != Permanent {
+		t.Fatalf("%d calls, %v", calls, err)
+	}
+}
+
 func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
 	s, _ := serve(t, 400, `{"type":"error","error":{"type":"invalid_request_error","message":"tool_choice is not\nsupported, key `+fakeKey+` `+strings.Repeat("x", 500)+`"}}`, nil)
 	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
@@ -442,6 +459,7 @@ func TestAReadingCutOffForLengthIsRefusedAndNotAskedAgain(t *testing.T) {
 		"anthropic, closed answer":  {Anthropic, strings.Replace(anthropicText(whole), "end_turn", "max_tokens", 1)},
 		"openai, half an answer":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":` + string(half) + `}]}]}`},
 		"openai, only reasoning":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning"}]}`},
+		"openai, closed answer":     {OpenAI, strings.Replace(openAIText(whole), "{", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},`, 1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var calls atomic.Int32

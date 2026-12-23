@@ -46,6 +46,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   // Where the reader was sent, until they move: that page is the one being read, whatever fills the window.
   let aim = null;
+  // The number of that page, which outlasts what on it they were sent to.
+  let named = null;
   // Where the reader stands, noted before anything changes, and kept as it was so that no rounding adds up.
   let kept = null;
   // The scroll as last seen or set here. Any other is the reader's doing, or the browser's for them.
@@ -278,7 +280,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (performance.now() - turning < 1000) return;
     }
     turns++;
-    aim = kept = null;
+    aim = kept = named = null;
     stir();
   }
   function stir() {
@@ -311,7 +313,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     if (!run) return;
     stopRun();
     turns++;
-    aim = null;
+    aim = named = null;
     stir();
   }
 
@@ -361,7 +363,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     // What stands above the first page is shown with it, where there is room for both.
     to.home = home || (to.n === 1 && !to.fy && !el && !foot && to.y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2);
     aim = to;
-    kept = null;
+    kept = named = null;
     if (jump || calm()) {
       shift(gap(to));
       arrive();
@@ -428,7 +430,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (top < v.bottom + innerHeight && top + s.h > v.top - innerHeight) fill(s);
       else if (filled.has(s) && !provider.keeps?.(s.n)) empty(s);
     }
-    now = (aim?.back ? null : aim?.n) ?? (port.scrollTop <= 1 ? 1 : atEnd() ? slots.length : most.s.n);
+    now = (aim?.back ? null : aim?.n) ?? named ?? (port.scrollTop <= 1 ? 1 : atEnd() ? slots.length : most.s.n);
     first ??= most;
     last ??= most;
     const into = ({ s, top }, y) => s.n - 1 + (s.h ? clamp((y - top) / s.h, 0, 1) : 0);
@@ -545,7 +547,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       stopRun();
       // The gaps between pages do not grow, so this errs on the low side.
       const to = Math.min(z, zoom * TALLEST / Math.max(1, column.height));
-      aim = kept = null;
+      aim = kept = named = null;
       hold(() => {
         zoom = to;
         setTail(0);
@@ -557,7 +559,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     use(next) {
       if (over) return next.end();
       // What was gone to leaves with what drew it: the reader is kept on the spot they see.
-      if (aim?.el) aim = kept = null;
+      if (aim?.el) {
+        named = aim.n;
+        aim = kept = null;
+      }
       notice();
       // All is drawn anew, so it is the page on the line that is kept.
       const back = !aim && kept?.origin ? { ...kept.origin, fx: undefined } : undefined;

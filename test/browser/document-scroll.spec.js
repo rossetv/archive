@@ -1085,3 +1085,25 @@ test('after a switch to the text, one drawn below the page still to come is not 
   await frames(page);
   expect(Math.abs(await topOf(page, 18) - was)).toBeLessThanOrEqual(1);
 });
+
+test('the page a reader was sent to is still the one counted after a switch to the text and back', async ({ page, samples }) => {
+  // So tall that the page after a landscape one fills more of the window.
+  await page.setViewportSize({ width: page.viewportSize().width, height: 1400 });
+  await open(page, samples.agreement, 16);
+  await expect(picture(page, 16)).toBeVisible();
+  // As to a match of a search, part of the way down its page.
+  await page.evaluate(async () => {
+    const { pages } = (await window.appModule('document/state.js')).st.scroll;
+    await pages.go(17, { el: document.querySelectorAll('.leaf')[16].querySelector('.face'), fy: 0.7, y: 300, jump: true });
+  });
+  await expect(counter(page)).toHaveText('17 of 48');
+  for (const mode of ['Text', 'Page']) {
+    await show(page, mode);
+    if (mode === 'Text') await textShown(page);
+    else await expect(picture(page, 17)).toBeVisible();
+    await frames(page);
+    await expect(counter(page)).toHaveText('17 of 48');
+  }
+  await scrollBy(page, 900);
+  await expect(counter(page)).not.toHaveText('17 of 48');
+});

@@ -17,6 +17,8 @@ func TestLineKeepsOneVisibleLineCutToTheLimit(t *testing.T) {
 		{"flags come through whole", "\U0001F1F5\U0001F1F9 \U0001F3F4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f O’Brien", 50, "\U0001F1F5\U0001F1F9 \U0001F3F4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f O’Brien"},
 		{"a flag is never cut in half", "ab \U0001F3F4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", 8, "ab"},
 		{"tags that spell no flag go", "\U0001F3F4\U000e0068\U000e0069\U000e007f", 50, "\U0001F3F4"},
+		{"a selector stays with its character", "\u2764\ufe0f \U0001F3F3\ufe0f\u200d\U0001F308 1\ufe0f\u20e3 \u845b\U000E0100\u57ce \u1820\u180b", 50, "\u2764\ufe0f \U0001F3F3\ufe0f\u200d\U0001F308 1\ufe0f\u20e3 \u845b\U000E0100\u57ce \u1820\u180b"},
+		{"other selectors go", "\ufe0fa\ufe0f\ufe00\U000E0101 \ufe0fb\u200d\U000E01EFc", 50, "a\ufe0f b\u200dc"},
 		{"cut between runes", "ééééé", 3, "ééé"},
 		{"no space left at the cut", "ab cd", 3, "ab"},
 		{"nothing visible", " \u200f\n ", 10, ""},

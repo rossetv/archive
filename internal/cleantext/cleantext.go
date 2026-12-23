@@ -25,8 +25,9 @@ var tagFlags = []string{
 // Line returns s as one trimmed line of at most max runes, each run of spaces
 // and line breaks written as one space. Control, format and broken characters
 // are left out, except a zero-width joiner or non-joiner directly between two
-// visible characters (the first of a run of them) and the tag characters of the
-// England, Scotland and Wales flags.
+// visible characters (the first of a run of them), one variation selector
+// (U+FE00 to U+FE0F, U+E0100 to U+E01EF) directly after a visible character and
+// the tag characters of the England, Scotland and Wales flags.
 func Line(s string, max int) string {
 	line, _ := Cut(s, max)
 	return line
@@ -37,6 +38,7 @@ func Line(s string, max int) string {
 func Cut(s string, max int) (line string, cut bool) {
 	var b strings.Builder
 	n, space, join := 0, false, rune(0)
+	bare := false // the last rune written is visible and has no selector yet
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		unit := s[i : i+size]
@@ -55,6 +57,15 @@ func Cut(s string, max int) (line string, cut bool) {
 				join = r
 			}
 			continue
+		case r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF:
+			if bare && !space && join == 0 {
+				if n == max {
+					return b.String(), true
+				}
+				b.WriteRune(r)
+				n, bare = n+1, false
+			}
+			continue
 		case r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf):
 			continue
 		}
@@ -71,7 +82,7 @@ func Cut(s string, max int) (line string, cut bool) {
 			b.WriteRune(join)
 		}
 		b.WriteString(unit)
-		n, space, join = n+need, false, 0
+		n, space, join, bare = n+need, false, 0, true
 	}
 	return b.String(), false
 }

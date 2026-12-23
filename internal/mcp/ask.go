@@ -92,6 +92,12 @@ func canAsk(ctx context.Context) bool {
 	return c != nil && c.Elicitation != nil && (c.Elicitation.Form != nil || c.Elicitation.URL == nil)
 }
 
+// asked reports whether the call brings back a question put to the person.
+func asked(ctx context.Context) bool {
+	req := requestFrom(ctx)
+	return req != nil && req.Params.RequestState != ""
+}
+
 // question is the state that goes out with a question and comes back with its answer.
 type question struct {
 	ID     string `json:"id"`

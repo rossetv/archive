@@ -199,6 +199,27 @@ func TestAYesCountsOnceForTheSamePersonAndChangeAndNotForLong(t *testing.T) {
 	asked(send(t, cs, "bulk_edit", args, state, "accept"), "used twice")
 }
 
+func TestAQuestionSentBackWithoutAnAnswerIsAskedAgain(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	cs := dial(t, f.serve(t), "alex-token", byHand())
+	trashed := func() int { return f.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NOT NULL`) }
+	send(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "trash"}, "", "")
+	open, other := m{"id": ids[10]}, m{"id": ids[11]}
+	state := send(t, cs, "move_to_trash", open, "", "").RequestState
+	// The yes to another question starts the count again.
+	if send(t, cs, "move_to_trash", other, send(t, cs, "move_to_trash", other, "", "").RequestState, "accept"); state == "" || trashed() != 11 {
+		t.Fatalf("%d trashed, state %q", trashed(), state)
+	}
+	res := send(t, cs, "move_to_trash", open, state, "")
+	if res.RequestState == "" || trashed() != 11 {
+		t.Fatalf("went through: %+v", res.Content)
+	}
+	if res = send(t, cs, "move_to_trash", open, res.RequestState, "accept"); res.IsError || trashed() != 12 {
+		t.Errorf("after the yes: %d trashed, %+v", trashed(), res.Content)
+	}
+}
+
 func TestTrashingIsAskedAboutPastTenSinceTheLastYes(t *testing.T) {
 	f := newFixture(t)
 	ids := f.docs(t, 23, f.AlexCol)

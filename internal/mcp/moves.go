@@ -62,7 +62,9 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 		return nil, done, nil
 	}
 	overShared := len(m.shared) > 0 && now.shared > askAfter
-	if m.undoes == "" && !overShared && (len(m.trash) == 0 || now.trashed <= askAfter) && (len(m.lost) == 0 || now.lost <= askAfter) {
+	// A call that brings a question back without a yes to it is asked about again, whatever the count is by now.
+	unsettled := asked(ctx) && len(m.trash)+len(m.shared)+len(m.lost) > 0
+	if m.undoes == "" && !unsettled && !overShared && (len(m.trash) == 0 || now.trashed <= askAfter) && (len(m.lost) == 0 || now.lost <= askAfter) {
 		return nil, done, nil
 	}
 	if !canAsk(ctx) {

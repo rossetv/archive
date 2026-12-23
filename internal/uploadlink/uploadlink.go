@@ -135,9 +135,11 @@ const (
 	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
 
 	brokenOff = "the file did not arrive whole"
+	asForm    = "the file was sent as a form"
 
 	sendSmaller = "send a smaller file to the same link"
 	sendRight   = "send the right file to the same link"
+	sendAsBody  = "send its bytes as the request body to the same link"
 	sameLink    = "try the same link again"
 	tryAgain    = failed + "; " + sameLink
 )
@@ -325,6 +327,9 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		stored := errors.Is(err, ingest.ErrNotRecorded)
 		if reason == noRight && c.collectionID != 0 && p.Has(authz.Upload) {
 			problem, reason = lostColl, noCollection
+		}
+		if reason == wrongType && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			problem, again = asForm, sendAsBody
 		}
 		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
 		ours := reason == noRoom || reason == uploadFailed

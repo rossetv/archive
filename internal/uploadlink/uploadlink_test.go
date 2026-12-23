@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -790,5 +791,24 @@ func TestOnlyArchivesOwnFailuresLeaveTheTriesAlone(t *testing.T) {
 	e.s.PrincipalFor = allow
 	if code := e.post(token, pdf("a")).Code; code != 200 {
 		t.Fatalf("once mended: %d", code)
+	}
+}
+
+func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
+	e := setup(t)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("file", "bill.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(part, pdf("a"))
+	_ = form.Close()
+	req := httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	if rec.Code != 415 || !strings.Contains(rec.Body.String(), "request body") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }

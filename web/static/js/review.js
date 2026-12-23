@@ -299,7 +299,8 @@ const once = (fn) => (e) => {
 };
 
 // Runs a save; the screen stays as it is, with what was typed, until the server has it.
-async function sending(send, failed = 'Not saved') {
+// about is the step the save is of, where that is not the one on show; again is offered if it fails.
+async function sending(send, failed = 'Not saved', about, again) {
   const mine = R;
   const step = cur();
   mine.saving = true;
@@ -311,11 +312,12 @@ async function sending(send, failed = 'Not saved') {
   try {
     // Asked once the server has answered: whether the person is still looking at this step.
     await send(() => { done(); return R === mine && !mine.ended && cur() === step; });
+    if (input && !mine.loading) input.readOnly = false;
   } catch (e) {
     done();
-    if (e.status === 404 && R === mine && !mine.ended && cur() === step) return passOver(step, true);
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
     if (input) input.readOnly = false;
-    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad' });
+    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
   }
   done();
 }
@@ -381,6 +383,8 @@ function answer(value, byHand) {
 
 function toastFiled(step, ctx, text) {
   const back = async () => {
+    // One answer or Undo of this sitting is on its way: this one waits for it.
+    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
     if (R?.steps.includes(step) && !R.ended && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
       if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
@@ -388,6 +392,8 @@ function toastFiled(step, ctx, text) {
       await uncovered();
       if (R?.steps.includes(step)) fresh(cur());
     }
+    // Nothing else is answered or turned to until the server has, as with the bar's Undo.
+    if (R?.steps.includes(step)) return sending(() => undo(step, ctx), 'Not undone', step, back);
     await undo(step, ctx);
   };
   ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
@@ -442,6 +448,13 @@ async function undo(step, ctx) {
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.
     dispatchEvent(new CustomEvent('archive:uploaded'));
+    tell();
+    return;
+  }
+  // The person has gone on to something else meanwhile: the step opens again without pulling them back to it.
+  if (R === mine && R.seq !== seq && cur() !== step) {
+    if (R.ended) finish();
+    else progress();
     tell();
     return;
   }

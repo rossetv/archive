@@ -461,7 +461,12 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 						them = "it"
 					}
 				}
-				return settingsConflict(exName[id] + " still has " + what + " in Trash; restore and move " + them + ", or empty the Trash")
+				todo := "restore and move " + them + ", or empty the Trash"
+				// Only they are let into the Trash.
+				if !p.Has(authz.View) || !p.Has(authz.Restore) && !p.Has(authz.EmptyTrash) {
+					todo = "someone who can open the Trash has to restore and move " + them + ", or empty it"
+				}
+				return settingsConflict(exName[id] + " still has " + what + " in Trash; " + todo)
 			}
 			if req.Version == "" { // it may have been made since the caller read the list
 				return errStale

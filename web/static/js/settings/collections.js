@@ -106,7 +106,9 @@ export async function collections(c, ctx) {
         added.focus();
         added.scrollIntoView({ block: 'center' });
       } }, icon('plus', 's'), 'New collection')));
-    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: restore and move those, or empty the Trash.', h('table', { class: 'tbl coll' },
+    const trash = ctx.can('view') && (ctx.can('restore') || ctx.can('empty_trash'))
+      ? 'restore and move those, or empty the Trash.' : 'someone who can open the Trash has to restore and move those, or empty it.';
+    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: ' + trash, h('table', { class: 'tbl coll' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th', { class: 'end' }))),
       h('tbody', null, rows.map((r) => h('tr', null,
         h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),

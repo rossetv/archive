@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 func TestScopedAdminRenamingOntoANameUsedOnlyOnHiddenDocumentsIsToldTheNameCannotBeUsed(t *testing.T) {
@@ -87,5 +88,34 @@ func TestACollectionWithOnlyTrashedDocumentsSaysSoAndWhatToDo(t *testing.T) {
 	rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
 	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "1 document in Trash; restore and move it, or empty the Trash") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestACollectionsTrashIsLeftToWhoCanOpenItByAnyoneElse(t *testing.T) {
+	const other = "someone who can open the Trash has to restore and move "
+	for _, c := range []struct {
+		name string
+		lack authz.Perm
+		want string
+	}{
+		{"no Trash rights", authz.Trash | authz.Restore | authz.EmptyTrash, "Alex household still has documents in Trash; " + other + "them, or empty it"},
+		{"may only move to Trash", authz.Restore | authz.EmptyTrash, "Alex household still has 1 document in Trash; " + other + "it, or empty it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newSettingsEnv(t)
+			e.seeAll(t)
+			if _, err := e.f.DB.W.Exec(`UPDATE documents SET trashed_at = 1 WHERE id = ?`, e.f.AlexDoc); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, c.lack); err != nil {
+				t.Fatal(err)
+			}
+			var got api.CollectionsResponse
+			authDecodeInto(t, e.do(e.f.Alex, "GET", "/api/collections", ""), &got)
+			rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
+			if rec.Code != 409 || !strings.Contains(rec.Body.String(), c.want) {
+				t.Errorf("%d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }

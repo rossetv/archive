@@ -79,7 +79,7 @@ test.describe('saving', () => {
     }
   });
 
-  test('a rule of one’s own is still there after a reload', async ({ page }) => {
+  test('a rule added to the list is still there after a reload', async ({ page }) => {
     await page.goto('/#/settings/rules');
     await addRule(page, 'File anything about the boiler under Home');
     await page.getByRole('button', { name: 'Save' }).click();

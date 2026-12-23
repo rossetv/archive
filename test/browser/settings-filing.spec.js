@@ -21,7 +21,7 @@ async function open(page, name, heading) {
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-test('a built-in rule says what the AI is told', async ({ page }) => {
+test('a named rule shows what the AI is told, closed and open', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
   const closed = page.getByRole('button', { name: /^Edit rule \d+: Document date/ });
   await expect(closed).toContainText('Use the date the document is about');

@@ -599,6 +599,25 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
   });
 }
 
+test('a trashed document reached from the list keeps its bar on one row at 700 wide', async ({ page, standin, expectError }) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto('/#/library');
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const { id } = documents.find((d) => d.pages === 12 && !d.photo);
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [id, documents.find((d) => d.id !== id).id]);
+  await page.evaluate((wanted) => { location.hash = `#/doc/${wanted}`; }, id);
+  const bar = page.getByRole('toolbar', { name: 'Document' });
+  await expect(bar.getByRole('group', { name: 'Documents' })).toBeVisible();
+  expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/`);
+  const moved = await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(bar.getByText('In Trash')).toBeVisible();
+  expect(await oneRow(bar)).toBe(true);
+  await expect(bar.getByRole('status')).toHaveText('p. 1 of 12');
+});
+
 test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);

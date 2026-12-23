@@ -87,8 +87,11 @@
 .in-trash { flex-wrap: nowrap; gap: var(--space-6); padding: 0 var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); white-space: nowrap; }
 /* Beside the page, the notice in the side column says it. */
 @media (width >= 1100px) { .bar.doc > :is(.in-trash, .in-trash-restore) { display: none; } }
-/* No room for the steps through a list as well. */
-@media (width < 700px) { .bar.doc:has(.in-trash) .walk { display: none; } }
+/* No room for the steps through a list as well; where the page stands is still said. */
+@media (width < 1100px) {
+  .bar.doc:has(.in-trash) .walk > :is(.docs, .sep), .bar.doc:has(.in-trash) .pages > button { display: none; }
+  .bar.doc:has(.in-trash) .pages { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 /* The paper runs to the foot of the screen: a fade over it would smear it. */
 .on-doc .fade-bottom { display: none; }
 /* A phone on its side has room for the page or the menu, not both. */

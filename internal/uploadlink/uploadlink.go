@@ -157,6 +157,8 @@ const (
 	tooSlow      = "upload took too long"
 	accountGone  = "account off or gone"
 	uploadFailed = "upload failed"
+	busy         = "too many uploads at once"
+	notChecked   = "link could not be checked"
 )
 
 // live tells, without taking the writer, whether token names a link that can be claimed.
@@ -248,6 +250,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	live, err := s.live(r.Context(), token)
 	if err != nil {
 		slog.Error("upload link lookup failed", "err", err)
+		s.logSampled(r, notChecked)
 		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
@@ -258,6 +261,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	defer s.running.Add(-1)
 	if s.running.Add(1) > limits.MaxUploadsAtOnce {
 		w.Header().Set("Retry-After", "10")
+		s.logSampled(r, busy)
 		fail(w, http.StatusServiceUnavailable, "too many uploads at once; try the same link again shortly")
 		return
 	}
@@ -269,6 +273,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("upload link claim failed", "err", err)
+		s.logSampled(r, notChecked)
 		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
@@ -338,16 +343,17 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 
 // dead answers for a link that cannot be claimed.
 func (s *Service) dead(w http.ResponseWriter, r *http.Request) {
-	s.logDead(r)
+	s.logSampled(r, noLink)
 	fail(w, http.StatusNotFound, deadLink)
 }
 
 // The log writes outlive the request, and their failure never changes its answer.
-func (s *Service) logDead(r *http.Request) {
+// logSampled records a refusal anyone can cause.
+func (s *Service) logSampled(r *http.Request, reason string) {
 	if s.Log == nil {
 		return
 	}
-	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, noLink, web.ClientIP(r.Context()), nil))
+	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil))
 }
 
 func (s *Service) logRefused(r *http.Request, userID int64, reason string) {

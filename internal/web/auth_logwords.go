@@ -49,12 +49,16 @@ var refusedWords = map[string]string{
 	"account off or gone":               "the account is off or gone",
 	"upload failed":                     "something went wrong",
 	"rate limit":                        "too many tries from one address",
+	"too many uploads at once":          "too many uploads were running",
+	"link could not be checked":         "something went wrong while checking the link",
 }
 
 // countedWords words a line that counts several refusals for one reason.
 var countedWords = map[string]string{
 	"unknown, used or expired link": "Refused %d uploads with an unknown, used or expired link",
 	"rate limit":                    "Refused %d requests from addresses that tried too often",
+	"too many uploads at once":      "Refused %d uploads while too many were running",
+	"link could not be checked":     "Refused %d uploads whose link could not be checked",
 }
 
 // logWords gives the screen's group and wording for a stored entry: the

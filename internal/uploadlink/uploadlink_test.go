@@ -686,3 +686,40 @@ func TestACollectionNoLongerTheirsIsToldAsSuch(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, body)
 	}
 }
+
+func TestTheSecurityLogRecordsAnUploadTurnedAwayBeforeItsLinkIsTaken(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		cause func(*env)
+		code  int
+		want  string
+	}{
+		{"too many at once", func(e *env) { e.s.running.Store(limits.MaxUploadsAtOnce) }, 503,
+			`upload_refused - {"reason":"too many uploads at once"}`},
+		{"the link cannot be read", func(e *env) { e.exec(t, `ALTER TABLE upload_links RENAME TO elsewhere`) }, 500,
+			`upload_refused - {"reason":"link could not be checked"}`},
+		{"the link cannot be taken", func(e *env) {
+			e.exec(t, `CREATE TRIGGER refuse BEFORE UPDATE ON upload_links BEGIN SELECT RAISE(ABORT, 'no'); END`)
+		}, 500, `upload_refused - {"reason":"link could not be checked"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.s.Log = seclog.New(e.d)
+			token := e.link(t)
+			c.cause(e)
+			if got := e.post(token, pdf("a")).Code; got != c.code {
+				t.Fatalf("code = %d, want %d", got, c.code)
+			}
+			if got := e.logged(t); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("log: %v", got)
+			}
+		})
+	}
+}
+
+func (e *env) exec(t *testing.T, query string) {
+	t.Helper()
+	if _, err := e.d.W.Exec(query); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -13,7 +13,7 @@ const url = (id, suffix = '') => `/api/documents/${id}${suffix}`;
 const ids = (doc) => new Set(doc.history.map((e) => e.id));
 
 // Whether there is nothing left here for this person: settled, trashed, out of reach or no longer theirs to change.
-const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
+export const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.actions.includes('edit');
 
 // The document and its doubts as they are now; null when there is nothing left to settle, false when it is
 // gone or out of this person's sight.

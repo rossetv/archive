@@ -478,3 +478,53 @@ test.describe('in Review', () => {
     await expect(sheet).toContainText(DOUBT);
   });
 });
+
+test.describe('in Review, an answer that had gone through and leaves more to ask', () => {
+  // The server has the title, and still asks about the document.
+  async function half(page, standin, expectError, more) {
+    await standin.control('/ai', { mode: 'error400' });
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: newPDF(standin) } });
+      const [{ document_id: id }] = (await added.json()).results;
+      await filed(page, id);
+      ids.unshift(id);
+      await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+        json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'title', why: 'Two titles fit it', others: [{ value: 'Mine' }] }] },
+      }));
+    }
+    let saved = false;
+    await page.route(`**/api/documents/${ids[0]}`, async (route) => {
+      if (route.request().method() !== 'GET' || !saved) return route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), status: 'needs', ...more } });
+    });
+    const line = await losing(page, standin, expectError, `**/api/documents/${ids[0]}`);
+    page.on('request', (r) => { if (r.method() === 'PATCH') { saved = true; line.down = true; } });
+    await page.goto(`/#/review/${ids[0]}`);
+    await expect(bar(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(bar(page), 'Mine').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    return { ids, line };
+  }
+
+  test('is said to be saved, not filed, once the line is back', async ({ page, standin, expectError }) => {
+    const { line } = await half(page, standin, expectError);
+    await line.back();
+    await expect(toast(page)).toContainText('was saved');
+    await expect(toast(page)).not.toContainText('Filed');
+    await expect(bar(page)).toContainText('Two titles fit it');
+  });
+
+  test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
+    const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
+    line.down = false;
+    await page.waitForTimeout(400);
+    await button(bar(page), 'Skip').click();
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await page.keyboard.press('ArrowLeft');
+    await expect(toast(page)).toContainText('was already sorted out');
+    await expect(toast(page)).not.toContainText('Filed');
+  });
+});

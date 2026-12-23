@@ -170,10 +170,14 @@ export function pill() {
 
 export function setPill(kind) {
   st.pill = kind;
-  // The sheet of the details stands outside the page, with a pill of its own.
-  for (const el of [st.root.querySelector('#savepill'), st.sheet?.panel.querySelector('.sheet-pill')]) {
-    if (el) clear(el).append(...[pill()].filter(Boolean));
-  }
+  const now = pill();
+  const show = (el, what) => clear(el).append(...[what].filter(Boolean));
+  const el = st.root.querySelector('#savepill');
+  if (el) show(el, now);
+  // The sheet of the details stands outside the page, with a pill of its own. It is filled a task later: a sheet
+  // takes the keyboard if its content changes while nothing holds it, as when a box is left by Tab and saved.
+  const own = st.sheet?.panel.querySelector('.sheet-pill');
+  if (own) setTimeout(show, 0, own, pill());
 }
 
 export function canEdit() { return can('edit') && st.doc.status !== 'processing'; }

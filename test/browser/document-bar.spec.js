@@ -21,10 +21,10 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 }), y);
 const atEnd = (page) => page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2);
 
-// The page that fills most of the room between the header and the bar.
+// The page that fills most of the room between the header and the bar at rest: a phone's bar slides away as one reads.
 const fills = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
-  const bottom = document.querySelector('.bar.doc').getBoundingClientRect().top - 8;
+  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
   const parts = [...document.querySelectorAll('.leaf')].map((el) => {
     const r = el.getBoundingClientRect();
     return Math.min(r.bottom, bottom) - Math.max(r.top, top);

@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 func decode[T any](t *testing.T, text string) T {
@@ -269,7 +270,7 @@ func TestRenamingOntoANameUsedOnlyOnHiddenDocumentsSaysTheNameCannotBeUsed(t *te
 		t.Fatal(err)
 	}
 	text, isErr := call(t, f.session(t, f.Alex), "rename_value", m{"kind": "sender", "id": f.AlexSender, "name": "Hidden Supplier"})
-	if !isErr || text != "that name can't be used" {
+	if !isErr || text != taxonomy.NameUnusableText {
 		t.Fatalf("%v %q", isErr, text)
 	}
 }
@@ -434,7 +435,9 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 
 func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 	f := newFixture(t)
-	cs := f.session(t, f.Alex)
+	all := f.Alex
+	all.AllCollections = true
+	cs := f.session(t, all)
 	id := ok[struct{ ID int64 }](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}).ID
 	ok[any](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}) // nothing new, nothing logged
 	ok[any](t, cs, "rename_value", m{"kind": "tag", "id": id, "name": "Receipts"})

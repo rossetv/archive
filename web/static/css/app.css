@@ -347,7 +347,7 @@ body > .wait > .spinner { background-color: var(--glass-tint-solid); box-shadow:
 .entry:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .entry + .entry::before { content: ''; position: absolute; top: 0; right: var(--space-12); left: calc(var(--space-12) + var(--size-thumb) + var(--space-16)); height: 1px; background-color: var(--colour-line); }
 .entry .thumbwrap { position: relative; flex: none; }
-.entry .check { position: absolute; top: -6px; left: -6px; z-index: 1; opacity: 0; transform: scale(0.8); transition: opacity var(--duration-quick) var(--easing-out), transform var(--duration-standard) var(--easing-spring); background-color: var(--glass-tint-solid); }
+.entry .check { position: absolute; top: -6px; left: -6px; z-index: 1; opacity: 0; transform: scale(var(--motion-pop-scale)); transition: opacity var(--duration-quick) var(--easing-out), transform var(--duration-standard) var(--easing-spring); background-color: var(--glass-tint-solid); }
 .entry:hover .check, .selecting .entry .check, .entry .check[aria-checked='true'] { opacity: 1; transform: none; }
 .entry .check[aria-checked='true'] { background-color: var(--colour-accent); }
 .entry .text { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }

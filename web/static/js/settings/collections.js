@@ -8,6 +8,8 @@ const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an
 
 // Under the name, for a screen too narrow for the column.
 const seenBy = (r) => r.seen_by.length > 0 && h('div', { class: 'fn t3 seen-by' }, `Seen by ${r.seen_by.join(', ')}`);
+const countCell = (r) => h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB'),
+  r.in_trash > 0 && h('div', { class: 'fn t3 nowrap' }, `${r.in_trash.toLocaleString('en-GB')} in Trash`));
 const seenCell = (r) => h('td', { class: 'hide-phone t2 wraps' }, h('div', { class: 'two-lines' }, r.seen_by.join(', ')));
 
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
@@ -104,13 +106,13 @@ export async function collections(c, ctx) {
         added.focus();
         added.scrollIntoView({ block: 'center' });
       } }, icon('plus', 's'), 'New collection')));
-    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents.', h('table', { class: 'tbl coll' },
+    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: restore and move those, or empty the Trash.', h('table', { class: 'tbl coll' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th', { class: 'end' }))),
       h('tbody', null, rows.map((r) => h('tr', null,
         h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),
         seenCell(r),
-        h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB')),
-        h('td', { class: 'num' }, !r.documents && r.id !== defaultId && h('button', {
+        countCell(r),
+        h('td', { class: 'num' }, !r.documents && !r.in_trash && r.id !== defaultId && h('button', {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
         }, icon('trash', 's')))))))));
     const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
@@ -141,7 +143,8 @@ function readOnly(c, ctx, cols, rules) {
       h('tbody', null, cols.collections.map((r) => h('tr', null,
         h('td', { class: 'wraps' }, r.name, seenBy(r)),
         seenCell(r),
-        counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`)))))),
+        counts && h('td', { class: 'num t2 nowrap' }, `${r.documents.toLocaleString('en-GB')} you can see`,
+          r.in_trash > 0 && h('div', { class: 'fn t3' }, `${r.in_trash.toLocaleString('en-GB')} in Trash`))))))),
     sgroup('Rules', 'Checked from the top; the first that matches decides.', [
       ...rules.map((r, i) => ruleRow(r, i, r.collection.name, r.user_removed && 'This person was removed.')),
       h('div', { class: 'rule' }, h('span', { class: 'num' }, '—'), h('div', { class: 'body t2' }, 'Otherwise → ', nameOf(cols.default_id))),

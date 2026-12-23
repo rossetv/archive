@@ -640,8 +640,15 @@ test('a Restore whose answer was lost is said to be done when it is asked for ag
   await page.goto(`/#/doc/${id}`);
   expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/restore`);
   const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  await expect(inBar).toBeVisible();
+  // Nor can what became of it be read, until it is asked for again.
+  let down = true;
+  await page.route(`**/api/documents/${id}`, (route) => (down ? route.abort() : route.fallback()));
+  for (let i = 0; i < 4; i++) expectError(0, `${new URL(page.url()).origin}/api/documents/${id}`);
   await inBar.click();
+  await expect(page.locator('.toasts')).toContainText('may or may not have been saved');
   await expect(inBar).not.toHaveAttribute('aria-busy', 'true');
+  down = false;
   expectError(404, `/api/documents/${id}/restore`);
   await inBar.click();
   await expect(page.locator('.toasts')).toContainText('Restored');

@@ -174,7 +174,21 @@ test('coming back to what needs a look since shows the card, as one line', async
   await expect(card.locator('.entry')).toHaveCount(0);
   const filtered = page.waitForRequest((r) => r.url().includes('/api/documents?') && new URL(r.url()).searchParams.getAll('status').includes('processing'));
   await card.getByRole('button', { name: 'Show arriving documents' }).click();
-  await filtered;
+  // Newest added first: what is still unread has no date, and any order by date would put it last.
+  expect(new URL((await filtered).url()).searchParams.get('sort')).toBe('added');
+});
+
+test('a file added in another tab brings the card to a Library already open', async ({ page, context }) => {
+  const { now, arriving, card } = await changingArrivals(page, 0);
+  const own = arriving[0];
+  const other = await context.newPage();
+  await other.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: own.id }] } }) : route.fallback()));
+  await other.goto('/#/settings/account');
+  await expect(other.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  now.processing = [own];
+  await other.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
+  await expect(card).toContainText('1 arriving');
 });
 
 test('one\u2019s own upload brings the card as one line, without moving the rows being read', async ({ page }) => {
@@ -236,4 +250,126 @@ test('the keyboard stays on Show when its name changes', async ({ page }) => {
   arriving = 1;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('button', { name: 'Show arriving documents' })).toBeFocused();
+});
+
+for (const [news, send] of [
+  ['another tab', () => new BroadcastChannel('archive-added').postMessage([])],
+  ['this tab', () => dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }))],
+]) {
+  test(`news of an upload from ${news} does not cut short a Show more on its way`, async ({ page }) => {
+    await page.route('**/library/state.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+    });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/api\/documents\?.*cursor=/, async (route) => { await held; await route.fallback().catch(() => {}); });
+    await page.goto('/#/library');
+    const rows = page.locator('#results section.group .entry');
+    const asked = page.waitForRequest(/cursor=/);
+    await page.getByRole('button', { name: 'Show 3 more' }).click();
+    await asked;
+    // A second listener, made after the Library's, hears the news after it.
+    await page.evaluate(`new Promise((heard) => {
+      const after = new BroadcastChannel('archive-added');
+      after.onmessage = () => heard();
+      (${send})();
+      if ('${news}' === 'this tab') heard();
+    })`);
+    release();
+    await expect(rows).toHaveCount(6);
+  });
+}
+
+test('the order Show gave goes when the Library tab or Clear all takes its filters off', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: documents.slice(0, 6).map((d) => ({ ...d, status: 'processing' })), processing_total: 6, needs_look: [], needs_look_total: 0 },
+  }));
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Sort: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
+  await expect(page).toHaveURL(/sort=title/);
+  const show = page.getByRole('button', { name: 'Show 2 more' });
+  await show.click();
+  await expect(page).toHaveURL(/status=processing.*sort=added/);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/status=processing.*sort=added/);
+  await page.goForward();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+  await show.click();
+  await expect(page).toHaveURL(/sort=added/);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+});
+
+test('a browser with no channel between tabs still draws the Library', async ({ page }) => {
+  await page.addInitScript(() => { delete window.BroadcastChannel; });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+});
+
+// Three rows to a page, and arrivals that the test changes, with news of them from another tab.
+async function newsDuringLoads(page) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const own = { ...documents.at(-1), status: 'processing' };
+  const now = { processing: [] };
+  await page.route('**/library/state.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+  });
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: now.processing, processing_total: now.processing.length, needs_look: [], needs_look_total: 0 },
+  }));
+  await page.goto('/#/library');
+  await expect(page.locator('#results section.group .entry')).toHaveCount(3);
+  const send = () => {
+    now.processing = [own];
+    return page.evaluate((id) => new Promise((heard) => {
+      new BroadcastChannel('archive-added').onmessage = () => heard();
+      new BroadcastChannel('archive-added').postMessage([id]);
+    }), own.id);
+  };
+  return { send, card: page.locator('#results .arrivals'), more: page.getByRole('button', { name: 'Show 3 more' }) };
+}
+
+test('news that comes while a Show more fails is still shown after Try again', async ({ page, expectError }) => {
+  const { send, card, more } = await newsDuringLoads(page);
+  expectError(500, '/api/documents');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let failed = false;
+  await page.route(/\/api\/documents\?.*cursor=/, async (route) => {
+    if (failed) return route.fallback();
+    failed = true;
+    await held;
+    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  const asked = page.waitForRequest(/cursor=/);
+  await more.click();
+  await asked;
+  await send();
+  release();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(card).toContainText('1 arriving');
+});
+
+test('a Show more pressed while the news is being fetched does not lose the news', async ({ page }) => {
+  const { send, card, more } = await newsDuringLoads(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let holding = true;
+  await page.route(/\/api\/documents\?(?!.*cursor=)/, async (route) => {
+    if (holding) { holding = false; await held; }
+    await route.fallback().catch(() => {});
+  });
+  const asked = page.waitForRequest(/\/api\/documents\?(?!.*cursor=)/);
+  await send();
+  await asked;
+  await more.click();
+  await expect(card).toContainText('1 arriving');
+  await expect(page.locator('#results section.group .entry')).toHaveCount(6);
+  release();
 });

@@ -279,3 +279,27 @@ test('discarding a change and leaving at once shows only the page gone to', asyn
   await expect(page.locator('.spage h1')).toHaveText(['Your account']);
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
+
+test('without View there is no Activity tab, its address says why, and nothing offers to open a document', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const me = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...me, perms: ['upload'] } });
+  });
+  let refuse = false;
+  await page.route('**/api/documents', (route) => route.fulfill({ json: { results: [refuse ? { error: 'not a PDF' } : { document_id: 1 }] } }));
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity isn’t available to you' })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Activity' })).toHaveCount(0);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
+  await expect(page.locator('.toast:not(.leaving) .msg')).toContainText('own.pdf added');
+  await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toHaveCount(0);
+  // The list of what happened to each file offers no way in either.
+  await page.route('**/api/documents', async (route) => { await route.fallback(); refuse = !refuse; });
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['x'], 'a.pdf'), new File(['x'], 'b.pdf')] } })));
+  const report = page.getByRole('dialog');
+  await expect(report).toContainText('Not a PDF');
+  await expect(report).toContainText('Added');
+  await expect(report.getByRole('link')).toHaveCount(0);
+});

@@ -143,10 +143,16 @@ func TestFilterValuesWithoutFiltersIncludeTheEmptyOnesAPersonMaySee(t *testing.T
 			t.Errorf("a limited person is told of %q: %s", no, text)
 		}
 	}
-	// an administrator sees unused values, but none that is on a hidden document
-	text, _ = call(t, f.session(t, f.Alex), "list_filter_values", m{})
-	if !strings.Contains(text, `"name":"unused-tag","count":0`) || strings.Contains(text, "Only On Sams") {
+	// an administrator sees no value that is on a hidden document
+	if text, _ = call(t, f.session(t, f.Alex), "list_filter_values", m{}); strings.Contains(text, "Only On Sams") {
 		t.Errorf("administrator: %s", text)
+	}
+	// and one who sees every file sees unused values
+	exec(t, f, `UPDATE groups SET all_collections = 1 WHERE name = 'Alex group'`)
+	all := f.Alex
+	all.AllCollections = true
+	if text, _ = call(t, f.session(t, all), "list_filter_values", m{}); !strings.Contains(text, `"name":"unused-tag","count":0`) {
+		t.Errorf("administrator of everything: %s", text)
 	}
 	if text, _ = call(t, f.session(t, f.Alex), "list_filter_values", m{"years": []int{2024}}); strings.Contains(text, "unused-tag") {
 		t.Errorf("filtered counts list unused values: %s", text)

@@ -24,7 +24,7 @@ func TestScopedAdminRenamingOntoANameUsedOnlyOnHiddenDocumentsIsToldTheNameCanno
 	mine := ins(fmt.Sprint(e.f.AlexDoc), "Acme Energy")
 	ins(fmt.Sprint(e.f.SamDoc), "Hidden Supplier")
 	rec := e.do(e.f.Alex, "POST", fmt.Sprintf("/api/taxonomy/sender/%d/rename", mine), `{"name":"Hidden Supplier"}`)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "that name can't be used") {
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "That name can't be used here.") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
@@ -68,5 +68,24 @@ func TestDocsFinderTakesEitherApostrophe(t *testing.T) {
 	rec := e.json(e.Alex, "GET", "/api/values/collection?q=alex%27s", nil)
 	if res := decodeInto[api.ValuesResponse](t, rec); len(res.Values) != 1 {
 		t.Errorf("finder: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestACollectionWithOnlyTrashedDocumentsSaysSoAndWhatToDo(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.seeAll(t)
+	if _, err := e.f.DB.W.Exec(`UPDATE documents SET trashed_at = 1 WHERE id = ?`, e.f.AlexDoc); err != nil {
+		t.Fatal(err)
+	}
+	var got api.CollectionsResponse
+	authDecodeInto(t, e.do(e.f.Alex, "GET", "/api/collections", ""), &got)
+	for _, c := range got.Collections {
+		if c.ID == e.f.AlexCol && (c.Documents != 0 || c.InTrash != 1) {
+			t.Errorf("documents %d, in the Trash %d, want 0 and 1", c.Documents, c.InTrash)
+		}
+	}
+	rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "1 document in Trash; restore and move it, or empty the Trash") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

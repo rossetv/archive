@@ -535,3 +535,91 @@ test('adding a sender is not offered to someone who cannot see every collection'
   await page.goto('/#/settings/email');
   await expect(page.getByRole('button', { name: 'Add sender' })).toBeDisabled();
 });
+
+test('a page whose reading is slow says it is loading', async ({ page }) => {
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/security-log*', async (route) => { await held; await route.fallback(); });
+  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
+  await expect(page.locator('.snav a[data-page=log]')).toHaveClass('on');
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'Security log' })).toBeVisible();
+  await expect(page.locator('.wait')).toHaveCount(0);
+});
+
+test('a slow tab or filter puts the rows it leaves out of reach and says it is loading', async ({ page }) => {
+  let release;
+  let held;
+  const hold = async (route) => { await held; await route.fallback(); };
+  const slow = async (address, control, old) => {
+    held = new Promise((resolve) => { release = resolve; });
+    await page.route(address, hold);
+    await control.click();
+    await expect(old).toHaveAttribute('inert');
+    await expect(old).toHaveCSS('opacity', '0');
+    await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+    release();
+    await expect(page.locator('.wait')).toHaveCount(0);
+    await expect(page.locator('.spage > [inert]')).toHaveCount(0);
+  };
+  const card = page.locator('.spage > .card');
+  await page.goto('/#/settings/taxonomy');
+  await expect(card).toBeVisible();
+  await slow('**/api/taxonomy/type', page.getByRole('tab', { name: /^Types/ }), card);
+  await page.goto('/#/settings/log');
+  await expect(card).toBeVisible();
+  await slow('**/api/security-log?*kind=*', page.locator('.kinds button').nth(1), card);
+});
+
+test('a page left while still reading does not stop the next from saying it is loading', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const hold = async (route) => { await held; await route.fallback(); };
+  await page.route('**/api/security-log*', hold);
+  await page.route('**/api/settings/ai', hold);
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  await page.locator('.snav a[data-page=ai]').evaluate((a) => a.click());
+  await expect(page.locator('.snav a[data-page=ai]')).toHaveClass('on');
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI providers' })).toBeVisible();
+});
+
+test('a log filter that fails leaves the chip that the rows belong to', async ({ page, expectError }) => {
+  expectError(500, '/api/security-log');
+  await page.goto('/#/settings/log');
+  const chips = page.locator('.kinds button');
+  await expect(page.locator('.log tbody tr').first()).toBeVisible();
+  await page.route('**/api/security-log?*kind=*', (route) => route.fulfill({ status: 500, json: { error: 'no luck' } }));
+  await chips.nth(1).click();
+  await expect(page.locator('.toast.bad')).toBeVisible();
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a log filter that fails before anything was read offers to try again', async ({ page, expectError }) => {
+  expectError(500, '/api/security-log');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/security-log*', async (route) => {
+    if (route.request().url().includes('kind=')) return route.fulfill({ status: 500, json: { error: 'no luck' } });
+    await held;
+    await route.fallback();
+  });
+  await page.goto('/#/settings/log');
+  await page.locator('.kinds button').nth(1).click();
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  release();
+  await page.unroute('**/api/security-log*');
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.locator('.log tbody tr').first()).toBeVisible();
+});

@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
+import { waiting as spinner } from './router.js';
 import { addCleanup, failed, reload } from './settings/ui.js';
 
 export { canLeave, destroy } from './settings/ui.js';
@@ -85,9 +86,14 @@ export async function render(root, params, ctx) {
     content.append(failed(new Error('Check your connection and try again.'), () => reload(ctx)));
     return;
   }
+  // The router's spinner goes once the list of pages is up, before what the page reads has come.
+  // Only one over the body counts: the copy held of the page being left has its own.
+  const loading = !document.querySelector('body > .wait') && content.parentNode.appendChild(spinner());
   try {
     await mod[page](content, ctx);
   } catch (e) {
     content.replaceChildren(failed(e));
+  } finally {
+    if (loading) loading.remove();
   }
 }

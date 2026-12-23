@@ -66,8 +66,10 @@
 }
 
 /* Too low for two bars: the search bar steps aside while choosing, and the selection's takes its place. */
+@media (height >= 500px) { #barhost .bar .find-low { display: none; } }
 @media (height < 500px) {
-  #barhost:has(.bar.selection:not(.leaving)) .bar.in-list:not(.selection) { visibility: hidden; }
+  #barhost:has(.bar.selection:not(.leaving)) .bar.in-list:not(.selection, .finding) { visibility: hidden; }
+  #barhost:has(.finding) .bar.selection { visibility: hidden; }
   #barhost .bar.selection { bottom: calc(var(--safe-bottom) + var(--space-20)); }
   :where(body:has(#barhost .bar.selection:not(.leaving))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); }
   :where(body:has(#barhost .selection:not(.leaving) .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12) + var(--size-touch)); }

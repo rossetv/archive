@@ -90,7 +90,7 @@ func newServer(d Deps, p authz.Principal, cache *sdk.SchemaCache) *sdk.Server {
 	t := &tools{Deps: d, p: p}
 	add(s, "search_documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, sender, type, person, tags, note or date. Plurals and reference numbers typed with other spacing are found. Filters narrow the search. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
 	add(s, "list_documents", "List documents with filters, newest first by default. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
-	add(s, "list_filter_values", "List the senders, types, tags, people, collections, years and statuses that exist, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
+	add(s, "list_filter_values", "List the senders, types, tags, people, collections, years and statuses that exist, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(s, "get_documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
 	add(s, "edit_document", "Change one document's title, date, sender, type, person, collection, note or tags. Your edits count as set by a person, so a later re-classify keeps them. Set sender, type or person to an empty object to clear it.", destructive, t.edit)
 	add(s, "bulk_edit", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, set_type, set_sender, set_person (value), set_collection (value.id), trash. To clear a sender, type or person, pass value {}.", limits.MCPBulkCap), destructive, t.bulk)
@@ -155,7 +155,7 @@ func toolError(tool string, err error) *sdk.CallToolResult {
 	case errors.Is(err, taxonomy.ErrBadName):
 		msg = "the name cannot be blank or too long"
 	case errors.Is(err, taxonomy.ErrNameUnusable):
-		msg = "that name can't be used"
+		msg = taxonomy.NameUnusableText
 	case errors.Is(err, taxonomy.ErrBadKind):
 		msg = "kind must be one of " + strings.Join(kinds, ", ")
 	case errors.As(err, &bad):
@@ -1197,9 +1197,22 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 	if !known {
 		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, in.Kind, id)})
 	}
-	return struct {
-		ID int64 `json:"id"`
-	}{id}, nil
+	out := struct {
+		ID   int64  `json:"id,omitempty"`
+		Name string `json:"name,omitempty"`
+		Note string `json:"note,omitempty"`
+	}{ID: id}
+	if !t.p.AllCollections || !t.p.Has(authz.View) {
+		out.Note = "Until a document you can see uses it, it is not listed, renamed or taken by id; give it by name when editing."
+		seen, err := t.Taxonomy.OnSeen(ctx, t.p, in.Kind, id)
+		if err != nil {
+			return nil, err
+		}
+		if !seen {
+			out.ID, out.Name = 0, in.Name
+		}
+	}
+	return out, nil
 }
 
 type renameIn struct {

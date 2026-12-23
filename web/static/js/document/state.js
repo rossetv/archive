@@ -1,6 +1,7 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
 import { draw, load } from '../document.js';
+import { DOUBT, whenBack, late } from '../review/pile.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -17,6 +18,8 @@ export const value = (key, saved) => st.drafts[key]?.value ?? saved;
 
 export function discard(key) {
   delete st.drafts[key];
+  // What the server holds may not be what the page shows.
+  if (st.unsure) load();
   // Nothing the field's boxes hold is sent from here on, not even by a blur that has not run yet.
   for (const box of st.root.querySelectorAll('[data-field]')) {
     if (box.dataset.field !== key) continue;
@@ -35,17 +38,81 @@ export function discard(key) {
 // A save that is not answered in this time counts as failed, and lets the ones behind it go.
 const SAVE_TIMEOUT = 30_000;
 
+// Whether the document holds what was typed for key.
+function holds(doc, key, typed) {
+  if (key.startsWith('untag:')) return !doc.tags.some((t) => String(t.id) === key.slice(6));
+  if (key.startsWith('tag:')) return doc.tags.some((t) => t.name.toLowerCase() === typed.toLowerCase());
+  if (key === 'collection') return String(doc.collection.id) === typed;
+  if (['title', 'date', 'note'].includes(key)) return (doc[key] || '') === typed.trim();
+  return (doc[key]?.name || '').toLowerCase() === typed.toLowerCase();
+}
+
+// Sorts what was left in doubt by what the server now holds.
+export function settle(mine, doc) {
+  if (!mine.unsure) return;
+  mine.unsure = false;
+  let made = mine.lost?.(doc);
+  mine.lost = null;
+  for (const [key, draft] of Object.entries(mine.drafts)) {
+    if (!draft.doubt) continue;
+    if (holds(doc, key, draft.value)) {
+      delete mine.drafts[key];
+      made = true;
+    // The server may yet do what a gateway gave up on, so that stays in doubt.
+    } else if (draft.late) mine.unsure = true;
+    else Object.assign(draft, { doubt: false, failed: 'no answer came back' });
+  }
+  if (!made) return;
+  mine.ctx.refreshMe();
+  if (st === mine) setPill('saved');
+}
+
+// Reads the document once the line is back, to end the doubt.
+export function doubt(mine) {
+  mine.unsure = true;
+  mine.waiting?.();
+  mine.waiting = whenBack(async () => {
+    if (st === mine) await load();
+    if (st === mine && mine.unsure) throw new Error('still in doubt');
+  });
+}
+
+// Sends a change. One whose answer was lost, now or before, is first looked for on the document, so that it is
+// neither sent twice nor called unsaved when the server holds it. held says whether a document has it.
+async function sent(mine, path, send, held) {
+  const opts = { timeout: SAVE_TIMEOUT };
+  const read = () => mine.ctx.api.get(path, opts).catch(() => null);
+  if (mine.unsure) {
+    const now = await read();
+    if (!now) throw Object.assign(new Error(DOUBT), { unsure: true });
+    settle(mine, now);
+    mine.doc = now;
+    if (held?.(now)) return now;
+  }
+  try {
+    return await send(opts);
+  } catch (e) {
+    if (!e.unanswered) throw e;
+    const now = await read();
+    if (now && held?.(now)) return now;
+    if (now) mine.doc = now;
+    if (!now || late(e)) throw Object.assign(e, { unsure: true, late: late(e), message: DOUBT });
+    throw e;
+  }
+}
+
 // Saves go one at a time, so that an earlier one never lands on top of a later one. send(opts) resolves to the
 // document as saved, and hands opts to its requests. With a key, the typed value is kept until then, and for
 // good if it fails.
-export function save(key, typed, send) {
+export function save(key, typed, send, held = key && ((doc) => holds(doc, key, typed))) {
   const mine = st;
+  const path = url();
   const draft = key && (mine.drafts[key] = { value: typed, send });
   mine.pending++;
   setPill('saving');
   mine.queue = mine.queue.then(async () => {
     try {
-      const doc = await send({ timeout: SAVE_TIMEOUT });
+      const doc = await sent(mine, path, send, held);
       mine.pending--;
       mine.writes++;
       mine.doc = doc;
@@ -56,9 +123,15 @@ export function save(key, typed, send) {
       return true;
     } catch (e) {
       mine.pending--;
-      if (draft && mine.drafts[key] === draft) draft.failed = e.message || 'Something went wrong';
+      const kept = draft && mine.drafts[key] === draft;
+      if (kept) Object.assign(draft, { failed: e.message || 'Something went wrong', doubt: e.unsure, late: e.late });
+      if (e.unsure) {
+        if (!kept) mine.lost = held;
+        doubt(mine);
+      }
       if (st !== mine) {
-        mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
+        const title = mine.doc.title || mine.doc.file;
+        mine.ctx.toast(e.unsure ? `No answer: “${title}”. It may or may not have been saved.` : `Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
         return false;
       }
       setPill(mine.pending ? 'saving' : null);

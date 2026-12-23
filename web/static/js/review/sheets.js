@@ -3,6 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, viaText } from '../common.js';
 import { longDate, plural } from './step.js';
+import { DOUBT } from './pile.js';
 
 const sheetHead = (title, close) => h('div', { class: 'panel-head' }, h('h2', null, title),
   h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
@@ -47,7 +48,7 @@ export async function addKey(ctx, docs, onWorks) {
       const test = await ctx.api.post('/api/settings/ai/test', { provider });
       if (!test.ok) throw new Error(test.message || 'The key didn’t work.');
     } catch (e) {
-      problem.textContent = e.message;
+      problem.textContent = e.unanswered ? DOUBT : e.message;
       save.disabled = false;
       return;
     }

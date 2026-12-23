@@ -7,12 +7,12 @@ import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview, loadShot, markShown } from './library/preview.js';
 import { tilePictures, markStuck } from './library/list.js';
-import { searchBar, drawBarCount } from './library/search.js';
+import { searchBar, drawBarCount, focusSearch } from './library/search.js';
 import { releaseCard } from './library/arrivals.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
-import { setPlace } from './library/context.js';
+import { setPlace, getSort } from './library/context.js';
 import { onKey } from './library/keys.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
@@ -39,7 +39,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
+    query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -54,7 +54,7 @@ export async function render(root, params, c) {
   put(T.barHost, T.searchEl, T.said);
   drawBarCount();
 
-  listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
+  listen(window, 'archive:search', focusSearch);
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
   listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); releaseCard(); });
@@ -80,14 +80,14 @@ export async function render(root, params, c) {
 // none there is nowhere to go but the top.
 function onLibraryLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/library"]')) return;
-  if (plain()) {
+  if (plain() && S.sort === getSort()) {
     e.preventDefault();
     scrollTo(0, 0);
     return;
   }
   // Before the link is followed: the router then draws the whole list, with no earlier place to go back to.
   resetFilters();
-  if (S.sort === 'best') S.sort = null;
+  S.sort = getSort();
   setPlace(null);
   T.loaded = false;
 }

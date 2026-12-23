@@ -586,18 +586,6 @@ const claudeQuietAfter = 30 * 24 * time.Hour
 
 const unknownFilesGuide = "https://github.com/rossetv/archive/blob/main/docs/backup.md#files-no-document-knows"
 
-// logEntry is a log line that, where it counts several refusals, says when the last was.
-type logEntry struct {
-	api.LogEntry
-	LastAt string `json:"last_at,omitempty"`
-}
-
-// logResponse is api.SecurityLogResponse with those lines.
-type logResponse struct {
-	Entries    []logEntry `json:"entries"`
-	NextCursor string     `json:"next_cursor"`
-}
-
 func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 50
@@ -606,7 +594,7 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	}
 	cursor, _ := strconv.ParseInt(q.Get("cursor"), 10, 64)
 	kind := q.Get("kind")
-	out := logResponse{Entries: []logEntry{}}
+	out := api.SecurityLogResponse{Entries: []api.LogEntry{}}
 	if s.Log == nil {
 		JSON(w, http.StatusOK, out)
 		return
@@ -630,8 +618,8 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	for _, e := range es {
 		group, what := logWords(e)
-		line := logEntry{LogEntry: api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-			Subject: logSubject(e, p), ByClaude: byClaude(e)}}
+		line := api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
+			Subject: logSubject(e, p), ByClaude: byClaude(e)}
 		if last, ok := e.Detail["last"].(float64); ok {
 			line.LastAt = settingsTime(int64(last))
 		}

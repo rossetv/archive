@@ -57,3 +57,21 @@ func TestFreeSpaceOfAFolderIsRead(t *testing.T) {
 		t.Fatalf("free = %d, err = %v", free, err)
 	}
 }
+
+func TestFreeSpaceCountsBlocksInFragments(t *testing.T) {
+	for name, c := range map[string]struct {
+		total, avail, bsize, frsize uint64
+		want                        uint64
+		unreadable                  bool
+	}{
+		"fragments smaller than the block size": {total: 10, avail: 5, bsize: 1 << 20, frsize: 4096, want: 5 * 4096},
+		"no fragment size":                      {total: 10, avail: 5, bsize: 4096, want: 5 * 4096},
+		"no blocks at all":                      {bsize: 4096, frsize: 4096, unreadable: true},
+		"full":                                  {total: 10, bsize: 4096, frsize: 4096},
+	} {
+		got, err := freeBytes(c.total, c.avail, c.bsize, c.frsize)
+		if got != c.want || (err != nil) != c.unreadable {
+			t.Errorf("%s: %d, %v", name, got, err)
+		}
+	}
+}

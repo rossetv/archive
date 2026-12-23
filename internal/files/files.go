@@ -69,7 +69,19 @@ func diskFree(dir string) (uint64, error) {
 		return 0, err
 	}
 	// Bsize is signed on linux and unsigned on darwin.
-	return st.Bavail * uint64(st.Bsize), nil //nolint:gosec,unconvert // a block size is never negative
+	return freeBytes(st.Blocks, st.Bavail, uint64(st.Bsize), fragmentSize(&st)) //nolint:gosec,unconvert // a block size is never negative
+}
+
+// freeBytes turns block counts into bytes. Linux counts them in frsize, which a
+// shared folder can report far smaller than bsize.
+func freeBytes(total, avail, bsize, frsize uint64) (uint64, error) {
+	if total == 0 {
+		return 0, errors.New("files: the filesystem reports no blocks")
+	}
+	if frsize == 0 {
+		frsize = bsize
+	}
+	return avail * frsize, nil
 }
 
 func checkSHA(sha string) error {

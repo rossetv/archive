@@ -1171,3 +1171,24 @@ test('shapes that could not be read are asked for once more when a picture comes
   expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
   expect(times).toBe(2);
 });
+
+test('a small picture that could not be had is asked for again on a later glance, and not over and over', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.book}/pages/200`;
+  let refused = 0;
+  await page.route(`**${path}?*`, (route) => { refused += 1; return route.fulfill({ status: 422 }); }, { times: 1 });
+  expectError(422, path);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  const glance = () => page.evaluate(async () => (await window.appModule('document/state.js')).st.pages.peek(200));
+  await expect.poll(async () => { await glance(); return refused; }).toBe(1);
+  const again = [];
+  page.on('request', (r) => { if (r.url().includes(`${path}?`)) again.push(r.url()); });
+  // Looked at all the while, as under a pointer that moves.
+  for (let i = 0; i < 4; i += 1) {
+    await glance();
+    await page.waitForTimeout(120);
+  }
+  expect(again).toEqual([]);
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
+  await expect.poll(glance).toContain('/pages/200?');
+});

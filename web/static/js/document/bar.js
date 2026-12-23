@@ -119,12 +119,10 @@ const numbered = () => [h('b', null, String(st.page)), ` of ${st.doc.pages}`];
 // The page being read; pressed, it takes a number to go to.
 function counter() {
   return h('form', { class: 'at row-flex', novalidate: true, onsubmit: goTyped, onfocusout: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) typingPage(e.currentTarget, false); } },
-    tool('Previous page', '←', 'chevron-left', () => st.scroll?.pages.next(-1), { class: 'tool turn', 'aria-disabled': String(st.page <= 1) }),
     h('button', { type: 'button', class: 'tool count', 'aria-label': 'Go to a page', 'aria-describedby': 'doc-page', title: 'Go to a page', onclick: (e) => askPage(e.currentTarget.form) }, numbered()),
     h('input', { class: 'field goto', type: 'text', inputmode: 'numeric', enterkeyhint: 'go', autocomplete: 'off', 'aria-label': 'Page number', hidden: true, onkeydown: leaveTyping }),
     // A number pad on a phone has no Enter. The press must not take the focus from the box first.
     h('button', { type: 'submit', class: 'tool go', hidden: true, onmousedown: (e) => e.preventDefault() }, 'Go'),
-    tool('Next page', '→', 'chevron-right', () => st.scroll?.pages.next(1), { class: 'tool turn', 'aria-disabled': String(st.page >= st.doc.pages) }),
     h('span', { class: 'vh', role: 'status', id: 'doc-page' }, `Page ${st.said} of ${st.doc.pages}`));
 }
 
@@ -208,9 +206,6 @@ export function showPage() {
   const at = st.ctx.barHost.querySelector('.at');
   if (!at) return;
   at.querySelector('.count').replaceChildren(...numbered());
-  const [before, after] = at.querySelectorAll('.turn');
-  before.setAttribute('aria-disabled', String(st.page <= 1));
-  after.setAttribute('aria-disabled', String(st.page >= st.doc.pages));
 }
 export function sayPage() {
   const status = st.ctx.barHost.querySelector('.at [role="status"]');

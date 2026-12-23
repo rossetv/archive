@@ -648,7 +648,7 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   expect(await oneRow(bar)).toBe(true);
   await expect(bar.getByRole('status')).toHaveText('Page 1 of 12');
   // The pages can still be turned from the bar.
-  await bar.getByRole('button', { name: 'Next page' }).click();
+  await page.keyboard.press('ArrowRight');
   await expect(bar.getByRole('status')).toHaveText('Page 2 of 12');
 });
 

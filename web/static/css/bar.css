@@ -4,7 +4,6 @@
 .bar.doc:empty { display: none; }
 .bar.doc .trashed { display: contents; }
 .bar.doc .row-flex { flex-wrap: nowrap; gap: var(--space-2); }
-.bar.doc .tool[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; background: none; }
 .bar.doc .at .count { min-width: 84px; padding: 0 var(--space-10); font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
 .bar.doc .count b { font-weight: var(--font-weight-semibold); color: var(--colour-text-primary); }
 .bar.doc .goto { width: 5.5em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -36,7 +35,6 @@
 @media (width < 700px) {
   .bar.doc.fit { max-width: calc(100% - var(--space-24)); gap: var(--space-2); padding: 0 var(--space-6); }
   .bar.doc .seg button { padding: 0 var(--space-12); }
-  .bar.doc .turn { display: none; }
   .bar.doc .at .count { min-width: 0; }
   .bar.doc .found { padding-left: var(--space-10); }
   /* With words searched for, the counter gives them its room, and is still said. */

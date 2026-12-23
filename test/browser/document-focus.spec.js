@@ -82,17 +82,14 @@ test('after the callout’s button has done its work the keyboard is on the page
   await expect(page.locator('#page')).toBeFocused();
 });
 
-test('a turned page is said, and the button pressed keeps the keyboard at the last one', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'a phone’s bar has no page arrows');
+test('a turned page is said, to the last one', async ({ page }) => {
   const doc = await paged(page);
   await page.goto(`/#/doc/${doc.id}`);
-  const next = bar(page).getByRole('button', { name: 'Next page' });
+  await expect(bar(page).getByRole('status')).toHaveText(`Page 1 of ${doc.pages}`);
   for (let n = 2; n <= doc.pages; n++) {
-    await next.press('Enter');
+    await page.keyboard.press('ArrowRight');
     await expect(bar(page).getByRole('status')).toHaveText(`Page ${n} of ${doc.pages}`);
   }
-  await expect(next).toBeFocused();
-  await expect(next).toBeDisabled();
 });
 
 test('printing a document of several pages says that only one is on the paper', async ({ page }) => {

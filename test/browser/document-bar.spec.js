@@ -109,6 +109,12 @@ test('a one-page document and a photo keep the bar, without a counter', async ({
   }
 });
 
+test('the bar turns pages by its counter alone, without arrows of its own', async ({ page, samples }) => {
+  await open(page, samples.bill);
+  await expect(counter(page)).toHaveText('1 of 3');
+  await expect(bar(page).getByRole('button', { name: /^(Previous|Next) page$/ })).toHaveCount(0);
+});
+
 test('the bar and T switch between the pages and their text, keeping the page', async ({ page, samples }) => {
   await open(page, samples.bill, '?page=2');
   await pressed(page, 'Text').click();

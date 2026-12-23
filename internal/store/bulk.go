@@ -183,7 +183,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 		if err := rs.Close(); err != nil {
 			return err
 		}
-		e := s.newEditor(ctx, tx, p, "")
+		e := s.newEditor(ctx, tx, p, NewBatch())
 		for _, h := range entries {
 			var why string
 			// Restoring a document uses up the entry of its trashing.
@@ -196,7 +196,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				}
 				continue
 			}
-			_, err := e.undoRow(h.id)
+			_, err := e.undoEntry(h.id)
 			switch {
 			case err == nil:
 				put[h.doc] = true

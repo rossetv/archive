@@ -75,6 +75,7 @@ function showPending() {
     S.f.status.add('processing');
     // Unread files have no date yet: any order by date would put them last.
     S.sort = 'added';
+    S.shown = true;
   }
   changed();
 }

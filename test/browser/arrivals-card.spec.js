@@ -251,3 +251,62 @@ test('the keyboard stays on Show when its name changes', async ({ page }) => {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('button', { name: 'Show arriving documents' })).toBeFocused();
 });
+
+for (const [news, send] of [
+  ['another tab', () => new BroadcastChannel('archive-added').postMessage([])],
+  ['this tab', () => dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }))],
+]) {
+  test(`news of an upload from ${news} does not cut short a Show more on its way`, async ({ page }) => {
+    await page.route('**/library/state.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+    });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/api\/documents\?.*cursor=/, async (route) => { await held; await route.fallback().catch(() => {}); });
+    await page.goto('/#/library');
+    const rows = page.locator('#results section.group .entry');
+    const asked = page.waitForRequest(/cursor=/);
+    await page.getByRole('button', { name: 'Show 3 more' }).click();
+    await asked;
+    // A second listener, made after the Library's, hears the news after it.
+    await page.evaluate(`new Promise((heard) => {
+      const after = new BroadcastChannel('archive-added');
+      after.onmessage = () => heard();
+      (${send})();
+      if ('${news}' === 'this tab') heard();
+    })`);
+    release();
+    await expect(rows).toHaveCount(6);
+  });
+}
+
+test('the order Show gave goes when the Library tab or Clear all takes its filters off', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: { processing: documents.slice(0, 6).map((d) => ({ ...d, status: 'processing' })), processing_total: 6, needs_look: [], needs_look_total: 0 },
+  }));
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Sort: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
+  await expect(page).toHaveURL(/sort=title/);
+  const show = page.getByRole('button', { name: 'Show 2 more' });
+  await show.click();
+  await expect(page).toHaveURL(/status=processing.*sort=added/);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/status=processing.*sort=added/);
+  await page.goForward();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+  await show.click();
+  await expect(page).toHaveURL(/sort=added/);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page).toHaveURL(/#\/library\?sort=title$/);
+});
+
+test('a browser with no channel between tabs still draws the Library', async ({ page }) => {
+  await page.addInitScript(() => { delete window.BroadcastChannel; });
+  await page.goto('/#/library');
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+});

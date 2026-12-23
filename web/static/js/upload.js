@@ -11,7 +11,7 @@ import { getPlace, setPlace } from './library/context.js';
 
 // Carries what was added to the other tabs; a channel does not hear itself, so this tab is not told twice.
 let channel;
-export const otherTabs = () => (channel ??= new BroadcastChannel('archive-added'));
+export const otherTabs = () => (channel ??= window.BroadcastChannel && new BroadcastChannel('archive-added'));
 
 let picker;
 
@@ -107,7 +107,7 @@ function report(rows, user) {
       h('ul', { class: 'upload-report' }, [...rows].sort((a, b) => Boolean(b.reason) - Boolean(a.reason)).map((r) => h('li', { class: r.reason ? 'bad' : 'ok' },
         icon(r.reason ? 'warning' : 'check', 's'),
         h('div', null, h('div', { class: 't' }, r.name), h('div', { class: 'fn t2' }, r.reason || (r.duplicate ? 'Already in the archive' : 'Added'))),
-        r.id && h('a', { class: 'btn small', href: `#/doc/${r.id}`, 'aria-label': `Open ${r.name}` }, 'Open'))))),
+        r.id && can('view') && h('a', { class: 'btn small', href: `#/doc/${r.id}`, 'aria-label': `Open ${r.name}` }, 'Open'))))),
     h('div', { class: 'panel-foot' },
       h('button', { type: 'button', class: ['btn', !again.length && 'primary'], onclick: () => box.close() }, again.length ? 'Close' : 'Done'),
       again.length > 0 && h('button', {
@@ -288,7 +288,7 @@ export async function uploadFiles(files, skipped = []) {
   const added = sent.filter((r) => !r.duplicate);
   if (sent.length) {
     dispatchEvent(new CustomEvent('archive:uploaded', { detail: added.map((r) => r.id) }));
-    if (added.length) otherTabs().postMessage(added.map((r) => r.id));
+    if (added.length) otherTabs()?.postMessage(added.map((r) => r.id));
     api.get('/api/me').then(setMe).catch(() => {});
   }
   // A plain message, which then changes to say what was filed.

@@ -32,6 +32,7 @@ export const S = {
   q: '', sort: null, view: 'list', from: '', to: '', noDate: false, senderFind: '',
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
   moreSenders: false, moreTags: false,
+  shown: false, // the order is the one the arrivals card's Show gave
 };
 export const T = {}; // what the current visit holds
 export const M = { ctx: null, seq: 0, timers: {}, stops: [] }; // what changes under the screen's modules
@@ -43,6 +44,7 @@ export function leaveBest() {
 
 export function resetFilters() {
   leaveBest();
+  S.shown = false;
   S.q = ''; S.from = ''; S.to = ''; S.noDate = false;
   for (const k of FACETS) S.f[k].clear();
 }

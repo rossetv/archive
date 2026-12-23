@@ -28,7 +28,10 @@ function addressQuery() {
 function readAddress(text) {
   const p = new URLSearchParams(text);
   const day = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(key)) ? p.get(key) : '');
+  // Read again, as on the way back from a document, the order Show gave is still its.
+  const shown = S.shown && p.get('sort') === 'added';
   resetFilters();
+  S.shown = shown;
   S.q = (p.get('q') || '').trim();
   for (const k of FACETS) for (const v of p.getAll(k)) S.f[k].add(v);
   S.from = day('from');
@@ -292,7 +295,18 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   }
   drawAll(before && !T.error ? unchanged(before) : null);
   schedule();
+  if (T.missed) {
+    T.missed = false;
+    // A fetch of its own would wipe what a failed one has just said.
+    if (!T.error) load({ quiet: true });
+  }
   return !T.error;
+}
+
+// News of documents added. A load under way is not cut short, which would lose the press that asked for it.
+export function added(opts) {
+  if (T.busy) T.missed = true;
+  else load(opts);
 }
 
 /* ---------- while documents are arriving ---------- */

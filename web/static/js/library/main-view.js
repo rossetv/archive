@@ -236,11 +236,13 @@ const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r
 // Best match is for this search only, so it stands in the address over any order the person has.
 function chooseBest() {
   S.sort = getSort() ? 'best' : null;
+  S.shown = false;
   changed();
 }
 
 function choose(sort) {
   S.sort = sort;
+  S.shown = false;
   setSort(sort);
   changed();
 }

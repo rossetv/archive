@@ -12,7 +12,7 @@ import { releaseCard } from './library/arrivals.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
-import { setPlace } from './library/context.js';
+import { setPlace, getSort } from './library/context.js';
 import { onKey } from './library/keys.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
@@ -39,7 +39,7 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    query: null, seen: '', busy: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
+    query: null, seen: '', busy: false, missed: false, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
   if (place) T.current = place.current;
@@ -80,13 +80,14 @@ export async function render(root, params, c) {
 // none there is nowhere to go but the top.
 function onLibraryLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/library"]')) return;
-  if (plain()) {
+  if (plain() && S.sort === getSort()) {
     e.preventDefault();
     scrollTo(0, 0);
     return;
   }
   // Before the link is followed: the router then draws the whole list, with no earlier place to go back to.
   resetFilters();
+  S.sort = getSort();
   setPlace(null);
   T.loaded = false;
 }

@@ -2,6 +2,7 @@
 import { FACETS, S, T } from './state.js';
 import { drawBar } from './bar.js';
 import { load } from './data.js';
+import { getSort } from './context.js';
 
 export function filterParams() {
   const p = new URLSearchParams();
@@ -22,6 +23,10 @@ export function clearFacet(k) { S.f[k].clear(); changed(); }
 export function clearAll() { T.cleared = (T.cleared || 0) + 1; for (const k of FACETS) S.f[k].clear(); S.from = ''; S.to = ''; S.noDate = false; changed(); }
 
 export function changed() {
+  if (S.shown && !S.f.status.size) {
+    S.sort = getSort();
+    S.shown = false;
+  }
   T.current = null;
   drawBar();
   load().then(() => { if (T.onFilters) T.onFilters(); });

@@ -364,12 +364,14 @@ test('the last row of an opened history can be scrolled clear of the faded foot'
 // How far the focused control reaches into the fade at the foot of the window.
 const faded = (page) => page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top));
 
-test('tabbing down a tall panel keeps the focused row clear of its faded foot', async ({ page, samples }) => {
+test('tabbing down a tall panel keeps the focused row clear of its faded foot', async ({ page, samples, browserName }) => {
+  // WebKit on a Mac tabs past buttons without Alt.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await open(page, samples.bill, { width: 1280, height: 520 });
   await side(page).getByRole('textbox', { name: 'Title' }).focus();
   const under = [];
   for (let i = 0; i < 12; i++) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tab);
     await expect(side(page).locator(':focus')).toHaveCount(1);
     const by = await faded(page);
     if (by > 0) under.push([await page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent), by]);

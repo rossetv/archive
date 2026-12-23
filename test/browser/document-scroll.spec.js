@@ -1034,3 +1034,36 @@ test('a text that comes above a drawn one under a finger shows only once it has 
   expect(await heightOf(page, 17)).not.toBe(height);
   await expect(leaf(page, 17).locator('.words-wait')).toHaveCount(0);
 });
+
+for (const [how, down] of [['at rest', false], ['under a finger', true]]) {
+  test(`${how} at the very end, a last text shorter than its place moves nothing above it, and leaves no gap behind`, async ({ page, samples }) => {
+    const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=48(&|$)`),
+      (route) => route.fulfill({ json: { page: 48, total_pages: 48, text: 'Signed', ranges: [] } }));
+    // Tall enough for the last page to begin below the reading line, where it need not wait for its height.
+    await page.setViewportSize({ width: page.viewportSize().width, height: 1600 });
+    await open(page, samples.agreement, 40);
+    await expect(picture(page, 40)).toBeVisible();
+    await show(page, 'Text');
+    await barRisen(page);
+    await scrollBy(page, 1e6);
+    await expect(leaf(page, 47).locator('.words')).toBeVisible();
+    await expect(leaf(page, 48)).toHaveAttribute('aria-busy', 'true');
+    await frames(page);
+    if (down) await touch(leaf(page, 47), 'touchstart', 1);
+    const [was, height] = [await topOf(page, 47), await heightOf(page, 48)];
+    release();
+    await expect.poll(() => heightOf(page, 48)).toBeLessThan(height);
+    await frames(page);
+    expect(Math.abs(await topOf(page, 47) - was)).toBeLessThanOrEqual(1);
+    if (down) await touch(leaf(page, 47), 'touchend', 0);
+    await frames(page);
+    // Once the reader has gone from there, the document ends where its last page does.
+    const tall = () => page.evaluate(() => document.scrollingElement.scrollHeight);
+    const before = await tall();
+    await scrollBy(page, -900);
+    await expect.poll(tall).toBeLessThan(before);
+    await scrollBy(page, 1e6);
+    await frames(page);
+    expect(await page.evaluate(() => document.querySelector('.pages-column').getBoundingClientRect().bottom - [...document.querySelectorAll('.leaf')].at(-1).getBoundingClientRect().bottom)).toBeLessThanOrEqual(1);
+  });
+}

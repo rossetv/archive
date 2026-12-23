@@ -32,6 +32,7 @@
 .reader > .after:empty { display: none; }
 @media print {
   .reader > .after, .slot:not(.now, :only-child) { display: none; }
+  .pages-column { padding: 0 !important; }
   .slot { height: auto !important; margin: 0 !important; contain: none; }
   .leaf { position: static; width: auto !important; height: auto !important; }
   .face { position: static; display: block; }

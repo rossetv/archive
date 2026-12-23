@@ -39,6 +39,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   let provider = null;
   let unlisten = null;
   let zoom = 1;
+  // Room kept below the pages for a reader at the end of them, as a page there turns out shorter.
+  let tail = 0;
   let now = 1;
   let seen = { first: 1, last: 1, from: 0, to: 0 };
 
@@ -192,13 +194,26 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     s.leaf.classList.remove('covered');
   }
 
+  const lowest = () => port.scrollHeight - (scroller ? port.clientHeight : innerHeight);
+  function setTail(px) {
+    if (px === tail) return;
+    tail = px;
+    column.el.style.paddingBottom = px ? `${px}px` : '';
+  }
+  // Keeps a scroll in reach that the pages have become too short for.
+  function reach(top) {
+    const short = Math.ceil(top - lowest());
+    if (short > 0) setTail(tail + short);
+  }
+
   const atFoot = () => port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
   // Whether an end of the scroll is in the way of going by px.
   const stopped = (by) => (by > 0 ? atFoot() : port.scrollTop <= 1);
 
   // Runs what may change sizes, and has the reader see the same thing at the same height in the same frame.
   // at: a point() to keep instead of the reading line, sideways too.
-  function hold(change, at) {
+  // arrived: a page came to be of another height, and the reader asked for nothing.
+  function hold(change, at, arrived = false) {
     // Off the screen there is no place to keep, and no width to lay out in.
     if (over || paper.matches || !column.el.isConnected) return change?.();
     notice();
@@ -208,6 +223,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const off = kept ? gap(kept) : 0;
     if (!widthChanged() && Math.abs(off) > 1 && !stopped(off)) kept = null;
     const was = at ?? place();
+    // Where they were sent may be further down than the scroll goes.
+    const beyond = arrived && was ? Math.max(0, gap(was)) : 0;
     const result = change?.();
     pending = false;
     lay();
@@ -218,6 +235,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         const r = slots[at.n - 1].leaf.getBoundingClientRect();
         left = r.left + at.fx * r.width + at.beside - at.x;
       }
+      if (arrived) reach(port.scrollTop + gap(was) - beyond);
       shift(gap(was), left);
       if (was !== aim && !run) kept = was;
     }
@@ -229,14 +247,19 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   function reshape() {
     notice();
     if (!moving && !fingers && !run) {
-      hold();
+      hold(null, undefined, true);
       return;
     }
     const line = view().line - origin();
     // What is above the page that holds the place would move it, so that waits too.
     const was = run ? null : place();
     const held = was ? slots[was.n - 1].top : 0;
+    const from = Math.min(port.scrollTop, lowest());
     pending = lay((s) => run || s.top <= line || s.top < held) || pending;
+    if (from > lowest()) {
+      reach(from);
+      shift(from - port.scrollTop);
+    }
   }
 
   /* ---------- the reader's own movement ---------- */
@@ -270,7 +293,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     if (over || fingers || run || !(moving || pending)) return;
     clearTimeout(resting);
     moving = false;
-    if (pending) hold();
+    if (pending) hold(null, undefined, true);
+    if (tail && origin() + column.height >= view().bottom && port.scrollTop <= lowest() - tail) setTail(0);
     look();
     tell('still');
   }
@@ -520,7 +544,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       // The gaps between pages do not grow, so this errs on the low side.
       const to = Math.min(z, zoom * TALLEST / Math.max(1, column.height));
       aim = kept = null;
-      hold(() => { zoom = to; }, at);
+      hold(() => {
+        zoom = to;
+        setTail(0);
+      }, at);
       look();
       return zoom;
     },
@@ -536,6 +563,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         kept.firm = true;
       }
       hold(() => {
+        setTail(0);
         [...filled].forEach(empty);
         unlisten?.();
         provider?.end();
@@ -600,7 +628,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       }
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
-      hold();
+      hold(() => { if (turned) setTail(0); });
       if (!pinched()) {
         across = innerWidth;
         turning = 0;

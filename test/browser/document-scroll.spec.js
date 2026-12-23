@@ -1235,3 +1235,30 @@ for (const mode of ['pages', 'text']) {
     expect(await leaf(page, 1, 3).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
   });
 }
+
+test('without the shapes of the pages, a picture being read under a finger stays as its page takes its height', async ({ page, samples, expectError }) => {
+  await noShapes(page, samples.agreement, expectError);
+  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/pages/(?!17\\?)`));
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await page.setViewportSize({ width: page.viewportSize().width, height: 1400 });
+  await open(page, samples.agreement, 17);
+  await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
+  await barRisen(page);
+  const { line } = await between(page);
+  // Low enough for the page after it to fill more of the window.
+  await scrollBy(page, await topOf(page, 17) + await heightOf(page, 17) * 0.88 - line);
+  await touch(leaf(page, 17), 'touchstart', 1);
+  release();
+  await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+  await scrollBy(page, -10);
+  await expect(counter(page)).toHaveText('18 of 48');
+  // The foot of the picture, shown whole in the middle of the room there was.
+  const foot = () => picture(page, 17).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return (r.top + r.bottom + Math.min(r.height, r.width * el.naturalHeight / el.naturalWidth)) / 2;
+  });
+  const was = await foot();
+  await touch(leaf(page, 17), 'touchend', 0);
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+  expect(Math.abs(await foot() - was)).toBeLessThanOrEqual(1);
+});

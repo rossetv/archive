@@ -150,14 +150,17 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && sized(s);
   }
   // The place to keep: on the reading line if that page can be read; else on the nearest that can be, above first so
-  // that the top of the one still to come stays; with none, the page named keeps its top.
+  // that the top of the one still to come stays; with none, on the line still if that page shows something, though not
+  // yet at its height; or else the page named keeps its top.
   function reading() {
     const on = onLine();
     const v = view();
     const from = origin();
     const can = (s) => readable(s, v, from);
-    if (can(slots[on.n - 1])) return on;
+    const own = slots[on.n - 1];
+    if (can(own)) return on;
     const other = slots.slice(0, on.n - 1).findLast(can) ?? slots.slice(on.n).find(can);
+    if (!other && drawn(own) && !covered.has(own)) return on;
     if (!other) return { ...on, n: now, fy: 0, over: on.y - from - slots[now - 1].top, pic: false };
     const top = from + other.top;
     return { ...point(on.x, clamp(v.line, top, top + other.h), true), spare: true };

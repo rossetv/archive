@@ -561,22 +561,23 @@ test('a page’s new height waits while the scroll goes on, though no finger is 
 });
 
 test('pages that go by slowly are asked for while the scroll goes on', async ({ page, samples }) => {
+  // A slow machine takes as long as it takes: what ends the test is how far it has scrolled.
+  test.slow();
   await noScrollend(page);
-  const seen = asked(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
-  // By the clock and not by the frame, so that a slow machine scrolls as far.
-  await page.evaluate(() => {
-    let last = performance.now();
-    const step = (t) => {
-      window.scrollBy({ top: Math.round(Math.max(0, t - last) * 0.6), behavior: 'instant' });
-      last = t;
-      window.moving = requestAnimationFrame(step);
+  const further = page.waitForRequest((r) => Number(/\/pages\/(\d+)\?/.exec(r.url())?.[1]) > 5, { timeout: 0 }).then(() => 'asked for');
+  const scrolled = page.evaluate(() => new Promise((done) => {
+    const far = document.querySelectorAll('.slot')[7].offsetTop;
+    // A few pixels in every frame: slow however long a frame takes.
+    const step = () => {
+      window.scrollBy({ top: 8, behavior: 'instant' });
+      if (window.scrollY < far) requestAnimationFrame(step);
+      else done('scrolled past without');
     };
-    window.moving = requestAnimationFrame(step);
-  });
-  await expect.poll(() => Math.max(...seen.pages), { timeout: 15_000 }).toBeGreaterThan(5);
-  await page.evaluate(() => cancelAnimationFrame(window.moving));
+    step();
+  })).catch(() => {});
+  expect(await Promise.race([further, scrolled])).toBe('asked for');
 });
 
 test('pictures of pages left far behind are let go', async ({ page, samples }) => {

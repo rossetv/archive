@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -185,11 +187,14 @@ func clean(s string, n int) string {
 	return strings.TrimSpace(truncate(strings.TrimSpace(s), n))
 }
 
+// offer is a stored name and the clean form of it the model is shown.
+type offer struct{ shown, stored string }
+
 // mostUsed lists the most used names first, within the name and character caps.
-func mostUsed(names []Name) []string {
+func mostUsed(names []Name) []offer {
 	sorted := append([]Name{}, names...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Uses > sorted[j].Uses })
-	var kept []string
+	var kept []offer
 	chars := 0
 	for _, n := range sorted {
 		name := cleantext.Line(n.Name, maxNameRunes)
@@ -200,9 +205,25 @@ func mostUsed(names []Name) []string {
 		if len(kept) >= maxNamesPerKind || chars > maxCharsPerKind {
 			break
 		}
-		kept = append(kept, name)
+		kept = append(kept, offer{name, n.Name})
 	}
 	return kept
+}
+
+// offeredName returns the stored name that s, an answer of the model, means.
+func offeredName(offered []offer, s string) (string, bool) {
+	// The closest match first: two stored names can look alike once cleaned.
+	for _, same := range []func(offer) bool{
+		func(o offer) bool { return o.stored == s },
+		func(o offer) bool { return o.shown == s },
+		func(o offer) bool { return db.SameName(o.shown, s) },
+		func(o offer) bool { return db.SameName(db.Straight(o.shown), db.Straight(s)) },
+	} {
+		if i := slices.IndexFunc(offered, same); i >= 0 {
+			return offered[i].stored, true
+		}
+	}
+	return "", false
 }
 
 // pageText drops control characters, each of which JSON would write as six.
@@ -242,8 +263,8 @@ func DocumentPrompt(in Input) string {
 	for kind, names := range map[string][]Name{
 		"Senders": in.Taxonomy.Senders, "Types": in.Taxonomy.Types, "Tags": in.Taxonomy.Tags, "People": in.Taxonomy.People,
 	} {
-		if kept := mostUsed(names); len(kept) > 0 {
-			doc.Names[kind] = kept
+		for _, o := range mostUsed(names) {
+			doc.Names[kind] = append(doc.Names[kind], o.shown)
 		}
 	}
 	if in.SetByPerson&FieldCollection == 0 {
@@ -319,16 +340,18 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		r.Date = d
 	}
 	r.BadDate = allow(FieldDate, d != "" && !plausible)
-	if v := newName(a.Sender); set(FieldSender, v != "") {
+	senders, types, people := mostUsed(in.Taxonomy.Senders), mostUsed(in.Taxonomy.Types), mostUsed(in.Taxonomy.People)
+	if v := newName(a.Sender, senders); set(FieldSender, v != "") {
 		r.Sender = v
 	}
-	if v := newName(a.Type); set(FieldType, v != "") {
+	if v := newName(a.Type, types); set(FieldType, v != "") {
 		r.Type = v
 	}
 	var tags []string
 	seen := map[string]bool{}
+	offeredTags := mostUsed(in.Taxonomy.Tags)
 	for _, t := range a.Tags {
-		t = newName(t)
+		t = newName(t, offeredTags)
 		if k := strings.ToLower(t); t != "" && !seen[k] && len(tags) < maxTags {
 			seen[k] = true
 			tags = append(tags, t)
@@ -337,7 +360,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	if set(FieldTags, len(tags) > 0) {
 		r.Tags = tags
 	}
-	if v := newName(a.Person); set(FieldPerson, v != "") {
+	if v := newName(a.Person, people); set(FieldPerson, v != "") {
 		r.Person = v
 	}
 	if v := cleantext.Line(a.Note, maxNoteRunes); set(FieldNote, v != "") {
@@ -357,15 +380,22 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	r.Reason = cleantext.Line(a.Reason, maxReasonRunes)
 	r.NeedsLook = a.Confidence == "low"
 	if r.NeedsLook {
-		r.Doubts = cleanDoubts(a.Doubts, in.SetByPerson)
+		r.Doubts = cleanDoubts(a.Doubts, in.SetByPerson, map[Field][]offer{FieldSender: senders, FieldType: types, FieldPerson: people})
 	}
 	return r
 }
 
-// newName cleans a sender, type, tag or person the model gave, or returns ""
-// for one too long to be a name.
-func newName(s string) string {
-	if s = cleantext.Line(s, maxNewNameRunes+1); utf8.RuneCountInString(s) > maxNewNameRunes {
+// newName returns the offered name the model meant by s, a sender, type, tag or
+// person, else s cleaned, or "" for one too long to be a name.
+func newName(s string, offered []offer) string {
+	s, cut := cleantext.Cut(s, maxNameRunes)
+	if cut {
+		return ""
+	}
+	if stored, ok := offeredName(offered, s); ok {
+		return stored
+	}
+	if utf8.RuneCountInString(s) > maxNewNameRunes {
 		return ""
 	}
 	return s
@@ -373,7 +403,7 @@ func newName(s string) string {
 
 // cleanDoubts keeps one doubt for each field no person has set, bounded like
 // the values themselves.
-func cleanDoubts(in []Doubt, byPerson Field) []Doubt {
+func cleanDoubts(in []Doubt, byPerson Field, offered map[Field][]offer) []Doubt {
 	fields := map[string]Field{"title": FieldTitle, "date": FieldDate, "sender": FieldSender, "type": FieldType, "person": FieldPerson}
 	var out []Doubt
 	for _, d := range in {
@@ -391,7 +421,7 @@ func cleanDoubts(in []Doubt, byPerson Field) []Doubt {
 			case FieldDate:
 				v = strings.TrimSpace(o.Value)
 			default:
-				v = newName(o.Value)
+				v = newName(o.Value, offered[f])
 			}
 			if v == "" || (f == FieldDate && !PlausibleDate(v, time.Now())) || len(clipped.Others) == maxAlternatives {
 				continue

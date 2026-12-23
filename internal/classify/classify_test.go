@@ -274,3 +274,30 @@ func TestDoubtsAreKeptOnlyForWhatIsStillOpen(t *testing.T) {
 		t.Errorf("doubts on a sure reading: %+v", got)
 	}
 }
+
+func TestAnOfferedNameComesBackAsItIsStored(t *testing.T) {
+	long := strings.Repeat("é", 150)
+	const spaced = "Acme  Energy\u200b"
+	in := Input{Taxonomy: Taxonomy{
+		Senders: []Name{{Name: spaced}}, Types: []Name{{Name: long}},
+		Tags: []Name{{Name: long}, {Name: "O'Brien  & Co"}}, People: []Name{{Name: long}},
+	}}
+	r := build(answer{Sender: "acme energy", Type: long, Person: long, Tags: []string{long, "O’Brien & Co"},
+		Confidence: "low", Doubts: []Doubt{{Field: "sender", Others: []Alternative{{Value: "Acme Energy"}}}}}, in, ai.Usage{})
+	if r.Sender != spaced || r.Type != long || r.Person != long {
+		t.Errorf("sender %q, type %q, person %q", r.Sender, r.Type, r.Person)
+	}
+	if !slices.Equal(r.Tags, []string{long, "O'Brien  & Co"}) {
+		t.Errorf("tags %q", r.Tags)
+	}
+	if len(r.Doubts) != 1 || len(r.Doubts[0].Others) != 1 || r.Doubts[0].Others[0].Value != spaced {
+		t.Errorf("doubts %+v", r.Doubts)
+	}
+}
+
+func TestANameCutAtASpaceIsDropped(t *testing.T) {
+	r := build(answer{Sender: strings.Repeat("s", maxNewNameRunes) + " more"}, Input{}, ai.Usage{})
+	if r.Sender != "" {
+		t.Errorf("sender %q", r.Sender)
+	}
+}

@@ -453,3 +453,22 @@ test('a control that T takes off the bar hands the keyboard to the pages or text
   await expect(pressed(page, 'Next match')).toHaveCount(0);
   await expect(bar(page).getByRole('button', { name: /^(Pages|Photo)$/ })).toBeFocused();
 });
+
+test('details that turn short under a resting pointer let the wheel move the paper at once', async ({ page, hasTouch, samples }) => {
+  test.skip(hasTouch, 'no wheel');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await open(page, samples.agreement);
+  const side = page.locator('.doc-side');
+  const history = side.getByRole('button', { name: 'History' });
+  await expect(history).toBeVisible();
+  // Just tall enough for the details with History folded.
+  await page.setViewportSize({ width: 1440, height: await side.evaluate((el) => el.scrollHeight + innerHeight - parseFloat(getComputedStyle(el).maxHeight)) + 8 });
+  await history.press('Enter');
+  await expect.poll(() => side.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  const r = await side.boundingBox();
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await history.press('Enter');
+  await expect.poll(() => side.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+});

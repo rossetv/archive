@@ -36,6 +36,19 @@ var userWords = map[string]string{ //nolint:gosec // wording, not credentials
 	"group_deleted":    "Removed a group",
 }
 
+// refusedWords says why an upload by link was refused.
+var refusedWords = map[string]string{
+	"unknown, used or expired link":     "the link is unknown, used or expired",
+	"file too large":                    "the file is too large",
+	"not a PDF, JPEG, PNG or HEIC file": "not a PDF, JPEG, PNG or HEIC file",
+	"no upload right":                   "the account may not upload there",
+	"disk nearly full":                  "the disk is nearly full",
+	"upload took too long":              "the upload took too long",
+	"account off or gone":               "the account is off or gone",
+	"upload failed":                     "something went wrong",
+	"rate limit":                        "too many tries from one address",
+}
+
 // logWords gives the screen's group and wording for a stored entry: the
 // kind's own, made specific by what the entry's detail names.
 func logWords(e seclog.Entry) (group, what string) {
@@ -96,12 +109,25 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
 	// Counts, ids and list value names may come from documents the reader cannot see.
-	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Detail["setting"] == "taxonomy") {
+	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Kind == seclog.UploadLinkUsed || e.Detail["setting"] == "taxonomy") {
 		return ""
 	}
 	switch e.Kind {
 	case seclog.SignInFailed: // the email tried is who, not what
 		return ""
+	case seclog.UploadLinkUsed:
+		if n := num("document_id"); n > 0 {
+			return fmt.Sprintf("document %d", n)
+		}
+	case seclog.UploadRefused:
+		why, ok := refusedWords[str("reason")]
+		if !ok {
+			why = "it could not be accepted"
+		}
+		if n := num("left_out"); n > 0 {
+			why = fmt.Sprintf("%s, and %d more", why, n)
+		}
+		return why
 	case seclog.DeletedForever:
 		if n := num("document"); n > 0 {
 			return fmt.Sprintf("document %d", n)

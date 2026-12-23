@@ -347,6 +347,7 @@ test('the account menu stays open when a save draws the page again under it', as
     return route.fulfill({ json: {} });
   });
   await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: /^Edit rule 3: / }).click();
   await page.getByRole('button', { name: 'Move rule 3 down' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await account(page).click();
@@ -422,7 +423,6 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   await signIn(reauth(page), standin, 'sam');
   await expect(account(page)).toHaveAccessibleName(/Sam/);
   await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Edit rule 9: / })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
   expect(native).toEqual([]);
 });

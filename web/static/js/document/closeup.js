@@ -165,8 +165,8 @@ function view(from, gesture) {
   say();
   scroller.focus({ preventScroll: true });
   // No ring for the focus it opens with, which some browsers draw even after a press; it shows once come back to.
-  scroller.classList.add('quiet');
-  scroller.addEventListener('blur', () => scroller.classList.remove('quiet'), { once: true });
+  scroller.classList.add('as-opened');
+  scroller.addEventListener('blur', () => scroller.classList.remove('as-opened'), { once: true });
   scroll.on('move', () => say(pinch ? scroll.z * pinch.k : scroll.z));
   scroll.on('still', () => write(said, `Page ${scroll.now} of ${doc.pages}`));
   scroll.on('tap', (p) => {

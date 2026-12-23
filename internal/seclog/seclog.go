@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -240,16 +241,22 @@ func (l *Log) save(ctx context.Context, s *sample) error {
 
 // List returns up to limit entries, newest first. cursor is the id of the last
 // entry of the previous page (0 for the first page); next is the cursor for the
-// following page, or 0 when there is none.
-func (l *Log) List(ctx context.Context, cursor int64, limit int) (entries []Entry, next int64, err error) {
+// following page, or 0 when there is none. With kinds, only entries of those.
+func (l *Log) List(ctx context.Context, cursor int64, limit int, kinds ...string) (entries []Entry, next int64, err error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	if cursor <= 0 {
 		cursor = 1<<62 - 1
 	}
-	rows, err := l.db.R.QueryContext(ctx, `SELECT id, at, user_id, kind, detail, ip FROM security_log
-		WHERE id < ? ORDER BY id DESC LIMIT ?`, cursor, limit+1)
+	query, args := `SELECT id, at, user_id, kind, detail, ip FROM security_log WHERE id < ?`, []any{cursor}
+	if len(kinds) > 0 {
+		query += ` AND kind IN (?` + strings.Repeat(`, ?`, len(kinds)-1) + `)`
+		for _, k := range kinds {
+			args = append(args, k)
+		}
+	}
+	rows, err := l.db.R.QueryContext(ctx, query+` ORDER BY id DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return nil, 0, err
 	}

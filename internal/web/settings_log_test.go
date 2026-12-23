@@ -186,3 +186,25 @@ func TestSecurityLogHidesTheUploadedDocumentFromAReaderWhoCannotSeeEveryCollecti
 		t.Errorf("subject %q shown to a reader limited to some collections", got.Subject)
 	}
 }
+
+func TestAFilteredSecurityLogShowsItsRowsHoweverManyOthersAreNewer(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	if err := seclog.New(e.f.DB).Write(context.Background(), seclog.SignIn, &e.f.Alex, "192.0.2.1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.DB.W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500)
+		INSERT INTO security_log (at, kind) SELECT 0, ? FROM n`, seclog.UploadRefused); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.latest(t, 1); got[0].What != "Refused an upload" {
+		t.Fatalf("unfiltered: %+v", got)
+	}
+	body := e.ok(t, 200, "GET", "/api/security-log?kind=signin", "")
+	if strings.Count(body, `"what"`) != 1 || !strings.Contains(body, `"next_cursor":""`) {
+		t.Errorf("sign-ins: %s", body)
+	}
+	if body := e.ok(t, 200, "GET", "/api/security-log?kind=no-such-group", ""); strings.Contains(body, `"what"`) {
+		t.Errorf("an unknown filter: %s", body)
+	}
+}

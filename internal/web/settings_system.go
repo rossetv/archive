@@ -577,7 +577,7 @@ var logKinds = map[string][2]string{
 	seclog.FirstAdmin:       {"users", "Created the first admin"},
 }
 
-const logPageMax, logPagesMax = 100, 20
+const logPageMax = 100
 
 // claudeQuietAfter is how long unused before the overview stops showing Claude's connection as working.
 const claudeQuietAfter = 30 * 24 * time.Hour
@@ -609,41 +609,34 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, out)
 		return
 	}
-	p, _ := PrincipalFrom(r.Context())
-	// The log has no kind filter, so read on until the page is full.
-	more := false
-	for range logPagesMax {
-		es, next, err := s.Log.List(r.Context(), cursor, logPageMax)
-		if err != nil {
-			settingsFail(w, err)
-			return
+	var kinds []string
+	for stored, words := range logKinds {
+		if words[0] == kind {
+			kinds = append(kinds, stored)
 		}
-		for _, e := range es {
-			group, what := logWords(e)
-			if kind != "" && kind != group {
-				continue
-			}
-			if len(out.Entries) == limit {
-				out.NextCursor = strconv.FormatInt(cursor, 10)
-				JSON(w, http.StatusOK, out)
-				return
-			}
-			line := logEntry{LogEntry: api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
-				Subject: logSubject(e, p), ByClaude: byClaude(e)}}
-			if last, ok := e.Detail["last"].(float64); ok {
-				line.LastAt = settingsTime(int64(last))
-			}
-			out.Entries = append(out.Entries, line)
-			cursor = e.ID
-		}
-		more = next != 0
-		if !more {
-			break
-		}
-		cursor = next
 	}
-	if more {
-		out.NextCursor = strconv.FormatInt(cursor, 10)
+	// No kinds would list every entry.
+	if kind != "" && len(kinds) == 0 {
+		JSON(w, http.StatusOK, out)
+		return
+	}
+	es, next, err := s.Log.List(r.Context(), cursor, limit, kinds...)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	for _, e := range es {
+		group, what := logWords(e)
+		line := logEntry{LogEntry: api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
+			Subject: logSubject(e, p), ByClaude: byClaude(e)}}
+		if last, ok := e.Detail["last"].(float64); ok {
+			line.LastAt = settingsTime(int64(last))
+		}
+		out.Entries = append(out.Entries, line)
+	}
+	if next != 0 {
+		out.NextCursor = strconv.FormatInt(next, 10)
 	}
 	JSON(w, http.StatusOK, out)
 }

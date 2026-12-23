@@ -42,13 +42,23 @@ var denied = append([]uint32{
 	unix.SYS_UNSHARE, unix.SYS_SETNS,
 
 	unix.SYS_ADD_KEY, unix.SYS_REQUEST_KEY, unix.SYS_KEYCTL,
+
+	// A file's or a terminal's commands, which can have the kernel signal
+	// another process.
+	unix.SYS_IOCTL,
+	unix.SYS_SETPRIORITY, unix.SYS_IOPRIO_SET, unix.SYS_SCHED_SETAFFINITY, unix.SYS_SCHED_SETPARAM,
+	unix.SYS_SCHED_SETSCHEDULER, unix.SYS_SCHED_SETATTR, unix.SYS_MIGRATE_PAGES, unix.SYS_MOVE_PAGES,
+
+	unix.SYS_MSGGET, unix.SYS_MSGSND, unix.SYS_MSGRCV, unix.SYS_MSGCTL, unix.SYS_SEMGET,
+	unix.SYS_SEMOP, unix.SYS_SEMTIMEDOP, unix.SYS_SEMCTL, unix.SYS_SHMGET, unix.SYS_SHMAT,
+	unix.SYS_SHMCTL, unix.SYS_SHMDT, unix.SYS_MQ_OPEN, unix.SYS_MQ_UNLINK, unix.SYS_MQ_NOTIFY,
 }, deniedHere...)
 
 // filter is the program the kernel runs on each system call of the process pid.
 func filter(pid uint32) []unix.SockFilter {
-	// Where the call's number, its architecture and its first argument's low
-	// half are found.
-	const nr, arch, arg = 0, 4, 16
+	// Where the call's number, its architecture and the low halves of its first
+	// arguments are found.
+	const nr, arch, arg, arg1, arg2 = 0, 4, 16, 24, 32
 	load := func(at uint32) unix.SockFilter {
 		return unix.SockFilter{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: at}
 	}
@@ -79,6 +89,15 @@ func filter(pid uint32) []unix.SockFilter {
 	}
 	p = append(p, when(unix.BPF_JEQ, unix.SYS_PRLIMIT64, 0, 5),
 		load(arg), when(unix.BPF_JEQ, 0, 1, 0), when(unix.BPF_JEQ, pid, 0, 1), allow, refuse)
+	p = append(p, when(unix.BPF_JEQ, unix.SYS_PRCTL, 0, 4),
+		load(arg), when(unix.BPF_JEQ, unix.PR_SCHED_CORE, 0, 1), refuse, allow)
+	// Who is signalled when a file is ready, with what, and whether it is.
+	p = append(p, when(unix.BPF_JEQ, unix.SYS_FCNTL, 0, 9),
+		load(arg1),
+		when(unix.BPF_JEQ, unix.F_SETOWN, 6, 0), when(unix.BPF_JEQ, unix.F_SETSIG, 5, 0),
+		when(unix.BPF_JEQ, unix.F_SETOWN_EX, 4, 0), when(unix.BPF_JEQ, unix.F_SETFL, 0, 2),
+		load(arg2), when(unix.BPF_JSET, unix.O_ASYNC, 1, 0),
+		allow, refuse)
 	return append(p, allow)
 }
 

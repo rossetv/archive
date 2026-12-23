@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"log/slog"
+	"slices"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -70,17 +72,27 @@ func Available() error {
 
 // Status says in a sentence each which protections do not work here, nil when
 // all do. It asks the kernel and closes nothing in.
-func Status() []string {
-	var missing []string
-	if Available() != nil {
-		missing = append(missing, "Landlock is not available, so the process that opens PDFs and photos is not kept from files.")
-	} else if scopes()&unix.LANDLOCK_SCOPE_SIGNAL == 0 {
-		missing = append(missing, "Landlock here cannot fence off signals for the process that opens PDFs and photos; a newer Linux kernel can.")
+func Status() []string { return slices.Clone(status()) }
+
+// Asked once: Available stops every thread of the program.
+var status = sync.OnceValue(func() []string {
+	return missing(Available() == nil, scopes()&unix.LANDLOCK_SCOPE_SIGNAL != 0, filterAvailable() == nil)
+})
+
+// missing is what Status says of a kernel with these.
+func missing(landlock, signalScope, filter bool) []string {
+	var says []string
+	if !landlock {
+		says = append(says, "Landlock is not available, so the process that opens PDFs and photos is not kept from files.")
 	}
-	if filterAvailable() != nil {
-		missing = append(missing, "A system call filter is not available for the process that opens PDFs and photos.")
+	if !filter {
+		says = append(says, "A system call filter is not available for the process that opens PDFs and photos.")
+		// Either of the two keeps signals in.
+		if landlock && !signalScope {
+			says = append(says, "Landlock here cannot fence off signals for the process that opens PDFs and photos; a newer Linux kernel can.")
+		}
 	}
-	return missing
+	return says
 }
 
 // Enter refuses this process, for good, every file it does not have open yet,

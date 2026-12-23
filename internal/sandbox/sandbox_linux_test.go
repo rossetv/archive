@@ -65,11 +65,37 @@ var probes = map[string]func(f *os.File) error{
 		_, _, e := unix.Syscall(unix.SYS_IO_URING_SETUP, 0, 0, 0)
 		return e
 	},
-	"a new namespace": func(*os.File) error { return unix.Unshare(unix.CLONE_NEWUSER) },
+	"a new namespace":                     func(*os.File) error { return unix.Unshare(unix.CLONE_NEWUSER) },
+	"naming who a file signals":           func(f *os.File) error { return fcntl(f, unix.F_SETOWN, os.Getppid()) },
+	"naming who a file signals, extended": func(f *os.File) error { return fcntl(f, unix.F_SETOWN_EX, 0) },
+	"choosing the signal a file sends":    func(f *os.File) error { return fcntl(f, unix.F_SETSIG, int(unix.SIGKILL)) },
+	"a file that signals by itself":       func(f *os.File) error { return fcntl(f, unix.F_SETFL, unix.O_ASYNC) },
+	"a device command":                    func(f *os.File) error { return unix.IoctlSetPointerInt(int(f.Fd()), 0x5452, 0) }, // FIOASYNC
+	"another process's priority":          func(*os.File) error { return unix.Setpriority(99, 0, 0) },
+	"another process's I/O priority":      func(*os.File) error { return call(unix.SYS_IOPRIO_SET, 99) },
+	"another process's processors":        func(*os.File) error { return call(unix.SYS_SCHED_SETAFFINITY, 0) },
+	"another process's scheduling":        func(*os.File) error { return call(unix.SYS_SCHED_SETSCHEDULER, 0) },
+	"another process's core group":        func(*os.File) error { return unix.Prctl(unix.PR_SCHED_CORE, 99, 0, 0, 0) },
+	"another process's memory pages":      func(*os.File) error { return call(unix.SYS_MIGRATE_PAGES, 0) },
+	"shared memory":                       func(*os.File) error { return call(unix.SYS_SHMGET, 0) },
+	"a message queue":                     func(*os.File) error { return call(unix.SYS_MQ_OPEN, 0) },
 	"a key": func(*os.File) error {
 		_, err := unix.AddKey("user", "x", []byte("x"), unix.KEY_SPEC_PROCESS_KEYRING)
 		return err
 	},
+}
+
+func fcntl(f *os.File, cmd, arg int) error {
+	_, err := unix.FcntlInt(f.Fd(), cmd, arg)
+	return err
+}
+
+// call makes the system call nr with first as its argument and zeros after it.
+func call(nr, first uintptr) error {
+	if _, _, e := unix.Syscall(nr, first, 0, 0); e != 0 {
+		return e
+	}
+	return nil
 }
 
 // child closes itself in the way how says, then writes what it can still do.
@@ -94,6 +120,7 @@ func child(how, path, socket string) {
 	busy()
 	_, err = io.ReadAll(f)
 	say("reading what was open", err)
+	say("an ordinary flag change", unix.SetNonblock(int(f.Fd()), true))
 	if how == "landlock" {
 		say("a signal to the parent", unix.Kill(os.Getppid(), 0))
 		_, err = net.Dial("unix", socket)
@@ -152,6 +179,8 @@ func busy() {
 		started.Add(1)
 		done.Go(func() {
 			runtime.LockOSThread()
+			// A thread whose goroutine ends still locked to it ends too.
+			defer runtime.UnlockOSThread()
 			started.Done()
 			for !stop.Load() {
 			}
@@ -205,7 +234,7 @@ func TestAClosedInProcessIsRefusedWhatItNeverNeeds(t *testing.T) {
 				t.Skip("this kernel or container takes no system call filter:", err)
 			}
 			said := closedIn(t, how)
-			want := map[string]string{"reading what was open": "done", "clone3": "ENOSYS"}
+			want := map[string]string{"reading what was open": "done", "an ordinary flag change": "done", "clone3": "ENOSYS"}
 			for name := range probes {
 				want[name] = "EPERM"
 			}
@@ -242,13 +271,29 @@ func TestLandlockAloneFencesAProcessOff(t *testing.T) {
 
 func TestAskingWhatWorksClosesNothingIn(t *testing.T) {
 	t.Parallel()
-	missing := Status()
-	if Available() == nil && filterAvailable() == nil && scopes()&unix.LANDLOCK_SCOPE_SIGNAL != 0 && missing != nil {
-		t.Errorf("every protection works here, yet: %q", missing)
+	said := Status()
+	if Available() == nil && filterAvailable() == nil && said != nil {
+		t.Errorf("every protection works here, yet: %q", said)
 	}
 	s, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
 	if err != nil {
 		t.Fatal("a socket after asking:", err)
 	}
 	_ = unix.Close(s)
+}
+
+func TestSignalsAreWarnedAboutOnlyWhenNothingKeepsThemIn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		landlock, scope, filter bool
+		warnings                int
+	}{
+		{landlock: true, filter: true, warnings: 0},
+		{landlock: true, scope: true, warnings: 1},
+		{landlock: true, warnings: 2},
+	} {
+		if got := missing(c.landlock, c.scope, c.filter); len(got) != c.warnings {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
 }

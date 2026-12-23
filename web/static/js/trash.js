@@ -6,6 +6,9 @@ import { confirmStepUp } from './stepup.js';
 import { navigate } from './router.js';
 
 let st = null;
+// The filter and the ticks, kept so that a look at a document loses neither.
+let kept = { query: '', picked: new Set() };
+addEventListener('archive:signout', () => { kept = { query: '', picked: new Set() }; });
 // Restores on their way. They outlive the screen, so that coming back cannot delete what is being restored.
 const busy = new Set();
 export const RESTORING = 'Restoring…, one moment';
@@ -39,7 +42,7 @@ export async function sendDelete(token, send) {
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
-  st = { root, ctx, rows: [], total: 0, seen: '', query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
+  st = { root, ctx, rows: [], total: 0, seen: '', picked: kept.picked, els: new Map(), ui: null, asking: false };
   if (!ctx.can('view') || !(ctx.can('restore') || ctx.can('empty_trash'))) {
     const why = ctx.can('view') ? 'Ask an admin if a document needs removing.' : 'Your groups don’t let you view documents. Ask an admin if you need to.';
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
@@ -293,7 +296,7 @@ async function leave(ids) {
 }
 
 function shown() {
-  const words = fold(st.query).split(/\s+/).filter(Boolean);
+  const words = fold(kept.query).split(/\s+/).filter(Boolean);
   return st.rows.filter((r) => {
     const text = fold([r.title, r.sender?.name, r.type?.name, r.date && fmtDate(r.date), r.moved_by].filter(Boolean).join(' '));
     return words.every((w) => text.includes(w));
@@ -313,7 +316,7 @@ function update() {
   wanted.forEach((el, i) => { if (ui.list.children[i] !== el) ui.list.insertBefore(el, ui.list.children[i] || null); });
   ui.list.hidden = !visible.length;
   // The filter looks at the listed rows only, which on a very full Trash are not all of them.
-  const part = !!st.query.trim() && total > rows.length;
+  const part = !!kept.query.trim() && total > rows.length;
   ui.none.hidden = visible.length > 0 && !part;
   const searched = `Only the newest ${rows.length.toLocaleString('en-GB')} were searched.`;
   ui.none.textContent = !part ? 'Nothing in the Trash matches.' : visible.length ? searched : `Nothing matches. ${searched}`;
@@ -354,6 +357,7 @@ function draw() {
   const head = h('h1', { class: 'title-1' }, 'Trash');
   if (!rows.length) {
     st.ui = null;
+    kept.query = '';
     clear(st.root).append(h('div', { class: 'column wide' },
       h('div', { class: 'page-head' }, h('div', null, head)),
       h('div', { class: 'empty' }, icon('trash', 'xl'), h('h2', null, 'Trash is empty'), h('p', null, 'Documents you move to Trash wait here for 30 days.'))));
@@ -373,8 +377,8 @@ function draw() {
     ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), h('span', null, 'Empty Trash…'));
   }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
-  const filter = h('input', { class: 'field compact', type: 'search', value: st.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
-  filter.addEventListener('input', () => { st.query = filter.value; update(); });
+  const filter = h('input', { class: 'field compact', type: 'search', value: kept.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
+  filter.addEventListener('input', () => { kept.query = filter.value; update(); });
   clear(st.root).append(h('div', { class: 'column wide' },
     h('div', { class: 'page-head' },
       h('div', null, head, ui.sub),

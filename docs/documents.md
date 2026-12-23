@@ -18,7 +18,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
 
-Or open the document: its questions are together with its details (on a phone, one at a time), and where Archive knows where it read an answer, a frame on the page shows it.
+Or open the document: its questions are with its details (on a phone, under the title, one at a time), and where Archive knows where it read an answer, a frame on the page shows it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">

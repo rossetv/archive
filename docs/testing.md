@@ -1,0 +1,39 @@
+# Testing in a browser
+
+`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size. It runs against a **stand-in**: a real Archive with made-up documents and people, and a fake AI, mailbox and Cloudflare Access. Nothing leaves your machine.
+
+```bash
+make browser                                   # everything; needs Node
+cd test/browser && npx playwright test library # one area, once installed
+```
+
+On Linux, run `npx playwright install-deps chromium webkit` in `test/browser` once, after `npm ci`.
+
+## Use the stand-in by hand
+
+```bash
+go build -tags dev,nodynamic,wasm2go -o bin/standin ./internal/devtools/standin
+bin/standin -data "$PWD/data/standin" -port 8181 -tls
+```
+
+When it prints `ready`, open `https://localhost:8182` and accept the certificate. `data/standin/standin.json` holds everyone's email, password and signed-in session, and the `control` address, which makes things happen:
+
+```bash
+CONTROL=$(jq -r .control data/standin/standin.json)
+curl -d '{"user":"alex"}' "$CONTROL/totp"       # a sign-in code
+curl -d '{}' "$CONTROL/mail"                    # an email with a document arrives
+curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, error400, error500, badkey, hang
+curl -d '{"mode":"down"}' "$CONTROL/mailserver" # ok, down, badpassword
+curl -d '{"kind":"invite"}' "$CONTROL/link"     # invite, recovery, passkey, setup
+curl -d '{}' "$CONTROL/retry"                   # run waiting retries now
+```
+
+`bin/standin -h` lists its flags. With `-mode access` there is no sign-in page: send a person's `access_jwt` from `standin.json` as the header `Cf-Access-Jwt-Assertion`.
+
+## Write a test
+
+- One spec file per area.
+- Change only documents the test added (`addDocument` in `support/documents.js`), or put them back.
+- A test that changes shared settings asks for its own stand-in: see `support/fixtures.js`.
+- Never sign out a seeded session. Later tests use it.
+- A new `@playwright/test` version needs the same version of the image in `.github/workflows/ci.yml`.

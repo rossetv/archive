@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 480" width="820" height="480" role="img" aria-label="Three Access applications on one hostname. Web app at archive.example.com with your allow policy, for people. MCP at archive.example.com/mcp with your allow policy and Managed OAuth, for Claude. Upload links at archive.example.com/drop/* with a Bypass policy, for files Claude sends. Archive checks the Access token at the first two and the one-time link at the third."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
+.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
+.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
+.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
+.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
+.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
+.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
+.an{animation-duration:12s;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes k0{0%,2.1%{opacity:0;transform:translate(208px,186px)}3.3%{opacity:1;transform:translate(208px,186px)}10%{opacity:1;transform:translate(260px,186px)}11.7%,100%{opacity:0;transform:translate(260px,186px)}}
+@keyframes k1{0%,10%{opacity:0}12.9%,20%{opacity:1}23.3%,100%{opacity:0}}
+@keyframes k2{0%,18.8%{opacity:0;transform:translate(576px,186px)}20%{opacity:1;transform:translate(576px,186px)}26.7%{opacity:1;transform:translate(642px,186px)}28.3%,100%{opacity:0;transform:translate(642px,186px)}}
+@keyframes k3{0%,32.9%{opacity:0;transform:translate(208px,288px)}34.2%{opacity:1;transform:translate(208px,288px)}40.8%{opacity:1;transform:translate(260px,288px)}42.5%,100%{opacity:0;transform:translate(260px,288px)}}
+@keyframes k4{0%,40.8%{opacity:0}43.8%,50.8%{opacity:1}54.2%,100%{opacity:0}}
+@keyframes k5{0%,49.6%{opacity:0;transform:translate(576px,288px)}50.8%{opacity:1;transform:translate(576px,288px)}57.5%{opacity:1;transform:translate(642px,288px)}59.2%,100%{opacity:0;transform:translate(642px,288px)}}
+@keyframes k6{0%,63.8%{opacity:0;transform:translate(208px,390px)}65%{opacity:1;transform:translate(208px,390px)}71.7%{opacity:1;transform:translate(260px,390px)}73.3%,100%{opacity:0;transform:translate(260px,390px)}}
+@keyframes k7{0%,71.7%{opacity:0}74.6%,81.7%{opacity:1}85%,100%{opacity:0}}
+@keyframes k8{0%,80.4%{opacity:0;transform:translate(576px,390px)}81.7%{opacity:1;transform:translate(576px,390px)}88.3%{opacity:1;transform:translate(642px,390px)}90%,100%{opacity:0;transform:translate(642px,390px)}}
+@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
+<rect width="820" height="480" rx="16" class="bg"/>
+<text x="32" y="46" class="h1 ink" textLength="377.4">Three doors, three Access applications</text>
+<text x="32" y="70" class="b quiet" textLength="484.5">Each path on your hostname gets its own application in Cloudflare Zero Trust.</text>
+<text x="32" y="112" class="l quiet" textLength="68.8">Who comes</text>
+<text x="262" y="112" class="l quiet" textLength="110.9">Access application</text>
+<rect x="246" y="124" width="346" height="328" rx="14" class="zone"/>
+<rect x="32" y="140" width="176" height="92" rx="10" class="box"/>
+<path transform="translate(45 166)" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM2 10h16M10 2c5 4.500 5 11.500 0 16M10 2c-5 4.500-5 11.500 0 16" class="ico"/>
+<text x="74" y="181" class="h3 ink" textLength="46">People</text>
+<text x="74" y="201" class="s quiet" textLength="88.3">with a browser</text>
+<path d="M208,186L260,186" class="line"/>
+<path d="M254.2,182L260,186L254.2,190" class="line"/>
+<rect x="262" y="140" width="314" height="92" rx="10" class="box"/>
+<text x="278" y="167" class="h3 ink" textLength="58.9">Web app</text>
+<text x="278" y="190" class="m amber" textLength="143">archive.example.com</text>
+<text x="278" y="214" class="s quiet" textLength="100.7">your allow policy</text>
+<path d="M576,186L642,186" class="line"/>
+<path d="M636.2,182L642,186L636.2,190" class="line"/>
+<rect x="32" y="242" width="176" height="92" rx="10" class="box"/>
+<path transform="translate(45 268)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="ico"/>
+<text x="74" y="283" class="h3 ink" textLength="47.2">Claude</text>
+<text x="74" y="303" class="s quiet" textLength="104.7">reading and filing</text>
+<path d="M208,288L260,288" class="line"/>
+<path d="M254.2,284L260,288L254.2,292" class="line"/>
+<rect x="262" y="242" width="314" height="92" rx="10" class="box"/>
+<text x="278" y="269" class="h3 ink" textLength="31.6">MCP</text>
+<text x="278" y="292" class="m amber" textLength="173.1">archive.example.com/mcp</text>
+<text x="278" y="316" class="s quiet" textLength="213.3">your allow policy + Managed OAuth</text>
+<path d="M576,288L642,288" class="line"/>
+<path d="M636.2,284L642,288L636.2,292" class="line"/>
+<rect x="32" y="344" width="176" height="92" rx="10" class="box"/>
+<path transform="translate(45 361)" d="M10 13V3M6 7l4-4 4 4M3 13v4h14v-4" class="ico"/>
+<text x="74" y="376" class="h3 ink" textLength="58.5">Claude’s</text>
+<text x="74" y="394" class="h3 ink" textLength="57.3">sandbox</text>
+<text x="74" y="414" class="s quiet" textLength="95.9">sending one file</text>
+<path d="M208,390L260,390" class="line"/>
+<path d="M254.2,386L260,390L254.2,394" class="line"/>
+<rect x="262" y="344" width="314" height="92" rx="10" class="some"/>
+<text x="278" y="371" class="h3 ink" textLength="82.8">Upload links</text>
+<text x="278" y="394" class="m amber" textLength="195.7">archive.example.com/drop/*</text>
+<text x="278" y="418" class="s quiet" textLength="156.1">Bypass: the link is the key</text>
+<path d="M576,390L642,390" class="line"/>
+<path d="M636.2,386L642,390L636.2,394" class="line"/>
+<rect x="644" y="140" width="144" height="296" rx="10" class="hot"/>
+<path transform="translate(657 223)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icoa"/>
+<text x="686" y="238" class="h3 ink" textLength="51.1">Archive</text>
+<text x="686" y="258" class="s quiet" textLength="65.9">checks the</text>
+<text x="686" y="276" class="s quiet" textLength="80.6">Access token</text>
+<text x="686" y="294" class="s quiet" textLength="62.3">at the first</text>
+<text x="686" y="312" class="s quiet" textLength="63.9">two doors,</text>
+<text x="686" y="330" class="s quiet" textLength="70.1">and the link</text>
+<text x="686" y="348" class="s quiet" textLength="66.4">at the third</text>
+<circle r="5" class="dot an" style="animation-name:k0"/>
+<rect x="262" y="140" width="314" height="92" rx="10" class="lit an" style="animation-name:k1"/>
+<circle r="5" class="dot an" style="animation-name:k2"/>
+<circle r="5" class="dot an" style="animation-name:k3"/>
+<rect x="262" y="242" width="314" height="92" rx="10" class="lit an" style="animation-name:k4"/>
+<circle r="5" class="dot an" style="animation-name:k5"/>
+<circle r="5" class="dot an" style="animation-name:k6"/>
+<rect x="262" y="344" width="314" height="92" rx="10" class="lit an" style="animation-name:k7"/>
+<circle r="5" class="dot an" style="animation-name:k8"/>
+</svg>

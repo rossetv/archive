@@ -1,0 +1,34 @@
+# Documents
+
+## Add
+
+Press **Upload**, drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. A PDF of more than 500 pages is kept but not read.
+
+## Check
+
+When Archive is not sure, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
+  <img alt="Review shows the page with the sender marked, and asks whether it is right" src="images/review-light.webp">
+</picture>
+
+To change how documents are filed, edit the plain-language rules in **Settings, Classification rules**.
+
+## Find
+
+Search looks for words. To search by meaning as well, so that "car insurance" finds a "motor policy", add an OpenAI key in **Settings, AI providers**: Anthropic alone gives word search only.
+
+People see only the collections their group may see. Set that in **Settings, Users and groups**.
+
+## Email
+
+![An email is filed when your mail provider confirms the sender and the sender is on your list. Otherwise it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it.](images/email.svg)
+
+Set it up in **Settings, Email inbox**, with an IMAP mailbox and an app password. Gmail offers app passwords only once 2-Step Verification is on. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
+
+## Delete
+
+![A deleted document stays in the Trash for 30 days, then its file is set aside for 30 more, then it is gone. Delete for good and Empty Trash skip the first 30 days.](images/deleted.svg)
+
+Deleting for good needs a passkey.

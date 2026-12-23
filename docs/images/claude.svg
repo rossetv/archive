@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 462" width="820" height="462" role="img" aria-label="Ask: you ask Claude a question, Claude searches Archive, and answers with a link to the document. Send a file: you attach it, Claude asks Archive for a one-time link that takes one file for about 15 minutes, and Archive files it as yours."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
+.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
+.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
+.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
+.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
+.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
+.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
+.an{animation-duration:16s;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes k0{0%,1.9%{opacity:0}4.1%,8.8%{opacity:1}11.3%,100%{opacity:0}}
+@keyframes k1{0%,7.8%{opacity:0;transform:translate(212px,190px)}8.8%{opacity:1;transform:translate(212px,190px)}13.1%{opacity:1;transform:translate(235.33333333333334px,190px)}14.4%,100%{opacity:0;transform:translate(235.33333333333334px,190px)}}
+@keyframes k2{0%,13.1%{opacity:0}15.3%,20%{opacity:1}22.5%,100%{opacity:0}}
+@keyframes k3{0%,19.1%{opacity:0;transform:translate(397.33333333333337px,190px)}20%{opacity:1;transform:translate(397.33333333333337px,190px)}24.4%{opacity:1;transform:translate(420.6666666666667px,190px)}25.6%,100%{opacity:0;transform:translate(420.6666666666667px,190px)}}
+@keyframes k4{0%,24.4%{opacity:0}26.6%,31.3%{opacity:1}33.8%,100%{opacity:0}}
+@keyframes k5{0%,30.3%{opacity:0;transform:translate(582.6666666666667px,190px)}31.3%{opacity:1;transform:translate(582.6666666666667px,190px)}35.6%{opacity:1;transform:translate(606px,190px)}36.9%,100%{opacity:0;transform:translate(606px,190px)}}
+@keyframes k6{0%,35.6%{opacity:0}37.8%,42.5%{opacity:1}45%,100%{opacity:0}}
+@keyframes k7{0%,51.9%{opacity:0}54.1%,58.8%{opacity:1}61.3%,100%{opacity:0}}
+@keyframes k8{0%,57.8%{opacity:0;transform:translate(212px,366px)}58.8%{opacity:1;transform:translate(212px,366px)}63.1%{opacity:1;transform:translate(235.33333333333334px,366px)}64.4%,100%{opacity:0;transform:translate(235.33333333333334px,366px)}}
+@keyframes k9{0%,63.1%{opacity:0}65.3%,70%{opacity:1}72.5%,100%{opacity:0}}
+@keyframes k10{0%,69.1%{opacity:0;transform:translate(397.33333333333337px,366px)}70%{opacity:1;transform:translate(397.33333333333337px,366px)}74.4%{opacity:1;transform:translate(420.6666666666667px,366px)}75.6%,100%{opacity:0;transform:translate(420.6666666666667px,366px)}}
+@keyframes k11{0%,74.4%{opacity:0}76.6%,81.3%{opacity:1}83.8%,100%{opacity:0}}
+@keyframes k12{0%,80.3%{opacity:0;transform:translate(582.6666666666667px,366px)}81.3%{opacity:1;transform:translate(582.6666666666667px,366px)}85.6%{opacity:1;transform:translate(606px,366px)}86.9%,100%{opacity:0;transform:translate(606px,366px)}}
+@keyframes k13{0%,85.6%{opacity:0}87.8%,92.5%{opacity:1}95%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
+<rect width="820" height="462" rx="16" class="bg"/>
+<text x="32" y="46" class="h1 ink" textLength="233.3">Claude and your archive</text>
+<text x="32" y="70" class="b quiet" textLength="372.9">Claude acts as you: it sees and changes only what you may.</text>
+<rect x="32" y="94" width="756" height="160" rx="12" class="card"/>
+<text x="52" y="126" class="h2 ink" textLength="28.8">Ask</text>
+<rect x="52" y="144" width="160" height="92" rx="10" class="box"/>
+<path transform="translate(65 152)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
+<text x="94" y="167" class="h3 ink" textLength="25.1">You</text>
+<text x="94" y="187" class="s quiet" textLength="95.5">“When does my</text>
+<text x="94" y="205" class="s quiet" textLength="81.7">car insurance</text>
+<text x="94" y="223" class="s quiet" textLength="35.2">end?”</text>
+<path d="M212,190L235.33333333333334,190" class="line"/>
+<path d="M229.6,186L235.33333333333334,190L229.6,194" class="line"/>
+<rect x="237.3" y="144" width="160" height="92" rx="10" class="box"/>
+<path transform="translate(250.3 161)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="icoa"/>
+<text x="279.3" y="176" class="h3 ink" textLength="47.2">Claude</text>
+<text x="279.3" y="196" class="s quiet" textLength="52.3">looks for</text>
+<text x="279.3" y="214" class="s quiet" textLength="59.1">the policy</text>
+<path d="M397.33333333333337,190L420.6666666666667,190" class="line"/>
+<path d="M414.9,186L420.6666666666667,190L414.9,194" class="line"/>
+<rect x="422.7" y="144" width="160" height="92" rx="10" class="box"/>
+<path transform="translate(435.7 161)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="ico"/>
+<text x="464.7" y="176" class="h3 ink" textLength="51.1">Archive</text>
+<text x="464.7" y="196" class="s quiet" textLength="43.1">gives it</text>
+<text x="464.7" y="214" class="s quiet" textLength="53.3">the page</text>
+<path d="M582.6666666666667,190L606.0000000000001,190" class="line"/>
+<path d="M600.2,186L606.0000000000001,190L600.2,194" class="line"/>
+<rect x="608" y="144" width="160" height="92" rx="10" class="good"/>
+<path transform="translate(621 161)" d="M4 10.500l4 4 8-9" class="icog"/>
+<text x="650" y="176" class="h3 ink" textLength="77.8">The answer</text>
+<text x="650" y="196" class="s quiet" textLength="76.2">with a link to</text>
+<text x="650" y="214" class="s quiet" textLength="84.1">the document</text>
+<rect x="32" y="270" width="756" height="160" rx="12" class="card"/>
+<text x="52" y="302" class="h2 ink" textLength="79.8">Send a file</text>
+<rect x="52" y="320" width="160" height="92" rx="10" class="box"/>
+<path transform="translate(65 337)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
+<text x="94" y="352" class="h3 ink" textLength="25.1">You</text>
+<text x="94" y="372" class="s quiet" textLength="85.4">attach it: “add</text>
+<text x="94" y="390" class="s quiet" textLength="92.6">this to Archive”</text>
+<path d="M212,366L235.33333333333334,366" class="line"/>
+<path d="M229.6,362L235.33333333333334,366L229.6,370" class="line"/>
+<rect x="237.3" y="320" width="160" height="92" rx="10" class="box"/>
+<path transform="translate(250.3 337)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="icoa"/>
+<text x="279.3" y="352" class="h3 ink" textLength="47.2">Claude</text>
+<text x="279.3" y="372" class="s quiet" textLength="65.9">asks for an</text>
+<text x="279.3" y="390" class="s quiet" textLength="65.6">upload link</text>
+<path d="M397.33333333333337,366L420.6666666666667,366" class="line"/>
+<path d="M414.9,362L420.6666666666667,366L414.9,370" class="line"/>
+<rect x="422.7" y="320" width="160" height="92" rx="10" class="hot"/>
+<path transform="translate(435.7 337)" d="M7 13a4 4 0 1 1 3.500-5.900L18 7v3h-2v2.500h-3V10h-2.200A4 4 0 0 1 7 13zM6.500 9h.01" class="icoa"/>
+<text x="464.7" y="352" class="h3 ink" textLength="91">One-time link</text>
+<text x="464.7" y="372" class="s quiet" textLength="86.5">one file, about</text>
+<text x="464.7" y="390" class="s quiet" textLength="65.5">15 minutes</text>
+<path d="M582.6666666666667,366L606.0000000000001,366" class="line"/>
+<path d="M600.2,362L606.0000000000001,366L600.2,370" class="line"/>
+<rect x="608" y="320" width="160" height="92" rx="10" class="good"/>
+<path transform="translate(621 337)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icog"/>
+<text x="650" y="352" class="h3 ink" textLength="51.1">Archive</text>
+<text x="650" y="372" class="s quiet" textLength="88.5">reads and files</text>
+<text x="650" y="390" class="s quiet" textLength="62.1">it as yours</text>
+<rect x="52" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k0"/>
+<circle r="5" class="dot an" style="animation-name:k1"/>
+<rect x="237.3" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k2"/>
+<circle r="5" class="dot an" style="animation-name:k3"/>
+<rect x="422.7" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k4"/>
+<circle r="5" class="dot an" style="animation-name:k5"/>
+<rect x="608" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k6"/>
+<rect x="52" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k7"/>
+<circle r="5" class="dot an" style="animation-name:k8"/>
+<rect x="237.3" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k9"/>
+<circle r="5" class="dot an" style="animation-name:k10"/>
+<rect x="422.7" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k11"/>
+<circle r="5" class="dot an" style="animation-name:k12"/>
+<rect x="608" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k13"/>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 238" width="820" height="238" role="img" aria-label="Your branch, then a pull request against main, then CI, then a signed image for amd64 and arm64."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
+.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
+.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
+.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
+.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
+.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
+.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
+.an{animation-duration:10s;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes k0{0%,3%{opacity:0}6.5%,18%{opacity:1}22%,100%{opacity:0}}
+@keyframes k1{0%,16.5%{opacity:0;transform:translate(200px,151px)}18%{opacity:1;transform:translate(200px,151px)}25%{opacity:1;transform:translate(226px,151px)}27%,100%{opacity:0;transform:translate(226px,151px)}}
+@keyframes k2{0%,26%{opacity:0}29.5%,41%{opacity:1}45%,100%{opacity:0}}
+@keyframes k3{0%,39.5%{opacity:0;transform:translate(396px,151px)}41%{opacity:1;transform:translate(396px,151px)}48%{opacity:1;transform:translate(422px,151px)}50%,100%{opacity:0;transform:translate(422px,151px)}}
+@keyframes k4{0%,49%{opacity:0}52.5%,64%{opacity:1}68%,100%{opacity:0}}
+@keyframes k5{0%,62.5%{opacity:0;transform:translate(592px,151px)}64%{opacity:1;transform:translate(592px,151px)}71%{opacity:1;transform:translate(618px,151px)}73%,100%{opacity:0;transform:translate(618px,151px)}}
+@keyframes k6{0%,72%{opacity:0}75.5%,87%{opacity:1}91%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
+<rect width="820" height="238" rx="16" class="bg"/>
+<text x="32" y="46" class="h1 ink" textLength="290.8">From your change to a release</text>
+<text x="32" y="70" class="b quiet" textLength="326.2">Every merge to main becomes the new latest image.</text>
+<rect x="32" y="96" width="168" height="110" rx="10" class="box"/>
+<path transform="translate(45 113)" d="M7 6l-4 4 4 4M13 6l4 4-4 4" class="ico"/>
+<text x="74" y="128" class="h3 ink" textLength="81.5">Your branch</text>
+<text x="74" y="148" class="s quiet" textLength="72.2">make check</text>
+<text x="74" y="166" class="s quiet" textLength="101.4">passes, commits</text>
+<text x="74" y="184" class="s quiet" textLength="63.2">are signed</text>
+<path d="M200,151L226,151" class="line"/>
+<path d="M220.2,147L226,151L220.2,155" class="line"/>
+<rect x="32" y="96" width="168" height="110" rx="10" class="lit an" style="animation-name:k0"/>
+<circle r="5" class="dot an" style="animation-name:k1"/>
+<rect x="228" y="96" width="168" height="110" rx="10" class="box"/>
+<path transform="translate(241 122)" d="M5 2.500h6.500L15.500 6.500v11H5zM11.500 2.500v4h4" class="ico"/>
+<text x="270" y="137" class="h3 ink" textLength="80.5">Pull request</text>
+<text x="270" y="157" class="s quiet" textLength="97.7">against main, as</text>
+<text x="270" y="175" class="s quiet" textLength="98.5">a draft if it is big</text>
+<path d="M396,151L422,151" class="line"/>
+<path d="M416.2,147L422,151L416.2,155" class="line"/>
+<rect x="228" y="96" width="168" height="110" rx="10" class="lit an" style="animation-name:k2"/>
+<circle r="5" class="dot an" style="animation-name:k3"/>
+<rect x="424" y="96" width="168" height="110" rx="10" class="box"/>
+<path transform="translate(437 113)" d="M4 10.500l4 4 8-9" class="ico"/>
+<text x="466" y="128" class="h3 ink" textLength="14.2">CI</text>
+<text x="466" y="148" class="s quiet" textLength="59.5">tests, lint,</text>
+<text x="466" y="166" class="s quiet" textLength="70.7">secrets and</text>
+<text x="466" y="184" class="s quiet" textLength="52.8">the build</text>
+<path d="M592,151L618,151" class="line"/>
+<path d="M612.2,147L618,151L612.2,155" class="line"/>
+<rect x="424" y="96" width="168" height="110" rx="10" class="lit an" style="animation-name:k4"/>
+<circle r="5" class="dot an" style="animation-name:k5"/>
+<rect x="620" y="96" width="168" height="110" rx="10" class="good"/>
+<path transform="translate(633 122)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icog"/>
+<text x="662" y="137" class="h3 ink" textLength="41.4">Image</text>
+<text x="662" y="157" class="s quiet" textLength="90.6">signed, amd64</text>
+<text x="662" y="175" class="s quiet" textLength="65.9">and arm64</text>
+<rect x="620" y="96" width="168" height="110" rx="10" class="lit an" style="animation-name:k6"/>
+</svg>

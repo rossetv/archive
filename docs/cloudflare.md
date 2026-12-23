@@ -1,27 +1,25 @@
-# Archive behind Cloudflare Access
+# Cloudflare Access
 
-With a gateway in front of Archive, here Cloudflare Access, Archive checks the Access token (header `Cf-Access-Jwt-Assertion`) on every request: signature, issuer, audience and expiry. It finds the user by the token's email, so the person must already be an invited Archive user; anyone else Access lets in is refused.
-
-So to add somebody, invite them in Archive and add the same email to the allow policy of the Web app application (and of MCP, if they will connect Claude). Without that, Access stops them before they reach Archive.
+![Three Access applications on one hostname. Web app: archive.example.com with your allow policy, for people. MCP: archive.example.com/mcp with your allow policy and Managed OAuth, for Claude. Upload links: archive.example.com/drop/* with a Bypass policy, for files Claude sends.](images/cloudflare.svg)
 
 ## Set up
 
-Create three Access applications for your hostname (here `archive.example.com`):
+1. In Cloudflare Zero Trust, create the three applications above, with your own hostname. Without the Bypass one, Claude cannot send files.
+2. Open Archive through Access, as a user with every permission and every collection. Archive tests the new settings with your own sign-in and refuses them if they are wrong.
+3. In **Settings, Sign-in**, choose **A gateway in front of Archive**. Enter your team domain (`<team>.cloudflareaccess.com`) and the AUD tags of the Web app and MCP applications.
 
-| Application | Path | Policy | Audience used for |
-|---|---|---|---|
-| Web app | `archive.example.com` | your allow policy | web audience |
-| MCP | `archive.example.com/mcp` | your allow policy, with Managed OAuth for Claude connectors | MCP audience |
-| Upload links | `archive.example.com/drop/*` | Bypass | none |
+On a new install, the setup screens ask for the same values.
 
-Then in Archive, Settings, Sign-in, choose "A gateway in front of Archive" and enter your team domain (`<team>.cloudflareaccess.com`) and the two audience tags (the application "Audience (AUD) tag" of the first two applications). Open Archive through Access to do it: Archive checks a change of mode, team domain or web audience against your own Access token and refuses it otherwise. The account Access signs you in as must be an Archive user with every permission and every collection.
+## Add a person
 
-The Bypass application is needed because Claude's code sandbox posts files to `/drop/*` with no Access login. The link is one-time, lasts about 15 minutes, and is the only route that works without signing in. Without the Bypass application, uploads from Claude fail.
+Do both, with the same email address:
 
-Archive must be able to reach Cloudflare's public key endpoint on `<team>.cloudflareaccess.com` to verify tokens.
+- invite them in Archive, under **Settings, Users and groups**;
+- add them to the allow policy of the Web app, and of MCP if they use Claude.
 
-Cloudflare's free plan refuses any request over 100 MB, so a file just under Archive's own 100 MB limit can still be refused on the way.
+## Limits
 
-## Wrong audience, locked out
+- Archive must be able to reach `<team>.cloudflareaccess.com`, to check the tokens.
+- Cloudflare's free plan refuses requests over 100 MB, so a file just under Archive's own 100 MB limit can fail.
 
-Run `docker exec archive /archive recover`, open the printed link, and fix the setting.
+Wrong value, and nobody can get in? See [Locked out](locked-out.md).

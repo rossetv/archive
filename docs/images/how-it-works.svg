@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 1008" width="820" height="1008" role="img" aria-label="How Archive works, told with one electricity bill. 1: it arrives by email, by upload in the web app or from Claude. 2: Archive uses the text a page already has, or has AI read the scan or photo when there is none. 3: Archive files it with a title, date, sender, type, person, tags and collection, and asks you in Review when it is not sure. 4: you search for it in the web app, or ask Claude."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
+.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
+.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.prule{fill:#d3cdbf}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
+.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
+.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
+.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
+.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
+.an{animation-duration:16s;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes k0{0%,9.1%{opacity:0;transform:translate(410px,230px)}10%{opacity:1;transform:translate(410px,230px)}15%{opacity:1;transform:translate(410px,262px)}16.3%,100%{opacity:0;transform:translate(410px,262px)}}
+@keyframes k1{0%,1.3%{opacity:0}3.4%,10%{opacity:1}12.5%,100%{opacity:0}}
+@keyframes k2{0%,15%{opacity:0}17.2%,22.5%{opacity:1}25%,100%{opacity:0}}
+@keyframes k3{0%,21.6%{opacity:0;transform:translate(296px,384px)}22.5%{opacity:1;transform:translate(296px,384px)}24.6%{opacity:1;transform:translate(334px,384px)}25.7%{opacity:1;transform:translate(334px,403px)}28.7%{opacity:1;transform:translate(390px,403px)}30%,100%{opacity:0;transform:translate(390px,403px)}}
+@keyframes k4{0%,28.7%{opacity:0}30.9%,37.5%{opacity:1}40%,100%{opacity:0}}
+@keyframes k5{0%,36.6%{opacity:0;transform:translate(410px,448px)}37.5%{opacity:1;transform:translate(410px,448px)}42.5%{opacity:1;transform:translate(410px,480px)}43.8%,100%{opacity:0;transform:translate(410px,480px)}}
+@keyframes k6{0%,42.5%{opacity:0}44.7%,51.2%{opacity:1}53.8%,100%{opacity:0}}
+@keyframes k7{0%,50.3%{opacity:0;transform:translate(260px,612px)}51.2%{opacity:1;transform:translate(260px,612px)}55%{opacity:1;transform:translate(302px,612px)}56.3%,100%{opacity:0;transform:translate(302px,612px)}}
+@keyframes k8{0%,55%{opacity:0}57.2%,68.8%{opacity:1}71.3%,100%{opacity:0}}
+@keyframes k9{0%,67.8%{opacity:0;transform:translate(410px,758px)}68.8%{opacity:1;transform:translate(410px,758px)}73.8%{opacity:1;transform:translate(410px,790px)}75%,100%{opacity:0;transform:translate(410px,790px)}}
+@keyframes k10{0%,73.8%{opacity:0}75.9%,93.8%{opacity:1}96.3%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
+<rect width="820" height="1008" rx="16" class="bg"/>
+<text x="32" y="46" class="h1 ink" textLength="483.2">One electricity bill, from the doormat to an answer</text>
+<text x="32" y="70" class="b quiet" textLength="301.5">Your part is marked “you”. Archive does the rest.</text>
+<rect x="32" y="92" width="756" height="138" rx="12" class="card"/>
+<circle cx="58" cy="122" r="13" class="numc"/>
+<text x="58" y="126.5" class="l amber" text-anchor="middle" textLength="5.9">1</text>
+<text x="84" y="127" class="h2 ink" textLength="67.4">It arrives</text>
+<rect x="700" y="82" width="37.4" height="20" rx="10" class="tag amberb"/>
+<text x="708" y="96" class="l amber" textLength="21.4">you</text>
+<rect x="84" y="146" width="217.3" height="66" rx="10" class="box"/>
+<path transform="translate(97 159)" d="M2 4.5h16v11H2zM2 5.5l8 6 8-6" class="ico"/>
+<text x="126" y="174" class="h3 ink" textLength="57">By email</text>
+<text x="126" y="194" class="s quiet" textLength="122.3">forward it to Archive</text>
+<rect x="317.3" y="146" width="217.3" height="66" rx="10" class="box"/>
+<path transform="translate(330.3 159)" d="M10 13V3M6 7l4-4 4 4M3 13v4h14v-4" class="ico"/>
+<text x="359.3" y="174" class="h3 ink" textLength="98.6">In the web app</text>
+<text x="359.3" y="194" class="s quiet" textLength="147.4">upload it or take a photo</text>
+<rect x="550.7" y="146" width="217.3" height="66" rx="10" class="box"/>
+<path transform="translate(563.7 159)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="ico"/>
+<text x="592.7" y="174" class="h3 ink" textLength="85.3">From Claude</text>
+<text x="592.7" y="194" class="s quiet" textLength="125.7">attach it to your chat</text>
+<path d="M410,230L410,262" class="line"/>
+<path d="M414,256.2L410,262L406,256.2" class="line"/>
+<rect x="32" y="264" width="756" height="184" rx="12" class="card"/>
+<circle cx="58" cy="294" r="13" class="numc"/>
+<text x="58" y="298.5" class="l amber" text-anchor="middle" textLength="7.6">2</text>
+<text x="84" y="299" class="h2 ink" textLength="119.5">Archive reads it</text>
+<rect x="84" y="346" width="212" height="56" rx="10" class="box"/>
+<path transform="translate(97 355)" d="M5 2.500h6.500L15.500 6.500v11H5zM11.500 2.500v4h4" class="ico"/>
+<text x="126" y="370" class="h3 ink" textLength="97">Does the page</text>
+<text x="126" y="388" class="h3 ink" textLength="69.1">have text?</text>
+<path d="M296,364L324,364Q334,364 334,354.5L334,354.5Q334,345 344,345L390,345" class="line"/>
+<path d="M384.2,341L390,345L384.2,349" class="line"/>
+<path d="M296,384L324,384Q334,384 334,393.5L334,393.5Q334,403 344,403L390,403" class="line"/>
+<path d="M384.2,399L390,403L384.2,407" class="line"/>
+<text x="346" y="337" class="l ok" textLength="20.4">yes</text>
+<text x="346" y="421" class="l quiet" textLength="14.7">no</text>
+<rect x="392" y="320" width="376" height="50" rx="10" class="box"/>
+<path transform="translate(405 325)" d="M4 10.500l4 4 8-9" class="icog"/>
+<text x="434" y="340" class="h3 ink" textLength="105.4">It uses that text</text>
+<text x="434" y="360" class="s quiet" textLength="137.5">no AI needed to read it</text>
+<rect x="392" y="378" width="376" height="50" rx="10" class="box"/>
+<path transform="translate(405 383)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="icoa"/>
+<text x="434" y="398" class="h3 ink" textLength="177">AI reads the scan or photo</text>
+<text x="434" y="418" class="s quiet" textLength="207">with your Anthropic or OpenAI key</text>
+<path d="M410,448L410,480" class="line"/>
+<path d="M414,474.2L410,480L406,474.2" class="line"/>
+<rect x="32" y="482" width="756" height="276" rx="12" class="card"/>
+<circle cx="58" cy="512" r="13" class="numc"/>
+<text x="58" y="516.5" class="l amber" text-anchor="middle" textLength="7.9">3</text>
+<text x="84" y="517" class="h2 ink" textLength="108.7">Archive files it</text>
+<rect x="84" y="536" width="176" height="152" rx="5" class="paper"/>
+<path d="M96 573h99.1v19h-99.1z" class="mark"/>
+<path d="M96 627h83.2v19h-83.2z" class="mark"/>
+<text x="100" y="561" class="h3 pink" textLength="88.8">Acme Energy</text>
+<text x="100" y="587" class="s pquiet" textLength="91.1">14 March 2026</text>
+<rect x="100" y="603" width="144" height="3" rx="1.5" class="prule"/>
+<rect x="100" y="613" width="120" height="3" rx="1.5" class="prule"/>
+<text x="100" y="641" class="s pquiet" textLength="75.2">Due: £84.20</text>
+<rect x="100" y="658" width="144" height="3" rx="1.5" class="prule"/>
+<rect x="100" y="668" width="88" height="3" rx="1.5" class="prule"/>
+<path d="M260,612L302,612" class="line"/>
+<path d="M296.2,608L302,612L296.2,616" class="line"/>
+<rect x="304" y="536" width="464" height="152" rx="10" class="box"/>
+<text x="324" y="566" class="s quiet" textLength="26.4">Title</text>
+<text x="384" y="566" class="h3 ink" textLength="137.6">Electricity bill March</text>
+<text x="324" y="598" class="s quiet" textLength="28.4">Date</text>
+<text x="384" y="598" class="h3 ink" textLength="101.2">14 March 2026</text>
+<text x="324" y="630" class="s quiet" textLength="43.2">Sender</text>
+<text x="384" y="630" class="h3 ink" textLength="88.8">Acme Energy</text>
+<text x="324" y="662" class="s quiet" textLength="29.5">Type</text>
+<text x="384" y="662" class="h3 ink" textLength="20.6">Bill</text>
+<text x="564" y="566" class="s quiet" textLength="41.9">Person</text>
+<text x="642" y="566" class="h3 ink" textLength="29.2">Alex</text>
+<text x="564" y="598" class="s quiet" textLength="28.5">Tags</text>
+<text x="642" y="598" class="h3 ink" textLength="99.5">Utilities, Home</text>
+<text x="564" y="630" class="s quiet" textLength="60.8">Collection</text>
+<text x="642" y="630" class="h3 ink" textLength="72.6">Household</text>
+<rect x="84" y="704" width="684" height="38" rx="10" class="some"/>
+<text x="100" y="728" class="h3 ink" textLength="463.4">Not sure about a detail? It asks you one question at a time, in Review.</text>
+<rect x="700" y="694" width="37.4" height="20" rx="10" class="tag amberb"/>
+<text x="708" y="708" class="l amber" textLength="21.4">you</text>
+<path d="M410,758L410,790" class="line"/>
+<path d="M414,784.2L410,790L406,784.2" class="line"/>
+<rect x="32" y="792" width="756" height="184" rx="12" class="card"/>
+<circle cx="58" cy="822" r="13" class="numc"/>
+<text x="58" y="826.5" class="l amber" text-anchor="middle" textLength="8.1">4</text>
+<text x="84" y="827" class="h2 ink" textLength="122.1">You find it again</text>
+<rect x="700" y="782" width="37.4" height="20" rx="10" class="tag amberb"/>
+<text x="708" y="796" class="l amber" textLength="21.4">you</text>
+<rect x="84" y="846" width="334" height="112" rx="10" class="box"/>
+<text x="100" y="871" class="h3 ink" textLength="148.9">Search in the web app</text>
+<rect x="100" y="884" width="302" height="30" rx="15" class="card"/>
+<path transform="translate(109 889)" d="M8.500 14a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11zM12.500 12.500L17 17" class="ico"/>
+<text x="136" y="904" class="s ink" textLength="101.2">electricity march</text>
+<text x="100" y="939" class="h3 amber" textLength="137.6">Electricity bill March</text>
+<text x="402" y="939" class="s quiet" text-anchor="end" textLength="41.1">14 Mar</text>
+<rect x="434" y="846" width="334" height="112" rx="10" class="box"/>
+<text x="450" y="871" class="h3 ink" textLength="94.3">Or ask Claude</text>
+<rect x="450" y="884" width="302" height="30" rx="15" class="hot"/>
+<text x="464" y="904" class="s ink" textLength="240">How much was the electricity in March?</text>
+<text x="450" y="939" class="h3 ink" textLength="53.3">£84.20.</text>
+<text x="510" y="939" class="h3 amber" textLength="137.6">Electricity bill March</text>
+<circle r="5" class="dot an" style="animation-name:k0"/>
+<rect x="84" y="146" width="217.3" height="66" rx="10" class="lit an" style="animation-name:k1"/>
+<rect x="84" y="346" width="212" height="56" rx="10" class="lit an" style="animation-name:k2"/>
+<circle r="5" class="dot an" style="animation-name:k3"/>
+<rect x="392" y="378" width="376" height="50" rx="10" class="lit an" style="animation-name:k4"/>
+<circle r="5" class="dot an" style="animation-name:k5"/>
+<rect x="84" y="536" width="176" height="152" rx="5" class="lit an" style="animation-name:k6"/>
+<circle r="5" class="dot an" style="animation-name:k7"/>
+<rect x="304" y="536" width="464" height="152" rx="10" class="lit an" style="animation-name:k8"/>
+<circle r="5" class="dot an" style="animation-name:k9"/>
+<rect x="434" y="846" width="334" height="112" rx="10" class="lit an" style="animation-name:k10"/>
+</svg>

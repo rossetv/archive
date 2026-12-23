@@ -1,15 +1,11 @@
-# Security Policy
+# Security
 
-## Reporting a vulnerability
+**Found a vulnerability?** [Report it privately](https://github.com/rossetv/archive/security/advisories/new), never in a public issue or pull request. Say what it allows, how to reproduce it, and which image you ran (`sha-<commit>`).
 
-Do **not** report security problems in a public pull request or issue. Use GitHub's [private vulnerability reporting](https://github.com/rossetv/archive/security/advisories/new) ("Report a vulnerability" on the Security tab). Include what the issue is and its impact, steps to reproduce with any relevant configuration, and the image tag (`sha-<commit>`) you ran.
+We aim to answer within five working days and to agree a fix and a disclosure date with you.
 
-We aim to acknowledge reports within five working days and to agree a fix and disclosure timeline with you. Please give us time to ship a fix before talking about it publicly.
+Only the latest image, `ghcr.io/rossetv/archive:latest`, is supported. Fixes land on `main`, which publishes it.
 
-## Supported versions
+## Known limit
 
-There are no versioned releases. Fixes land on `main`, and CI publishes each build as `ghcr.io/rossetv/archive:latest`. Only the latest image is supported.
-
-## Limits
-
-Someone allowed to add a sender, type, person or tag by name gets the existing value back if that name is used on any document, including ones they cannot see. Renaming a value onto a name used elsewhere answers differently from a free name, so they can also confirm that a guessed name exists, but not where it is used.
+Someone allowed to add or rename a sender, type, person or tag can find out whether a name they guess already exists, even on documents they cannot see. They cannot find out where it is used.

@@ -37,8 +37,9 @@ export function emptyArchive() {
 }
 
 function noAccess() {
-  // Somebody who may add files is in a group already, and is told what became of theirs.
-  const [title, text] = !M.ctx.can('upload') ? ['No documents to show yet', T.error]
+  // Somebody who may add files but not view them is in a group already, and is told what became of theirs. A
+  // refusal to somebody who may view is not about that.
+  const [title, text] = !M.ctx.can('upload') || M.ctx.can('view') ? ['No documents to show yet', T.error]
     : T.news ? ['Your upload arrived', 'Your groups don’t let you view documents, so it isn’t listed here.']
       : ['You can add files here', 'Your groups don’t let you view documents, so none are listed here.'];
   return h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, title), h('p', null, text));

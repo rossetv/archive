@@ -194,6 +194,19 @@ test('moving or deleting a filing rule keeps the keyboard among the rules', asyn
   await expect(at(0, 'Delete rule')).toBeFocused();
 });
 
+test('each button of a filing rule takes the clicks on all of its width', async ({ page }) => {
+  await fakeRules(page, ['a', 'b', 'c'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+  await open(page, 'collections', 'Collections');
+  const buttons = page.locator('.rule').nth(1).getByRole('button');
+  await expect(buttons).toHaveCount(4);
+  await buttons.first().scrollIntoViewIfNeeded();
+  const reached = await buttons.evaluateAll((all) => all.map((b) => {
+    const { left, right, top, height } = b.getBoundingClientRect();
+    return [left + 1, (left + right) / 2, right - 1].map((x) => document.elementFromPoint(x, top + height / 2)?.closest('button')?.ariaLabel);
+  }));
+  expect(reached).toEqual(['Move up', 'Move down', 'Edit rule', 'Delete rule'].map((name) => [name, name, name]));
+});
+
 test('a change put back leaves nothing to save', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
   const bar = page.getByRole('region', { name: 'Unsaved changes' });

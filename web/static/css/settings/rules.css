@@ -17,6 +17,8 @@
 /* The dash, the word and the choice share one line's height. */
 .rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
 .rule.otherwise select { vertical-align: middle; }
+/* Side by side, a button's target grows sideways only half the gap, or it would take the clicks of the one beside it. */
+.rule .acts > .icon-btn::after { inset-inline: calc(-1 * var(--space-4) / 2); }
 @media (pointer: coarse) {
   .spage .rule .acts .icon-btn.small, .spage .tbl .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
 }

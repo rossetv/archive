@@ -3,6 +3,7 @@ package seclog
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,5 +100,66 @@ func TestWriteMergedKeepsAFloodToOneCountedEntryPerWindow(t *testing.T) {
 	}
 	if counts[40] != 1 || counts[0] != 3 {
 		t.Fatalf("counts = %v, want one entry counting 40 and three single ones", counts)
+	}
+}
+
+func TestWriteSampledKeepsOneEntryAMinuteAndCountsTheRest(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	l := New(d)
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return base }
+	write := func(kind, reason string) {
+		if err := l.WriteSampled(ctx, kind, reason, "203.0.113.9", nil); err != nil {
+			t.Error(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { write(UploadRefused, "a") })
+	}
+	wg.Wait()
+	write(UploadRefused, "b")
+	write(SignInFailed, "a")
+	l.now = func() time.Time { return base.Add(59 * time.Second) }
+	write(UploadRefused, "a")
+	l.now = func() time.Time { return base.Add(time.Minute) }
+	write(UploadRefused, "a")
+
+	es, _, err := l.List(ctx, 0, 50)
+	if err != nil || len(es) != 4 {
+		t.Fatalf("entries = %d, %v", len(es), err)
+	}
+	if es[0].Detail["reason"] != "a" || es[0].Detail["left_out"] != float64(20) {
+		t.Fatalf("after a minute: %v, want reason a and 20 left out", es[0].Detail)
+	}
+}
+
+func TestWriteSampledKeepsTheCountWhenTheWriteFails(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	l := New(d)
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return base }
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := l.WriteSampled(gone, UploadRefused, "a", "", nil); err == nil {
+		t.Fatal("want the write to fail")
+	}
+	l.now = func() time.Time { return base.Add(time.Minute) }
+	if err := l.WriteSampled(ctx, UploadRefused, "a", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	es, _, err := l.List(ctx, 0, 10)
+	if err != nil || len(es) != 1 || es[0].Detail["left_out"] != float64(1) {
+		t.Fatalf("entries = %v, %v, want one with 1 left out", es, err)
 	}
 }

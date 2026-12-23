@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/rossetv/archive/internal/db"
@@ -31,6 +33,8 @@ const (
 	PasswordChanged  = "password_changed"
 	SessionEnded     = "session_ended"
 	FirstAdmin       = "first_admin_created"
+	UploadLinkUsed   = "upload_link_used"
+	UploadRefused    = "upload_refused"
 )
 
 // Entry is one row of the log.
@@ -47,6 +51,14 @@ type Entry struct {
 type Log struct {
 	db  *db.DB
 	now func() time.Time
+
+	mu      sync.Mutex
+	sampled map[[2]string]sample // by kind and reason
+}
+
+type sample struct {
+	at      time.Time
+	leftOut int
 }
 
 // New returns a Log.
@@ -123,6 +135,40 @@ func (l *Log) WriteMerged(ctx context.Context, kind string, userID *int64, ip st
 		_, err = tx.ExecContext(ctx, `UPDATE security_log SET detail = ? WHERE id = ?`, string(b), hitID)
 		return err
 	})
+}
+
+// WriteSampled is Write for events anyone can cause: at most one entry a minute
+// for each kind and reason, telling how many were left out since the last.
+// reason must be one of a few fixed values of the program, never text from a request.
+func (l *Log) WriteSampled(ctx context.Context, kind, reason, ip string, detail map[string]any) error {
+	key := [2]string{kind, reason}
+	now := l.now()
+	l.mu.Lock()
+	s := l.sampled[key]
+	if l.sampled == nil {
+		l.sampled = map[[2]string]sample{}
+	}
+	if !s.at.IsZero() && now.Sub(s.at) < time.Minute {
+		s.leftOut++
+		l.sampled[key] = s
+		l.mu.Unlock()
+		return nil
+	}
+	l.sampled[key] = sample{at: now}
+	l.mu.Unlock()
+
+	d := map[string]any{}
+	maps.Copy(d, detail)
+	d["reason"], d["left_out"] = reason, s.leftOut
+	err := l.Write(ctx, kind, nil, ip, d)
+	if err != nil {
+		l.mu.Lock()
+		lost := l.sampled[key]
+		lost.leftOut += s.leftOut + 1
+		l.sampled[key] = lost
+		l.mu.Unlock()
+	}
+	return err
 }
 
 // List returns up to limit entries, newest first. cursor is the id of the last

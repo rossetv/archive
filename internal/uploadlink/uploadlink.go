@@ -338,17 +338,19 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 
 // dead answers for a link that cannot be claimed.
 func (s *Service) dead(w http.ResponseWriter, r *http.Request) {
-	s.logSampled(r, noLink)
+	s.logDead(r)
 	fail(w, http.StatusNotFound, deadLink)
 }
 
 // The log writes outlive the request, and their failure never changes its answer.
-func (s *Service) logSampled(r *http.Request, reason string) {
+func (s *Service) logDead(r *http.Request) {
 	if s.Log == nil {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
-	warnLog(s.Log.WriteSampled(ctx, seclog.UploadRefused, reason, web.ClientIP(ctx), nil))
+	// The answer waits for this write, and the write for whoever holds the database.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
+	defer cancel()
+	warnLog(s.Log.WriteSampled(ctx, seclog.UploadRefused, noLink, web.ClientIP(ctx), nil))
 }
 
 func (s *Service) logRefused(r *http.Request, userID int64, reason string) {

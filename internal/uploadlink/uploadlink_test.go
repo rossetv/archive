@@ -563,6 +563,7 @@ func TestOnlySoManyUploadsRunAtOnce(t *testing.T) {
 
 func TestAnUnknownLinkIsAnsweredWhileTheDatabaseIsBeingWritten(t *testing.T) {
 	e := setup(t)
+	e.s.Log = seclog.New(e.d)
 	held, finish, done := make(chan struct{}), make(chan struct{}), make(chan int)
 	go func() {
 		_ = e.d.Write(context.Background(), func(*sql.Tx) error {

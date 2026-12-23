@@ -55,7 +55,8 @@ test('a page typed in the counter is gone to, past the end means the last, and a
     await box(page).fill(text);
     await box(page).press('Enter');
     await expect(box(page)).toBeHidden();
-    await expect(goTo(page)).toBeFocused();
+    // Where Space and the arrows scroll the paper.
+    await expect(page.locator('#page')).toBeFocused();
   };
   await type('47');
   await expect(counter(page)).toHaveText('47 of 48');

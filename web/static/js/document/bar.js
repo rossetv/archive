@@ -153,7 +153,9 @@ function goTyped(e) {
   e.preventDefault();
   const form = e.currentTarget;
   const text = form.querySelector('.goto').value.trim();
-  typed(form);
+  // Not back to the counter, where Space would open the box again instead of scrolling.
+  document.getElementById('page')?.focus({ preventScroll: true });
+  typingPage(form, false);
   const n = /^\d+$/.test(text) ? Number(text) : 0;
   if (n) st.scroll?.pages.go(n);
 }

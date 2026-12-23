@@ -471,7 +471,7 @@ func (v *mcpVerifier) logRefused(ctx context.Context, email string) {
 	}
 	v.refused[email] = now
 	v.mu.Unlock()
-	_ = v.log.Write(ctx, seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
+	_ = v.log.Write(context.WithoutCancel(ctx), seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
 }
 
 func (v *mcpVerifier) Challenge(ctx context.Context) string {

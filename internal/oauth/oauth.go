@@ -378,6 +378,6 @@ func (s *Server) addr(r *http.Request) string {
 
 func (s *Server) logConnected(ctx context.Context, userID int64, r *http.Request, client string) {
 	if s.Log != nil {
-		_ = s.Log.Write(ctx, seclog.ClaudeConnected, &userID, s.addr(r), map[string]any{"client": client})
+		_ = s.Log.Write(context.WithoutCancel(ctx), seclog.ClaudeConnected, &userID, s.addr(r), map[string]any{"client": client})
 	}
 }

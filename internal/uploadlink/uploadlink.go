@@ -347,10 +347,7 @@ func (s *Service) logDead(r *http.Request) {
 	if s.Log == nil {
 		return
 	}
-	// The answer waits for this write, and the write for whoever holds the database.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
-	defer cancel()
-	warnLog(s.Log.WriteSampled(ctx, seclog.UploadRefused, noLink, web.ClientIP(ctx), nil))
+	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, noLink, web.ClientIP(r.Context()), nil))
 }
 
 func (s *Service) logRefused(r *http.Request, userID int64, reason string) {

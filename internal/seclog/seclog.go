@@ -56,6 +56,9 @@ type Log struct {
 	sampled map[[2]string]sample // by kind and reason
 }
 
+// The answer to a request waits for a sampled write, and that write for whoever holds the database.
+const answerWait = time.Second
+
 type sample struct {
 	at      time.Time
 	leftOut int
@@ -140,6 +143,7 @@ func (l *Log) WriteMerged(ctx context.Context, kind string, userID *int64, ip st
 // WriteSampled is Write for events anyone can cause: at most one entry a minute
 // for each kind and reason, telling how many were left out since the last.
 // reason must be one of a few fixed values of the program, never text from a request.
+// It waits a second at most, and writes also when ctx is cancelled.
 func (l *Log) WriteSampled(ctx context.Context, kind, reason, ip string, detail map[string]any) error {
 	key := [2]string{kind, reason}
 	now := l.now()
@@ -160,6 +164,8 @@ func (l *Log) WriteSampled(ctx context.Context, kind, reason, ip string, detail 
 	d := map[string]any{}
 	maps.Copy(d, detail)
 	d["reason"], d["left_out"] = reason, s.leftOut
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), answerWait)
+	defer cancel()
 	err := l.Write(ctx, kind, nil, ip, d)
 	if err != nil {
 		l.mu.Lock()

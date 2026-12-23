@@ -2,6 +2,7 @@ package seclog
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -149,10 +150,14 @@ func TestWriteSampledKeepsTheCountWhenTheWriteFails(t *testing.T) {
 	l := New(d)
 	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return base }
-	gone, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := l.WriteSampled(gone, UploadRefused, "a", "", nil); err == nil {
+	if _, err := d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.WriteSampled(ctx, UploadRefused, "a", "", nil); err == nil {
 		t.Fatal("want the write to fail")
+	}
+	if _, err := d.W.Exec(`DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
 	}
 	l.now = func() time.Time { return base.Add(time.Minute) }
 	if err := l.WriteSampled(ctx, UploadRefused, "a", "", nil); err != nil {
@@ -161,5 +166,32 @@ func TestWriteSampledKeepsTheCountWhenTheWriteFails(t *testing.T) {
 	es, _, err := l.List(ctx, 0, 10)
 	if err != nil || len(es) != 1 || es[0].Detail["left_out"] != float64(1) {
 		t.Fatalf("entries = %v, %v, want one with 1 left out", es, err)
+	}
+}
+
+func TestASampledWriteDoesNotWaitLongForTheWriter(t *testing.T) {
+	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	held, finish, done := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		_ = d.Write(context.Background(), func(*sql.Tx) error {
+			close(held)
+			<-finish
+			return nil
+		})
+	}()
+	<-held
+	defer close(finish)
+	go func() { done <- New(d).WriteSampled(context.Background(), UploadRefused, "a", "", nil) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("wrote past the held writer")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("it waited for the writer")
 	}
 }

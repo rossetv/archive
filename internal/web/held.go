@@ -15,6 +15,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -80,6 +81,29 @@ func (d *Docs) heldUndrop(w http.ResponseWriter, r *http.Request) {
 	}
 	d.audit(r, seclog.HeldRestored, map[string]any{"held": id})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// heldText sends the words of a held message, which are a stranger's, as text.
+func (d *Docs) heldText(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok || d.Mail == nil {
+		docsNotFound(w)
+		return
+	}
+	if !mayDecideHeld(w, r) {
+		return
+	}
+	text, cut, err := d.Mail.HeldText(r.Context(), id)
+	if errors.Is(err, mail.ErrUnreadable) {
+		Error(w, http.StatusUnprocessableEntity, "the words of this email cannot be read")
+		return
+	}
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	JSON(w, http.StatusOK, api.HeldTextResponse{Text: text, Cut: cut})
 }
 
 func (d *Docs) heldFiles(w http.ResponseWriter, r *http.Request) {

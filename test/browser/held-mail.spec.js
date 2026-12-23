@@ -30,7 +30,7 @@ test('a stranger’s mail is shown as plain text and Discard is sent once', asyn
   const mail = row(page, subject);
   await expect(mail).toContainText('robin@example.net');
   await expect(mail.locator('img')).toHaveCount(0);
-  await expect(button(mail, 'Preview')).toBeVisible();
+  await expect(button(mail, 'Open')).toBeVisible();
   await button(mail, 'Discard').click();
   await expect(button(mail, 'Discard')).toBeDisabled();
   await expect(button(mail, 'File once')).toBeDisabled();
@@ -80,12 +80,14 @@ test('a drop the server can take back offers Undo', async ({ page }) => {
   await expect(row(page, 'Come back')).toBeVisible();
 });
 
-test('attachments can be looked at before deciding', async ({ page, expectError }) => {
+test('a held email opens as a page with its words as text, and its attachments as pictures', async ({ page, expectError }) => {
   await holds(page, () => [{ subject: 'Two files', files: 2, can_allow: true }]);
   let asked = 0;
   await page.route('**/api/held/9000/files', (route) => (asked++
     ? route.fulfill({ json: { files: [{ name: 'scan.pdf', size: 2048 }, { name: '<b>odd</b>.zip', size: 10 }] } })
     : route.fulfill({ status: 500, json: { error: 'Could not list the files' } })));
+  const words = `<img src=x onerror=alert(1)>\nhttps://evil.example/${'x'.repeat(300)}`;
+  await page.route('**/api/held/9000/text', (route) => route.fulfill({ json: { text: words, cut: true } }));
   // A 1x1 picture.
   const picture = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
   await page.route('**/api/held/9000/files/0/preview', (route) => route.fulfill({ contentType: 'image/gif', body: picture }));
@@ -94,15 +96,52 @@ test('attachments can be looked at before deciding', async ({ page, expectError 
   expectError(404, '/api/held/9000/files/1/preview');
 
   await page.goto('/#/activity');
-  await button(row(page, 'Two files'), 'Preview').click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Could not list the files');
-  await button(dialog, 'Try again').click();
-  await expect(dialog).toContainText('<b>odd</b>.zip');
-  await expect(dialog.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
+  await button(row(page, 'Two files'), 'Open').click();
+  await expect(page).toHaveURL(/#\/activity\/9000$/);
+  await expect(page.locator('#page')).toBeFocused();
+  const email = page.getByRole('region', { name: 'The email' });
+  await expect(email.getByRole('group')).toHaveText(words, { useInnerText: true });
+  await expect(email.locator('a, img')).toHaveCount(0);
+  await expect(email).toContainText('Only the beginning of the email is shown.');
+  await noSidewaysScroll(page);
+  const files = page.getByRole('region', { name: 'Attachments' });
+  await expect(files).toContainText('Could not list the files');
+  await button(files, 'Try again').click();
+  await expect(files).toBeFocused();
+  await expect(files).toContainText('<b>odd</b>.zip');
+  await expect(files.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
   // A lazy picture is asked for only once it is near the screen.
-  await dialog.locator('figure').nth(1).scrollIntoViewIfNeeded();
-  await expect(dialog).toContainText('No preview of this file');
+  await files.locator('figure').nth(1).scrollIntoViewIfNeeded();
+  await expect(files).toContainText('No preview of this file');
+  await page.getByRole('link', { name: 'Activity' }).and(page.locator('.letter-back')).click();
+  await expect(row(page, 'Two files')).toBeVisible();
+});
+
+test('a held email with no words says so, and discarding it goes back to the list', async ({ page, standin }) => {
+  const subject = `Opened ${Date.now()}`;
+  await standin.control('/mail', { from: 'robin@example.net', subject });
+  let mail;
+  await expect.poll(async () => (mail = (await (await page.request.get('/api/activity')).json()).held.find((m) => m.subject === subject))).toBeTruthy();
+  await page.goto(`/#/activity/${mail.id}`);
+  await expect(page.getByRole('heading', { name: subject })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'The email' })).toHaveText('This email has no words.');
+  await button(page.locator('.letter'), 'Discard').click();
+  await expect(page).toHaveURL(/#\/activity$/);
+  await expect(row(page, subject)).toHaveCount(0);
+  await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
+
+  await page.goto(`/#/activity/${mail.id}`);
+  await expect(page.getByRole('heading', { name: 'That message is no longer held' })).toBeVisible();
+});
+
+test('a link to held mail tells someone who may not see it just that', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), all_collections: false } });
+  });
+  await holds(page, () => []);
+  await page.goto('/#/activity/9000');
+  await expect(page.getByRole('heading', { name: 'Held mail isn’t available to you' })).toBeVisible();
 });
 
 test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {

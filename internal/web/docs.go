@@ -47,6 +47,7 @@ type DocsHeldMail interface {
 	UndropHeld(ctx context.Context, id int64) error
 	HeldFiles(ctx context.Context, id int64) ([]mail.HeldFile, error)
 	HeldAttachment(ctx context.Context, id int64, n int) ([]byte, error)
+	HeldText(ctx context.Context, id int64) (text string, cut bool, err error)
 }
 
 // Docs serves the library, document, bulk, upload, values, activity and Trash

@@ -1,0 +1,79 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// wordsOf holds one message from a stranger and returns its words.
+func wordsOf(t *testing.T, contentType, body string) (string, bool) {
+	t.Helper()
+	e := newEnv(t)
+	held := e.holdAll(fmt.Appendf(nil, "Authentication-Results: %s\r\nFrom: robin@example.net\r\nTo: %s\r\nSubject: Hello\r\n"+
+		"Message-ID: <words@example.net>\r\nMIME-Version: 1.0\r\n%s\r\n\r\n%s\r\n", netAuth, acceptAddr, contentType, body))
+	text, cut, err := e.svc.HeldText(context.Background(), held[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text, cut
+}
+
+func parts(subtype string, parts ...string) (string, string) {
+	return "Content-Type: multipart/" + subtype + "; boundary=XX", "--XX\r\n" + strings.Join(parts, "\r\n--XX\r\n") + "\r\n--XX--"
+}
+
+func TestHeldTextIsThePlainPartOrElseTheMarkupsWords(t *testing.T) {
+	alternative, both := parts("alternative", "Content-Type: text/plain\r\n\r\nPlain words", "Content-Type: text/html\r\n\r\n<p>Markup words</p>")
+	mixed, withFiles := parts("mixed", "Content-Type: text/plain\r\n\r\nAbove",
+		"Content-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nIn a file",
+		"Content-Type: message/rfc822\r\n\r\nContent-Type: text/plain\r\n\r\nSomeone else's words")
+	for name, c := range map[string]struct{ contentType, body, want string }{
+		"plain before markup":      {alternative, both, "Plain words"},
+		"files and forwarded mail": {mixed, withFiles, "Above"},
+		"no type":                  {"X-Mailer: none", "One\r\n\r\n\r\n\r\nTwo", "One\n\nTwo"},
+		"charset and encoding":     {"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable", "Caf=E9 =96 10=80", "Café – 10€"},
+		"an unknown charset":       {"Content-Type: text/plain; charset=x-nobody", "Caf\xe9 ok", "Caf\uFFFD ok"},
+		"control characters":       {"Content-Type: text/plain; charset=utf-8", "a\x00b\x1b[31m \u202egpj.exe\u2069", "ab[31m gpj.exe"},
+		"markup only": {"Content-Type: text/html", `<html><head><meta charset=utf-8><title>Title</title><style>p{color:red}</style></head>
+			<body><!-- <p>comment</p> --><div style="display : none ; max-height:0">Preheader <div>nested</div></div><p hidden>Secret
+			<h1>Your&nbsp;bill</h1><script>alert("</p>")</script><template><p>spare</p></template>
+			<p>Pay   <a href="https://evil.example/x" title="a > b">here</a> by <b>Friday</b>.<br>Thanks<img src=x onerror=alert(1) alt=pic></p>
+			<table><tr><td>Total</td><td>&lt;12&gt; &amp; 1 < 2</td></tr></table>
+			<span style="visibility:hidden">unseen</span></body></html>`, "Your\u00a0bill\n\nPay here by Friday.\nThanks\n\nTotal <12> & 1 < 2"},
+		"markup that stays text": {"Content-Type: text/html", "&lt;script&gt;alert(1)&lt;/script&gt;", "<script>alert(1)</script>"},
+		"nothing to read":        {"Content-Type: text/html", "<div><img src=x></div><script>unclosed", ""},
+		"a file and no words":    {"Content-Type: application/pdf", "%PDF-1.4", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, cut := wordsOf(t, c.contentType, c.body); got != c.want || cut {
+				t.Errorf("words = %q, cut %v, want %q", got, cut, c.want)
+			}
+		})
+	}
+}
+
+func TestLongHeldTextIsCutAndSaysSo(t *testing.T) {
+	long := strings.Repeat("é", maxHeldText+1)
+	if got, cut := wordsOf(t, "Content-Type: text/plain; charset=utf-8", long); got != strings.Repeat("é", maxHeldText) || !cut {
+		t.Errorf("%d bytes, cut %v", len(got), cut)
+	}
+	// Words past what is read of the markup are not known to be there, so it says it was cut.
+	if got, cut := wordsOf(t, "Content-Type: text/html", "<p>Start</p><!--"+strings.Repeat("x\r\n", maxTextSource/3)+"--><p>End</p>"); got != "Start" || !cut {
+		t.Errorf("%q, cut %v", got, cut)
+	}
+}
+
+func TestADroppedHeldMessageHasNoWords(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	held := e.holdAll(msg("robin@example.net", acceptAddr, "w@example.net", netAuth, pdfAtt("a.pdf", "a")))
+	if err := e.svc.DropHeld(ctx, held[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if text, _, err := e.svc.HeldText(ctx, held[0].ID); !errors.Is(err, ErrNotFound) || text != "" {
+		t.Errorf("words of a dropped message = %q, %v", text, err)
+	}
+}

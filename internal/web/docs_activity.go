@@ -15,6 +15,7 @@ func (d *Docs) activity(r *Registry) {
 	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
 	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
 	r.Handle("POST", "/api/held/{id}/undrop", authz.ManageSettings, d.heldUndrop)
+	r.Handle("GET", "/api/held/{id}/text", authz.ManageSettings, d.heldText)
 	r.Handle("GET", "/api/held/{id}/files", authz.ManageSettings, d.heldFiles)
 	r.Handle("GET", "/api/held/{id}/files/{n}/preview", authz.ManageSettings, d.heldPreview)
 }

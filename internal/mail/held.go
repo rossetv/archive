@@ -552,7 +552,7 @@ func (s *Service) HeldAttachment(ctx context.Context, id int64, n int) ([]byte, 
 		return nil, err
 	}
 	e, read, done, err := s.openHeld(sha)
-	if errors.Is(err, errUnreadable) {
+	if errors.Is(err, ErrUnreadable) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
@@ -620,7 +620,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	}
 	e, read, done, err := s.openHeld(sha)
 	held.read = read
-	unreadable := errors.Is(err, errUnreadable)
+	unreadable := errors.Is(err, ErrUnreadable)
 	if err != nil && !unreadable {
 		return a, err
 	}
@@ -790,7 +790,9 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 	s.keepHeld(ctx, id, why)
 }
 
-var errUnreadable = errors.New("mail: stored message cannot be read")
+// ErrUnreadable means the stored file of a held message is not a message that
+// can be read.
+var ErrUnreadable = errors.New("mail: stored message cannot be read")
 
 // openHeld reads a stored message part by part from its file, so that a large
 // one is never whole in memory. done closes it. read.err is set once the file
@@ -810,7 +812,7 @@ func (s *Service) openHeld(sha string) (e *message.Entity, read *trackReader, do
 		if read.err != nil {
 			return nil, nil, nil, read.err
 		}
-		return nil, nil, nil, errUnreadable
+		return nil, nil, nil, ErrUnreadable
 	}
 	return e, read, func() { _ = f.Close() }, nil
 }

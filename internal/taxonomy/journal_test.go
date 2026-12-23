@@ -438,6 +438,19 @@ func TestUndoingAMergeOfNamesThatDifferByAnApostropheMakesTheOldOneAgain(t *test
 	want(t, d, before)
 }
 
+func TestUndoingAMergeNeverTakesTheOtherJoinerSpelling(t *testing.T) {
+	for name, gone := range map[string]int64{"with the joiner": 8, "without it": 9} {
+		t.Run(name, func(t *testing.T) {
+			s, d := setup(t)
+			run(t, d, "INSERT INTO senders (id, name) VALUES (8, '\u0d28\u0d4d\u200d'), (9, '\u0d28\u0d4d')")
+			run(t, d, fmt.Sprintf(`UPDATE documents SET sender_id = %d WHERE id = 4`, gone))
+			before := docs(t, d)
+			counted(t, undo(t, s, admin, merge(t, s, taxonomy.Sender, gone, 2)), 1, 0, 0)
+			want(t, d, before)
+		})
+	}
+}
+
 // homeAdmin may change the lists but sees only what is in Home.
 var homeAdmin = authz.Principal{UserID: 7, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
 

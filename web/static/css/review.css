@@ -70,20 +70,22 @@ body.on-review #app .page { padding: 0; }
 .rv-chips:empty { display: none; }
 .rv-chips .chip { position: relative; max-width: 100%; overflow: hidden; }
 .rv-chips .chip .t { overflow: hidden; line-height: var(--line-height-body); text-overflow: ellipsis; white-space: nowrap; }
+/* An answer is read before it is pressed, so a long one wraps. */
+.rv-chips :is(.chip, .btn), .answers :is(.chip, .btn.primary) { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+:is(.rv-chips, .answers) .chip .t { line-height: var(--line-height-snug); white-space: normal; }
+.rv-chips .btn.primary { min-width: 132px; }
 .rv-acts { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
 .rv-acts .btn.primary { min-width: 132px; height: var(--size-control-large); margin-left: var(--space-4); }
-.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips, .rv-acts .btn[aria-busy] { opacity: var(--opacity-disabled); }
+.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips > *, .rv-acts .btn[aria-busy] { opacity: var(--opacity-disabled); }
 .rv-swap { animation: fade-in var(--duration-quick) var(--easing-out) both; }
 @media (width >= 1100px) {
-  .rv-bar { grid-template: 'q chips acts' auto / minmax(0, auto) minmax(0, 1fr) auto; column-gap: var(--space-28); width: min(1060px, 100% - 2 * var(--space-24)); min-height: 76px; }
-  .rv-q { max-width: 380px; }
-  .rv-bar.editing .rv-q { min-width: 320px; }
+  .rv-bar { grid-template: 'q chips acts' auto / minmax(0, 360px) minmax(0, 1fr) auto; column-gap: var(--space-28); width: min(1060px, 100% - 2 * var(--space-24)); min-height: 76px; }
   .rv-chips:empty { display: flex; }
 }
 /* The main button stays the same distance from the foot, however tall the question is. */
 @media (width >= 700px) {
   .rv-bar { padding-bottom: var(--space-16); }
-  .rv-acts { align-self: end; }
+  .rv-acts, .rv-chips { align-self: end; }
 }
 /* Chips below the question stop short of the buttons, so that they do not push them up. */
 @media (700px <= width < 1100px) {
@@ -97,11 +99,19 @@ body.on-review #app .page { padding: 0; }
   .rv-bar { grid-template: 'q' auto 'chips' auto 'acts' auto / minmax(0, 1fr); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--rv-kb, 0px)); width: calc(100% - var(--space-24)); padding: var(--space-16); row-gap: var(--space-12); border-radius: var(--radius-sheet); }
   .rv-chips { margin-left: 0; }
   .rv-chips .chip { min-height: var(--size-touch); }
+  .rv-chips .btn.primary { flex: 1 0 100%; min-height: var(--size-control-sheet); font-size: var(--font-size-headline); text-align: center; }
   .rv-bar.editing .rv-chips { max-height: 44vh; }
   .rv-val .field { max-width: none; margin-left: 0; }
   .rv-acts .btn { height: var(--size-control-sheet); }
   .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-left: -6px; }
   .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
+}
+/* Skip takes what is left of the last line of answers, so that the page keeps the room. */
+@media (width < 700px) and (height >= 500px) {
+  .rv-bar:not(.editing, [hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-8); max-height: 70dvh; overflow-y: auto; }
+  .rv-bar:not(.editing) .rv-q { flex: 1 0 100%; margin-bottom: var(--space-4); }
+  .rv-bar:not(.editing) .rv-chips { display: contents; }
+  .rv-bar:not(.editing) .rv-acts { flex: 1 0 auto; }
 }
 /* On a phone on its side a bar at the foot would cover half the page, so it stands in a column beside it. */
 @media (orientation: landscape) and (height < 500px) and (width < 1100px) {
@@ -116,10 +126,11 @@ body.on-review #app .page { padding: 0; }
   .rv > .fade-bottom { display: none; }
   .rv > .fade-top { height: calc(var(--safe-top) + var(--space-64)); background: linear-gradient(var(--colour-bg) calc(var(--safe-top) + 50px), transparent); }
   .rv-pages { width: min(700px, 100% - 2 * var(--space-16)); }
-  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(96px, 1fr) 'chips' auto 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
-  .rv-q { align-self: stretch; overflow-y: auto; }
-  .rv-chips { max-height: 40vh; margin-left: 0; }
+  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(max-content, 1fr) 'chips' auto 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
+  .rv-q { align-self: stretch; }
+  .rv-chips { max-height: none; margin-left: 0; overflow: visible; }
   .rv-chips .chip { min-height: var(--size-touch); }
+  .rv-chips .btn.primary { flex: 1 0 100%; min-height: var(--size-control-sheet); text-align: center; }
   .rv-val .field { max-width: none; margin-left: 0; }
   .rv-acts { flex-wrap: wrap; }
   .rv-acts .btn { height: var(--size-control-sheet); }
@@ -143,4 +154,10 @@ body.on-review .toast.behind { display: none; }
 .rv-problem:empty { display: none; }
 .arrivals-head .btn.primary { margin-left: auto; }
 .callout .c-actions { flex-wrap: wrap; }
+.c-ask { margin-top: var(--space-4); font-weight: var(--font-weight-semibold); color: var(--colour-text-primary); }
+.answers { align-items: center; }
+.answers .chip.small { min-height: var(--size-control-small); padding-block: var(--space-4); }
+.answers .btn.primary { min-height: var(--size-control-small); padding-block: var(--space-4); }
+.answers[aria-busy] { opacity: var(--opacity-disabled); }
+@media (pointer: coarse) { .answers :is(.chip.small, .btn.primary) { min-height: var(--size-touch); } }
 @media (prefers-reduced-motion: reduce) { .rv-swap, .rv-bar { animation: none; } }

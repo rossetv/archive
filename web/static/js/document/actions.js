@@ -4,6 +4,7 @@ import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt } from './state.js';
 import { DOUBT, late, ran } from '../review/pile.js';
+import { file, said as filed, takeBack } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -201,6 +202,44 @@ export async function looksRight() {
       }).catch((e) => toast(said(e), { kind: 'bad' }));
     }),
   });
+}
+
+// Files a document with the answers to what was asked about it. seen holds what each field said when it was asked.
+export async function answer(picks, seen) {
+  const mine = st;
+  const { api, toast, refreshMe } = mine.ctx;
+  const path = url();
+  const title = mine.doc.title || mine.doc.file;
+  let entries = null;
+  mine.confirming = true;
+  draw();
+  const ok = await save(null, null, async (opts) => {
+    // Refused with 409, or already settled: somebody else was there first.
+    const result = await file(mine.id, picks, seen).catch((e) => { if (e.status !== 409) throw e; });
+    entries = result?.undo;
+    return result ? result.doc : api.get(path, opts);
+  }, (d) => d.status !== 'needs');
+  mine.confirming = false;
+  if (ok) delete mine.ask;
+  if (st === mine) draw();
+  if (!ok) return;
+  refreshMe();
+  const settled = mine.doc.status !== 'needs';
+  if (!entries) toast(`“${title}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
+  else if (settled) toast(filed(title, picks), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+}
+
+async function takeAnswerBack(mine, entries) {
+  const { toast, refreshMe } = mine.ctx;
+  try {
+    await takeBack(entries);
+  } catch (e) {
+    toast(e.message, { kind: 'bad' });
+    return;
+  }
+  refreshMe();
+  toast('Undone');
+  if (st?.id === mine.id) await load();
 }
 
 export function undo(entry) {

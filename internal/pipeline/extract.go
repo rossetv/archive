@@ -53,8 +53,9 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
 	}
-	pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime)
+	thumbnail := func() { pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime) }
 	if strings.HasPrefix(d.mime, "image/") {
+		thumbnail()
 		return p.finishExtract(ctx, d.id, 1, nil, nil, false, pl)
 	}
 
@@ -63,6 +64,9 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return fileProblem(err)
 	}
 	doc, err := p.PDF.Open(ctx, path)
+	if err != nil {
+		thumbnail()
+	}
 	switch {
 	case errors.Is(err, pdf.ErrEncrypted):
 		return p.needsLook(ctx, d.id, "Password protected", "")
@@ -149,6 +153,8 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			return has
 		})
 	}
+	// Here, right after the file's other calls, it is drawn by the same process.
+	thumbnail()
 	if later != nil {
 		return fileProblem(later)
 	}

@@ -388,6 +388,20 @@ test('signing out drops the stored files', async ({ page, expectError }) => {
   expect(await stored(page)).toBeNull();
 });
 
+test('a file that could not be read is still said to be after a reload', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => {
+    const file = new File(['x'], 'gone.pdf');
+    Object.defineProperty(file, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new Error('gone')) }) });
+    (await window.appModule('upload.js')).uploadFiles([file]);
+  });
+  await expect(tray(page)).toContainText('Couldn’t be read');
+  await page.reload();
+  await expect(account(page)).toBeVisible();
+  await expect(tray(page)).toContainText('Couldn’t be read');
+});
+
 test('an unfolded tray is not closed by itself', async ({ page }) => {
   await page.clock.install();
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST'

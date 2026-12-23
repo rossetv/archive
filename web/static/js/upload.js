@@ -65,7 +65,14 @@ export const uploading = () => rows.filter(waiting).length;
 // How many files failed or were cancelled and would be lost with the page.
 export const unsent = () => rows.filter(canRetry).length;
 
-const warnLeaving = (e) => { e.preventDefault(); e.returnValue = ''; };
+// A file that can't be read while the page is going was cut off by that, not lost on the device.
+let leaving = false;
+const going = () => { leaving = true; };
+addEventListener('pagehide', going);
+// Someone pressing something is someone who stayed.
+for (const type of ['pointerdown', 'keydown', 'pageshow']) addEventListener(type, () => { leaving = false; }, true);
+
+const warnLeaving = (e) => { going(); e.preventDefault(); e.returnValue = ''; };
 
 // Drops everything held for whoever was here: uploads under way, unsent files and messages.
 export function forgetPerson() {
@@ -146,7 +153,7 @@ function keep() {
   if (!left.length) return session.drop(KEPT);
   // With the sign-in ended, what is kept stays for whoever it was to come back to.
   if (!me()) return;
-  session.set(KEPT, JSON.stringify({ person: me().user.id, rows: left.map(({ id, name, title, state, cause, reason, retry: again, lost }) => ({ id, name, title, state, cause, reason, retry: again, lost })) }));
+  session.set(KEPT, JSON.stringify({ person: me().user.id, rows: left.map(({ id, name, title, state, cause, reason, retry: again, lost, cut }) => ({ id, name, title, state, cause, reason, retry: again, lost, cut })) }));
 }
 
 // The page that was reloaded took the files with it; what had been sent is still followed.
@@ -155,9 +162,8 @@ function restore() {
   const { person, rows: left = [] } = JSON.parse(session.get(KEPT) || '{}');
   // Somebody else's names have no business staying in this tab.
   if (person !== me().user.id) return session.drop(KEPT);
-  // WebKit fails the file being sent as the page goes, and calls it unreadable.
-  const cut = (r) => waiting(r) || canRetry(r) || r.reason === UNREADABLE;
-  rows = left.filter((r) => STATES.has(r.state)).map((r) => (cut(r) ? { ...r, state: 'failed', retry: false, lost: true, reason: 'Not sent: the page was reloaded' } : r));
+  const unsentThen = (r) => waiting(r) || canRetry(r) || r.cut;
+  rows = left.filter((r) => STATES.has(r.state)).map((r) => (unsentThen(r) ? { ...r, state: 'failed', retry: false, lost: true, reason: 'Not sent: the page was reloaded' } : r));
   changed();
   // What the reload lost is worth seeing without a press.
   if (rows.some((r) => r.lost)) fold(true);
@@ -268,7 +274,7 @@ function hearNews() {
 /* ---------- sending ---------- */
 
 async function sendOne(row) {
-  if (!await readable(row.file)) return Object.assign(row, { state: 'failed', reason: UNREADABLE });
+  if (!await readable(row.file)) return Object.assign(row, { state: 'failed', reason: UNREADABLE, cut: leaving });
   if (row.state !== 'wait') return row;
   row.abort = new AbortController();
   Object.assign(row, { state: 'send', part: 0 });
@@ -286,7 +292,8 @@ async function sendOne(row) {
     row.state = 'failed';
     // The same file would be refused again, so it is not offered.
     if (e.status === 413) row.reason = `Too large (${size(row.file)}). ${sentence(e.message)}`;
-    else Object.assign(row, gone ? { reason: UNREADABLE } : { reason: sentence(e.message), retry: true });
+    // WebKit fails the file being sent as the page goes, and calls it unreadable.
+    else Object.assign(row, gone ? { reason: UNREADABLE, cut: leaving } : { reason: sentence(e.message), retry: true });
     if (!gone && stopsAll(e)) for (const r of rows) if (r.state === 'wait') Object.assign(r, { state: 'failed', reason: 'Not sent yet', retry: true });
     return row;
   }

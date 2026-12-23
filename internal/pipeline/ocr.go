@@ -90,6 +90,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return err
 		})
 		switch {
+		case errors.Is(err, imaging.ErrTooHeavy): // also an ErrTooLarge
+			return nil, "This picture takes too much memory to open. Save it as an ordinary JPEG (not progressive or CMYK) and add it again.", nil
 		case errors.Is(err, imaging.ErrTooLarge):
 			return nil, "This picture is too large. Take or save it under 25 megapixels (on an iPhone, turn off Resolution Control, or ProRAW & Resolution Control, in Settings, Camera, Formats) and add it again.", nil
 		case errors.Is(err, imaging.ErrUnsupported):

@@ -30,6 +30,7 @@ const (
 	jobView  job = "view"  // for the screen
 	jobZoom  job = "zoom"  // for the screen, zoomed
 	jobThumb job = "thumb" // the top, small
+	jobSize  job = "size"  // no picture, only its size
 )
 
 // jobWidth, followed by the width, is for the screen at that width.
@@ -37,7 +38,7 @@ const jobWidth = "width="
 
 type answer struct {
 	Images        [][]byte // JPEGs
-	Width, Height int      // of an image that comes alone
+	Width, Height int      // of an image that comes alone, or of the photo for jobSize
 	Kind          int      // the place in kinds of the error's kind, from 1
 	Err           string
 }

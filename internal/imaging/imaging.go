@@ -233,8 +233,13 @@ func (r Rest) Resting() bool { return time.Now().Before(r.until) }
 func (r Rest) Stale() bool { return time.Since(r.until) > limits.SlowAgainRest }
 
 // Dimensions reads the pixel size of the photo, upright, from the file header
-// without decoding.
-func Dimensions(path string, kind Kind) (w, h int, err error) {
+// without decoding. A HEIC's is read by a child, as ToJPEG decodes it: its
+// parser must not run in this process.
+func Dimensions(ctx context.Context, heavy Heavy, path string, kind Kind) (w, h int, err error) {
+	if kind == HEIC {
+		a, err := run(ctx, heavy, path, kind, jobSize)
+		return a.Width, a.Height, err
+	}
 	f, err := os.Open(path) //nolint:gosec // caller-owned store path
 	if err != nil {
 		return 0, 0, err
@@ -369,6 +374,10 @@ func EncodeThumb(img image.Image) ([]byte, error) {
 
 // render does j on the photo f, in the child.
 func render(f *os.File, kind Kind, j job) (a answer, err error) {
+	if j == jobSize {
+		a.Width, a.Height, err = dimensions(f, kind)
+		return a, err
+	}
 	src, err := decode(f, kind)
 	if err != nil {
 		return a, err

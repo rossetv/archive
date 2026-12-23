@@ -69,7 +69,7 @@ func TestDimensionsReadsHeaders(t *testing.T) {
 		"png":  {writeImage(t, "a.png", 40, 30, encPNG), PNG},
 		"heic": {filepath.Join("testdata", "tiny.heic"), HEIC},
 	} {
-		w, h, err := Dimensions(tc.path, tc.kind)
+		w, h, err := Dimensions(context.Background(), nil, tc.path, tc.kind)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -239,7 +239,7 @@ func TestDimensionsAreThoseOfTheUprightPhoto(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if dw, dh, err := Dimensions(path, JPEG); err != nil || dw != w || dh != h {
+		if dw, dh, err := Dimensions(context.Background(), nil, path, JPEG); err != nil || dw != w || dh != h {
 			t.Errorf("orientation %d: %dx%d %v, the photo is shown %dx%d", o, dw, dh, err, w, h)
 		}
 	}

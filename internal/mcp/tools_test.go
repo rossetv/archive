@@ -504,7 +504,7 @@ func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, isErr := call(t, f.session(t, f.Sam), "undo", m{"history_id": hid})
+	text, isErr := call(t, dial(t, f.serve(t), "sam-token", (&person{action: "accept"}).options()), "undo", m{"history_id": hid})
 	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "no longer yours to see") {
 		t.Fatalf("undo: %v %s", isErr, text)
 	}

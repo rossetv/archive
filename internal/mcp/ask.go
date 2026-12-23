@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// askAfter is how many documents Claude trashes, or moves where others read
-	// them, before the person is asked.
+	// askAfter is how many documents Claude trashes, moves where others read
+	// them, or takes details from, each on its own, before the person is asked.
 	askAfter  = 10
 	answerFor = 10 * time.Minute
 	// The first protocol on which a question can be put by a server that keeps no session.
@@ -28,7 +28,8 @@ const (
 )
 
 // guard is what the server remembers between Claude's calls. A restart forgets
-// it, which only means a question may be asked again.
+// it: open questions are asked again, and the counts towards one start from
+// nothing, so an app that cannot ask gets askAfter shared moves more.
 type guard struct {
 	// mu is held from a change's checks until it is made, so that two calls at
 	// once cannot both pass them.
@@ -44,8 +45,8 @@ const countedFor = 24 * time.Hour
 
 // tally counts what Claude did since the person last said yes, within countedFor of from.
 type tally struct {
-	trashed, shared int
-	from            time.Time
+	trashed, shared, lost int
+	from                  time.Time
 }
 
 // counted forgets everyone's stretch that has run out and returns the user's.
@@ -62,7 +63,7 @@ func (g *guard) counted(user int64, now time.Time) tally {
 }
 
 func (g *guard) count(user int64, c tally) {
-	if c.trashed == 0 && c.shared == 0 {
+	if c.trashed == 0 && c.shared == 0 && c.lost == 0 {
 		delete(g.since, user)
 		return
 	}
@@ -99,43 +100,84 @@ type question struct {
 	Change []byte `json:"change"`
 }
 
-// consent puts words to the person about the change tool would make with args.
-// It returns nil once they said yes to that very change, and otherwise the
-// result to answer with.
-func (t *tools) consent(ctx context.Context, tool string, args any, words string) (*sdk.CallToolResult, error) {
-	req := requestFrom(ctx)
-	words = "Archive: " + words
-	change, err := json.Marshal([]any{tool, args, words})
-	if err != nil {
-		return nil, err
+// refusal answers a call that carries the person's no, whatever has changed
+// since they were asked; it is nil for any other call.
+func (g *guard) refusal(req *sdk.CallToolRequest, now time.Time) *sdk.CallToolResult {
+	given, answered := req.Params.InputResponses[questionID]
+	if !answered {
+		return nil
 	}
-	digest := sha256.Sum256(change)
+	if answer, ok := given.(*sdk.ElicitResult); ok && answer != nil && answer.Action == "accept" {
+		return nil
+	}
+	if q, ok := g.open(req.Params.RequestState); ok {
+		g.mu.Lock()
+		g.spend(q, now)
+		g.mu.Unlock()
+	}
+	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{
+		Text: "The person did not say yes, so nothing was changed. Do not try again unless they tell you to."}}}
+}
+
+// digest is what a yes is given to: the call, and the names and documents it
+// comes down to. A count that other calls move is no part of it.
+func digest(tool string, args, what any) ([]byte, error) {
+	change, err := json.Marshal([]any{tool, args, what})
+	sum := sha256.Sum256(change)
+	return sum[:], err
+}
+
+// saidYes reports whether the call carries the person's yes to this very
+// change, and uses it up.
+func (t *tools) saidYes(ctx context.Context, change []byte) bool {
+	req := requestFrom(ctx)
+	if req == nil {
+		return false
+	}
+	answer, _ := req.Params.InputResponses[questionID].(*sdk.ElicitResult)
 	now := t.now()
-	if q, ok := t.g.open(req.Params.RequestState); ok && q.User == t.p.UserID && now.Unix() < q.Until && hmac.Equal(q.Change, digest[:]) {
-		answer, answered := req.Params.InputResponses[questionID].(*sdk.ElicitResult)
-		if _, used := t.g.spent[q.ID]; answered && !used {
-			for id, until := range t.g.spent {
-				if now.After(until) {
-					delete(t.g.spent, id)
-				}
-			}
-			t.g.spent[q.ID] = time.Unix(q.Until, 0)
-			if answer.Action == "accept" {
-				return nil, nil
-			}
-			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{
-				Text: "The person did not say yes, so nothing was changed. Do not try again unless they tell you to."}}}, nil
+	q, ok := t.g.open(req.Params.RequestState)
+	if !ok || answer == nil || answer.Action != "accept" || q.User != t.p.UserID || now.Unix() >= q.Until || !hmac.Equal(q.Change, change) {
+		return false
+	}
+	if _, used := t.g.spent[q.ID]; used {
+		return false
+	}
+	t.g.spend(q, now)
+	return true
+}
+
+// spend marks a question as answered and forgets those that have expired.
+func (g *guard) spend(q question, now time.Time) {
+	for id, until := range g.spent {
+		if now.After(until) {
+			delete(g.spent, id)
 		}
 	}
-	state, err := t.g.seal(question{ID: rand.Text(), User: t.p.UserID, Until: now.Add(answerFor).Unix(), Change: digest[:]})
+	g.spent[q.ID] = time.Unix(q.Until, 0)
+}
+
+// ask is the result that puts words to the person about the change.
+func (t *tools) ask(change []byte, words string) (*sdk.CallToolResult, error) {
+	state, err := t.g.seal(question{ID: rand.Text(), User: t.p.UserID, Until: t.now().Add(answerFor).Unix(), Change: change})
 	if err != nil {
 		return nil, err
 	}
 	return &sdk.CallToolResult{
-		InputRequests: sdk.InputRequestMap{questionID: &sdk.ElicitParams{Mode: "form", Message: words,
+		InputRequests: sdk.InputRequestMap{questionID: &sdk.ElicitParams{Mode: "form", Message: "Archive: " + words,
 			RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}}}},
 		RequestState: state,
 	}, nil
+}
+
+// consent returns nil once the person said yes to the change tool would make
+// with args, which comes down to what, and otherwise the result that asks them.
+func (t *tools) consent(ctx context.Context, tool string, args, what any, words string) (*sdk.CallToolResult, error) {
+	change, err := digest(tool, args, what)
+	if err != nil || t.saidYes(ctx, change) {
+		return nil, err
+	}
+	return t.ask(change, words)
 }
 
 func (g *guard) mac(body []byte) []byte {
@@ -178,7 +220,19 @@ func shown(name string) string {
 	if cut {
 		line += "..."
 	}
-	return "‘" + strings.NewReplacer("‘", "'", "’", "'").Replace(line) + "’"
+	return "‘" + cleantext.PlainQuotes(line) + "’"
+}
+
+// few names the first of many.
+func few(names []string) string {
+	const most = 3
+	switch n := len(names); {
+	case n > most:
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), n-most)
+	case n > 1:
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
 }
 
 func counted(n int) string {

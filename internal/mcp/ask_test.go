@@ -253,31 +253,26 @@ func TestMovesIntoWhatOthersReadStopAtTenWhereThePersonCannotBeAsked(t *testing.
 	}
 }
 
-func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) {
+func TestMovingAndRestoringIntoWhatOthersReadAreAskedAbout(t *testing.T) {
 	f := newFixture(t)
 	home := f.shared(t)
 	ids := f.docs(t, 11, f.AlexCol)
 	who := &person{action: "accept"}
 	cs := dial(t, f.serve(t), "alex-token", who.options())
-	move := func(to int64) string {
+	move := func(to int64) {
 		t.Helper()
 		text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "set_collection", "value": m{"id": to}})
 		if isErr {
 			t.Fatal(text)
 		}
-		return batchOf(t, text)
 	}
 	move(home)
 	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move 11 documents into ‘Home’") {
 		t.Fatalf("move: asked %q", who.asked)
 	}
-	out := move(f.AlexCol)
+	move(f.AlexCol)
 	if len(who.asked) != 1 {
 		t.Fatalf("moving out: asked %q", who.asked)
-	}
-	who.action = "decline"
-	if _, isErr := call(t, cs, "undo", m{"batch": out}); !isErr || len(who.asked) != 2 || f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, home) != 0 {
-		t.Fatalf("undo: asked %q", who.asked)
 	}
 	// Restoring one at a time counts up.
 	f.insert(t, `UPDATE documents SET collection_id = ?, trashed_at = 1 WHERE owner_id = ? AND title = 'Payslip'`, home, f.Alex.UserID)
@@ -285,18 +280,18 @@ func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) 
 	for _, id := range ids {
 		call(t, cs, "restore_from_trash", m{"id": id})
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 {
-		t.Errorf("restore: %d restored, asked %q", n, who.asked[2:])
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 2 || n != 10 {
+		t.Errorf("restore: %d restored, asked %q", n, who.asked[1:])
 	}
 }
 
 func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
 	f := newFixture(t)
-	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y")
+	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y ʼaʻ b‛")
 	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, f.AlexDoc, bad)
 	who := &person{action: "decline"}
 	call(t, dial(t, f.serve(t), "alex-token", who.options()), "delete_value", m{"kind": "tag", "id": bad})
-	if len(who.asked) != 1 || strings.Contains(who.asked[0], "\n") || strings.Count(who.asked[0], "’") != 1 {
+	if len(who.asked) != 1 || strings.Contains(who.asked[0], "\n") || strings.Count(who.asked[0], "’") != 1 || strings.ContainsAny(who.asked[0], "ʼʻ‛") {
 		t.Errorf("asked %q", who.asked)
 	}
 }

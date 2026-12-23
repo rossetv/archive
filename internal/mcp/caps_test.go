@@ -86,3 +86,24 @@ func TestListChangesStopAtTheirHourlyCap(t *testing.T) {
 		t.Errorf("asked about what is refused: %q", who.asked)
 	}
 }
+
+func TestTheCapsAreCountedFromTheIndexOfClaudesChanges(t *testing.T) {
+	f := newFixture(t)
+	rows, err := f.DB.R.Query("EXPLAIN QUERY PLAN "+countDone, f.Alex.UserID, 0, "trash", "trash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan string
+	for rows.Next() {
+		var a, b, c int
+		var line string
+		if err := rows.Scan(&a, &b, &c, &line); err != nil {
+			t.Fatal(err)
+		}
+		plan += line
+	}
+	if !strings.Contains(plan, "SEARCH history USING INDEX history_claude (at>?)") {
+		t.Error(plan)
+	}
+}

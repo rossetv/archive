@@ -22,8 +22,8 @@ func overCap(used, n, limit int, what string) error {
 		"The Archive app has no such cap: the person can do this there, or ask again later.", what, limit, used))
 }
 
-// listsCapped refuses another change to the lists past the cap.
-func (t *tools) listsCapped(ctx context.Context) error {
+// listsCapped refuses n more changes to the lists past the cap.
+func (t *tools) listsCapped(ctx context.Context, n int) error {
 	if !t.p.Admin() {
 		return nil // the change itself is refused
 	}
@@ -31,30 +31,38 @@ func (t *tools) listsCapped(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return overCap(used, 1, listCap, "make list changes (renames, merges, deletes and their undos), at most")
+	return overCap(used, n, listCap, "make list changes (renames, merges, deletes and their undos), at most")
 }
+
+// The index of Claude's own changes, or SQLite would read all of the person's.
+const countDone = `SELECT COUNT(*) FROM history INDEXED BY history_claude WHERE via_claude = 1 AND user_id = ? AND at >= ? AND field IN (?, ?)`
 
 // done counts Claude's history entries of these fields for the person in the last hour.
 func (t *tools) done(ctx context.Context, fields ...any) (int, error) {
 	var n int
-	err := t.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM history WHERE via_claude = 1 AND user_id = ? AND at >= ? AND field IN (?, ?)`,
+	err := t.DB.R.QueryRowContext(ctx, countDone,
 		append([]any{t.p.UserID, t.now().Add(-time.Hour).Unix()}, fields...)...).Scan(&n)
 	return n, err
 }
 
 func (t *tools) movesCapped(ctx context.Context, m moves) error {
-	trashed, err := t.done(ctx, "trash", "trash")
-	if err != nil {
-		return err
+	if n := len(m.trash); n > 0 {
+		used, err := t.done(ctx, "trash", "trash")
+		if err != nil {
+			return err
+		}
+		if err := overCap(used, n, trashCap, "move documents to the Trash, at most"); err != nil {
+			return err
+		}
 	}
-	if err := overCap(trashed, m.trash, trashCap, "move documents to the Trash, at most"); err != nil {
-		return err
+	if n := len(m.moved); n > 0 {
+		used, err := t.done(ctx, "collection", "restored")
+		if err != nil {
+			return err
+		}
+		return overCap(used, n, moveCap, "move or restore documents, at most")
 	}
-	moved, err := t.done(ctx, "collection", "restored")
-	if err != nil {
-		return err
-	}
-	return overCap(moved, m.moved, moveCap, "move or restore documents, at most")
+	return nil
 }
 
 func (t *tools) rereadsCapped(ctx context.Context, n int) error {

@@ -31,11 +31,12 @@ Each link takes one file and has to be used within about 15 minutes. An upload m
 In Claude's app you are asked first:
 
 - before Claude merges or deletes a sender, type, tag or person, or renames one in a way that merges it;
-- once it has trashed, or moved or restored into a collection others read, more than 10 documents since you last said yes, counted over the last 24 hours.
+- before it undoes a change it did not make for you;
+- past 10 documents in a day since your last yes, counted apart for each of these: trashing, moving or restoring into a collection others read, and clearing or replacing a tag, sender, type or person in bulk.
 
-Say no and nothing changes. If your app cannot ask, the changes go ahead, since they can be undone, except moves and restores past those 10 into a collection others read: do those in Archive.
+Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone. Undoing what it did not do for you, and moves and restores past those 10, you do in Archive.
 
-**Activity** lists what Claude changed, restores from the Trash included, with Undo. Edits of one document’s details have a list of their own, so that they never push a merge, a move, a trashing or a bulk edit out of sight. A rename, merge or delete can also be undone by asking Claude. If that value was changed again later, undo the later change first. An undo cannot be undone, and neither can reading a document again.
+**Activity** lists what Claude changed, restores from the Trash included, with Undo. Edits of one document’s details have a list of their own, so that they never push a merge, a move, a trashing or a bulk edit out of sight. Claude also undoes its own changes when you ask. If a renamed, merged or deleted value was changed again later, undo the later change first. The undo of a rename, merge or delete cannot be undone, and neither can reading a document again.
 
 In an hour, for each person, Claude can make 60 renames, merges, deletes and undos of them, trash 200 documents, move or restore 200 and have 300 read again. Archive itself has no such limits.
 

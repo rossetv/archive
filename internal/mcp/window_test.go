@@ -66,7 +66,7 @@ func TestNothingIsKeptOfAPersonWithNothingCountedInTheLastDay(t *testing.T) {
 	if len(g.since) != 0 {
 		t.Fatalf("kept for nothing: %v", g.since)
 	}
-	count(f.Alex.UserID, moves{trash: 1})
+	count(f.Alex.UserID, moves{trash: []int64{f.AlexDoc}})
 	advance(25 * time.Hour)
 	count(f.Sam.UserID, moves{})
 	if len(g.since) != 0 {

@@ -1,12 +1,16 @@
 // The pages or the text of the document.
 import { h, clear, mark } from '../dom.js';
-import { fadeOver, pageSrc, pageWidth, sharpen, standIn, stepLabel, thumb } from '../common.js';
+import { stepLabel } from '../common.js';
 import { draw } from '../document.js';
 import { replace } from '../router.js';
 import { icon } from '../icons.js';
-import { drawBar } from './bar.js';
-import { openViewer } from './viewer.js';
+import { sayPage, showPage } from './bar.js';
+import { layer } from './keys.js';
+import { pageStore } from './pages.js';
+import { pictures } from './pictures.js';
+import { pageScroll } from './scroll.js';
 import { can, st, url } from './state.js';
+import { openViewer } from './viewer.js';
 
 // A trashed document is not being read any further: its pages are shown as they are.
 export const beingRead = (d) => d.status === 'processing' && !d.in_trash;
@@ -16,6 +20,7 @@ export const pageless = (d) => !beingRead(d) && !d.pages;
 
 export function reader() {
   const d = st.doc;
+  if (beingRead(d) || pageless(d) || st.mode === 'text') endPages();
   if (beingRead(d)) {
     return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
   }
@@ -26,19 +31,7 @@ export function reader() {
       can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
   }
   if (st.mode === 'text') return textReader();
-  const box = h('div');
-  const frame = d.photo ? h('div', { class: 'photo-stage' }, box) : h('article', { class: 'paper scan', 'aria-label': pageLabel() }, box);
-  const first = d.photo ? 1 : st.page;
-  st.sheet = frame;
-  // What was on screen before goes back at once; otherwise the sheet's width is asked for once it has one.
-  if (st.img?.getAttribute('src').startsWith(pageSrc(d.id, first, ''))) show(frame, box, first);
-  // A frame later: a picture put in at once would resize the box within its own observer, which WebKit reports.
-  new ResizeObserver(() => requestAnimationFrame(() => fit(frame, box))).observe(box);
-  const full = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: st.img, onClose: turn });
-  frame.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: full }, icon('expand')));
-  box.addEventListener('click', (e) => { if (e.target.tagName === 'IMG') full(); });
-  if (!d.photo) onSwipe(frame, (by) => turn(st.page + by));
-  return frame;
+  return pagesReader();
 }
 
 function askForText() {
@@ -52,152 +45,105 @@ function askForText() {
   }, () => {});
 }
 
-const pageLabel = () => `Page ${st.page} of ${st.doc.pages}`;
-
-// A photo takes at most this much of its stage.
-const room = (box) => box.clientWidth * (st.doc.photo ? 0.86 : 1);
-
-// The address of page n for a picture css pixels wide. A page once had wider is asked for the same way,
-// so that the browser has it already.
-export function pageAddress(n, css, atLeast = 0) {
-  st.widths ??= new Map();
-  const width = Math.max(pageWidth(css), atLeast, st.widths.get(n) ?? 0);
-  st.widths.set(n, width);
-  return pageSrc(st.doc.id, n, width);
+// The pages in one scroll. It is kept while the document has the same pages, and the reader's place with it.
+function pagesReader() {
+  const d = st.doc;
+  const of = `${d.pages} ${d.photo}`;
+  if (st.scroll?.of === of) return st.scroll.box;
+  endPages();
+  const mine = st;
+  // Not a landmark each: a long document would have hundreds.
+  const box = h('div', { class: 'pages' });
+  const column = () => mine.root.querySelector('.reader');
+  const bar = () => mine.ctx.barHost.querySelector('.bar');
+  const width = () => box.clientWidth;
+  const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: bar() ? innerHeight - bar().getBoundingClientRect().top + 8 : 0 });
+  const scroll = pageScroll({ doc: d, inset, fit: width, room: width });
+  mine.pages = pageStore(d);
+  scroll.use(pictures(d, mine.pages));
+  const open = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: scroll.el.querySelector(`.slot:nth-child(${st.page}) img:not(.page-soft)`), onClose: (n) => scroll.go(n, { jump: true }) });
+  box.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: open }, icon('expand')), scroll.el);
+  scroll.on('tap', open);
+  scroll.on('move', () => {
+    if (!here()) return;
+    mine.scroll.place = scroll.place;
+    if (scroll.now === mine.page) return;
+    mine.page = scroll.now;
+    showPage();
+    keepSoon();
+  });
+  scroll.on('still', () => {
+    sayPage();
+    keepSoon();
+  });
+  const go = (n) => () => { scroll.go(n); };
+  const by = (n) => () => { scroll.next(n); };
+  const keys = layer({ ArrowLeft: by(-1), k: by(-1), ArrowRight: by(1), j: by(1), Home: go(1), End: go(d.pages) });
+  mine.scroll = { of, box, pages: scroll, keys };
+  return box;
 }
 
-// Runs as the sheet first has a width, and as that changes.
-function fit(frame, box) {
-  if (!st?.doc || !box.clientWidth) return;
-  const n = st.doc.photo ? 1 : st.page;
-  if (!box.dataset.want) show(frame, box, n);
-  else {
-    // Not the stand-in under it, which comes in no other width.
-    const img = box.querySelector(':scope > img:not(.page-soft)');
-    if (img) sharpen(img, room(box), () => fit(frame, box));
+// Once the pages are on screen, and have a width.
+export function startPages() {
+  if (!st.scroll || st.scroll.started) return;
+  st.scroll.started = true;
+  const { pages } = st.scroll;
+  const { page } = st;
+  pages.resize();
+  if (page > 1 || scrollY > 1) pages.go(page, { jump: true });
+}
+
+export function endPages() {
+  if (!st?.scroll) return;
+  st.scroll.keys();
+  st.scroll.pages.end();
+  st.pages.end();
+  st.scroll = null;
+}
+
+addEventListener('resize', () => st?.scroll?.pages.resize());
+
+// The page goes into the address, so that a reload comes back to it: once the reader stands still, as WebKit
+// refuses the hundredth change in ten seconds.
+const KEEP_MS = 300;
+let keeping = 0;
+function keepSoon() {
+  clearTimeout(keeping);
+  keeping = setTimeout(keepPage, KEEP_MS);
+}
+addEventListener('pagehide', keepPage);
+
+// Whether the address is this document's. It is not while a way Back waits for an answer.
+const here = () => location.hash.split('?')[0] === '#/doc/' + encodeURIComponent(st?.id);
+
+// A Back that is then refused has the browser put the window where the other page was read.
+addEventListener('popstate', () => {
+  if (!st?.scroll) return;
+  if (!here()) st.scroll.away = true;
+  else if (st.scroll.away) {
+    st.scroll.away = false;
+    st.scroll.pages.hold(null, st.scroll.place);
   }
-}
-
-// Height over width of each page seen, so that it is asked for at its own shape the next time.
-export const keepShape = (state, n, img) => (state.shapes ??= new Map()).set(n, img.naturalHeight / img.naturalWidth);
-
-// A window moved to a screen of another density keeps its size, which no observer of sizes sees.
-addEventListener('resize', () => {
-  const box = st?.root.querySelector('.paper.scan > div, .photo-stage > div');
-  if (box) fit(box.parentNode, box);
 });
 
-// frame is the page on screen, box the part of it the image goes in.
-function show(frame, box, n) {
-  const mine = st;
-  const had = mine.img?.getAttribute('src').startsWith(pageSrc(mine.doc.id, n, '')) ? mine.img : null;
-  const src = had ? had.getAttribute('src') : pageAddress(n, room(box));
-  // The first page's stand-in is not to lie under another.
-  if (n !== 1) box.querySelector('.page-soft')?.remove();
-  const soft = n === 1 && !had && !box.querySelector('img') && standIn(mine.doc.id);
-  if (soft) box.append(soft);
-  picture(frame, box, src, `Page ${n} of ${mine.doc.pages}`, had, (img) => {
-    mine.img = img;
-    keepShape(mine, n, img);
-    // The window may have grown while it was coming.
-    if (st === mine && box.isConnected) fit(frame, box);
-  });
-}
-
-// Puts an image into box once it can be painted; what is there already stays until then. A redraw
-// passes the image it had, so that the same page does not blink.
-export function picture(frame, box, src, alt, had, loaded) {
-  box.dataset.want = src;
-  box.querySelector('.page-wait, .page-fail')?.remove();
-  const settle = (ok, node) => {
-    if (box.dataset.want !== src) return;
-    frame.removeAttribute('aria-busy');
-    frame.classList.toggle('ready', ok);
-    const soft = box.querySelector('.page-soft');
-    if (ok && soft && fadeOver(soft, node)) {
-      box.querySelector('.page-wait')?.remove();
-      box.append(node);
-    } else clear(box).append(node);
-    if (ok) {
-      // A receipt's photo: shown by width and scrolled, not squeezed to the screen's height.
-      node.classList.toggle('tall', 2 * node.naturalHeight > 5 * node.naturalWidth);
-      loaded?.(node);
-    }
-    frame.dispatchEvent(new Event('settled'));
-  };
-  if (had?.getAttribute('src') === src) { settle(true, had); return; }
-  const img = h('img', { alt, decoding: 'async' });
-  frame.setAttribute('aria-busy', 'true');
-  box.append(h('div', { class: 'page-wait' }, h('span', { class: 'spinner big' })));
-  img.onload = () => {
-    // The image may be given a sharper source later, which is not a new page.
-    img.onload = img.onerror = null;
-    img.decode().catch(() => {}).then(() => settle(true, img));
-  };
-  img.onerror = () => settle(false, h('div', { class: 'page-fail', role: 'alert' },
-    h('p', null, 'This page couldn’t be shown.'),
-    h('button', { type: 'button', class: 'btn small', onclick: () => picture(frame, box, src, alt, null, loaded) }, 'Retry')));
-  img.src = src;
-}
-
-// A quick sideways flick of one finger: 1 for the next page, -1 for the one before.
-export function onSwipe(el, go) {
-  let from = null;
-  el.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
-  el.addEventListener('touchend', (e) => {
-    if (!from || e.touches.length) return;
-    const dx = e.changedTouches[0].clientX - from.clientX;
-    const dy = e.changedTouches[0].clientY - from.clientY;
-    from = null;
-    // On a page zoomed by the browser the same flick pans.
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy) && (window.visualViewport?.scale ?? 1) < 1.05) go(dx < 0 ? 1 : -1);
-  }, { passive: true });
-}
-
-export function turn(n) {
-  if (!st?.doc) return;
-  const page = Math.min(Math.max(n, 1), Math.max(1, st.doc.pages));
-  if (page === st.page) return;
-  st.page = page;
-  keepPage();
-  const sheet = st.root.querySelector('.paper.scan');
-  if (!sheet) return;
-  sheet.setAttribute('aria-label', pageLabel());
-  show(sheet, sheet.firstElementChild, page);
-  const pages = st.root.querySelector('.pager-strip');
-  if (pages) {
-    pages.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i + 1 === page)));
-    centre(pages, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
-  }
-  drawBar();
-  const column = st.root.querySelector('.reader');
-  if (column.getBoundingClientRect().top < parseFloat(getComputedStyle(column).scrollMarginTop)) column.scrollIntoView({ behavior: 'instant' });
-}
-
-// The page goes into the address, so that a reload comes back to it.
 function keepPage() {
+  clearTimeout(keeping);
+  if (!st?.scroll || !here()) return;
   // A phone's extra history entry is on top while something is open: wait until it has gone.
   if (history.state?.overlay) { addEventListener('popstate', keepPage, { once: true }); return; }
-  if (!st) return;
   const [path, query] = location.hash.split('?');
-  if (path !== '#/doc/' + encodeURIComponent(st.id)) return;
   const q = new URLSearchParams(query);
   if (st.page > 1) q.set('page', st.page);
   else q.delete('page');
   const rest = q.toString();
-  replace(rest ? `${path}?${rest}` : path);
+  const hash = rest ? `${path}?${rest}` : path;
+  if (hash === location.hash) return;
+  try {
+    replace(hash);
+  } catch {
+    keepSoon();
+  }
 }
-
-const KEYS = { ArrowLeft: -1, k: -1, ArrowRight: 1, j: 1 };
-
-addEventListener('keydown', (e) => {
-  const by = KEYS[e.key];
-  if (!by || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-  if (!st?.doc || st.mode !== 'page' || beingRead(st.doc)) return;
-  if (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.menu,.overlay')) return;
-  e.preventDefault();
-  turn(st.page + by);
-});
 
 // Each page's text is fetched when it scrolls into view.
 function textReader() {
@@ -262,46 +208,4 @@ async function jump(target, above, load, whenSeen) {
   const r = to.getBoundingClientRect();
   // A search leaves a match that is on screen where it is; a switch from the pages starts at the page read.
   if (!mine.q || r.top < bars || r.bottom > innerHeight - bars) to.scrollIntoView({ block: 'start', behavior: 'instant' });
-}
-
-export function strip() {
-  const d = st.doc;
-  if (st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return null;
-  const pages = h('div', { class: 'pager-strip', role: 'group', 'aria-label': 'Pages' },
-    Array.from({ length: d.pages }, (_, i) => h('button', {
-      type: 'button', 'aria-current': String(st.page === i + 1), 'aria-label': `Page ${i + 1}`,
-      onclick: () => turn(i + 1),
-    }, thumb(d), h('div', { class: 'pn' }, i + 1))));
-  // The page itself goes first.
-  const start = () => {
-    centre(pages, 'instant');
-    showPages(pages, d.id);
-  };
-  if (st.sheet.classList.contains('ready')) queueMicrotask(start);
-  else st.sheet.addEventListener('settled', start, { once: true });
-  return pages;
-}
-
-// Brings the marked page to the middle of the strip, without moving the window.
-function centre(pages, behavior) {
-  const strip = pages.getBoundingClientRect();
-  const marked = pages.querySelector('[aria-current="true"]').getBoundingClientRect();
-  pages.scrollBy({ left: marked.left + marked.width / 2 - strip.left - strip.width / 2, behavior });
-}
-
-// Each page's picture is asked for once its button is in sight, and lies over the drawing when it has come.
-function showPages(pages, id) {
-  const buttons = [...pages.children];
-  const seen = new IntersectionObserver((entries) => {
-    for (const { isIntersecting, target } of entries) {
-      if (!isIntersecting) continue;
-      seen.unobserve(target);
-      const img = h('img', { alt: '', decoding: 'async', fetchpriority: 'low' });
-      img.onload = () => img.parentNode.classList.add('has-page');
-      img.onerror = () => img.remove();
-      img.src = pageSrc(id, buttons.indexOf(target) + 1, 480);
-      target.firstElementChild.append(img);
-    }
-  });
-  buttons.forEach((b) => seen.observe(b));
 }

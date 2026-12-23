@@ -21,7 +21,7 @@ test.describe('on a phone', () => {
     await page.goto('/#/library');
     await expect(page.locator('.entry[data-id]').first()).toBeVisible();
     await page.goto(`/#/doc/${id}`);
-    await expect(bar(page).getByRole('status')).toHaveText('p. 1 of 12');
+    await expect(bar(page).getByRole('status')).toHaveText('Page 1 of 12');
     expect((await bar(page).boundingBox()).height).toBeLessThanOrEqual(52);
     await expect(bar(page).getByRole('link', { name: 'Download' })).toBeHidden();
     await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeHidden();

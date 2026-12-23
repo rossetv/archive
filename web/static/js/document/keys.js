@@ -1,0 +1,30 @@
+// What a key does on this page. A layer over it, such as the pages close up, has the keys to itself while it is there.
+const layers = [];
+
+const TYPING = 'input, textarea, select, [contenteditable="true"]';
+
+// table: a function for each key, by its name, letters in lower case; one that returns false leaves the key to the
+// browser. over: the dialog the layer belongs to, if it is one. Returns what takes the layer away.
+export function layer(table, { over = null } = {}) {
+  const own = { table, over };
+  if (!layers.length) addEventListener('keydown', press);
+  layers.push(own);
+  return () => {
+    const i = layers.indexOf(own);
+    if (i < 0) return;
+    layers.splice(i, 1);
+    if (!layers.length) removeEventListener('keydown', press);
+  };
+}
+
+function press(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  const letter = /^\p{L}$/u.test(e.key);
+  // A sign may need Shift to be typed at all.
+  if (e.shiftKey && (letter || e.key.length > 1)) return;
+  const { table, over } = layers.at(-1);
+  const fn = table[letter ? e.key.toLowerCase() : e.key];
+  if (!fn || e.target.closest?.(TYPING)) return;
+  if ([...document.querySelectorAll('.menu, .overlay')].some((el) => el !== over)) return;
+  if (fn(e) !== false) e.preventDefault();
+}

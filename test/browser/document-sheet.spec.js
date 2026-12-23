@@ -32,10 +32,10 @@ test('a short screen shows that the page is loading, or has failed, without scro
   // Not `load`, which a held picture can keep from coming.
   await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   // The picture is asked for only once the sheet has been laid out, which the first page of a run is slow to do.
-  await expect(page.getByRole('article', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('group', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
   release();
-  const retry = page.getByRole('button', { name: 'Retry' });
+  const retry = page.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeInViewport({ ratio: 1 });
   await retry.click({ trial: true });
 });

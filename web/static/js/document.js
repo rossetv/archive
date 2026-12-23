@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
-import { reader, strip } from './document/reader.js';
+import { reader, startPages, endPages } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
@@ -22,7 +22,7 @@ export async function render(root, params, ctx) {
   // Asked before a session that has ended is left.
   addEventListener('archive:unsaved', beforeUnload);
   addEventListener('archive:uploaded', reread);
-  await Promise.all(['document', 'doc-side'].map(loadStyles));
+  await Promise.all(['document', 'scroll', 'doc-side'].map(loadStyles));
   if (st === mine) await (mine.reading = load());
 }
 
@@ -36,6 +36,7 @@ export function destroy() {
   clearTimeout(st.timer);
   st.waiting?.();
   if (st.observer) st.observer.disconnect();
+  endPages();
   clear(st.ctx.barHost);
   document.title = 'Archive';
   setState(null);
@@ -142,6 +143,7 @@ function poll() {
 }
 
 function missing(problem) {
+  endPages();
   // What was typed and not saved goes with the page, so the person's own words are said back.
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
   const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
@@ -189,16 +191,16 @@ export function draw() {
     clear(root).append(frame);
     st.shown = '';
   }
-  // Not the page: turning changes the sheet in place, and drawing it again would send the strip to its start.
   const shown = JSON.stringify([st.mode, doc.status, doc.step, doc.pages, doc.photo, doc.in_trash]);
   if (shown !== st.shown) {
     st.shown = shown;
     if (st.observer) st.observer.disconnect();
-    clear(frame.firstChild).append(...[reader(), strip()].filter(Boolean));
+    clear(frame.firstChild).append(reader(), h('div', { class: 'after' }));
   }
   drawBar();
   document.title = (doc.title || doc.file) + ' · Archive';
   scrollTo(0, y);
+  startPages();
   // After the title has been given its height.
   if (putBack) queueMicrotask(() => putBack(frame.lastChild));
 }

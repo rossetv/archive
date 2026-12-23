@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
 import { uncovered } from '../steps.js';
-import { turn, beingRead, pageless } from './reader.js';
+import { beingRead, pageless } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
@@ -155,6 +155,7 @@ async function restoreHere() {
 
 export function drawBar() {
   const { ctx, doc: d } = st;
+  st.said ??= st.page;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
   const here = place();
   const acts = actions().length > 0;
@@ -162,10 +163,9 @@ export function drawBar() {
     h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
     (here || paged) && h('span', { class: 'walk' },
       here && documents(here), here && h('span', { class: 'sep' }),
-      paged && h('span', { class: 'pages row-flex' },
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', 'aria-disabled': String(st.page <= 1), onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
-        h('span', { class: 'count', role: 'status' }, `p. ${st.page} of ${d.pages}`),
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
+      paged && h('span', { class: 'at row-flex' },
+        h('span', { class: 'count', 'aria-hidden': 'true' }, `${st.page} of ${d.pages}`),
+        h('span', { class: 'vh', role: 'status' }, `Page ${st.said} of ${d.pages}`)),
       paged && h('span', { class: 'sep' })),
     // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
     d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
@@ -186,7 +186,29 @@ export function drawBar() {
     if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
   } else ctx.barHost.replaceChildren(next);
   placeBar();
+  nextBelow();
   giveBack();
+}
+
+// The counter follows the scroll; what is read out waits until the reader stands still.
+export function showPage() {
+  const count = st.ctx.barHost.querySelector('.at .count');
+  if (count) count.textContent = `${st.page} of ${st.doc.pages}`;
+}
+export function sayPage() {
+  const status = st.ctx.barHost.querySelector('.at [role="status"]');
+  if (!status || st.said === st.page) return;
+  st.said = st.page;
+  status.textContent = `Page ${st.page} of ${st.doc.pages}`;
+}
+
+// Below the last page, the way on to the next document of the list.
+function nextBelow() {
+  const after = st.root.querySelector('.after');
+  const here = place();
+  const more = here && !beingRead(st.doc) && (here.at < here.list.ids.length - 1 || here.list.cursor);
+  if (!after || Boolean(more) === Boolean(after.firstChild)) return;
+  after.replaceChildren(...(more ? [h('button', { type: 'button', class: 'btn', onclick: () => walk(1, 'Next document') }, 'Next document', icon('chevron-right', 's'))] : []));
 }
 
 // Only the page on screen is printed, and the paper says so. A page listener, as browsers print by many routes.
@@ -194,6 +216,7 @@ let printNote;
 addEventListener('beforeprint', () => {
   printNote?.remove();
   const d = st?.doc;
+  st?.root.querySelectorAll('.slot').forEach((slot, i) => slot.classList.toggle('now', i + 1 === st.page));
   if (!d || st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return;
   const way = can('download') ? ' To print every page, download the original and print that.' : '';
   printNote = h('p', null, `Only page ${st.page} of ${d.pages} is printed here.${way}`);

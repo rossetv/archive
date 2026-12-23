@@ -42,7 +42,7 @@ test('news of a change elsewhere redraws the page, keeping what is being typed a
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere');
   await expect(note).toBeFocused();
   await expect(note).toHaveValue('Half a sentence');
-  await expect(page.getByRole('article', { name: 'Page 3 of 12' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Page 3 of 12' })).toBeInViewport();
 });
 
 test('news that comes while the page is first being read is not lost', async ({ page, standin }) => {

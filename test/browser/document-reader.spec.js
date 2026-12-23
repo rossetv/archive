@@ -11,6 +11,7 @@ async function longDocument(page) {
 
 const pageImage = (page, n) => page.getByRole('img', { name: `Page ${n} of 12` });
 const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
+const count = (page) => bar(page).locator('.at .count');
 
 test('a search match deep in a long document is scrolled to, clear of the bars', async ({ page }) => {
   const { id } = await longDocument(page);
@@ -29,69 +30,41 @@ test('a page that cannot be loaded says so and can be tried again', async ({ pag
   expectError(500, path);
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('alert')).toContainText('couldn’t be shown');
-  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
   await expect(pageImage(page, 1)).toBeVisible();
 });
 
-test('the next page replaces the one shown only once it has arrived, and starts at its top', async ({ page }) => {
-  const { id } = await longDocument(page);
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route(`**/api/documents/${id}/pages/2?*`, async (route) => { await held; await route.continue(); });
-  // Not `load`, which a held picture can keep from coming.
-  await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
-  await expect(pageImage(page, 1)).toBeVisible();
-  await page.mouse.wheel(0, 600).catch(() => page.evaluate(() => scrollTo(0, 600)));
-  await page.getByRole('group', { name: 'Pages' }).getByRole('button', { name: 'Page 2' }).click();
-  await expect(page.getByRole('article', { name: 'Page 2 of 12' })).toHaveAttribute('aria-busy', 'true');
-  await expect(pageImage(page, 1)).toBeVisible();
-  release();
-  await expect(pageImage(page, 2)).toBeVisible();
-  await expect.poll(() => page.locator('.reader').evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
-});
-
-test('keys turn the pages and the address keeps the page', async ({ page }) => {
+test('keys go from page to page, though not while typing, and a reload comes back to the page', async ({ page }) => {
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('j');
   await page.keyboard.press('k');
-  await expect(pageImage(page, 2)).toBeVisible();
+  await expect(count(page)).toHaveText('2 of 12');
+  await page.getByRole('textbox', { name: 'Note' }).focus();
+  await page.keyboard.press('j');
+  await page.keyboard.press('Home');
+  await expect(count(page)).toHaveText('2 of 12');
+  await expect(page).toHaveURL(/page=2$/);
   await page.reload();
-  await expect(pageImage(page, 2)).toBeVisible();
+  await expect(count(page)).toHaveText('2 of 12');
+  await expect(pageImage(page, 2)).toBeInViewport();
 });
 
-test('a swipe turns the page', async ({ page }) => {
-  const { id } = await longDocument(page);
-  await page.goto(`/#/doc/${id}`);
-  await expect(pageImage(page, 1)).toBeVisible();
-  await pageImage(page, 1).evaluate((el) => {
-    const send = (type, x, down) => {
-      const at = { clientX: x, clientY: 200 };
-      const e = new Event(type, { bubbles: true });
-      Object.defineProperties(e, { touches: { value: down ? [at] : [] }, changedTouches: { value: [at] } });
-      el.dispatchEvent(e);
-    };
-    send('touchstart', 300, true);
-    send('touchend', 100, false);
-  });
-  await expect(pageImage(page, 2)).toBeVisible();
-});
-
-test('the bar stays in place as pages turn, with every control named and on screen', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'a phone’s bar holds neither page arrows nor Download');
+test('the bar stays in place as the page read changes, with every control named and on screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar does not hold Download');
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
   await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
   await expect(bar(page).getByRole('link', { name: 'Download' })).toBeVisible();
   await bar(page).evaluate((el) => { el.dataset.first = 'yes'; });
-  const next = bar(page).getByRole('button', { name: 'Next page' });
-  await next.focus();
-  await next.press('Enter');
-  await expect(bar(page)).toContainText('2 of 12');
+  const more = bar(page).getByRole('button', { name: 'More actions' });
+  await more.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(count(page)).toHaveText('2 of 12');
   await expect(bar(page)).toHaveAttribute('data-first', 'yes');
-  await expect(next).toBeFocused();
+  await expect(more).toBeFocused();
   const { width } = page.viewportSize();
   for (const control of await bar(page).locator('a, button').all()) {
     const box = await control.boundingBox();
@@ -108,7 +81,7 @@ test('a document trashed while still being read shows its pages', async ({ page 
   });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
-  await expect(bar(page).getByRole('status')).toHaveText('p. 1 of 12');
+  await expect(bar(page).getByRole('status')).toHaveText('Page 1 of 12');
 });
 
 test('previous and next follow the list the document was opened from', async ({ page }) => {
@@ -244,7 +217,7 @@ test('a mouse drags a zoomed page, and only a zoomed one', async ({ page, hasTou
   await expect.poll(width).toBeCloseTo(fitted, 0);
 });
 
-test('a refused Back after turning pages asks only once', async ({ page, expectError }) => {
+test('a refused Back after going to another page asks only once', async ({ page, expectError }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const doc = documents.find((d) => d.pages > 1 && d.status === 'ready');
   await page.route(`**/api/documents/${doc.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
@@ -256,6 +229,8 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   await note.fill('Keep me');
   await note.blur();
   await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  // On a phone the note is below the last page.
+  await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');
   await expect(page).toHaveURL(/\?page=2$/);
   await page.goBack();
@@ -267,13 +242,12 @@ test('a refused Back after turning pages asks only once', async ({ page, expectE
   await expect(question).toHaveCount(0);
 });
 
-// The widths of the page pictures asked for, by page. 480 wide is what the strip asks for too, so it is
-// counted only where the page itself wants it, and then only for the first page.
-function widthsAsked(page, own = (n, w) => w !== '480') {
+// The widths of the page pictures asked for, by page, for the pages in own. The pages near them are fetched too.
+function widthsAsked(page, own) {
   const asked = [];
   page.on('request', (r) => {
     const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
-    if (at && own(at[1], at[2])) asked.push(`${at[1]}:${at[2]}`);
+    if (at && own.includes(at[1])) asked.push(`${at[1]}:${at[2]}`);
   });
   return asked;
 }
@@ -289,12 +263,12 @@ for (const [name, viewport, deviceScaleFactor, width] of [
 
     test('asks for one picture of a page, at the width it is shown, full screen too', async ({ page }) => {
       const { id } = await longDocument(page);
-      const asked = widthsAsked(page);
+      const asked = widthsAsked(page, ['1', '2']);
       // A slow machine’s WebKit can take over 5 s to show a page 1600 px wide.
       const painted = { timeout: 15_000 };
       await page.goto(`/#/doc/${id}`);
       await expect(pageImage(page, 1)).toBeVisible(painted);
-      expect(asked).toEqual([`1:${width}`]);
+      expect(asked.filter((one) => one.startsWith('1:'))).toEqual([`1:${width}`]);
       await page.getByRole('button', { name: 'Full screen' }).click();
       await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible(painted);
       await viewer(page).getByRole('button', { name: 'Next page' }).click();
@@ -310,7 +284,7 @@ for (const [name, viewport, deviceScaleFactor, width] of [
 test('a window made larger gets a sharper picture of the page shown, and a smaller one nothing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await longDocument(page);
-  const asked = widthsAsked(page, (n) => n === '1');
+  const asked = widthsAsked(page, ['1']);
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();
   const own = () => pageImage(page, 1).evaluate((img) => img.naturalWidth);
@@ -400,7 +374,7 @@ test.describe('on a dense laptop', () => {
       const h = Math.round(pathname.endsWith('/2') ? w / 1.414 : w * 1.414);
       return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
     });
-    const asked = widthsAsked(page);
+    const asked = widthsAsked(page, ['1', '2']);
     await page.goto(`/#/doc/${id}`);
     await expect(pageImage(page, 1)).toBeVisible();
     await page.keyboard.press('ArrowRight');

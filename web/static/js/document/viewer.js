@@ -1,9 +1,8 @@
 // The pages over the whole screen, to read them closely.
-import { h } from '../dom.js';
+import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
-import { picture, onSwipe, pageAddress, keepShape } from './reader.js';
-import { sharpen, widthOf } from '../common.js';
+import { pageSrc, pageWidth, sharpen, widthOf } from '../common.js';
 import { st } from './state.js';
 
 const STEP = 1.5;
@@ -13,6 +12,47 @@ const LINE = 40;
 const low = () => matchMedia('(orientation: landscape) and (height < 500px)').matches;
 const span = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 const middle = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+
+// The address of page n for a picture css pixels wide.
+const pageAddress = (n, css, atLeast) => pageSrc(st.doc.id, n, Math.max(pageWidth(css), atLeast, st.pages.at(n).width));
+
+// Puts an image into box once it can be painted; what is there already stays until then.
+function picture(box, src, alt, loaded) {
+  box.dataset.want = src;
+  box.querySelector('.page-wait, .page-fail')?.remove();
+  const settle = (node) => {
+    if (box.dataset.want !== src) return;
+    box.removeAttribute('aria-busy');
+    clear(box).append(node);
+    if (node.nodeName === 'IMG') loaded(node);
+  };
+  const img = h('img', { alt, decoding: 'async' });
+  box.setAttribute('aria-busy', 'true');
+  box.append(h('div', { class: 'page-wait' }, h('span', { class: 'spinner big' })));
+  img.onload = () => {
+    // The image may be given a sharper source later, which is not a new page.
+    img.onload = img.onerror = null;
+    img.decode().catch(() => {}).then(() => settle(img));
+  };
+  img.onerror = () => settle(h('div', { class: 'page-fail', role: 'alert' },
+    h('p', null, 'This page couldn’t be shown.'),
+    h('button', { type: 'button', class: 'btn small', onclick: () => picture(box, src, alt, loaded) }, 'Try again')));
+  img.src = src;
+}
+
+// A quick sideways flick of one finger: 1 for the next page, -1 for the one before.
+function onSwipe(el, go) {
+  let from = null;
+  el.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (!from || e.touches.length) return;
+    const dx = e.changedTouches[0].clientX - from.clientX;
+    const dy = e.changedTouches[0].clientY - from.clientY;
+    from = null;
+    // On a page zoomed by the browser the same flick pans.
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy) && (window.visualViewport?.scale ?? 1) < 1.05) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
 
 // onClose is told the page that was being read. shown is the picture on the document page, if it has one.
 export function openViewer({ page, pages, shown, onClose }) {
@@ -124,10 +164,9 @@ export function openViewer({ page, pages, shown, onClose }) {
     enable(inn, false);
     stage.classList.remove('scrolls');
     // No narrower than the document page asks, which would want this page next.
-    picture(box, box, pageAddress(n, widest(st.shapes?.get(n) ?? shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, null, (loaded) => {
+    picture(box, pageAddress(n, widest(st.pages.at(n).ratio ?? shape, stage.clientWidth), widthOf(shown)), `Page ${n} of ${pages}`, (loaded) => {
       img = loaded;
       shape = img.naturalHeight / img.naturalWidth;
-      keepShape(st, n, img);
       fit();
       stage.scrollTo(0, 0);
       place = [0, 0];

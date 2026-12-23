@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
@@ -36,6 +37,30 @@ var userWords = map[string]string{ //nolint:gosec // wording, not credentials
 	"group_deleted":    "Removed a group",
 }
 
+// refusedWords says why an upload by link was refused.
+var refusedWords = map[string]string{
+	"unknown, used or expired link":     "the link is unknown, used or expired",
+	"file too large":                    "the file is too large",
+	"not a PDF, JPEG, PNG or HEIC file": "not a PDF, JPEG, PNG or HEIC file",
+	"no upload right":                   "the account may not upload there",
+	"collection gone or not theirs":     "the collection is gone or not theirs",
+	"disk nearly full":                  "the disk is nearly full",
+	"upload took too long":              "the upload took too long",
+	"account off or gone":               "the account is off or gone",
+	"upload failed":                     "something went wrong",
+	"rate limit":                        "too many tries from one address",
+	"too many uploads at once":          "too many uploads were running",
+	"link could not be checked":         "something went wrong while checking the link",
+}
+
+// countedWords words a line that counts several refusals for one reason.
+var countedWords = map[string]string{
+	"unknown, used or expired link": "Refused %d uploads with an unknown, used or expired link",
+	"rate limit":                    "Refused %d requests from addresses that tried too often",
+	"too many uploads at once":      "Refused %d uploads while too many were running",
+	"link could not be checked":     "Refused %d uploads whose link could not be checked",
+}
+
 // logWords gives the screen's group and wording for a stored entry: the
 // kind's own, made specific by what the entry's detail names.
 func logWords(e seclog.Entry) (group, what string) {
@@ -57,6 +82,14 @@ func logWords(e seclog.Entry) (group, what string) {
 	case seclog.UserChanged:
 		if w, ok := userWords[str("action")]; ok {
 			what = w
+		}
+	case seclog.UploadRefused:
+		if n, _ := e.Detail["count"].(float64); n > 1 {
+			w, ok := countedWords[str("reason")]
+			if !ok {
+				w = "Refused %d uploads"
+			}
+			what = fmt.Sprintf(w, int(n))
 		}
 	case seclog.HeldAccepted:
 		if kept, _ := e.Detail["kept"].(bool); kept {
@@ -96,12 +129,31 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
 	// Counts, ids and list value names may come from documents the reader cannot see.
-	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Detail["setting"] == "taxonomy") {
+	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Kind == seclog.UploadLinkUsed || e.Detail["setting"] == "taxonomy") {
 		return ""
 	}
 	switch e.Kind {
 	case seclog.SignInFailed: // the email tried is who, not what
 		return ""
+	case seclog.UploadLinkUsed:
+		if n := num("document_id"); n > 0 {
+			return fmt.Sprintf("document %d", n)
+		}
+	case seclog.UploadRefused:
+		why, ok := refusedWords[str("reason")]
+		if !ok {
+			why = "it could not be accepted"
+		}
+		// A counted line's wording already says why, where there is wording for it.
+		if num("count") > 1 {
+			if _, said := countedWords[str("reason")]; said {
+				why = ""
+			}
+			if e.Detail["many_addresses"] == true {
+				why = strings.TrimPrefix(why+", from more than one address", ", ")
+			}
+		}
+		return why
 	case seclog.DeletedForever:
 		if n := num("document"); n > 0 {
 			return fmt.Sprintf("document %d", n)

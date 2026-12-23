@@ -180,7 +180,9 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler) error 
 		ReadHeaderTimeout: 10 * time.Second,
 		// An idle keep-alive connection holds a goroutine and its buffers.
 		IdleTimeout: 2 * time.Minute,
-		BaseContext: func(net.Listener) context.Context { return reqCtx },
+		// No ReadTimeout or WriteTimeout: they would cut long uploads, downloads and streams.
+		MaxHeaderBytes: 64 << 10,
+		BaseContext:    func(net.Listener) context.Context { return reqCtx },
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

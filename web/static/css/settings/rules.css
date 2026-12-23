@@ -17,6 +17,9 @@
 /* The dash, the word and the choice share one line's height. */
 .rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
 .rule.otherwise select { vertical-align: middle; }
+/* Side by side, a button's target grows sideways only half the gap, or it would take the clicks of the one beside it. */
+.rule .acts > .icon-btn::after { inset-inline: calc(-1 * var(--space-4) / 2); }
+.rule :is(.updown, .acts > button, .rule-say) { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
 @media (pointer: coarse) {
   .spage .rule .acts .icon-btn.small, .spage .tbl .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
 }
@@ -40,7 +43,6 @@
 .rules-list .rule-say b { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }
 .rules-list textarea { min-height: var(--size-control); overflow: hidden; resize: none; }
 .rules-list .updown { display: flex; flex-direction: column; }
-.rules-list .rule :is(.updown, .acts > button, .rule-say) { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
 .rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
 /* A target grows only half the gap towards the button beside it, and the rest of its size the other way. */
 .rules-list .rule .acts { gap: var(--space-8); --near: max(calc(-1 * var(--space-4)), min(0%, calc((100% - var(--size-touch)) / 2))); --far: min(0%, calc(100% - var(--size-touch) + var(--space-4))); }

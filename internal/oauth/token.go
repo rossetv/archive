@@ -83,8 +83,7 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 		}
 		if used, ok := strings.CutPrefix(challenge, usedPrefix); ok {
 			grantErr = errGrant
-			_, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, now, used)
-			return err
+			return endFamily(ctx, tx, now, used, userID)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET challenge = ?, expires_at = ? WHERE code_hash = ?`,
 			usedPrefix+family, s.now().Add(codeTTL).Unix(), hash(f.Get("code"))); err != nil {
@@ -109,6 +108,18 @@ func (s *Server) exchangeCode(r *http.Request) (map[string]any, error) {
 		return nil, grantErr
 	}
 	return resp, nil
+}
+
+// endFamily revokes a family's tokens and, if any were still live, the person's upload links.
+func endFamily(ctx context.Context, tx *sql.Tx, now int64, family string, userID int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, now, family)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	return endUploadLinks(ctx, tx, userID)
 }
 
 func (s *Server) refresh(r *http.Request) (map[string]any, error) {
@@ -151,8 +162,7 @@ func (s *Server) refreshOnce(r *http.Request) (map[string]any, error) {
 	if revoked.Valid && !graceful {
 		// A rotated token came back: someone else holds a copy, so end the family.
 		err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, now, family)
-			return err
+			return endFamily(ctx, tx, now, family, userID)
 		})
 		if err != nil {
 			return nil, err

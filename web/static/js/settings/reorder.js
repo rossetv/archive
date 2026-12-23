@@ -3,6 +3,8 @@
 // How near the window's top or bottom scrolls it: clear of the app's bar, the save bar and a phone's nav.
 const EDGE = 110;
 const SLOP = 4;
+// Pixels scrolled each millisecond, for each pixel into the edge.
+const SPEED = 0.0075;
 
 // The card's .rule children are the rows, each with a .grip. onMove is given the row's old and new index.
 export function reorder(card, { onMove }) {
@@ -33,6 +35,8 @@ function drag(card, grip, down, onMove) {
   let upward = down.clientY >= EDGE;
   let downward = down.clientY <= innerHeight - EDGE;
   let frame;
+  let drawn;
+  let owed = 0;
 
   const place = () => {
     const by = Math.max(least, Math.min(most, y - down.clientY + scrollY - startScroll));
@@ -49,13 +53,20 @@ function drag(card, grip, down, onMove) {
     });
   };
 
-  const tick = () => {
+  const tick = (now) => {
+    // By the time since the last frame, so that every screen scrolls alike; after a long pause it does not leap.
+    const ms = Math.min(100, now - (drawn ?? now));
+    drawn = now;
     // The page was left or drawn again under the pointer.
     if (!row.isConnected) return end(false);
     if (moved) {
       const near = (upward ? Math.min(0, y - EDGE) : 0) + (downward ? Math.max(0, y - innerHeight + EDGE) : 0);
+      // Whole pixels only, as some browsers drop the rest: what is left over goes into the next step.
+      owed = near ? owed + Math.max(-EDGE, Math.min(EDGE, near)) * SPEED * ms : 0;
+      const step = Math.trunc(owed);
+      owed -= step;
       // CSS may make scrolling smooth, which a step each frame would keep restarting.
-      if (near) scrollBy({ top: Math.max(-EDGE, Math.min(EDGE, near)) / 8, behavior: 'instant' });
+      if (step) scrollBy({ top: step, behavior: 'instant' });
       place();
     }
     frame = requestAnimationFrame(tick);
@@ -102,5 +113,5 @@ function drag(card, grip, down, onMove) {
   addEventListener('keydown', escape, true);
   row.classList.add('dragged');
   card.classList.add('sorting');
-  tick();
+  frame = requestAnimationFrame(tick);
 }

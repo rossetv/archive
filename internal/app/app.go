@@ -186,7 +186,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
-	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now}
+	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
@@ -213,7 +213,14 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 
 	reg := web.Routes(areas)
 	a.mountPublic(reg)
-	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now}, reg)
+	// A count of its own: requests to upload links must not use up what signing in needs.
+	drops := newLimiter(publicRatePerMinute, a.now)
+	drops.refused = func(ctx context.Context, ip string) {
+		if err := seclogs.WriteSampled(ctx, seclog.UploadRefused, "rate limit", ip, nil); err != nil {
+			slog.Error("app: write security log", "err", err)
+		}
+	}
+	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited}, reg)
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
 	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
@@ -223,7 +230,14 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	mux.Handle("/mcp", mcpHandler)
 	mux.Handle("/mcp/", mcpHandler)
 	mux.Handle("/", shell)
-	a.Handler = mux
+	a.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Past the mux, which would answer an untidy path with a redirect.
+		if web.UnderDrop(r.URL) {
+			shell.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	return a, nil
 }
 
@@ -237,7 +251,7 @@ func (a *App) mountPublic(reg *web.Registry) {
 		method, pattern string
 		h               http.Handler
 	}{
-		{"POST", "/drop/{token}", rl.limited(a.Uploads.Handler())},
+		{"POST", "/drop/{token}", a.Uploads.Handler()},
 		{"GET", "/.well-known/oauth-protected-resource", oauthH},
 		{"GET", "/.well-known/oauth-protected-resource/mcp", oauthH},
 		{"GET", "/.well-known/oauth-authorization-server", oauthH},

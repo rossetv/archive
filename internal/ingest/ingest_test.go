@@ -330,3 +330,22 @@ func TestAFileWhoseDocumentCouldNotBeMadeIsKnownToTheCleanUp(t *testing.T) {
 		t.Errorf("%d files recorded, want 1", n)
 	}
 }
+
+func TestAnUploaderWhoCannotViewIsToldOnlyOfTheirOwnCopies(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	first, err := s.Ingest(ctx, principal(2, 1), up("a.pdf", pdf("same")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blind := principal(1, 1)
+	blind.Perms = authz.Upload
+	own, err := s.Ingest(ctx, blind, up("b.pdf", pdf("same")))
+	if err != nil || own.Duplicate || own.DocumentID == first.DocumentID {
+		t.Fatalf("another's copy: %+v err=%v", own, err)
+	}
+	again, err := s.Ingest(ctx, blind, up("c.pdf", pdf("same")))
+	if err != nil || !again.Duplicate || again.DocumentID != own.DocumentID {
+		t.Fatalf("own copy: %+v err=%v", again, err)
+	}
+}

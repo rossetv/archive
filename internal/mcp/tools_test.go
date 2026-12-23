@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
@@ -530,5 +532,27 @@ func TestGetSaysWhenADocumentHasMoreTextThanIsKept(t *testing.T) {
 	}
 	if got := get(); !strings.Contains(got, "more text than Archive keeps") || !strings.Contains(got, `"text_cut":true`) {
 		t.Errorf("a document cut: %s", got)
+	}
+}
+
+func TestUploadLinkRefusesAFileNameThatIsTooLong(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	ok[uploadOut](t, cs, "create_upload_link", m{"filename": strings.Repeat("a", limits.MaxFileNameBytes-4) + ".pdf"})
+	text, isErr := call(t, cs, "create_upload_link", m{"filename": strings.Repeat("a", limits.MaxFileNameBytes-3) + ".pdf"})
+	if !isErr || !strings.Contains(text, "file name is too long") {
+		t.Errorf("isErr %v, answer %q", isErr, text)
+	}
+}
+
+func TestUploadLinkSaysHowManyUnusedLinksArePossible(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	for range limits.MaxLiveUploadLinks {
+		ok[uploadOut](t, cs, "create_upload_link", m{"filename": "a.pdf"})
+	}
+	text, isErr := call(t, cs, "create_upload_link", m{"filename": "a.pdf"})
+	if !isErr || !strings.Contains(text, strconv.Itoa(limits.MaxLiveUploadLinks)+" unused") || !strings.Contains(text, "15 minutes") {
+		t.Errorf("isErr %v, answer %q", isErr, text)
 	}
 }

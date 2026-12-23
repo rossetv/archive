@@ -8,12 +8,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
@@ -33,11 +34,17 @@ var (
 	ErrTooLarge = errors.New("ingest: file is too large")
 	// ErrForbidden means the principal may not upload, or not into that collection.
 	ErrForbidden = errors.New("ingest: not allowed to upload")
+	// ErrNoSpace means the disk is too full to take the file.
+	ErrNoSpace = files.ErrNoSpace
+	// ErrNotRecorded means the file was stored, but no document was made.
+	ErrNotRecorded = errors.New("ingest: stored, but no document was made")
 )
 
 const (
 	sniffLen    = 1024
 	maxFilename = 255
+	// recordTimeout bounds the making of a document for a file already stored.
+	recordTimeout = 30 * time.Second
 )
 
 // Input describes one file to ingest.
@@ -57,13 +64,16 @@ type Input struct {
 	// CollectionID of 0 leaves the choice to the collection rules; otherwise it
 	// must be one the principal may see, and the rules do not move it.
 	CollectionID int64
+	// Recheck, called after the body is stored, gives the sender's rights as they are then.
+	// It runs inside the document's write, so it must only read.
+	Recheck func(context.Context) (authz.Principal, error)
 }
 
 // Result is the outcome of Ingest.
 type Result struct {
 	DocumentID int64
 	// Duplicate is true when an existing document was returned and nothing new
-	// was created: an exact copy the uploader can see, or a repeated ingest key.
+	// was created: an exact copy the uploader may view or owns, or a repeated ingest key.
 	Duplicate bool
 }
 
@@ -78,7 +88,9 @@ type Service struct {
 }
 
 // Ingest stores the file and creates its document, or returns the existing
-// document for a repeated ingest key or an exact copy in the principal's scope.
+// document for a repeated ingest key or an exact copy the principal may view or owns.
+// Once the file is stored a cancelled ctx no longer stops it, and every error
+// is also ErrNotRecorded.
 func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Result, error) {
 	if !p.Has(authz.Upload) {
 		return Result{}, ErrForbidden
@@ -111,24 +123,41 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 	if err != nil {
 		return Result{}, err
 	}
-	// Recorded before the row, so that a failure or a stop in between leaves a file the clean-up knows.
-	if err := MarkCleanable(ctx, s.DB, sha); err != nil {
-		return Result{}, err
-	}
-
-	var res Result
-	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		var err error
-		res, err = s.create(ctx, tx, p, in, mime, sha, size)
-		return err
-	})
+	// A sender that goes away once the file is in must not leave it without its document.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+	res, err := s.record(ctx, p, in, mime, sha, size)
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
 	if !res.Duplicate {
 		s.Queue.Wake()
 	}
 	return res, nil
+}
+
+// record makes the document of a stored file.
+func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime, sha string, size int64) (res Result, err error) {
+	// Recorded before the row, so that a failure or a stop in between leaves a file the clean-up knows.
+	if err := MarkCleanable(ctx, s.DB, sha); err != nil {
+		return Result{}, err
+	}
+	name := cleanName(in.Filename)
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		if in.Recheck != nil {
+			var err error
+			if p, err = in.Recheck(ctx); err != nil {
+				return err
+			}
+			if !p.Has(authz.Upload) || (in.CollectionID != 0 && !p.AllCollections && !slices.Contains(p.Collections, in.CollectionID)) {
+				return ErrForbidden
+			}
+		}
+		var err error
+		res, err = s.create(ctx, tx, p, in, name, mime, sha, size)
+		return err
+	})
+	return res, err
 }
 
 // MarkCleanable records that a stored file was written here, so that the
@@ -152,7 +181,7 @@ func (s *Service) collectionExists(ctx context.Context, q interface {
 	return err
 }
 
-func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in Input, mime, sha string, size int64) (Result, error) {
+func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in Input, name, mime, sha string, size int64) (Result, error) {
 	if in.CollectionID != 0 && p.AllCollections {
 		if err := s.collectionExists(ctx, tx, in.CollectionID); err != nil {
 			return Result{}, err
@@ -171,6 +200,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 
 	vis, args := authz.Visible(p, "d", authz.Live)
+	if !p.Has(authz.View) {
+		vis, args = vis+" AND d.owner_id = ?", append(args, p.UserID)
+	}
 	var dup int64
 	err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE d.sha256 = ? AND `+vis+` ORDER BY d.id LIMIT 1`,
 		append([]any{sha}, args...)...).Scan(&dup)
@@ -191,7 +223,6 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 		doc := collections.Doc{ReceivedAt: in.ReceivedAtAddress, BroughtBy: p.UserID, From: in.VerifiedFrom}
 		coll, setByPerson, awaiting = rules.Resolve(doc, nil), 0, len(rules.Candidates(doc)) > 0
 	}
-	name := cleanName(in.Filename)
 	now := s.Now().Unix()
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
 			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at)
@@ -250,23 +281,63 @@ func Sniff(data []byte) (mime string, ok bool) {
 }
 
 // cleanName keeps the last path element of a client-supplied name, as valid
-// UTF-8 without control characters, capped in length.
+// UTF-8 without control or invisible format characters, capped in length.
 func cleanName(name string) string {
-	name = strings.ReplaceAll(name, `\`, "/")
-	name = path.Base(name)
-	if name == "." || name == "/" {
-		name = ""
-	}
-	name = strings.ToValidUTF8(name, "")
+	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
+	// Cut before the work below, however long a name was sent.
+	name = strings.ToValidUTF8(name[:min(len(name), 4*limits.MaxFileNameBytes)], "")
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
 	}, name)
-	for utf8.RuneCountInString(name) > maxFilename {
-		_, w := utf8.DecodeLastRuneInString(name)
-		name = name[:len(name)-w]
+	runes := 0
+	for i := range name {
+		if runes == maxFilename {
+			name = name[:i]
+			break
+		}
+		runes++
 	}
-	return strings.TrimSpace(name)
+	name = strings.TrimSpace(name)
+	if name == "." || name == "/" {
+		return ""
+	}
+	return name
+}
+
+// extensions lists, per document type, the endings a download may keep; the first is the one added.
+var extensions = map[string][]string{
+	"application/pdf": {".pdf"},
+	"image/jpeg":      {".jpg", ".jpeg"},
+	"image/png":       {".png"},
+	"image/heic":      {".heic", ".heif"},
+}
+
+// unseen reports a rune that cannot start the name of a downloaded file.
+func unseen(r rune) bool {
+	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// DownloadName is the name a stored document of type mime is downloaded under:
+// its file name, cleaned, with something before an extension of that type.
+func DownloadName(name, mime string) string {
+	name = cleanName(name)
+	exts := extensions[mime]
+	if len(exts) == 0 {
+		return name
+	}
+	ext := path.Ext(name)
+	if !slices.Contains(exts, strings.ToLower(ext)) {
+		ext = ""
+	}
+	stem := strings.TrimLeftFunc(strings.TrimSuffix(name, ext), unseen)
+	if stem == "" {
+		stem = "document"
+	}
+	if ext == "" {
+		ext = exts[0]
+	}
+	return stem + ext
 }

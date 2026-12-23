@@ -4,7 +4,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -70,9 +72,12 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			slog.Error("web: store an uploaded file", "err", err)
-			const failed = "Archive could not store the file"
+			status, failed := http.StatusInternalServerError, "Archive could not store the file"
+			if errors.Is(err, ingest.ErrNoSpace) {
+				status, failed = http.StatusInsufficientStorage, docsDiskFull
+			}
 			if len(out.Results) == 0 {
-				Error(w, http.StatusInternalServerError, failed)
+				Error(w, status, failed)
 				return
 			}
 			// The files before it are stored, and the answer has to say so.
@@ -86,6 +91,24 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+const docsDiskFull = "Archive's disk is nearly full"
+
+// docsAttachment is the Content-Disposition of a download. A name outside ASCII
+// goes in filename*, with a plain filename beside it.
+func docsAttachment(name string) string {
+	plain := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e {
+			return '_'
+		}
+		return r
+	}, name)
+	disp := mime.FormatMediaType("attachment", map[string]string{"filename": plain})
+	if plain != name {
+		disp += strings.TrimPrefix(mime.FormatMediaType("attachment", map[string]string{"filename": name}), "attachment")
+	}
+	return disp
 }
 
 // sentFile keeps a failure to read what was sent, to tell it from one to store it.

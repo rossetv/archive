@@ -161,3 +161,30 @@ func TestRecoverRejectsABaseThatIsNotAnHTTPURL(t *testing.T) {
 		t.Fatalf("not the base error: %q", errb.String())
 	}
 }
+
+func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler()) }()
+	defer func() {
+		cancel()
+		<-served
+	}()
+	req, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Big", strings.Repeat("a", 100<<10))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}

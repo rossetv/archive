@@ -403,6 +403,8 @@ test('J and K go to the next and previous page of the enlarged view', async ({ p
   await page.keyboard.press('+');
   await expect(view(page)).toBeVisible();
   const count = view(page).locator('.bar .count');
+  await page.keyboard.press('Home');
+  await expect(count).toHaveText('1 of 3');
   await page.keyboard.press('j');
   await expect(count).toHaveText('2 of 3');
   await page.keyboard.press('k');

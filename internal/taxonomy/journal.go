@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -545,9 +544,9 @@ func moveChanges(ctx context.Context, tx *sql.Tx, c entry, id int64) error {
 	return nil
 }
 
-// revive makes the removed value again by name, or takes the one of that name
-// made since, never into, the merge's own target, nor one that differs in the
-// joiners ending a word. It keeps the old id when that is free.
+// revive makes the removed value again by name, or takes the one of exactly that
+// name made since, never into, the merge's own target: a look-alike may be a
+// value of its own. It keeps the old id when that is free.
 func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) (int64, error) {
 	id, err := db.Named(ctx, tx, k.table, c.OldName, 0)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -555,7 +554,7 @@ func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) (i
 	}
 	if err == nil && id != into {
 		name, err := valueName(ctx, tx, k, id)
-		if err != nil || !otherJoiners(name, c.OldName) {
+		if err != nil || db.SameName(name, c.OldName) {
 			return id, err
 		}
 	}
@@ -565,10 +564,4 @@ func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) (i
 		return 0, err
 	}
 	return r.LastInsertId()
-}
-
-// otherJoiners reports whether a and b are two spellings, one of which ends a
-// word in a joiner: both can be stored.
-func otherJoiners(a, b string) bool {
-	return !db.SameName(a, b) && (cleantext.WithoutEndJoiners(a) != a || cleantext.WithoutEndJoiners(b) != b)
 }

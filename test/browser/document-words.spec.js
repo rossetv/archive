@@ -69,6 +69,15 @@ test('the words of every page stand in one scroll, each under its number, and st
   await expect(counter(page)).toHaveText('3 of 3');
 });
 
+test('the words stand in a centred column no wider than a line reads well', async ({ page, samples }) => {
+  await open(page, samples.bill);
+  await show(page, 'Text');
+  await expect(said(page, 1, 3)).toBeVisible();
+  const [column, words] = await Promise.all([page.locator('.reader').boundingBox(), leaf(page, 1, 3).boundingBox()]);
+  expect(words.width).toBeLessThanOrEqual(640);
+  expect(Math.abs(words.x - column.x - (column.x + column.width - words.x - words.width))).toBeLessThanOrEqual(2);
+});
+
 test('a text once shown is still there far away from it', async ({ page, samples }) => {
   await open(page, samples.agreement);
   await show(page, 'Text');

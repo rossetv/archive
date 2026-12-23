@@ -71,6 +71,8 @@ export function textStore(api, base, q) {
 export function words(doc, texts, store, current) {
   const drawn = new Map();
   const measured = new Map();
+  // However wide the paper's column is, a line of text is not.
+  const most = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--width-column'));
 
   function guess(n, w) {
     const chars = store?.at(n).text ?? SOME_TEXT;
@@ -78,7 +80,7 @@ export function words(doc, texts, store, current) {
   }
 
   function box(n, { fit }) {
-    const w = Math.round(fit);
+    const w = Math.round(Math.min(fit, most));
     const el = drawn.get(n);
     if (texts.at(n)?.state === 'ok' && el?.isConnected && Math.abs(el.offsetWidth - w) <= 1) measured.set(n, { w, h: el.offsetHeight });
     const known = measured.get(n);

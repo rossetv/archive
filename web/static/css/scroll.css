@@ -3,7 +3,7 @@
 .pages-column { overflow-anchor: none; }
 .slot { position: relative; contain: size layout style; }
 .slot + .slot { margin-top: 28px; }
-.leaf { position: absolute; inset: 0 0 auto; width: var(--page-width); margin-inline: auto; outline: none; isolation: isolate; }
+.leaf { position: absolute; inset: 0 0 auto; width: var(--page-width); margin-inline: auto; isolation: isolate; }
 .leaf.paper { aspect-ratio: auto; padding: 0; overflow: visible; container-type: normal; }
 .leaf[data-state='ok'] { cursor: zoom-in; }
 .face, .layer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }

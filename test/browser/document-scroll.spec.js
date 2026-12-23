@@ -1221,3 +1221,17 @@ test('a drag through the pages says only the page it ends on', async ({ page, sa
   expect(n).toBeGreaterThan(5);
   await expect.poll(() => page.evaluate(() => window.said)).toEqual([`Page ${n} of 48`]);
 });
+
+for (const mode of ['pages', 'text']) {
+  test(`trying a page of the ${mode} again from the keyboard shows that the focus is on the page`, async ({ page, samples, expectError }) => {
+    const path = `/api/documents/${samples.bill}/${mode === 'pages' ? 'pages/1' : 'text'}`;
+    await page.route(mode === 'pages' ? `**${path}?*` : `**${path}?page=1`, (route) => route.fulfill({ status: 422 }), { times: 1 });
+    expectError(422, path);
+    await open(page, samples.bill);
+    await expect(picture(page, mode === 'pages' ? 2 : 1, 3)).toBeAttached();
+    if (mode === 'text') await show(page, 'Text');
+    await leaf(page, 1, 3).getByRole('button', { name: /^(Try again|Retry)$/ }).press('Enter');
+    await expect(leaf(page, 1, 3)).toBeFocused();
+    expect(await leaf(page, 1, 3).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  });
+}

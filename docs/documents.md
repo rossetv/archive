@@ -12,7 +12,7 @@ When Archive is not sure, the document waits under **Needs a look**. Press **Rev
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
-  <img alt="Review shows the page with the sender marked, and asks whether it is right" src="images/review-light.webp">
+  <img alt="Review shows the page with the sender marked, asks who it is from and offers the answers as buttons" src="images/review-light.webp">
 </picture>
 
 To change how documents are filed, edit the plain-language rules in **Settings, Classification rules**.

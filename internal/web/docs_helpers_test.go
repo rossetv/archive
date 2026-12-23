@@ -120,6 +120,13 @@ func (f *fakeHeld) HeldFiles(context.Context, int64) ([]mail.HeldFile, error) {
 	return []mail.HeldFile{{Name: "statement.pdf", Size: 9}}, nil
 }
 
+func (f *fakeHeld) HeldText(_ context.Context, id int64) (string, bool, error) {
+	if id != 7 {
+		return "", false, mail.ErrUnreadable
+	}
+	return "<b>Dear Alex</b>", true, nil
+}
+
 func (f *fakeHeld) HeldAttachment(_ context.Context, _ int64, n int) ([]byte, error) {
 	if n >= len(f.attachments) {
 		return nil, mail.ErrNotFound

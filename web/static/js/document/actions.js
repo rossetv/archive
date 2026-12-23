@@ -2,8 +2,9 @@
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
-import { st, url, save, doubt } from './state.js';
+import { st, url, save, doubt, patch } from './state.js';
 import { DOUBT, late, ran } from '../review/pile.js';
+import { arrived, entriesSince, file, said as filed, takeBack, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -44,6 +45,7 @@ export async function moveToTrash() {
   if (st === mine) {
     // Nothing typed can be saved to a trashed document, so leaving has nothing to ask.
     mine.drafts = {};
+    delete mine.ask;
     navigate('#/library');
   }
   refreshMe();
@@ -201,6 +203,71 @@ export async function looksRight() {
       }).catch((e) => toast(said(e), { kind: 'bad' }));
     }),
   });
+}
+
+// Files a document with the answers to what was asked about it. seen holds what each field said when it was asked.
+export async function answer(picks, seen) {
+  const mine = st;
+  const { api, toast, refreshMe } = mine.ctx;
+  const path = url();
+  const title = mine.doc.title || mine.doc.file;
+  const { ask } = mine;
+  let result;
+  let beaten = false;
+  mine.confirming = true;
+  draw();
+  const ok = await save(null, null, async (opts) => {
+    try {
+      // What went through of a try whose answer was lost is not sent again.
+      result = await file(mine.id, picks, seen, ask.lost);
+    } catch (e) {
+      // Refused: somebody else was there first.
+      if (e.status !== 409) {
+        if ('lost' in e) ask.lost = e.lost;
+        throw e;
+      }
+    }
+    beaten = !result;
+    delete mine.ask;
+    return result ? result.doc : api.get(path, opts);
+  }, (d) => !!ask.lost && !!arrived(d, ask.lost));
+  mine.confirming = false;
+  if (st === mine) draw();
+  if (!ok) return;
+  refreshMe();
+  const settled = mine.doc.status !== 'needs';
+  // Found on the document without being sent again, after an answer that was lost.
+  const sent = !result && !beaten;
+  const entries = sent ? undoable(ask.lost.had, ask.lost.undo, mine.doc) : result?.undo;
+  if (!entries) toast(`“${title}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
+  else if (settled) toast(filed(title, sent ? arrived(mine.doc, ask.lost) : picks), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+}
+
+// Only the collection is changed, so that nothing else the document waits on is settled with it.
+export async function chooseCollection(collection) {
+  const mine = st;
+  const title = mine.doc.title || mine.doc.file;
+  const had = new Set(mine.doc.history.map((e) => e.id));
+  if (!await patch({ collection }, 'collection', String(collection))) return;
+  mine.ctx.refreshMe();
+  if (mine.doc.status === 'needs') return;
+  const entries = entriesSince(mine.doc, had);
+  mine.ctx.toast(filed(title, { collection }), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+}
+
+async function takeAnswerBack(mine, entries) {
+  const { toast, refreshMe } = mine.ctx;
+  try {
+    await takeBack(entries);
+  } catch (e) {
+    // What is left to take back can be asked for again.
+    toast(`Not undone: ${said(e)}`, { kind: 'bad', undo: () => takeAnswerBack(mine, entries) });
+    if (st?.id === mine.id) await load();
+    return;
+  }
+  refreshMe();
+  toast('Undone');
+  if (st?.id === mine.id) await load();
 }
 
 export function undo(entry) {

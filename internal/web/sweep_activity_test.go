@@ -20,6 +20,9 @@ var sweepActivity = []sweepCase{
 	{Route: "POST /api/held/{id}/undrop", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", "/api/held/7/undrop", nil)
 	}},
+	{Route: "GET /api/held/{id}/text", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/held/7/text", nil)
+	}},
 	{Route: "GET /api/held/{id}/files", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", "/api/held/7/files", nil)
 	}},

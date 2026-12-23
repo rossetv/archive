@@ -7,7 +7,7 @@ import { forget, nowFor } from './library/context.js';
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
 register('doc/:id', () => import('./document.js'));
-register('activity', () => import('./activity.js'));
+register('activity/:mail?', () => import('./activity.js'));
 register('review/:id?', () => import('./review.js'));
 register('trash', () => import('./trash.js'));
 register('settings/:page?', () => import('./settings.js'));

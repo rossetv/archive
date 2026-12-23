@@ -5,7 +5,7 @@ import { loadStyles } from './shell.js';
 import { st, setState, url, settle } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, strip } from './document/reader.js';
-import { callout } from './document/callout.js';
+import { callout, halfAnswered } from './document/callout.js';
 import { head, details, tags, note, historyList } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
 import { askLeave } from './settings/ui.js';
@@ -54,11 +54,15 @@ async function mayLeave(mine) {
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
   for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
+  // A typed answer is saved with no draft of its own.
+  const answering = () => mine.confirming && mine.ask?.hand.size;
   // Only what was typed or picked is worth waiting for, and not for ever.
-  if (Object.values(mine.drafts).some((d) => !d.failed)) await patiently(mine.queue);
+  if (Object.values(mine.drafts).some((d) => !d.failed) || answering()) await patiently(mine.queue);
   const said = () => {
     const left = Object.entries(mine.drafts);
-    return left.length ? lossOf(left) : '';
+    if (left.length) return lossOf(left);
+    if (answering()) return 'Your answer is still being saved. If that fails, it is lost.';
+    return st === mine && halfAnswered() ? 'What you typed is not saved. If you leave, it is lost.' : '';
   };
   if (st !== mine || !said()) return true;
   const words = h('span', null, said());
@@ -88,7 +92,7 @@ const unsent = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea
 // A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
   // Not once signed out, when nothing can be saved, nor once the page has been emptied for someone else.
-  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || unsent().length)) return;
+  if (!st.ctx.me() || !st.root.isConnected || !(st.pending || Object.keys(st.drafts).length || unsent().length || halfAnswered())) return;
   e.preventDefault();
   e.returnValue = '';
 }

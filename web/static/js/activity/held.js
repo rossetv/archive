@@ -1,8 +1,8 @@
 // Mail held back from filing, and what an admin does with it.
 import { busy as whileBusy } from '../api.js';
-import { h, clear } from '../dom.js';
+import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtSize, when } from '../common.js';
+import { when } from '../common.js';
 import { act, load } from '../activity.js';
 import { A, count, focusNear } from './ui.js';
 
@@ -17,6 +17,7 @@ const WHY = {
 
 // Messages with a request on its way, so a row drawn again meanwhile stays busy.
 const busy = new Set();
+export const deciding = (id) => busy.has(id);
 
 const attachments = (n) => `${n} ${n === 1 ? 'attachment' : 'attachments'}`;
 
@@ -30,24 +31,31 @@ export function held() {
     h('p', { class: 'hint held-hint' }, 'Held mail is not read by the AI until you file it.'));
 }
 
+const partly = (m) => m.filed > 0 && `Partly filed: ${m.filed} ${m.filed === 1 ? 'document is' : 'documents are'} in the archive.`;
+
+export const whyHeld = (m) => [WHY[m.reason]?.[1] || 'It waits for someone to decide.', partly(m)].filter(Boolean).join(' ');
+
+const button = (m, act, label, onclick, kind) => h('button', { type: 'button', class: ['btn small', kind], 'data-act': act, disabled: busy.has(m.id), onclick }, label);
+
+// What can be done with a message, in its row and on its own page.
+export const decisions = (m) => [
+  mayAllow(m) && button(m, 'allow', 'Allow sender…', (e) => whileBusy(e.currentTarget, () => holdSheet(m, true))),
+  button(m, 'file', 'File once', (e) => whileBusy(e.currentTarget, () => holdSheet(m, false))),
+  button(m, 'drop', 'Discard', () => drop(m), 'ghost')];
+
 function row(m) {
-  const button = (act, label, onclick, kind) => h('button', { type: 'button', class: ['btn small', kind], 'data-act': act, disabled: busy.has(m.id), onclick }, label);
+  const page = `#/activity/${m.id}`;
   return h('div', { class: 'li col held-row', 'data-id': m.id },
     h('span', { class: 'avatar small' }, icon('mail', 's')),
-    h('div', { class: 'grow' }, h('div', { class: 't' }, h('bdi', null, m.subject || '(no subject)')),
+    h('div', { class: 'grow' }, h('a', { class: 't', href: page }, h('bdi', null, m.subject || '(no subject)')),
       h('div', { class: 's' }, h('bdi', null, m.from || 'Unknown sender'), ' · ', h('span', { class: 'nowrap' }, attachments(m.files)), ' · ', h('span', { class: 'nowrap' }, when(m.received_at))),
       WHY[m.reason] && h('div', { class: ['s held-why', m.reason] },
         h('span', { 'aria-hidden': 'true' }, WHY[m.reason][0]), h('span', { class: 'vh' }, WHY[m.reason][1])),
-      m.filed > 0 && h('div', { class: 's held-why' }, `Partly filed: ${m.filed} ${m.filed === 1 ? 'document is' : 'documents are'} in the archive.`)),
-    h('div', { class: 'acts' },
-      // Only a server that can say whether a sender may be allowed also serves the attachments.
-      typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
-      mayAllow(m) && button('allow', 'Allow sender…', (e) => whileBusy(e.currentTarget, () => holdSheet(m, true))),
-      button('file', 'File once', (e) => whileBusy(e.currentTarget, () => holdSheet(m, false))),
-      button('drop', 'Discard', () => drop(m), 'ghost')));
+      m.filed > 0 && h('div', { class: 's held-why' }, partly(m))),
+    h('div', { class: 'acts' }, button(m, 'open', 'Open', () => A.st.ctx.navigate(page)), decisions(m)));
 }
 
-const buttonsOf = (id) => A.st?.root.querySelectorAll(`.held-row[data-id="${id}"] button`) ?? [];
+const buttonsOf = (id) => A.st?.root.querySelectorAll(`:is(.held-row, .letter .c-actions)[data-id="${id}"] button`) ?? [];
 
 // One request per message at a time: a second tap would find it already gone.
 async function run(m, send) {
@@ -76,7 +84,7 @@ async function run(m, send) {
   if (!action || document.activeElement !== document.body) return;
   const again = [...buttonsOf(m.id)];
   if (again.length) return again.find((b) => b.dataset.act === action)?.focus();
-  const place = places.find(([el]) => el.isConnected);
+  const place = places?.find(([el]) => el.isConnected);
   if (place) focusNear(...place);
 }
 
@@ -200,41 +208,4 @@ async function holdSheet(m, allow) {
       : h('p', { class: 'hint' }, 'Nobody you can choose may add documents.')),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });
-}
-
-// The first page of each attachment, as a picture the server draws: the file itself never reaches the browser.
-function previewSheet(m) {
-  const { ctx } = A.st;
-  const body = h('div', { class: 'panel-body' });
-  const list = async () => {
-    clear(body).append(h('p', { class: 't2', role: 'status' }, 'Loading…'));
-    let files;
-    try {
-      ({ files } = await ctx.api.get(`/api/held/${m.id}/files`));
-    } catch (e) {
-      if (e.status === 404) {
-        clear(body).append(h('p', { role: 'alert' }, 'That message is already gone.'));
-        if (A.st) load();
-      } else {
-        clear(body).append(h('p', { role: 'alert' }, e.message),
-          h('button', { type: 'button', class: 'btn', onclick: list }, 'Try again'));
-      }
-      return;
-    }
-    clear(body).append(...files.map((f, n) => {
-      const name = f.name || 'Unnamed file';
-      const image = h('img', { class: 'held-page', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`, loading: 'lazy',
-        onerror: () => image.replaceWith(h('p', { class: 'hint' }, 'No preview of this file')) });
-      return h('figure', null, h('figcaption', { class: 'held-text' }, h('bdi', null, name), h('span', { class: 't3' }, ` · ${fmtSize(f.size)}`)), image);
-    }));
-    if (!files.length) body.append(h('p', { class: 't2' }, 'No attachments to show.'));
-  };
-  let sheet;
-  const content = document.createDocumentFragment();
-  content.append(
-    sheetHead('Attachments', () => sheet.close()),
-    h('p', { class: 'desc held-text' }, `${m.subject || '(no subject)'}. Only first pages are shown; nothing is filed.`),
-    body);
-  sheet = ctx.sheet(content, { label: 'Attachments' });
-  list();
 }

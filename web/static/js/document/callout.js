@@ -5,8 +5,10 @@ import { reasonText, stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
-import { rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
+import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
+import { answerButtons, ASK } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
+import { current, onScreen, read } from '../review/step.js';
 
 // The reason a document carries while its reading job waits to try the AI again.
 const PROVIDER_DOWN = 'AI provider unavailable, will retry';
@@ -55,6 +57,114 @@ function keyNotice(missing) {
   return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI providers'), '. '];
 }
 
+// What the review would ask about the document as it now is, read once; its data comes a moment later.
+function asked(d) {
+  const mine = st;
+  const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting]);
+  const old = mine.ask;
+  // What was typed stays with its question; a save over a change made meanwhile is refused.
+  if (old && (old.about === about || old.hand.size || (old.typing && old.typed))) return old;
+  const ask = mine.ask = { about, at: 0, picks: {}, seen: {}, hand: new Set() };
+  // Without it, the notice offers what it can by itself.
+  read(d.id).catch(() => null).then((data) => {
+    // A page nobody could read is no question about a field.
+    ask.data = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
+    ask.since = performance.now();
+    if (st === mine && mine.ask === ask) draw();
+  });
+  return ask;
+}
+
+// Whether something of the person's about this document is typed and not sent.
+export function halfAnswered() {
+  const { ask, doc } = st;
+  if (!ask || st.confirming || doc?.status !== 'needs' || doc.in_trash) return false;
+  // A date half filled in has no value, only bad input.
+  return !!(ask.hand.size || (ask.typing && (ask.typed || st.root.querySelector('.callout input')?.validity.badInput)));
+}
+
+// A press this soon after a question appears was meant for the one before it, as was the second of a double click.
+function early(e) {
+  const age = e.timeStamp - st.ask.since;
+  return st.confirming || age < 350 || (e.detail > 1 && age < 1000);
+}
+
+// Takes one answer; the last one files the document with them all. The buttons outlive a redraw, so what is asked
+// is looked up when one is pressed.
+function take(value, byHand) {
+  const { ask } = st;
+  const { field } = ask.data.doubts[ask.at];
+  // Chosen alone it is only the collection that is answered: confirming would settle doubts never asked.
+  if (field === 'collection' && ask.data.doubts.length === 1) {
+    return chooseCollection(value);
+  }
+  ask.hand[byHand ? 'add' : 'delete'](field);
+  ask.picks[field] = value;
+  ask.seen[field] = current(ask.data.doc, field) ?? '';
+  if (ask.at === ask.data.doubts.length - 1) return answer(ask.picks, ask.seen);
+  Object.assign(ask, { at: ask.at + 1, since: performance.now(), typing: false, typed: '' });
+  draw();
+  return undefined;
+}
+
+function typedAnswer(field) {
+  const mine = st;
+  const { ask } = mine;
+  const list = h('datalist', { id: 'answers-known' });
+  const input = h('input', { class: 'field compact auto', 'aria-label': ASK[field], 'data-field': 'answer', maxlength: '300', autocomplete: 'off',
+    ...(field === 'date' ? { type: 'date' } : { type: 'text', list: list.id, placeholder: field === 'title' ? 'Title' : 'Name' }) });
+  input.value = ask.typed || '';
+  // On its way: a redraw need not keep the box for the typing in it.
+  if (mine.confirming) input.dataset.done = 'true';
+  const suggest = () => {
+    if (field === 'date' || field === 'title') return;
+    mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(input.value.trim())}`)
+      .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.map((v) => h('option', { value: v.name }))), () => {});
+  };
+  const send = (e) => {
+    if (early(e)) return;
+    const box = e.target.closest('.c-actions').querySelector('input');
+    const value = box.value.trim();
+    if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+    box.dataset.done = 'true';
+    after(() => take(value, true));
+  };
+  const cancel = () => after(() => {
+    input.dataset.done = 'true';
+    st.ask.hand.delete(field);
+    Object.assign(st.ask, { typing: false, typed: '' });
+    draw();
+  });
+  // Looked up anew: the box outlives a redraw.
+  input.addEventListener('input', () => { st.ask.typed = input.value; suggest(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) send(e); }
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+  });
+  suggest();
+  return [input, list, h('button', { type: 'button', class: 'btn primary small', onclick: send }, 'File it'),
+    h('button', { type: 'button', class: 'btn ghost small', onclick: cancel }, 'Cancel')];
+}
+
+// The question the review asks, with the same answers.
+function question({ data, at, typing }) {
+  const q = data.doubts[at];
+  const type = (e) => {
+    if (early(e)) return;
+    st.ask.typing = true;
+    draw();
+    st.root.querySelector('.callout input')?.focus();
+  };
+  return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
+    h('strong', null, `Needs a look${data.doubts.length > 1 ? `, ${at + 1} of ${data.doubts.length}` : ''}.`), ' ', q.why.replace(/[.!?]?$/, (end) => end || '.'),
+    h('p', { class: 'c-ask' }, ASK[q.field]),
+    h('div', { class: 'c-actions answers', 'data-key': `ask-${at}-${!!typing}`, 'aria-busy': st.confirming && 'true',
+      // A key held down would answer the next question too.
+      onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, typing ? typedAnswer(q.field)
+      : [answerButtons(data, q, { collections: st.ctx.me()?.collections || [], pick: (value, e) => { if (!early(e)) after(() => take(value)); }, other: type, small: true }),
+        h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => { if (!early(e)) openReview(st.ctx.navigate, st.doc.id); } }, 'Review')])));
+}
+
 export function callout() {
   const d = st.doc;
   if (d.in_trash) {
@@ -66,10 +176,12 @@ export function callout() {
           st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete for good…'))));
   }
-  if (d.status !== 'needs') delete st.textless;
+  if (d.status !== 'needs') { delete st.textless; delete st.ask; }
   // One filed in doubt, or with pages left out, was read: it keeps "Looks right".
   else if (d.fix === 'retry' && d.cause !== 'doubt' && d.cause !== 'unread_pages' && can('rerun')) return unread(d);
   else {
+    const ask = can('edit') && asked(d);
+    if (ask?.data && !(d.fix === 'date' && ask.data.doubts.length === 1 && !ask.data.doubts[0].others.length)) return question(ask);
     // Reading a locked file again cannot open it.
     const retry = (kind) => can('rerun') && d.cause !== 'locked' && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
@@ -118,7 +230,8 @@ export function callout() {
     if (can('edit') && (st.ctx.can('manage_settings') || !needsKey(d))) {
       fix = [fix, h('button', { type: 'button', class: 'btn ghost small', onclick: () => openReview(st.ctx.navigate, d.id) }, 'Review')];
     }
-    const any = [fix].flat().some(Boolean);
+    // What there is to press waits for the question, which may take its place.
+    const any = !(ask && ask.data === undefined) && [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
       h('strong', null, 'Needs a look.'), ' ', key, why, any && h('div', { class: 'c-actions' }, fix),
       d.fix === 'date' && can('edit') && unsaved('date')));

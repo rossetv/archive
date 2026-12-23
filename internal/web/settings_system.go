@@ -956,7 +956,11 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		if es, _, err := s.Log.List(ctx, 0, 1); err == nil && len(es) > 0 {
 			_, what := logWords(es[0])
 			logAt = settingsTime(es[0].At)
-			logSummary = "Last: " + what + " by " + s.logWho(ctx, es[0])
+			logSummary = "Last: " + what
+			// Whoever is named on a refusal did not do the refusing.
+			if k := es[0].Kind; k != seclog.UploadRefused && k != seclog.SignInFailed {
+				logSummary += " by " + s.logWho(ctx, es[0])
+			}
 		}
 	}
 

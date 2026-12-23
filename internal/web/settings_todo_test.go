@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 func (e *settingsEnv) overview(t *testing.T) api.HealthResponse {
@@ -97,5 +98,21 @@ func TestOverviewAsksForEmailSendersOnlyOfThoseWhoMayAddThem(t *testing.T) {
 		if rec.Code != 200 || strings.Contains(rec.Body.String(), "mail_sender") {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestOverviewNamesNobodyOnARefusalInTheLastLogLine(t *testing.T) {
+	for _, kind := range []string{seclog.UploadRefused, seclog.SignInFailed} {
+		t.Run(kind, func(t *testing.T) {
+			e := newSettingsEnv(t)
+			if err := seclog.New(e.f.DB).Write(t.Context(), kind, &e.f.Alex, "192.0.2.1", nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range e.overview(t).Parts {
+				if p.Key == "log" && strings.Contains(p.Summary, " by ") {
+					t.Errorf("log card: %q", p.Summary)
+				}
+			}
+		})
 	}
 }

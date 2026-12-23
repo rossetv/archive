@@ -41,10 +41,10 @@ export function resetFilters() {
   for (const k of FACETS) S.f[k].clear();
 }
 
-// Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 // An entry gone back to has a state; one a link has just made has none yet.
 addEventListener('popstate', () => { M.back = history.state !== null; });
 
+// Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 addEventListener('hashchange', () => {
   // An address's own order lasts until the person goes to another section; a document is part of the visit.
   if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();

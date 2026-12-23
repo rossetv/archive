@@ -52,6 +52,8 @@ var refusedWords = map[string]string{
 	"too many uploads at once":          "too many uploads were running",
 	"link could not be checked":         "something went wrong while checking the link",
 	"the sender hung up":                "the sender hung up before the file was in",
+	"Archive stopped during the upload": "Archive stopped during the upload",
+	"the file was sent as a form":       "the file was sent as a form",
 }
 
 // countedWords words a line that counts several refusals for one reason.

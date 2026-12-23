@@ -154,8 +154,10 @@ func (s *sampling) rows() []Entry {
 
 func TestRepeatedRefusalsShareOneRowAnHour(t *testing.T) {
 	s := newSampling(t)
+	// The first makes the row; one that finds its write under way only counts.
+	s.refuse("a", "203.0.113.9")
 	var wg sync.WaitGroup
-	for range 20 {
+	for range 19 {
 		wg.Go(func() { s.refuse("a", "203.0.113.9") })
 	}
 	wg.Wait()

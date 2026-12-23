@@ -156,7 +156,7 @@ function question({ data, at, typing }) {
     st.root.querySelector('.callout input')?.focus();
   };
   return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
-    h('strong', null, `Needs a look${data.doubts.length > 1 ? `, ${at + 1} of ${data.doubts.length}` : ''}.`), ' ', q.why.replace(/[.!?]?$/, (end) => end || '.'),
+    h('strong', null, `Needs a look${data.doubts.length > 1 ? `, ${at + 1} of ${data.doubts.length}` : ''}.`), ' ', q.why.replace(/[.!?…]?$/, (end) => end || '.'),
     h('p', { class: 'c-ask' }, ASK[q.field]),
     h('div', { class: 'c-actions answers', 'data-key': `ask-${at}-${!!typing}`, 'aria-busy': st.confirming && 'true',
       // A key held down would answer the next question too.
@@ -223,7 +223,7 @@ export function callout() {
     const key = needsKey(d) && keyNotice(d.cause === 'no_key');
     let why = key ? '' : reasonText(d.reason);
     if (accept) {
-      if (why) why = why.replace(/[.!?]?$/, (end) => end || '.') + ' ';
+      if (why) why = why.replace(/[.!?…]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';
       if (d.fix === 'retry' && textless()) why += ' It has no text yet: if the AI stopped it, it is still read once the AI works again.';
     }

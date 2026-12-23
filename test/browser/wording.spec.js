@@ -37,3 +37,15 @@ test('a time of day reads the same way everywhere', async ({ page }) => {
   });
   expect(said).toEqual(['Today 00:00', '13 Dec 2020, 12:00', '13 Dec 2020, 12:00']);
 });
+
+test('a name typed without its end joiner is the stored one in the pickers', async ({ page }) => {
+  await page.goto('/');
+  const said = await page.evaluate(async () => {
+    const { sameName, fold } = await import('/js/common.js');
+    // Malayalam, as older spelling ends a word: a virama and a zero-width joiner.
+    const typed = '\u0d28\u0d4d';
+    const stored = `${typed}\u200d`;
+    return [sameName(stored, typed), sameName(`${stored} Co`, `${typed} Co`), fold(typed).includes(fold(stored)), sameName('a\u200cb', 'ab'), fold('\u200c')];
+  });
+  expect(said).toEqual([true, true, true, false, '\u200c']);
+});

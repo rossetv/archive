@@ -369,3 +369,65 @@ func TestAQuestionNamesNoDocumentToAnAccountThatMayNotView(t *testing.T) {
 		t.Errorf("asked %q, %s", who.asked, text)
 	}
 }
+
+func TestBringingBackADocumentStillWaitingForTheRulesSharesNothing(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 22, home)
+	f.insert(t, `UPDATE documents SET awaiting_rules = 1 WHERE title = 'Payslip'`)
+	cs := dial(t, f.serve(t), "alex-token", nil)
+	trash := func(ids []int64) string {
+		t.Helper()
+		text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "trash"})
+		if isErr {
+			t.Fatal(text)
+		}
+		f.insert(t, `UPDATE history SET at = at - 90000 WHERE field = 'trash'`)
+		f.insert(t, `UPDATE documents SET trashed_at = trashed_at - 90000 WHERE trashed_at IS NOT NULL`)
+		return batchOf(t, text)
+	}
+	trash(ids[:11])
+	for _, id := range ids[:11] {
+		if text, isErr := call(t, cs, "restore_from_trash", m{"id": id}); isErr {
+			t.Fatalf("restore: %s", text)
+		}
+	}
+	if text, isErr := call(t, cs, "undo", m{"batch": trash(ids[11:])}); isErr {
+		t.Errorf("undo: %s", text)
+	}
+}
+
+func TestAQuestionAboutBringingBackAnEditNamesTheDetailsThatGoBack(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 11, home)
+	f.insert(t, `UPDATE documents SET collection_id = ? WHERE id <> ? AND title = 'Payslip'`, f.AlexCol, ids[10])
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
+	text, isErr := call(t, cs, "edit_document", m{"id": ids[10], "collection_id": f.AlexCol, "title": "New", "note": "n"})
+	if isErr || len(who.asked) != 0 {
+		t.Fatalf("asked %q, %s", who.asked, text)
+	}
+	call(t, cs, "undo", m{"batch": batchOf(t, text)})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "bring back ‘New’ into ‘Home’") || !strings.Contains(who.asked[0], "change ‘New’: its title goes back to ‘Payslip’, its note is cleared.") {
+		t.Errorf("asked %q", who.asked)
+	}
+}
+
+func TestAQuestionAboutUndoingAnEditOfSeveralNamesEveryDetail(t *testing.T) {
+	f := newFixture(t)
+	title, note, date := "New", "n", "2024-01-02"
+	for _, id := range f.docs(t, 2, f.AlexCol) {
+		if _, err := f.Deps.Store.Edit(context.Background(), byPerson(f.Alex), id, api.PatchRequest{Title: &title, Note: &note, Date: &date,
+			Sender: &api.SetRef{Name: "Acme"}, AddTags: []api.SetRef{{Name: "x"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.insert(t, `UPDATE history SET batch = 'several' WHERE field IN ('title', 'note', 'date', 'sender', 'tags')`)
+	who := &person{action: "decline"}
+	call(t, dial(t, f.serve(t), "alex-token", who.options()), "undo", m{"batch": "several"})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "they get back their earlier title, note, date, sender and tags.") {
+		t.Errorf("asked %q", who.asked)
+	}
+}

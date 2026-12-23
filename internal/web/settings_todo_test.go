@@ -116,3 +116,15 @@ func TestOverviewNamesNobodyOnARefusalInTheLastLogLine(t *testing.T) {
 		})
 	}
 }
+
+func TestOverviewSaysWhomClaudeActedForInTheLastLogLine(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO security_log (at, kind, detail, ip) VALUES (1700000000, 'upload_link_issued', '{"actor":"Claude"}', '')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range e.overview(t).Parts {
+		if p.Key == "log" && p.Summary != "Last: Made an upload link by Claude for Unknown" {
+			t.Errorf("log card: %q", p.Summary)
+		}
+	}
+}

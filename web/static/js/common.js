@@ -155,10 +155,11 @@ export function addStylesheet(href) {
 // Some stored reasons tell the reader to open the document they are already reading.
 export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');
 
-const straight = (s) => s.replace(/[‘’ʼ‛＇]/g, "'");
+// A joiner ending a word may or may not have been typed; one standing alone stays.
+const straight = (s) => s.replace(/[‘’ʼ‛＇]/g, "'").replace(/(?<=[^ ])[\u200c\u200d]+(?= |$)/g, '');
 // Whether two names are one spelling to the server: capitals and the encoding of accents aside.
 export const spelled = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
-// Whether they are one name to it, unless both are stored: the shape of an apostrophe aside too.
+// Whether they are one name to it, unless both are stored: an apostrophe’s shape and an end joiner aside too.
 export const sameName = (a, b) => spelled(straight(a), straight(b));
 // What a search compares, so that neither case, accents nor the shape of an apostrophe has to be typed.
 const PLAIN = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', đ: 'd', œ: 'oe', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -222,7 +223,13 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	if !gateway && req.Method == "passkey" && d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
 		return
 	}
-	uid, origin, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
+	uid, origin, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email), func(tx *sql.Tx, uid int64) error {
+		if d.SecLog == nil {
+			return nil
+		}
+		return d.SecLog.WriteTx(r.Context(), tx, seclog.UserChanged, &uid, ClientIP(r.Context()),
+			map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
+	})
 	if errors.Is(err, auth.ErrInvalidLink) {
 		Error(w, http.StatusNotFound, "this link is invalid or has expired")
 		return
@@ -231,8 +238,6 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	// The person is in: the entry must not be lost with a browser that has gone.
-	d.log(context.WithoutCancel(r.Context()), seclog.UserChanged, uid, map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
 	if gateway {
 		w.WriteHeader(http.StatusNoContent)
 		return

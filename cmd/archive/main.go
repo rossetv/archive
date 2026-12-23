@@ -127,6 +127,10 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := keepStoredFiles(ctx, a, c.data); err != nil {
+		_ = a.Close()
+		return err
+	}
 	link, err := a.SetupLink(ctx, cfg)
 	if err != nil {
 		_ = a.Close()
@@ -147,10 +151,24 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 
 	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
 	h := healthz(a.Handler, a.DB.R, filepath.Join(c.data, "archive.db"), time.Now)
-	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline)
+	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline, a.StopUploads)
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())
+}
+
+// keepStoredFiles makes the folder of originals only while no document needs
+// it, so that a lost one is not hidden by an empty one, by a start or an upload.
+func keepStoredFiles(ctx context.Context, a *app.App, data string) error {
+	var documents bool
+	if err := a.DB.R.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents)`).Scan(&documents); err != nil {
+		return err
+	}
+	a.Files.FolderMustExist = true
+	if documents {
+		return nil
+	}
+	return os.MkdirAll(filepath.Join(data, "files", "files"), 0o750)
 }
 
 // defaultMemoryLimit is the soft heap limit outside a container with a memory
@@ -176,10 +194,14 @@ func memoryLimit(cgroup int64, ok bool) int64 {
 // well under Docker's default 10 s stop grace.
 const shutdownTimeout = 5 * time.Second
 
+// uploadCut is when an upload still arriving is cut off, early enough to answer its sender.
+const uploadCut = shutdownTimeout - 2*time.Second
+
 // serveUntilDone serves h on ln until ctx is cancelled, then drains. Requests
 // get their own context, cancelled only after Shutdown returns, so in-flight
-// uploads and writes finish instead of aborting on the signal.
-func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration) error {
+// uploads and writes finish instead of aborting on the signal. cutUploads is
+// called if requests are still running after uploadCut.
+func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration, cutUploads func()) error {
 	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelReqs()
 	srv := &http.Server{
@@ -208,6 +230,7 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWa
 	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	defer time.AfterFunc(uploadCut, cutUploads).Stop()
 	err := srv.Shutdown(shutCtx)
 	cancelReqs()
 	return err
@@ -223,14 +246,18 @@ const (
 	healthLogEvery = time.Minute
 )
 
-// healthz answers /healthz as unhealthy when the database file is gone or does
-// not answer a read; next answers everything else.
+// healthz answers /healthz as unhealthy when the database file or the stored
+// files' folder beside it is gone, or the database does not answer a read; next
+// answers everything else.
 func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Time) http.Handler {
 	var mu sync.Mutex
-	answered := now()
+	var silent time.Time // the first check that got no answer, zero since one that did
 	var logged time.Time
 	check := func(ctx context.Context) error {
 		if _, err := os.Stat(dbFile); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(dbFile), "files", "files")); err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(ctx, healthWait)
@@ -241,13 +268,19 @@ func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Tim
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
-		case err == nil:
-			answered = now()
-		case restartWouldNotHelp(err), ctx.Err() != nil && now().Sub(answered) < healthSilence:
-		default:
+		case err == nil, restartWouldNotHelp(err):
+			silent = time.Time{}
+			return nil
+		case ctx.Err() == nil:
 			return err
 		}
-		return nil
+		if silent.IsZero() {
+			silent = now()
+		}
+		if now().Sub(silent) < healthSilence {
+			return nil
+		}
+		return err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -259,7 +292,7 @@ func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Tim
 				}
 				mu.Unlock()
 				if say {
-					slog.Error("unhealthy: the database cannot be read", "err", err)
+					slog.Error("unhealthy", "err", err)
 				}
 				http.Error(w, "unhealthy", http.StatusServiceUnavailable)
 				return

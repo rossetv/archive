@@ -65,7 +65,12 @@ func (s *Store) UndoAsOne(ctx context.Context, p authz.Principal, historyID int6
 	var doc int64
 	batch := NewBatch()
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		doc, err = s.newEditor(ctx, tx, p, batch).undoEntry(historyID)
+		e := s.newEditor(ctx, tx, p, batch)
+		record, err := e.records([]int64{historyID})
+		if err != nil {
+			return err
+		}
+		doc, err = e.undoEntry(historyID, record)
 		return err
 	})
 	if err != nil {
@@ -97,57 +102,86 @@ func readByOthers(ctx context.Context, q querier, p authz.Principal, collection 
 	return yes, err
 }
 
-// SharesAgain reports whether undoing an entry of Claude's own for p counts as
-// a move that shares: it brings the document where others read, and is not the
+// SharesAgain returns those of Claude's own entries for p whose undo counts as a
+// move that shares: it brings the document where others read, and is not the
 // taking back of a trashing of the last day with nobody's access changed since.
-func (s *Store) SharesAgain(ctx context.Context, p authz.Principal, historyID int64) (bool, error) {
-	return sharesAgain(ctx, s.db.R, p, historyID, s.Now())
+func (s *Store) SharesAgain(ctx context.Context, p authz.Principal, entries []int64) (map[int64]bool, error) {
+	return sharesAgain(ctx, s.db.R, p, entries, s.Now())
 }
 
-func sharesAgain(ctx context.Context, q querier, p authz.Principal, historyID int64, now time.Time) (bool, error) {
-	var field string
-	var at, to int64
-	var changed, there bool
+func sharesAgain(ctx context.Context, q querier, p authz.Principal, entries []int64, now time.Time) (map[int64]bool, error) {
 	// The access log does not say which collections a change opened, so any counts.
-	err := q.QueryRowContext(ctx, `SELECT h.field, h.at, EXISTS (SELECT 1 FROM security_log l WHERE l.at >= h.at AND l.kind = ?),
-		CASE h.field WHEN 'collection' THEN COALESCE(h.old ->> 'id', 0) ELSE d.collection_id END,
-		h.field = 'collection' AND d.collection_id IS h.old ->> 'id' AND d.awaiting_rules = 0
-		FROM history h JOIN documents d ON d.id = h.document_id WHERE h.id = ? AND h.field IN ('trash', 'collection')`, seclog.UserChanged, historyID).
-		Scan(&field, &at, &changed, &to, &there)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	// Read once, since the log can be long.
+	var changed sql.NullInt64
+	if err := q.QueryRowContext(ctx, "SELECT MAX(at) FROM security_log WHERE kind = ?", seclog.UserChanged).Scan(&changed); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return false, err
+	out := map[int64]bool{}
+	for _, hid := range entries {
+		var field string
+		var at, to int64
+		var private bool // not shared by the undo: it is there already, or waits for the rules
+		err := q.QueryRowContext(ctx, `SELECT h.field, h.at,
+			CASE h.field WHEN 'collection' THEN COALESCE(h.old ->> 'id', 0) ELSE d.collection_id END,
+			CASE h.field WHEN 'collection' THEN d.collection_id IS h.old ->> 'id' AND d.awaiting_rules = 0 ELSE d.awaiting_rules END
+			FROM history h JOIN documents d ON d.id = h.document_id WHERE h.id = ? AND h.field IN ('trash', 'collection')`, hid).
+			Scan(&field, &at, &to, &private)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		free := field == fieldTrash && changed.Int64 < at && now.Sub(time.Unix(at, 0)) < takenBackFree
+		if private || free {
+			continue
+		}
+		yes, err := readByOthers(ctx, q, p, to)
+		if err != nil {
+			return nil, err
+		}
+		if yes {
+			out[hid] = true
+		}
 	}
-	if there || field == fieldTrash && !changed && now.Sub(time.Unix(at, 0)) < takenBackFree {
-		return false, nil
-	}
-	return readByOthers(ctx, q, p, to)
+	return out, nil
 }
 
-// undoEntry is undoRow that records, as a change of Claude's, its undo of what
-// it did not do for this person, or of what then arrives where others read. Any
-// other change of its own just reads as undone.
-func (e *editor) undoEntry(hid int64) (int64, error) {
+// records reports whether the undo of these entries, which are one change, is
+// written down as a change of Claude's: when it did not make them for this
+// person, or when a document then arrives where others read. Any other undo of
+// its own just reads as undone.
+func (e *editor) records(entries []int64) (bool, error) {
+	if !e.p.ViaClaude {
+		return false, nil
+	}
+	for _, hid := range entries {
+		var own bool
+		err := e.tx.QueryRowContext(e.ctx, "SELECT via_claude = 1 AND user_id IS ? FROM history WHERE id = ?", e.p.UserID, hid).Scan(&own)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil || !own {
+			return err == nil, err
+		}
+	}
+	shares, err := sharesAgain(e.ctx, e.tx, e.p, entries, time.Unix(e.now, 0))
+	return len(shares) > 0, err
+}
+
+// undoEntry is undoRow that also writes the undo down where record is set.
+func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
+	if !record {
+		return e.undoRow(hid)
+	}
 	var doc int64
 	var field string
-	var own bool
-	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field, via_claude = 1 AND user_id IS ? FROM history WHERE id = ?", e.p.UserID, hid).Scan(&doc, &field, &own)
+	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field FROM history WHERE id = ?", hid).Scan(&doc, &field)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, err
-	}
-	record := e.p.ViaClaude && !own
-	if e.p.ViaClaude && own {
-		if record, err = sharesAgain(e.ctx, e.tx, e.p, hid, time.Unix(e.now, 0)); err != nil {
-			return 0, err
-		}
-	}
-	if !record {
-		return e.undoRow(hid)
 	}
 	was, err := e.held(doc, field)
 	if err != nil {

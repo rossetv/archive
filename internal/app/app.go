@@ -96,6 +96,8 @@ type App struct {
 	Maintenance *maintenance.Service
 	OAuth       *oauth.Server
 	Uploads     *uploadlink.Service
+	// StopUploads cuts off what upload links are still being sent, for when the program stops.
+	StopUploads context.CancelFunc
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
 
@@ -193,6 +195,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
+	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
+	a.Uploads.Stopping, a.StopUploads = stopping, stopUploads
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
@@ -467,7 +471,7 @@ func (v *mcpVerifier) logRefused(ctx context.Context, email string) {
 	}
 	v.refused[email] = now
 	v.mu.Unlock()
-	_ = v.log.Write(ctx, seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
+	_ = v.log.Write(context.WithoutCancel(ctx), seclog.SignInFailed, nil, v.addr(ctx), map[string]any{"via": "claude", "email": email})
 }
 
 func (v *mcpVerifier) Challenge(ctx context.Context) string {

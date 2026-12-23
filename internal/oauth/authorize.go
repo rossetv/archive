@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -257,7 +258,7 @@ func (s *Server) switchAccount(w http.ResponseWriter, r *http.Request, userID, s
 		return
 	}
 	if s.Log != nil {
-		_ = s.Log.Write(r.Context(), seclog.SessionEnded, &userID, s.addr(r), map[string]any{"own": true})
+		_ = s.Log.Write(context.WithoutCancel(r.Context()), seclog.SessionEnded, &userID, s.addr(r), map[string]any{"own": true})
 	}
 	pageHeaders(w)
 	// The sign-in page empties the browser's cache: asked for here, Chrome could hold this answer back for minutes.

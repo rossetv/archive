@@ -87,6 +87,12 @@ func TestServeAnswersHealthzThenStopsOnCancel(t *testing.T) {
 	if err := os.Rename(data+".away", data); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(data, "files", "files")); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthcheck(ctx, addr); err == nil {
+		t.Error("healthcheck passes with the files folder gone")
+	}
 	cancel()
 	select {
 	case code := <-done:
@@ -119,7 +125,7 @@ func TestShutdownLetsInFlightRequestFinish(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute) }()
+	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute, func() {}) }()
 
 	type result struct {
 		code int
@@ -142,6 +148,38 @@ func TestShutdownLetsInFlightRequestFinish(t *testing.T) {
 	if r.err != nil || r.code != http.StatusOK {
 		t.Fatalf("in-flight request: code=%d err=%v", r.code, r.err)
 	}
+	if err := <-served; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+}
+
+func TestARequestStillRunningIsToldToCutItsUploadInTimeToAnswer(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, cut := make(chan struct{}), make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		select {
+		case <-cut:
+		case <-time.After(2 * shutdownTimeout):
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- serveUntilDone(ctx, ln, h, time.Minute, func() { close(cut) }) }()
+	go func() {
+		<-started
+		cancel()
+	}()
+	resp, err := http.Get("http://" + ln.Addr().String())
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	_ = resp.Body.Close()
 	if err := <-served; err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -179,7 +217,7 @@ func TestAnOversizedRequestHeaderIsRefused(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler(), time.Minute) }()
+	go func() { served <- serveUntilDone(ctx, ln, http.NotFoundHandler(), time.Minute, func() {}) }()
 	defer func() {
 		cancel()
 		<-served
@@ -208,7 +246,7 @@ func served(t *testing.T, h http.Handler, bodyWait time.Duration) (net.Conn, *bu
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serveUntilDone(ctx, ln, h, bodyWait) }()
+	go func() { done <- serveUntilDone(ctx, ln, h, bodyWait, func() {}) }()
 	c, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +316,11 @@ func TestARequestWithNoBodyOutlastsTheBodyWait(t *testing.T) {
 // healthFixture answers health checks over a new database, on a clock the test moves.
 func healthFixture(t *testing.T) (*db.DB, *time.Time, func() *httptest.ResponseRecorder) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "archive.db")
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "files", "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "archive.db")
 	d, err := db.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -331,13 +373,18 @@ func TestASlowReadIsUnhealthyOnlyAfterALongSilence(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = c.Close() })
 	}
+	// Nobody asked for an hour: the silence starts with the first check that gets no answer.
+	*now = now.Add(time.Hour)
+	if got := ask().Code; got != http.StatusNotFound {
+		t.Fatalf("the first check with no answer: %d", got)
+	}
 	*now = now.Add(healthSilence - time.Second)
 	if got := ask().Code; got != http.StatusNotFound {
-		t.Fatalf("soon after the last answer: %d", got)
+		t.Fatalf("soon after it: %d", got)
 	}
 	*now = now.Add(2 * time.Second)
 	if got := ask().Code; got != http.StatusServiceUnavailable {
-		t.Fatalf("long after the last answer: %d", got)
+		t.Fatalf("long after it: %d", got)
 	}
 }
 
@@ -349,5 +396,50 @@ func TestAFullDiskIsNotAReasonToRestart(t *testing.T) {
 	_, err := d.W.Exec(`CREATE TABLE t AS SELECT zeroblob(16 << 20)`)
 	if err == nil || !restartWouldNotHelp(err) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestAStartDoesNotHideThatTheStoredFilesAreGone(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	a, err := app.New(ctx, app.Config{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.DB.W.Exec(`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1);
+		INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, source, created_at, updated_at)
+		SELECT id, 1, 'Bill', 'b.pdf', 'application/pdf', printf('%064d', 1), 'upload', 1, 1 FROM collections WHERE is_default`)
+	_ = a.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan int, 1)
+	var out, errb bytes.Buffer
+	go func() { done <- run(ctx, []string{"serve", "--data", data, "--addr", addr}, &out, &errb) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var herr error
+	for range 100 {
+		// Until the server answers at all.
+		if herr = healthcheck(ctx, addr); herr == nil || strings.Contains(herr.Error(), "status") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if herr == nil || !strings.Contains(herr.Error(), "503") {
+		t.Errorf("healthcheck = %v", herr)
+	}
+	if _, err := os.Stat(filepath.Join(data, "files", "files")); err == nil {
+		t.Error("the start made the folder again")
 	}
 }

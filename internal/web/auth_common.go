@@ -81,7 +81,8 @@ func (d *AuthDeps) log(ctx context.Context, kind string, uid int64, detail map[s
 	if uid != 0 {
 		id = &uid
 	}
-	if err := d.SecLog.Write(ctx, kind, id, ClientIP(ctx), detail); err != nil {
+	// What it tells of has happened, whether or not the browser is still there.
+	if err := d.SecLog.Write(context.WithoutCancel(ctx), kind, id, ClientIP(ctx), detail); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }
@@ -94,7 +95,7 @@ func (d *AuthDeps) logFailed(ctx context.Context, method string) {
 	if d.SecLog == nil {
 		return
 	}
-	if err := d.SecLog.WriteMerged(ctx, seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": method}, failedWindow); err != nil {
+	if err := d.SecLog.WriteMerged(context.WithoutCancel(ctx), seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": method}, failedWindow); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }

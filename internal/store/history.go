@@ -317,7 +317,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	)
 	err := e.tx.QueryRowContext(e.ctx, "SELECT old, at FROM history WHERE document_id = ? AND field = ? AND new = ?", doc, fieldSettled, hid).Scan(&doubt, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return e.settleAgain(doc, field, hid)
 	}
 	if err != nil {
 		return err
@@ -348,6 +348,26 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	// Set on its own: the change of status above would clear it.
 	_, err = e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc)
 	return err
+}
+
+// settleAgain ends the needs-a-look that Claude's undo, the entry hid, brought
+// back, now that the value which had settled it is in place again. The doubt of
+// a reading made since that value was given stands. A missing date or sender is
+// the undo's own doing, so there only a reading after the undo counts.
+func (e *editor) settleAgain(doc int64, field string, hid int64) error {
+	var yes bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND d.status = 'needs_look' AND (
+		? = 'collection' AND d.step = 'collection' AND d.awaiting_rules = 0
+		OR EXISTS (SELECT 1 FROM history h
+			JOIN history o ON o.document_id = h.document_id AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at
+			JOIN history s ON s.document_id = h.document_id AND s.field = ? AND s.new = o.id
+			WHERE h.id = ? AND h.via_claude = 1 AND IIF(s.old IS NULL, d.step = h.field, d.doubt = 1 AND d.reason = s.old ->> '$')
+				AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify')
+					AND r.id > IIF(s.old IS NULL, h.id, o.id)))))`,
+		doc, field, fieldSettled, hid).Scan(&yes); err != nil || !yes {
+		return err
+	}
+	return e.markReady(doc)
 }
 
 // restore puts the old value of a history entry back.

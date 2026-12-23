@@ -85,6 +85,55 @@ func TestAYesIsForTheDocumentsItNamed(t *testing.T) {
 	}
 }
 
+func TestAYesIsForTheValuesItReplaces(t *testing.T) {
+	for name, c := range map[string]struct {
+		tool  string
+		args  m
+		since string // what a person changes before the yes
+	}{
+		"a title":                {"edit_document", m{"title": "Claude's"}, `UPDATE documents SET title = 'Mine' WHERE id = ?`},
+		"a note":                 {"edit_document", m{"note": "Claude's"}, `UPDATE documents SET note = 'mine' WHERE id = ?`},
+		"a sender":               {"edit_document", m{"sender": m{"name": "third"}}, `UPDATE documents SET sender_id = 901 WHERE id = ?`},
+		"a collection":           {"edit_document", m{"collection_id": 900, "note": ""}, `UPDATE documents SET collection_id = 901 WHERE id = ?`},
+		"a sender in bulk":       {"bulk_edit", m{"op": "set_sender", "value": m{"name": "third"}}, `UPDATE documents SET sender_id = 901 WHERE id = ?`},
+		"a collection in bulk":   {"bulk_edit", m{"op": "set_collection", "value": m{"id": 900}}, `UPDATE documents SET collection_id = 901 WHERE id = ?`},
+		"the name of a document": {"move_to_trash", m{}, `UPDATE documents SET title = 'Mine' WHERE id = ?`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			for _, id := range []int64{900, 901} {
+				f.insert(t, `INSERT INTO senders (id, name) VALUES (?, ?)`, id, "s"+itoa(id))
+				f.insert(t, `INSERT INTO collections (id, name) VALUES (?, ?)`, id, "c"+itoa(id))
+				f.Alex.Collections = append(f.Alex.Collections, id)
+			}
+			f.insert(t, `INSERT INTO group_collections (group_id, collection_id) SELECT id, 900 FROM groups`)
+			f.Deps.Verifier.(tokenVerifier).by["alex-token"] = f.Alex
+			ids := f.docs(t, 31, f.AlexCol)
+			f.insert(t, `UPDATE documents SET sender_id = 900, note = 'n' WHERE title = 'Payslip'`)
+			cs := dial(t, f.serve(t), "alex-token", byHand())
+			// Ten of each kind first, so that the next one is asked about.
+			call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "trash"})
+			call(t, cs, "bulk_edit", m{"ids": ids[10:20], "op": "set_sender", "value": m{}})
+			call(t, cs, "bulk_edit", m{"ids": ids[20:30], "op": "set_collection", "value": m{"id": 900}})
+			c.args["id"] = ids[30]
+			if c.tool == "bulk_edit" {
+				delete(c.args, "id")
+				c.args["ids"] = ids[30:]
+			}
+			state := send(t, cs, c.tool, c.args, "", "").RequestState
+			f.insert(t, c.since, ids[30])
+			res := send(t, cs, c.tool, c.args, state, "accept")
+			if state == "" || res.RequestState == "" {
+				t.Fatalf("asked %v, made on a yes to another value: %+v", state != "", res.Content)
+			}
+			if res = send(t, cs, c.tool, c.args, res.RequestState, "accept"); res.IsError || res.RequestState != "" {
+				t.Errorf("the second yes: %+v", res.Content)
+			}
+		})
+	}
+}
+
 func TestTheQuestionNamesTheDocumentsAndCountsOnlyWhatWentBefore(t *testing.T) {
 	f := newFixture(t)
 	ids := f.docs(t, 12, f.AlexCol)

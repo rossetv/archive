@@ -173,6 +173,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			restored    bool
 		}
 		var entries []entry
+		var open []int64
 		for rs.Next() {
 			var h entry
 			if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
@@ -180,11 +181,18 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				return err
 			}
 			entries = append(entries, h)
+			if !h.restored {
+				open = append(open, h.id)
+			}
 		}
 		if err := rs.Close(); err != nil {
 			return err
 		}
 		e := s.newEditor(ctx, tx, p, NewBatch())
+		record, err := e.records(open)
+		if err != nil {
+			return err
+		}
 		defer func() {
 			if e.recorded {
 				out.Batch = e.batch
@@ -202,7 +210,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 				}
 				continue
 			}
-			_, err := e.undoEntry(h.id)
+			_, err := e.undoEntry(h.id, record)
 			switch {
 			case err == nil:
 				put[h.doc] = true

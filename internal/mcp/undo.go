@@ -115,13 +115,22 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 // sharingAgain is the moves of Claude undoing its own entries.
 func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err error) {
 	m.how = "bring back"
-	to := map[string]bool{}
+	var entries []int64
 	for _, h := range own {
-		shares, err := t.Store.SharesAgain(ctx, t.p, h.id)
-		if err != nil {
-			return m, err
+		entries = append(entries, h.id)
+	}
+	shares, err := t.Store.SharesAgain(ctx, t.p, entries)
+	if err != nil {
+		return m, err
+	}
+	to := map[string]bool{}
+	var others []undone // the details that go back with it
+	for _, h := range own {
+		if h.field != "collection" && h.field != "trash" {
+			others = append(others, h)
+			m.changed = append(m.changed, h.doc)
 		}
-		if !shares {
+		if !shares[h.id] {
 			continue
 		}
 		m.shared = append(m.shared, h.doc)
@@ -139,6 +148,9 @@ func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err er
 	}
 	slices.Sort(m.shared)
 	m.moved = m.shared
+	slices.Sort(m.changed)
+	m.changed = slices.Compact(m.changed)
+	m.lose = [2]string{"change ", ": " + comesBack(others, len(m.changed) == 1)}
 	return m, nil
 }
 
@@ -220,7 +232,7 @@ func comesBack(entries []undone, one bool) string {
 		}
 	}
 	if len(fields) > 0 {
-		parts = append(parts, "they get back their earlier "+few(fields))
+		parts = append(parts, "they get back their earlier "+every(fields))
 	}
 	return strings.Join(parts, ", ")
 }

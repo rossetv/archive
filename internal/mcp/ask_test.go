@@ -199,6 +199,27 @@ func TestAYesCountsOnceForTheSamePersonAndChangeAndNotForLong(t *testing.T) {
 	asked(send(t, cs, "bulk_edit", args, state, "accept"), "used twice")
 }
 
+func TestAQuestionSentBackWithoutAnAnswerIsAskedAgain(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	cs := dial(t, f.serve(t), "alex-token", byHand())
+	trashed := func() int { return f.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NOT NULL`) }
+	send(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "trash"}, "", "")
+	open, other := m{"id": ids[10]}, m{"id": ids[11]}
+	state := send(t, cs, "move_to_trash", open, "", "").RequestState
+	// The yes to another question starts the count again.
+	if send(t, cs, "move_to_trash", other, send(t, cs, "move_to_trash", other, "", "").RequestState, "accept"); state == "" || trashed() != 11 {
+		t.Fatalf("%d trashed, state %q", trashed(), state)
+	}
+	res := send(t, cs, "move_to_trash", open, state, "")
+	if res.RequestState == "" || trashed() != 11 {
+		t.Fatalf("went through: %+v", res.Content)
+	}
+	if res = send(t, cs, "move_to_trash", open, res.RequestState, "accept"); res.IsError || trashed() != 12 {
+		t.Errorf("after the yes: %d trashed, %+v", trashed(), res.Content)
+	}
+}
+
 func TestTrashingIsAskedAboutPastTenSinceTheLastYes(t *testing.T) {
 	f := newFixture(t)
 	ids := f.docs(t, 23, f.AlexCol)
@@ -287,6 +308,109 @@ func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) 
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 {
 		t.Errorf("restore: %d restored, asked %q", n, who.asked[2:])
+	}
+}
+
+func TestAQuestionAboutAMoveNamesTheOtherDetailsThatChange(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, ids[10], f.AlexTag)
+	bill := f.insert(t, `INSERT INTO types (name) VALUES ('Bill')`)
+	f.insert(t, `UPDATE documents SET type_id = ? WHERE id = ?`, bill, f.AlexDoc)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "title": "New", "date": "2024-01-02", "sender": m{"name": "Acme"},
+		"note": "", "type": m{}, "add_tags": []m{{"name": alexTag}}})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move ‘Payslip’ into ‘Home’") || !strings.Contains(who.asked[0], "change ‘Payslip’: title to ‘New’, date to ‘2024-01-02’, sender to ‘Acme’.") {
+		t.Errorf("asked %q", who.asked)
+	}
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "note": strings.Repeat("n", 90) + "’", "type": m{"id": bill},
+		"add_tags": []m{{"name": "a"}, {"name": "b"}}, "remove_tag_ids": []int64{f.AlexTag}})
+	if len(who.asked) != 2 || !strings.Contains(who.asked[1], "change ‘Payslip’: note to ‘"+strings.Repeat("n", 60)+"...’, type to ‘Bill’, tags ‘a’ and ‘b’ added, tag ‘"+alexTag+"’ taken off.") {
+		t.Errorf("asked %q", who.asked)
+	}
+}
+
+func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 14, f.AlexCol)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	edit := func(id int64, args m) {
+		t.Helper()
+		args["id"] = id
+		if text, isErr := call(t, cs, "edit_document", args); isErr {
+			t.Fatal(text)
+		}
+	}
+	// Filling in what is empty counts for nothing, nor does saying again what is there.
+	for _, id := range ids {
+		edit(id, m{"note": "n", "date": "2024-01-02", "sender": m{"name": "Acme"}, "type": m{"name": "Bill"}, "person": m{"name": "Robin"}, "add_tags": []m{{"name": "x"}}})
+		edit(id, m{"title": "Payslip", "date": "2024-01-02", "sender": m{"name": "Acme"}, "add_tags": []m{{"name": "x"}}})
+	}
+	x := f.count(t, `SELECT id FROM tags WHERE name = 'x'`)
+	losing := []m{{"title": "New"}, {"note": ""}, {"date": ""}, {"sender": m{}}, {"type": m{"name": "Letter"}}, {"person": m{}}, {"remove_tag_ids": []int{x}}}
+	for i, args := range losing {
+		edit(ids[i], args)
+		edit(ids[i], m{"title": "Tidy"}) // the same document again
+	}
+	if text, isErr := call(t, cs, "bulk_edit", m{"ids": ids[7:10], "op": "set_sender", "value": m{}}); isErr || len(who.asked) != 0 {
+		t.Fatalf("within ten documents: asked %q, %s", who.asked, text)
+	}
+	for i, args := range losing {
+		args["id"] = ids[10]
+		if _, isErr := call(t, cs, "edit_document", args); !isErr || len(who.asked) != i+1 || !strings.Contains(who.asked[i], "change ‘Payslip’: ") || !strings.Contains(who.asked[i], "already cleared or replaced details of 10 ") {
+			t.Fatalf("%v: asked %q", args, who.asked)
+		}
+	}
+	edit(ids[9], m{"note": "one of the ten"})
+	who.action = "accept"
+	edit(ids[10], m{"title": "New"})
+	edit(ids[11], m{"title": "New"})
+	if len(who.asked) != len(losing)+1 {
+		t.Errorf("after the yes: asked %q", who.asked)
+	}
+}
+
+func TestAQuestionAboutAnEditSaysWhatIsClearedAndNamesNoHiddenValue(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	hidden := f.insert(t, `INSERT INTO senders (name) VALUES ('Hidden Ltd')`)
+	f.insert(t, `UPDATE documents SET sender_id = ? WHERE id = ?`, hidden, f.SamDoc)
+	f.insert(t, `UPDATE documents SET sender_id = ?, note = 'n', doc_date = '2024-01-02' WHERE title = 'Payslip'`, f.AlexSender)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	for _, id := range ids {
+		call(t, cs, "edit_document", m{"id": id, "note": "", "date": "", "sender": m{}})
+	}
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "change ‘Payslip’: note cleared, date cleared, sender cleared.") {
+		t.Fatalf("asked %q", who.asked)
+	}
+	unseen, _ := call(t, cs, "edit_document", m{"id": ids[10], "sender": m{"id": hidden}})
+	missing, isErr := call(t, cs, "edit_document", m{"id": ids[10], "sender": m{"id": 987654}})
+	if !isErr || unseen != missing || len(who.asked) != 1 {
+		t.Errorf("%q, %q, asked %q", unseen, missing, who.asked)
+	}
+}
+
+func TestGivingATitleInPlaceOfTheFileNameIsNotAskedAbout(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 12, f.AlexCol)
+	f.insert(t, `UPDATE documents SET title = filename WHERE title = 'Payslip'`)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	for _, id := range ids {
+		if text, isErr := call(t, cs, "edit_document", m{"id": id, "title": "Named"}); isErr {
+			t.Fatalf("asked %q, %s", who.asked, text)
+		}
+	}
+	for _, id := range ids {
+		call(t, cs, "edit_document", m{"id": id, "title": "p.pdf"})
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE title = 'Named'`); len(who.asked) != 2 || n != 2 {
+		t.Errorf("back to the file name: asked %q, %d kept", who.asked, n)
 	}
 }
 

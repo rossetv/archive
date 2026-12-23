@@ -37,7 +37,8 @@ func Line(s string, max int) string {
 	return line
 }
 
-var quotes = strings.NewReplacer("‘", "'", "’", "'", "‚", "'", "‛", "'", "ʻ", "'", "ʼ", "'", "❛", "'", "❜", "'", "＇", "'")
+var quotes = strings.NewReplacer("‘", "'", "’", "'", "‚", "'", "‛", "'", "ʻ", "'", "ʼ", "'", "❛", "'", "❜", "'", "＇", "'",
+	"′", "'", "‵", "'", "´", "'", "`", "'", "ʹ", "'", "ꞌ", "'")
 
 // PlainQuotes writes every single quotation mark, and each letter that looks
 // like one, as the plain apostrophe, so that a name shown between ‘ and ’

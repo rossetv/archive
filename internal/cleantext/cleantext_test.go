@@ -43,7 +43,7 @@ func TestCutSaysWhetherTheLimitLeftSomethingOut(t *testing.T) {
 }
 
 func TestPlainQuotesLeavesNothingThatLooksLikeASingleQuote(t *testing.T) {
-	if got := PlainQuotes("‘a’ ‚b‛ ʻc ʼd ❛e❜ ＇f “g”"); got != "'a' 'b' 'c 'd 'e' 'f “g”" {
+	if got := PlainQuotes("‘a’ ‚b‛ ʻc ʼd ❛e❜ ＇f “g” \u2032h \u2035i \u00b4j `k \u02b9l \ua78cm"); got != "'a' 'b' 'c 'd 'e' 'f “g” 'h 'i 'j 'k 'l 'm" {
 		t.Errorf("got %q", got)
 	}
 }

@@ -729,8 +729,27 @@ func TestAnUploadSucceedsWhenTheSecurityLogCannotBeWritten(t *testing.T) {
 	e := setup(t)
 	e.s.Log = seclog.New(e.d)
 	e.exec(t, `CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	var log bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(was) })
 	if rec := e.post(e.link(t), pdf("a")); rec.Code != 200 || e.documents(t) != 1 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{"kind=upload_link_used", "document_id=1"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the error line lacks %s: %s", want, &log)
+		}
+	}
+}
+
+func TestALinkThatCannotBeFreedAsksForANewOne(t *testing.T) {
+	e := setup(t)
+	e.exec(t, `CREATE TRIGGER held BEFORE UPDATE OF used_at ON upload_links WHEN new.used_at IS NULL
+		BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	rec := e.post(e.link(t), strings.NewReader("hello"))
+	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask for a new link") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -796,6 +815,7 @@ func TestOnlyArchivesOwnFailuresLeaveTheTriesAlone(t *testing.T) {
 
 func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	e := setup(t)
+	e.s.Log = seclog.New(e.d)
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, err := form.CreateFormFile("file", "bill.pdf")
@@ -810,5 +830,9 @@ func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	e.mux.ServeHTTP(rec, req)
 	if rec.Code != 415 || !strings.Contains(rec.Body.String(), "request body") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	want := `upload_refused 1 {"reason":"the file was sent as a form"}`
+	if got := e.logged(t); len(got) != 1 || got[0] != want {
+		t.Fatalf("log: %q", got)
 	}
 }

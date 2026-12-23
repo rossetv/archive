@@ -598,3 +598,15 @@ func TestDroppingPicturesTakesTheThumbnailAndNeverTheOriginal(t *testing.T) {
 	}
 	_ = f.Close()
 }
+
+func TestPutDoesNotMakeAFolderThatMustExist(t *testing.T) {
+	root := t.TempDir()
+	s := New(root)
+	s.FolderMustExist = true
+	if _, _, err := s.Put(context.Background(), strings.NewReader("a"), 10); err == nil {
+		t.Error("stored a file with the folder gone")
+	}
+	if _, err := os.Stat(filepath.Join(root, "files")); err == nil {
+		t.Error("made the folder again")
+	}
+}

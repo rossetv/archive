@@ -362,7 +362,7 @@ func (s *Server) accessSignedIn(ctx context.Context, uid int64, c cfaccess.Claim
 	if !s.access.first(&s.access.tokens, c.Subject+"|"+strconv.FormatInt(c.IssuedAt.Unix(), 10), now, until) {
 		return
 	}
-	if err := s.seclog.Write(ctx, seclog.SignIn, &uid, ClientIP(ctx), map[string]any{"kind": "cloudflare"}); err != nil {
+	if err := s.seclog.Write(context.WithoutCancel(ctx), seclog.SignIn, &uid, ClientIP(ctx), map[string]any{"kind": "cloudflare"}); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }
@@ -376,7 +376,7 @@ func (s *Server) accessRefused(ctx context.Context, email string) {
 	if !s.access.first(&s.access.refused, strings.ToLower(email), now, now.Add(accessRefusedEvery)) {
 		return
 	}
-	if err := s.seclog.Write(ctx, seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": "cloudflare", "email": email}); err != nil {
+	if err := s.seclog.Write(context.WithoutCancel(ctx), seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": "cloudflare", "email": email}); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }

@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 // hold keeps the database's writer busy for the given time.
@@ -32,6 +36,42 @@ func TestALinkIsGivenBackWhenTheDatabaseStaysBusyPastAFinishedUpload(t *testing.
 		}
 		if c := e.post(token, pdf("a")).Code; c != http.StatusOK {
 			t.Fatalf("sent again: %d", c)
+		}
+	})
+}
+
+func TestADatabaseWaitThatRunsOutIsNotTheSendersHangUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := setup(t)
+		token := e.link(t)
+		ctx, gone := context.WithCancel(context.Background())
+		body := &onEOF{r: pdf("a"), fn: func() {
+			e.hold(3 * time.Minute)
+			time.AfterFunc(time.Minute, gone)
+		}}
+		rec := httptest.NewRecorder()
+		e.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop/"+token, body))
+		var tries int
+		if err := e.d.R.QueryRow(`SELECT tries FROM upload_links`).Scan(&tries); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusInternalServerError || tries != 0 {
+			t.Fatalf("code=%d tries=%d", rec.Code, tries)
+		}
+	})
+}
+
+func TestARefusedUploadFreesItsPlaceWhileTheDatabaseStaysBusy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := setup(t)
+		e.s.Log = seclog.New(e.d)
+		token := e.link(t)
+		start := time.Now()
+		e.post(token, &onEOF{r: strings.NewReader("hello"), fn: func() { e.hold(time.Hour) }})
+		took := time.Since(start)
+		time.Sleep(time.Hour)
+		if took > 10*time.Minute {
+			t.Fatalf("the upload held its place for %v", took)
 		}
 	})
 }

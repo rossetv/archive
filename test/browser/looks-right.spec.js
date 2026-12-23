@@ -79,6 +79,23 @@ test.describe('settling', () => {
     }
   });
 
+  test('a cut reason ends with one mark', async ({ page }) => {
+    const { id } = await doubted(page);
+    let doubts = [{ field: 'sender', why: 'The letterhead and the…', others: [{ value: 'Oakridge School' }] }];
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), reason: 'The scan is cut off and…' } });
+    });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts } }));
+    await page.goto(`/#/doc/${id}`);
+    const { callout } = parts(page);
+    await expect(callout).toContainText('the… ');
+    await expect(callout).not.toContainText('….');
+    doubts = [];
+    await page.reload();
+    await expect(callout).toContainText('cut off and… “Looks right”');
+  });
+
   test('on a phone the button is on screen and nothing runs off the side', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { id } = await doubted(page);

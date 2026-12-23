@@ -438,6 +438,37 @@ func TestUndoingAMergeOfNamesThatDifferByAnApostropheMakesTheOldOneAgain(t *test
 	want(t, d, before)
 }
 
+// lookAlikes are pairs of names that can both be stored, as values 8 and 9.
+var lookAlikes = map[string]struct {
+	eight, nine string
+	gone        int64
+}{
+	"with a joiner":    {"\u0d28\u0d4d\u200d", "\u0d28\u0d4d", 8},
+	"without a joiner": {"\u0d28\u0d4d\u200d", "\u0d28\u0d4d", 9},
+	"plain apostrophe": {"Sam's", "Sam’s", 8},
+	"curly apostrophe": {"Sam's", "Sam’s", 9},
+}
+
+func TestUndoingARemovalNeverTakesALookAlikeName(t *testing.T) {
+	for change, gone := range map[string]func(*testing.T, *taxonomy.Service, int64) string{
+		"merge":  func(t *testing.T, s *taxonomy.Service, id int64) string { return merge(t, s, taxonomy.Sender, id, 2) },
+		"delete": func(t *testing.T, s *taxonomy.Service, id int64) string { return remove(t, s, taxonomy.Sender, id) },
+	} {
+		for name, c := range lookAlikes {
+			t.Run(change+" "+name, func(t *testing.T) {
+				s, d := setup(t)
+				if _, err := d.W.Exec(`INSERT INTO senders (id, name) VALUES (8, ?), (9, ?)`, c.eight, c.nine); err != nil {
+					t.Fatal(err)
+				}
+				run(t, d, fmt.Sprintf(`UPDATE documents SET sender_id = %d WHERE id = 4`, c.gone))
+				before := docs(t, d)
+				counted(t, undo(t, s, admin, gone(t, s, c.gone)), 1, 0, 0)
+				want(t, d, before)
+			})
+		}
+	}
+}
+
 // homeAdmin may change the lists but sees only what is in Home.
 var homeAdmin = authz.Principal{UserID: 7, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
 

@@ -32,11 +32,11 @@ In Claude's app you are asked first:
 
 - before Claude merges or deletes a sender, type, tag or person, or renames one in a way that merges it;
 - before it undoes a change it did not make for you;
-- past 10 documents in a day since your last yes, counted apart for each of these: trashing, moving or restoring into a collection others read, and clearing or replacing a tag, sender, type or person in bulk.
+- past 10 documents in a day since your last yes, counted apart for each of these: trashing, moving or restoring into a collection others read, and clearing or replacing a title, date, note, tag, sender, type or person.
 
 Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone. Undoing what it did not do for you, and moves and restores past those 10, you do in Archive.
 
-**Activity** lists what Claude changed, with Undo except on restores from the Trash. Accepting a document as right and reading it again are not listed. Edits of one document’s details have their own list. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless trashed within the last day. If a list value was changed again later, undo that change first. The undo of a rename, merge or delete is final, like reading a document again.
+**Activity** lists what Claude changed, with Undo except on restores from the Trash. Accepting a document as right and reading it again are not listed. Edits of one document’s details have their own list. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless Claude trashed them within the last day and no user or group has changed since. If a list value was changed again later, undo that change first. The undo of a rename, merge or delete is final, like reading a document again.
 
 In an hour, for each person, Claude can make 60 renames, merges, deletes and undos of them, trash 200 documents, move or restore 200 and have 300 read again. Archive itself has no such limits.
 

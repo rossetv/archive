@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
@@ -77,13 +78,14 @@ type Service struct {
 type kindInfo struct {
 	table string
 	col   string // documents column; empty for tags
+	bit   classify.Field
 }
 
 var kinds = map[string]kindInfo{
-	Sender: {"senders", "sender_id"},
-	Type:   {"types", "type_id"},
-	Person: {"people", "person_id"},
-	Tag:    {"tags", ""},
+	Sender: {"senders", "sender_id", classify.FieldSender},
+	Type:   {"types", "type_id", classify.FieldType},
+	Person: {"people", "person_id", classify.FieldPerson},
+	Tag:    {"tags", "", classify.FieldTags},
 }
 
 func lookup(kind string) (kindInfo, error) {
@@ -546,14 +548,14 @@ func logRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string,
 	if p.UserID != 0 {
 		user = p.UserID
 	}
-	const insert = `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch) `
+	const insert = `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set) `
 	if k.col != "" {
 		var to any
 		if into.id != 0 {
 			to = into.json()
 		}
-		_, err := tx.ExecContext(ctx, insert+"SELECT id, ?, ?, ?, ?, ?, ?, ? FROM documents WHERE "+k.col+" = ?", //nolint:gosec // columns come from a fixed map
-			at, user, p.ViaClaude, kind, from.byList(), to, batch, from.id)
+		_, err := tx.ExecContext(ctx, insert+"SELECT id, ?, ?, ?, ?, ?, ?, ?, CASE WHEN set_by_person & ? <> 0 THEN 1 END FROM documents WHERE "+k.col+" = ?", //nolint:gosec // columns come from a fixed map
+			at, user, p.ViaClaude, kind, from.byList(), to, batch, int64(k.bit), from.id)
 		return err
 	}
 	docs, lists, err := tagLists(ctx, tx, from.id)
@@ -577,8 +579,9 @@ func logRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string,
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, insert+`SELECT value ->> 0, ?, ?, ?, 'tags', value ->> 1, value ->> 2, ? FROM json_each(?)`,
-		at, user, p.ViaClaude, batch, string(rows))
+	_, err = tx.ExecContext(ctx, insert+`SELECT value ->> 0, ?, ?, ?, 'tags', value ->> 1, value ->> 2, ?,
+		(SELECT CASE WHEN set_by_person & ? <> 0 THEN 1 END FROM documents WHERE id = value ->> 0) FROM json_each(?)`,
+		at, user, p.ViaClaude, batch, int64(k.bit), string(rows))
 	return err
 }
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"slices"
 	"strings"
@@ -180,6 +181,10 @@ func MarkCleanable(ctx context.Context, d *db.DB, sha string) error {
 	defer cancel()
 	_, err := d.W.ExecContext(ctx, `INSERT INTO cleanable_files (sha256, at) VALUES (?, unixepoch())
 		ON CONFLICT (sha256) DO UPDATE SET at = excluded.at`, sha)
+	if err != nil {
+		// The clean-up leaves a file it has no mark for, so this line is what finds it again.
+		slog.Error("ingest: a stored file could not be marked for the clean-up", "sha256", sha, "err", err)
+	}
 	return err
 }
 

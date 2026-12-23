@@ -112,3 +112,31 @@ func TestUndoingAHandEditAfterAListChangeLeavesNoPersonMark(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoingAListDeleteOnADocumentKeepsThePersonMark(t *testing.T) {
+	for kind, bit := range map[string]classify.Field{taxonomy.Sender: classify.FieldSender, taxonomy.Tag: classify.FieldTags} {
+		t.Run(kind, func(t *testing.T) {
+			s, d := setup(t)
+			// Marked with no history entry, as an upload can leave it.
+			if _, err := d.W.Exec(`UPDATE documents SET set_by_person = ? WHERE id = 1`, int64(bit)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Delete(ctx, editor, kind, 1); err != nil {
+				t.Fatal(err)
+			}
+			var id, bits int64
+			if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = 1`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.R.QueryRow(`SELECT set_by_person FROM documents WHERE id = 1`).Scan(&bits); err != nil {
+				t.Fatal(err)
+			}
+			if classify.Field(bits)&bit == 0 {
+				t.Errorf("no longer marked as set by a person")
+			}
+		})
+	}
+}

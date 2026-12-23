@@ -91,7 +91,7 @@ func (d *Docs) heldAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := d.Mail.AcceptHeld(r.Context(), id, req.UserID)
 	if err != nil {
-		docsFail(w, err)
+		heldFail(w, err)
 		return
 	}
 	d.audit(r, seclog.HeldAccepted, map[string]any{"held": id, "for_user": req.UserID, "kept": n == 0})

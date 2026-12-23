@@ -24,7 +24,15 @@ test.describe('settling', () => {
     const waiting = Number(await badge.textContent());
     let sent = 0;
     page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
+    // Answered only after both presses: sooner, the callout has gone and the second lands on what moved up.
+    let answer;
+    const pressed = new Promise((resolve) => { answer = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() === 'PATCH') await pressed;
+      await route.fallback();
+    });
     await button.dblclick();
+    answer();
     await expect(callout).toBeHidden();
     await expect(page.locator('#page')).toBeFocused();
     await expect(badge).toHaveText(String(waiting - 1));

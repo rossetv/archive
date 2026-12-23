@@ -204,6 +204,12 @@ func (s *settingsAPI) listUsers(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
+		p, err := s.Auth.PrincipalFor(r.Context(), u.ID)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		m.MayUpload = p.Has(authz.Upload)
 		out.Users = append(out.Users, m)
 	}
 	JSON(w, http.StatusOK, out)

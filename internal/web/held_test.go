@@ -12,14 +12,20 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/seclog"
 )
+
+const mayNotAdd = 98
 
 // AllowHeld is what the real service does, recorded so the route can be checked.
 func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed, error) {
 	if userID == noSuchUser {
 		return mail.Allowed{}, mail.ErrNoUser
+	}
+	if userID == mayNotAdd {
+		return mail.Allowed{}, ingest.ErrForbidden
 	}
 	f.allowed = append(f.allowed, id)
 	if f.givesNothing {
@@ -167,5 +173,14 @@ func TestFilingHeldMailThatGivesNothingIsNotLoggedAsAccepted(t *testing.T) {
 		if what := said(path); strings.Contains(what, "Accepted") || !strings.Contains(what, "nothing was filed") {
 			t.Errorf("%s logged as %q", path, what)
 		}
+	}
+}
+
+func TestFilingHeldMailAsSomeoneWhoMayNotAddSaysWhy(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: mayNotAdd})
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "may not add documents") {
+		t.Errorf("allow: %d %s", rec.Code, rec.Body)
 	}
 }

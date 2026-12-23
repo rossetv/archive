@@ -235,7 +235,8 @@ test('a search that finds nothing leaves every row of the filters where it was, 
   await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await expect(rail).toHaveAttribute('inert');
-  expect((await type.boundingBox()).y).toBe(before);
+  // Layout may round a fraction of a pixel differently.
+  expect(Math.abs((await type.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 });
 
 test('a filter that leaves nothing stays in the column, to be taken off', async ({ page }) => {
@@ -407,5 +408,6 @@ test('a filter that leaves fewer choices keeps the place the filter sheet was sc
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
   await expect(bill).toBeFocused();
-  expect(await place()).toBe(before);
+  // A fraction of a pixel may round the other way.
+  expect(Math.abs(await place() - before)).toBeLessThanOrEqual(1);
 });

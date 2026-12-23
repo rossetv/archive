@@ -39,7 +39,7 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := d.Mail.AllowHeld(r.Context(), id, req.UserID)
 	if err != nil {
-		docsFail(w, err)
+		heldFail(w, err)
 		return
 	}
 	// The chosen message is logged even when it stays held: its sender is allowed.
@@ -52,6 +52,16 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 			"kept": !slices.Contains(allowed.Released, held)})
 	}
 	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: allowed.Mails, DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified, HeldKept: allowed.Kept})
+}
+
+// heldFail answers for filing held mail, where a refusal to add is about the
+// chosen person and not the caller.
+func heldFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, ingest.ErrForbidden) {
+		Error(w, http.StatusForbidden, "this person may not add documents, so choose someone else")
+		return
+	}
+	docsFail(w, err)
 }
 
 // heldUndrop brings a dropped message back to the held list.

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { account } = require('./support/session');
+const { account, quiet } = require('./support/session');
 const { noSidewaysScroll } = require('./support/helpers');
 const { startStandin } = require('./support/standin');
 
@@ -342,4 +342,58 @@ test('someone who cannot sign in again is told, and offered nothing that would f
   await expect(page.getByRole('button', { name: 'Copy recovery command' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeHidden();
   await expect(page.getByRole('button', { name: /password|^(Set up|Replace)$/i })).toHaveCount(0);
+});
+
+// Answers a request only when let() is called; asked says how often it was made.
+async function held(page, url, answer) {
+  const gate = { asked: 0 };
+  const open = new Promise((resolve) => { gate.let = resolve; });
+  await page.route(url, async (route) => { gate.asked += 1; await open; await route.fulfill(answer); });
+  return gate;
+}
+
+for (const { button, path, answer } of [
+  { button: 'Replace', path: '/api/totp/begin', answer: { json: { secret: 'ABCDEFGH', uri: 'otpauth://totp/Archive?secret=ABCDEFGH' } } },
+  { button: 'Add a passkey', path: '/api/passkeys/begin', answer: { status: 409, json: { error: 'not this one' } } },
+]) {
+  test(`${button} shows it is working, asks once, and opens nothing after the page is left`, async ({ page, expectError }) => {
+    if (answer.status) expectError(answer.status, path);
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [], has_code: true } }));
+    const gate = await held(page, `**${path}`, answer);
+    await open(page);
+    const press = page.getByRole('button', { name: button });
+    await press.click();
+    await expect(press).toHaveAttribute('aria-busy', 'true');
+    await press.click({ force: true });
+    await page.evaluate(() => { location.hash = '#/settings/claude'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Claude connector' })).toBeVisible();
+    const answered = page.waitForResponse(`**${path}`);
+    gate.let();
+    await (await answered).finished();
+    await quiet(page);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(gate.asked).toBe(1);
+  });
+}
+
+test('a password whose save got no answer may have been saved', async ({ page, expectError }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  expectError(0, '/api/password');
+  await page.route('**/api/password', () => {});
+  await open(page);
+  await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New password').fill('a long enough password');
+  const sent = page.waitForRequest('**/api/password');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await sent;
+  await page.clock.runFor(61_000);
+  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
 });

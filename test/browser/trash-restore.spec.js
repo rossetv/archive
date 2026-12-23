@@ -308,11 +308,11 @@ test('a second delete of a document restored meanwhile does not claim the first 
 });
 
 for (const [name, second, check] of [
-  ['went through', { json: { count: 0 } }, (page) => expect(said(page, 'Already deleted: the first try went through.')).toBeVisible()],
-  ['may have, with more there now', { status: 409, json: { error: 'The Trash changed', stale: true } },
+  ['finds nothing left, however that came about', { json: { count: 0 } }, (page) => expect(said(page, 'The Trash is empty now')).toBeVisible()],
+  ['says it may have gone through, with more there now', { status: 409, json: { error: 'The Trash changed', stale: true } },
     (page) => expect(page.getByRole('dialog')).toContainText('nothing more was deleted')],
 ]) {
-  test(`a second emptying says the first one, never answered, ${name}`, async ({ page, standin, expectError }) => {
+  test(`a second emptying, the first never answered, ${name}`, async ({ page, standin, expectError }) => {
     await addTrashed(page, standin, 1);
     await fakePasskey(page);
     let sent = 0;

@@ -41,7 +41,8 @@ export async function collections(c, ctx) {
     if (colsDirty) {
       const blank = rows.findIndex((r) => !r.name.trim());
       if (blank >= 0) throw Object.assign(new Error('Every collection needs a name.'), { field: nameFields()[blank] });
-      const saved = await api.put('/api/collections', { version: read.collections, collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId });
+      const saved = await api.put('/api/collections', { version: read.collections, collections: rows.map((r) => ({ ...(r.id > 0 ? { id: r.id } : {}), name: r.name.trim() })), default_id: defaultId })
+        .catch((e) => { throw rulesDirty ? Object.assign(e, { unsent: 'the rules' }) : e; });
       // The rules may follow this save only if they were read in the same state.
       if (read.rules === read.collections) read.rules = saved.version;
       read.collections = saved.version;

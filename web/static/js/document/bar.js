@@ -125,7 +125,8 @@ async function stepTo(id, button) {
   // Asked already: the router is not to ask again.
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
-  pressed = { id, button };
+  // A step that waited for a save and then went by itself leaves the button alone, or a stray Enter takes another.
+  if (!mine.wentAlone) pressed = { id, button };
   // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
   history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);

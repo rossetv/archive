@@ -243,7 +243,8 @@ async function emptyTrash(since) {
     if (listed && !dismissed && st === mine && mine.total && !busy.size) await emptyTrash(told);
     else ctx.toast(told, { kind: 'bad' });
   } else if (done) {
-    ctx.toast(lost && !deleted ? ALREADY : `${plural(deleted)} deleted for good`, { kind: 'ok' });
+    // None may mean an earlier try deleted them, or that they were restored: only this much is known.
+    ctx.toast(deleted ? `${plural(deleted)} deleted for good` : 'The Trash is empty now', { kind: 'ok' });
     ctx.refreshMe();
     if (st) await load();
   }

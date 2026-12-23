@@ -401,6 +401,33 @@ test('a save that never answers neither traps the reader nor loses the text', as
   await expect.poll(async () => (await saved(page, id)).note).toBe('Stuck');
 });
 
+for (const [ends, status] of [['the save gets through', 200], ['the save fails', 500]]) {
+  test(`the question about leaving follows the save when ${ends}`, async ({ page, standin, expectError }) => {
+    await page.clock.install();
+    const { id, note } = await open(page, standin);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await gate;
+      return status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'Out of order' } });
+    });
+    if (status !== 200) expectError(status, `/api/documents/${id}`);
+    await note.fill('Slow');
+    await note.blur();
+    await page.locator('.bar.doc a[href="#/library"]').click();
+    await page.clock.runFor(5000);
+    await expect(leaveQuestion(page)).toContainText('still being saved');
+    release();
+    if (status === 200) {
+      await expect(leaveQuestion(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/library$/);
+    } else {
+      await expect(leaveQuestion(page)).toContainText('was not saved');
+    }
+  });
+}
+
 test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   const patched = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { sender: { name: 'x'.repeat(200) } } });

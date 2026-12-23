@@ -797,12 +797,9 @@ type editIn struct {
 func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
-	var mv moves
-	if in.Collection != nil {
-		var err error
-		if mv, err = t.refiling(ctx, []int64{in.ID}, *in.Collection); err != nil {
-			return nil, err
-		}
+	mv, err := t.editing(ctx, in)
+	if err != nil {
+		return nil, err
 	}
 	res, done, err := t.mayMove(ctx, "edit_document", in, mv)
 	if res != nil || err != nil {

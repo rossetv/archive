@@ -220,7 +220,7 @@ func comesBack(entries []undone, one bool) string {
 		}
 	}
 	if len(fields) > 0 {
-		parts = append(parts, "they get back their earlier "+few(fields))
+		parts = append(parts, "they get back their earlier "+every(fields))
 	}
 	return strings.Join(parts, ", ")
 }

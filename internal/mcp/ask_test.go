@@ -311,6 +311,25 @@ func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) 
 	}
 }
 
+func TestAQuestionAboutAMoveNamesTheOtherDetailsThatChange(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, ids[10], f.AlexTag)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "title": "New", "date": "2024-01-02", "sender": m{"name": "Acme"},
+		"note": "", "type": m{}, "add_tags": []m{{"name": alexTag}}})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move ‘Payslip’ into ‘Home’") || !strings.Contains(who.asked[0], "change the title, date and sender of ‘Payslip’") {
+		t.Errorf("asked %q", who.asked)
+	}
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "note": "n", "remove_tag_ids": []int64{f.AlexTag}})
+	if len(who.asked) != 2 || !strings.Contains(who.asked[1], "change the note and tags of ‘Payslip’") {
+		t.Errorf("asked %q", who.asked)
+	}
+}
+
 func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
 	f := newFixture(t)
 	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y ʼaʻ b‛")

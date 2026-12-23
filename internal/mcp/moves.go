@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,8 +12,10 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // moves is what one call would do to documents that a person may want to stop:
@@ -23,12 +26,13 @@ type moves struct {
 	// moved go to another collection or out of the Trash; shared are those of
 	// them that arrive where others read.
 	moved, shared []int64
-	// lost have a value cleared or replaced.
-	lost []int64
+	// changed have details changed; lost are those of them that have a value
+	// cleared or replaced.
+	changed, lost []int64
 	// how reads "move", "restore" or "bring back"; into is the one collection moved into,
 	// where there is one.
 	how, into string
-	// lose is what a question says before and after the documents of lost.
+	// lose is what a question says before and after the documents of changed.
 	lose [2]string
 	// undoes is the whole question where the call undoes a change that was not
 	// Claude's own for this person.
@@ -42,7 +46,7 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 	if err := t.movesCapped(ctx, m); err != nil {
 		return nil, nil, err
 	}
-	change, err := digest(tool, args, []any{m.trash, m.moved, m.shared, m.lost, m.how, m.into, m.lose, m.undoes})
+	change, err := digest(tool, args, []any{m.trash, m.moved, m.shared, m.changed, m.lost, m.how, m.into, m.lose, m.undoes})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -117,7 +121,7 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 	err := errors.Join(
 		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "You can undo this in Activity."),
 		say(m.shared, [2]string{m.how + " ", " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
-		say(m.lost, m.lose, "cleared or replaced details of %d", was.lost, "You can undo this in Activity."))
+		say(m.changed, m.lose, "cleared or replaced details of %d", was.lost, "You can undo this in Activity."))
 	return strings.Join(words, " "), err
 }
 
@@ -244,6 +248,84 @@ func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error)
 	return m, nil
 }
 
+// valueID is the id of the value ref picks: 0 for none, and -1, the id of no
+// value, for a name not on the list yet.
+func (t *tools) valueID(ctx context.Context, kind string, ref api.SetRef) (int64, error) {
+	name := strings.TrimSpace(ref.Name)
+	if ref.ID != 0 || name == "" {
+		return ref.ID, nil
+	}
+	id, err := db.Named(ctx, t.DB.R, valueTables[kind], name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return -1, nil
+	}
+	return id, err
+}
+
+// editing is the moves of an edit of one document.
+func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
+	if !t.p.Has(authz.Edit) {
+		return m, nil
+	}
+	d, err := t.Store.Get(ctx, t.p, in.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && d.InTrash {
+		return m, nil // the store's to refuse
+	}
+	if err != nil {
+		return m, err
+	}
+	if in.Collection != nil {
+		if m, err = t.refiling(ctx, []int64{in.ID}, *in.Collection); err != nil {
+			return m, err
+		}
+	}
+	var details []string
+	if len(m.moved) > len(m.shared) {
+		details = append(details, "collection")
+	}
+	changes := func(name string, differs bool) {
+		if differs {
+			details = append(details, name)
+		}
+	}
+	for _, f := range []struct {
+		name string
+		to   *string
+		was  string
+	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
+		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was)
+	}
+	for _, f := range []struct {
+		name string
+		to   *api.SetRef
+		was  *api.Ref
+	}{{"sender", in.Sender, d.Sender}, {"type", in.Type, d.Type}, {"person", in.Person, d.Person}} {
+		if f.to == nil {
+			continue
+		}
+		to, err := t.valueID(ctx, f.name, *f.to)
+		if err != nil {
+			return m, err
+		}
+		changes(f.name, to != cmp.Or(f.was, &api.Ref{}).ID)
+	}
+	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
+	tags := slices.ContainsFunc(in.RemoveTags, has)
+	for _, ref := range in.AddTags {
+		tag, err := t.valueID(ctx, "tag", ref)
+		if err != nil {
+			return m, err
+		}
+		tags = tags || !has(tag)
+	}
+	changes("tags", tags)
+	if len(details) > 0 {
+		m.changed = []int64{in.ID}
+		m.lose = [2]string{"change the " + every(details) + " of ", ""}
+	}
+	return m, nil
+}
+
 // losing is the moves of a bulk edit that takes off a tag, or clears or replaces
 // a sender, type or person already set. Filling in what was empty loses nothing.
 func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
@@ -264,8 +346,7 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 			return m, nil
 		}
 	case name != "":
-		// A name not on the list yet stays 0, the id of no value.
-		if id, err = db.Named(ctx, t.DB.R, valueTables[kind], name, 0); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if id, err = t.valueID(ctx, kind, *in.Value); err != nil {
 			return m, err
 		}
 	}
@@ -281,5 +362,6 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	}
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)
+	m.changed = m.lost
 	return m, err
 }

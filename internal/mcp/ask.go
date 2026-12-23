@@ -232,10 +232,14 @@ func shown(name string) string {
 // few names the first of many.
 func few(names []string) string {
 	const most = 3
-	switch n := len(names); {
-	case n > most:
+	if n := len(names); n > most {
 		return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), n-most)
-	case n > 1:
+	}
+	return every(names)
+}
+
+func every(names []string) string {
+	if n := len(names); n > 1 {
 		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
 	}
 	return strings.Join(names, "")

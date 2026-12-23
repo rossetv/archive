@@ -28,6 +28,18 @@ test.describe('on a touch screen', () => {
     await expect(page.getByRole('button', { name: /Add your first document/ })).toContainText('A PDF, or a photo of a letter or receipt');
     await expect(page.getByText('Drop PDFs')).toHaveCount(0);
   });
+
+  for (const from of ['library', 'activity']) {
+    test(`Search pressed on ${from} says there is nothing to search yet, and the keyboard stays somewhere`, async ({ page }) => {
+      await page.goto(`/#/${from}`);
+      const search = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Search' });
+      await expect(page.getByRole('heading', { level: 1 }).or(page.getByRole('heading', { name: 'Your archive is empty' })).first()).toBeVisible();
+      await search.click();
+      await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+      await expect(page.locator('.toasts .msg')).toHaveText('Nothing to search yet');
+      expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    });
+  }
 });
 
 test('somebody who may not upload is not told to', async ({ page }) => {

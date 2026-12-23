@@ -57,11 +57,21 @@ export function mountHead({ st, wide, els, onDraw }) {
   // The boxes move to the other layout: what is being typed is handed over first, as leaving it would.
   const paper = matchMedia('print');
   let drawnWide = wide.matches;
+  // The browser takes the keyboard from what the new width hides before it tells of the width.
+  let hidden = null;
+  document.addEventListener('focusout', (e) => {
+    if (!paper.matches && wide.matches !== drawnWide && !e.target.getClientRects().length) hidden = e.target;
+  }, { capture: true, signal: events.signal });
   const cross = () => {
     // Laid out for paper, the window has the paper's width, which says nothing of the window.
     if (paper.matches || wide.matches === drawnWide) return;
     drawnWide = wide.matches;
-    const box = document.activeElement;
+    const box = (document.activeElement === document.body && hidden) || document.activeElement;
+    hidden = null;
+    // Where the keyboard was, to give it back to what stands there in the other layout.
+    const held = box.closest('.doc-side, .doc-top, .doc-sheet');
+    const { field } = box.dataset;
+    const row = box.closest('.drow')?.dataset.key;
     // A question keeps what is typed into it, and draws it again.
     if (box.matches(':is(.doc-side, .doc-top, .doc-sheet) :is(input, textarea, select)') && !box.closest('.callout') && !box.dataset.done) {
       box.commit?.();
@@ -69,6 +79,14 @@ export function mountHead({ st, wide, els, onDraw }) {
     }
     if (wide.matches) st.sheet?.close();
     draw();
+    const kept = document.activeElement;
+    // A sheet on its way out still holds the keyboard for a moment.
+    if (!held || (kept !== document.body && kept.isConnected && !kept.closest('[inert]'))) return;
+    const same = (field && st.root.querySelector(`.docframe [data-field="${field}"]`))
+      || (row && st.root.querySelector(`.docframe .drow[data-key="${row}"] .edit`));
+    same?.focus({ preventScroll: true });
+    // What is shut away in the sheet leaves the page with the keyboard.
+    if (document.activeElement !== same) document.getElementById('page').focus({ preventScroll: true });
   };
 
   // Paper has no sheet to open: what a narrow window keeps in one is laid under the pages for as long as it prints.

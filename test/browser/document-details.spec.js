@@ -317,3 +317,19 @@ test('a date refused in the sheet is announced once', async ({ page, samples }) 
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByRole('alert')).toContainText('use a date from 1900');
 });
+
+test('a tablet turned while a field is being typed in leaves the keyboard on that field', async ({ page, samples }) => {
+  const upright = { width: 820, height: 1180 };
+  const turned = { width: 1180, height: 820 };
+  await open(page, samples.bill, upright);
+  await page.locator('.doc-top').getByRole('textbox', { name: 'Title' }).focus();
+  await page.setViewportSize(turned);
+  await expect(side(page).getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.setViewportSize(upright);
+  await expect(page.locator('.doc-top').getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await summary(page).click();
+  await expect(sheet(page)).toBeVisible();
+  await page.setViewportSize(turned);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.locator('#page')).toBeFocused();
+});

@@ -769,7 +769,7 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := t.Store.Edit(ctx, t.p, in.ID, api.PatchRequest{
+	d, batch, err := t.Store.EditAsOne(ctx, t.p, in.ID, api.PatchRequest{
 		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, Person: in.Person,
 		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags,
 	})
@@ -779,6 +779,8 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	out, wrote := t.document(ctx, d, before)
 	if wrote == 0 {
 		out.Message = "nothing changed"
+	} else {
+		out.Batch = batch
 	}
 	return out, nil
 }
@@ -872,6 +874,7 @@ type documentOut struct {
 	Notice   string               `json:"notice"`
 	Document api.DocumentResponse `json:"document"`
 	Message  string               `json:"message,omitempty"`
+	Batch    string               `json:"batch,omitempty"`
 }
 
 type undoneOut struct {
@@ -1117,15 +1120,24 @@ type okOut struct {
 	OK bool `json:"ok"`
 }
 
+type trashedOut struct {
+	OK    bool   `json:"ok"`
+	Batch string `json:"batch"`
+}
+
 func (t *tools) trash(ctx context.Context, in idIn) (any, error) {
-	if err := t.Store.MoveToTrash(ctx, t.p, in.ID); err != nil {
+	r, err := t.Store.Bulk(ctx, t.p, api.BulkRequest{IDs: []int64{in.ID}, Op: "trash"}, 1)
+	if err == nil && r.Count == 0 {
+		err = store.ErrNotFound
+	}
+	if err != nil {
 		return nil, t.inTrash(ctx, in.ID, err, "restore_from_trash takes it out")
 	}
-	return okOut{true}, nil
+	return trashedOut{true, r.Batch}, nil
 }
 
 func (t *tools) restore(ctx context.Context, in idIn) (any, error) {
-	if err := t.Store.Restore(ctx, t.p, in.ID); err != nil {
+	if err := t.Store.RestoreRecorded(ctx, t.p, in.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			if d, e := t.Store.Get(ctx, t.p, in.ID); e == nil && !d.InTrash {
 				return nil, badInput("it is not in the Trash")

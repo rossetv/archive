@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -32,4 +33,22 @@ func (s *Store) RestoreRecorded(ctx context.Context, p authz.Principal, id int64
 		s.wake()
 	}
 	return err
+}
+
+// EditAsOne is Edit with every entry it writes under one batch, so that the
+// call reads and is undone as one change. It returns that batch.
+func (s *Store) EditAsOne(ctx context.Context, p authz.Principal, id int64, r api.PatchRequest) (api.DocumentResponse, string, error) {
+	if err := need(p, authz.Edit); err != nil {
+		return api.DocumentResponse{}, "", err
+	}
+	batch := NewBatch()
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := s.newEditor(ctx, tx, p, batch).edit(id, r)
+		return err
+	})
+	if err != nil {
+		return api.DocumentResponse{}, "", err
+	}
+	d, err := s.Get(ctx, p, id)
+	return d, batch, err
 }

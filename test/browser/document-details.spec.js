@@ -349,3 +349,14 @@ test.describe('printing', () => {
     await expect(side(page).locator('.drow[data-key="sender"]')).toBeVisible();
   });
 });
+
+test('the last row of an opened history can be scrolled clear of the faded foot', async ({ page, samples }) => {
+  await open(page, samples.bill, { width: 1280, height: 520 });
+  await side(page).getByRole('button', { name: 'History' }).click();
+  const last = side(page).locator('.drow[data-key="via"]');
+  await expect(last).toBeVisible();
+  await expect.poll(() => side(page).evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return Math.round(el.querySelector('.drow[data-key="via"]').getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top);
+  })).toBeLessThanOrEqual(0);
+});

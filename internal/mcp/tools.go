@@ -58,7 +58,7 @@ const capsText = "In an hour you may make 60 list changes (undos included), move
 const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date, sender, type, person, tags and note, kept in collections. You see only what the signed-in person may see. " +
 	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. " +
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
-	"Change documents with edit_document, or bulk_edit for many. To undo, pass bulk_edit's batch to undo, or read the history (get_documents with include_history) and pass a history_id. " +
+	"Change documents with edit_document, or bulk_edit for many. Changes answer with a batch: to undo one, pass it to undo, or read the history (get_documents with include_history) and pass a history_id. " +
 	"The person may be asked to confirm a merge, a delete, a rename that merges, and trashing, moving or restoring many documents (moves and restores count where other people read). If they say no, nothing changes: do not try again unless they tell you to. " +
 	capsText +
 	"To add a file, use create_upload_link, send the file, then call get_documents with the returned document_id until status is no longer processing. " +
@@ -103,13 +103,13 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(s, "rerun_documents", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept.", destructive, t.rerun)
 	add(s, "move_to_trash", "Move a document to the Trash. A person must empty the Trash; you cannot.", destructive, t.trash)
 	add(s, "restore_from_trash", "Take a document out of the Trash.", idempotent, t.restore)
-	add(s, "undo", "Take back changes (\"undo that\"): give batch (from bulk_edit) to undo a whole bulk change, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped names those documents and why.", destructive, t.undo)
+	add(s, "undo", "Take back changes (\"undo that\"): give batch (from the change's answer) to undo that whole change, a merge, delete or rename included, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped says which or how many. An undo cannot itself be undone, and a later change to the same list value has to be undone first.", destructive, t.undo)
 	add(s, "looks_right", "Settle a document that needs a look (status needs) after checking it, for example with get_documents and get_page_image: its details are accepted as they are. With no_date true, record instead that a document waiting on a date (fix date) has none. To correct details, use edit_document.", additive, t.looksRight)
 	add(s, "get_page_image", "See one page of a document as a picture, for layout, signatures, stamps, handwriting or to check the text that was read. Pages are numbered from 1 up to the document's pages.", readOnly, t.pageImage)
 	add(s, "create_value", "Create a sender, type, tag or person. Needs administrator rights.", idempotent, t.createValue)
-	add(s, "rename_value", "Rename a sender, type, tag or person; if the name exists the two are merged and the person is asked first. Needs administrator rights.", destructive, t.renameValue)
-	add(s, "merge_values", "Move every document of one value to another and remove the first. The person is asked first. Needs administrator rights.", destructive, t.mergeValues)
-	add(s, "delete_value", "Delete a sender, type, tag or person; documents lose it. The person is asked first. Needs administrator rights.", destructive, t.deleteValue)
+	add(s, "rename_value", "Rename a sender, type, tag or person; if the name exists the two are merged and the person is asked first. undo takes it back. Needs administrator rights.", destructive, t.renameValue)
+	add(s, "merge_values", "Move every document of one value to another and remove the first. The person is asked first; undo takes it back. Needs administrator rights.", destructive, t.mergeValues)
+	add(s, "delete_value", "Delete a sender, type, tag or person; documents lose it. The person is asked first; undo takes it back. Needs administrator rights.", destructive, t.deleteValue)
 	add(s, "create_upload_link", fmt.Sprintf("Get a one-time link (valid about 15 minutes, one file: PDF, JPEG, PNG or HEIC, up to %d MB) to send a file to Archive from your code sandbox. Always give filename. Returns the link and the command to run; filing goes on after the upload, so follow it with get_documents until the status is no longer processing.", t.maxUpload()>>20), additive, t.uploadLink)
 	add(s, "get_health", "Read the status of Archive's parts (email inbox, Anthropic AI, OpenAI AI). Administrators also get the reason a part is failing.", readOnly, t.health)
 	return s
@@ -903,7 +903,7 @@ type undoneOut struct {
 }
 
 type undoIn struct {
-	Batch     string `json:"batch,omitempty" jsonschema:"the batch a bulk_edit returned"`
+	Batch     string `json:"batch,omitempty" jsonschema:"the batch a change returned"`
 	HistoryID int64  `json:"history_id,omitempty" jsonschema:"the id of one history entry of a document"`
 }
 
@@ -913,6 +913,13 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
+	if in.Batch != "" {
+		if list, err := t.isList(ctx, in.Batch); err != nil {
+			return nil, err
+		} else if list {
+			return t.undoList(ctx, in.Batch)
+		}
+	}
 	mv, err := t.undoing(ctx, in.Batch, in.HistoryID)
 	if err != nil {
 		return nil, err
@@ -1337,6 +1344,10 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 			}
 		}
 	}
+	before, err := t.lastList(ctx)
+	if err != nil {
+		return nil, err
+	}
 	was := t.valueName(ctx, in.Kind, in.ID)
 	id, merged, err := t.Taxonomy.Rename(ctx, t.p, in.Kind, in.ID, in.Name)
 	if err != nil {
@@ -1344,9 +1355,10 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 	}
 	t.logValueChange(ctx, in.Kind, "rename", in.ID, map[string]any{"from": was, "name": t.valueName(ctx, in.Kind, id)})
 	return struct {
-		ID     int64 `json:"id"`
-		Merged bool  `json:"merged"`
-	}{id, merged}, nil
+		ID     int64  `json:"id"`
+		Merged bool   `json:"merged"`
+		Batch  string `json:"batch,omitempty"`
+	}{id, merged, t.madeSince(ctx, before)}, nil
 }
 
 type mergeIn struct {
@@ -1378,12 +1390,16 @@ func (t *tools) mergeValues(ctx context.Context, in mergeIn) (any, error) {
 			return res, err
 		}
 	}
+	before, err := t.lastList(ctx)
+	if err != nil {
+		return nil, err
+	}
 	was, into := t.valueName(ctx, in.Kind, in.From), t.valueName(ctx, in.Kind, in.Into)
 	if err := t.Taxonomy.Merge(ctx, t.p, in.Kind, in.From, in.Into); err != nil {
 		return nil, err
 	}
 	t.logValueChange(ctx, in.Kind, "merge", in.From, map[string]any{"name": was, "into": into})
-	return okOut{true}, nil
+	return changedOut{true, t.madeSince(ctx, before)}, nil
 }
 
 type deleteValueIn struct {
@@ -1410,12 +1426,16 @@ func (t *tools) deleteValue(ctx context.Context, in deleteValueIn) (any, error) 
 			return res, err
 		}
 	}
+	before, err := t.lastList(ctx)
+	if err != nil {
+		return nil, err
+	}
 	was := t.valueName(ctx, in.Kind, in.ID)
 	if err := t.Taxonomy.Delete(ctx, t.p, in.Kind, in.ID); err != nil {
 		return nil, err
 	}
 	t.logValueChange(ctx, in.Kind, "delete", in.ID, map[string]any{"name": was})
-	return okOut{true}, nil
+	return changedOut{true, t.madeSince(ctx, before)}, nil
 }
 
 type uploadIn struct {

@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 // Local caps: the limits package has none for rules yet.
@@ -243,7 +244,7 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 	}
 	out.Version = version
 	seenBy := map[int64][]string{}
-	docs := map[int64]int{}
+	docs, binned := map[int64]int{}, map[int64]int{}
 	if p.Admin() {
 		rows, err := s.DB.R.QueryContext(ctx, `SELECT c.id, g.name FROM collections c JOIN groups g
 			ON g.all_collections = 1 OR EXISTS (SELECT 1 FROM group_collections gc WHERE gc.group_id = g.id AND gc.collection_id = c.id)
@@ -266,18 +267,21 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		// Without View the caller may see no document, so none are counted for them.
 		if p.Has(authz.View) {
 			vis, vargs := visibleDocs(p, "d")
-			drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
+			drows, err := s.DB.R.QueryContext(ctx, `SELECT d.collection_id, count(*) FILTER (WHERE d.trashed_at IS NULL), count(d.trashed_at) FROM documents d WHERE `+vis+` GROUP BY d.collection_id`, vargs...) //nolint:gosec // vis is built by authz.Visible
 			if err != nil {
 				return out, err
 			}
 			for drows.Next() {
 				var id int64
-				var n int
-				if err := drows.Scan(&id, &n); err != nil {
+				var n, trashed int
+				if err := drows.Scan(&id, &n, &trashed); err != nil {
 					_ = drows.Close()
 					return out, err
 				}
 				docs[id] = n
+				if taxonomy.SeesTrash(p) {
+					binned[id] = trashed
+				}
 			}
 			if err := drows.Close(); err != nil {
 				return out, err
@@ -305,7 +309,7 @@ func (s *settingsAPI) collectionsResponse(ctx context.Context, p authz.Principal
 		if def {
 			out.DefaultID = c.ID
 		}
-		c.SeenBy, c.Documents = seenBy[c.ID], docs[c.ID]
+		c.SeenBy, c.Documents, c.InTrash = seenBy[c.ID], docs[c.ID], binned[c.ID]
 		if c.SeenBy == nil {
 			c.SeenBy = []string{}
 		}
@@ -364,26 +368,27 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				return errStale
 			}
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND `+vis+`) FROM collections c`, vargs...) //nolint:gosec // vis is built by authz.Visible
+		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NULL AND `+vis+`),
+			(SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NOT NULL AND `+vis+`) FROM collections c`, append(slices.Clone(vargs), vargs...)...) //nolint:gosec // vis is built by authz.Visible
 		if err != nil {
 			return err
 		}
-		existing := map[int64]int{}
+		existing, binned := map[int64]int{}, map[int64]int{}
 		exName := map[int64]string{}
 		var oldDefault int64
 		for rows.Next() {
 			var id int64
 			var n string
 			var def bool
-			var docs int
-			if err := rows.Scan(&id, &n, &def, &docs); err != nil {
+			var docs, trashed int
+			if err := rows.Scan(&id, &n, &def, &docs, &trashed); err != nil {
 				_ = rows.Close()
 				return err
 			}
 			if def {
 				oldDefault = id
 			}
-			existing[id], exName[id] = docs, n
+			existing[id], binned[id], exName[id] = docs, trashed, n
 		}
 		if err := rows.Close(); err != nil {
 			return err
@@ -445,6 +450,16 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 			}
 			if docs > 0 {
 				return settingsConflict(exName[id] + " still has documents; move them first")
+			}
+			if n := binned[id]; n > 0 {
+				what, them := "documents", "them"
+				if taxonomy.SeesTrash(p) {
+					what = plural(n, "document", "documents")
+					if n == 1 {
+						them = "it"
+					}
+				}
+				return settingsConflict(exName[id] + " still has " + what + " in Trash; restore and move " + them + ", or empty the Trash")
 			}
 			if req.Version == "" { // it may have been made since the caller read the list
 				return errStale

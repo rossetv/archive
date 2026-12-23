@@ -2,9 +2,9 @@
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
-import { st, url, save, doubt } from './state.js';
+import { st, url, save, doubt, patch } from './state.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, file, said as filed, takeBack, undoable } from '../review/step.js';
+import { arrived, entriesSince, file, said as filed, takeBack, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -241,6 +241,18 @@ export async function answer(picks, seen) {
   const entries = sent ? undoable(ask.lost.had, ask.lost.undo, mine.doc) : result?.undo;
   if (!entries) toast(`“${title}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
   else if (settled) toast(filed(title, sent ? arrived(mine.doc, ask.lost) : picks), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+}
+
+// Only the collection is changed, so that nothing else the document waits on is settled with it.
+export async function chooseCollection(collection) {
+  const mine = st;
+  const title = mine.doc.title || mine.doc.file;
+  const had = new Set(mine.doc.history.map((e) => e.id));
+  if (!await patch({ collection }, 'collection', String(collection))) return;
+  mine.ctx.refreshMe();
+  if (mine.doc.status === 'needs') return;
+  const entries = entriesSince(mine.doc, had);
+  mine.ctx.toast(filed(title, { collection }), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
 }
 
 async function takeAnswerBack(mine, entries) {

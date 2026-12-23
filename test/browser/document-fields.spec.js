@@ -146,6 +146,21 @@ test('a document that needs a collection is kept in its own with one button', as
   expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
 });
 
+test('a collection chosen where it is all that is asked is said, with an Undo', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { collection } = await saved(page, id);
+  await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
+  await page.goto(`/#/doc/${id}`);
+  const other = page.locator('.answers .chip').first();
+  await expect(other).toBeVisible();
+  await page.waitForTimeout(400);
+  await other.click();
+  await expect.poll(async () => (await saved(page, id)).collection.id).not.toBe(collection.id);
+  await page.unrouteAll();
+  await page.locator('.toast', { hasText: 'Filed as' }).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await saved(page, id)).collection.id).toBe(collection.id);
+});
+
 test('an Undo that puts the document out of reach goes back to the Library', async ({ page, standin }) => {
   const { field } = await open(page, standin);
   await field.fill('Renamed');

@@ -195,6 +195,20 @@ test.describe('answering on the document’s page', () => {
     expect(sent).toBe(0);
   });
 
+  test('a long name is no wider than the notice that offers it', async ({ page }) => {
+    const { id } = await doubted(page);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), sender: { id: 1, name: 'The Mutual Friendly Society of Homeowners, Tenants and Allotment Holders of Example Valley' } } });
+    });
+    const { callout } = await asked(page, [{ field: 'sender', why: 'Hard to read', others: [] }]);
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      const edge = await callout.evaluate((el) => el.getBoundingClientRect().right);
+      for (const button of await callout.getByRole('button').all()) expect(await button.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(edge);
+    }
+  });
+
   test('Enter held down answers one question only', async ({ page }) => {
     const { callout, read } = await asked(page, [
       { field: 'sender', why: 'Hard to read', others: [{ value: 'Oakridge School' }] },

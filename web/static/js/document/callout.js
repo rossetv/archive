@@ -5,7 +5,7 @@ import { reasonText, stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
-import { answer, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
+import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { answerButtons, ASK } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
 import { current, onScreen, read } from '../review/step.js';
@@ -96,8 +96,7 @@ function take(value, byHand) {
   const { field } = ask.data.doubts[ask.at];
   // Chosen alone it is only the collection that is answered: confirming would settle doubts never asked.
   if (field === 'collection' && ask.data.doubts.length === 1) {
-    const mine = st;
-    return patch({ collection: value }, 'collection', String(value)).then((ok) => ok && mine.ctx.refreshMe());
+    return chooseCollection(value);
   }
   ask.hand[byHand ? 'add' : 'delete'](field);
   ask.picks[field] = value;

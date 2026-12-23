@@ -16,7 +16,10 @@ import (
 // moves is what one call would do to documents that a person may want to stop:
 // put them in the Trash, or bring them where other people read.
 type moves struct {
-	trash  int
+	trash int
+	// moved go to another collection or out of the Trash; shared are those of
+	// them that arrive where others read.
+	moved  int
 	shared int
 	// how reads "move", "restore" or "bring back"; into is the one collection
 	// moved into, where there is one.
@@ -26,6 +29,9 @@ type moves struct {
 // mayMove asks about or refuses moves past askAfter. When the result is nil and
 // there is no error the call may go on, and calls done once the change is made.
 func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (res *sdk.CallToolResult, done func(), err error) {
+	if err := t.movesCapped(ctx, m); err != nil {
+		return nil, nil, err
+	}
 	was := t.g.since[t.p.UserID]
 	overTrash := m.trash > 0 && was.trashed+m.trash > askAfter
 	overShared := m.shared > 0 && was.shared+m.shared > askAfter
@@ -129,15 +135,19 @@ func (t *tools) refiling(ctx context.Context, ids []int64, to int64) (m moves, e
 	if !t.p.Has(authz.Edit) || t.checkCollection(ctx, to) != nil {
 		return m, nil
 	}
+	m.moved, err = t.where(ctx, authz.Live, ids, func(from int64) (bool, error) { return from != to, nil })
+	if err != nil {
+		return m, err
+	}
 	shared, err := t.readByOthers(ctx, to)
 	if err != nil || !shared {
 		return m, err
 	}
+	m.shared = m.moved
 	if err := t.DB.R.QueryRowContext(ctx, "SELECT name FROM collections WHERE id = ?", to).Scan(&m.into); err != nil {
 		return m, err
 	}
-	m.shared, err = t.where(ctx, authz.Live, ids, func(from int64) (bool, error) { return from != to, nil })
-	return m, err
+	return m, nil
 }
 
 // restoring is the moves of a call that takes ids out of the Trash.
@@ -146,12 +156,16 @@ func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error)
 	if !t.p.Has(authz.Restore) {
 		return m, nil
 	}
+	if m.moved, err = t.where(ctx, authz.InTrash, ids, func(int64) (bool, error) { return true, nil }); err != nil {
+		return m, err
+	}
 	m.shared, err = t.where(ctx, authz.InTrash, ids, func(c int64) (bool, error) { return t.readByOthers(ctx, c) })
 	return m, err
 }
 
 // undoing is the moves of undoing a batch or one history entry: what it would
-// take out of the Trash or put back in an earlier collection.
+// take out of the Trash or put back in an earlier collection where others read.
+// No hourly cap holds back taking a change back.
 func (t *tools) undoing(ctx context.Context, batch string, entry int64) (moves, error) {
 	m := moves{how: "bring back"}
 	rows, err := t.DB.R.QueryContext(ctx, `SELECT h.document_id, h.field, COALESCE(CASE WHEN json_valid(h.old) THEN h.old ->> 'id' END, 0)

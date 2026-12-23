@@ -66,7 +66,7 @@ func (f *fixture) docs(t *testing.T, n int, collection int64) []int64 {
 	var out []int64
 	for i := range n {
 		out = append(out, f.insert(t, `INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, source, created_at, updated_at)
-			VALUES (?, ?, 'Payslip', 'ready', 'p.pdf', 'application/pdf', ?, 'upload', 1, 1)`, collection, f.Alex.UserID, fmt.Sprintf("%064d", collection*1000+int64(i))))
+			VALUES (?, ?, 'Payslip', 'ready', 'p.pdf', 'application/pdf', ?, 'upload', 1, 1)`, collection, f.Alex.UserID, fmt.Sprintf("%032d%032d", f.count(t, `SELECT COUNT(*) FROM documents`), i)))
 	}
 	return out
 }

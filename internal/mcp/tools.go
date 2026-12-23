@@ -51,12 +51,16 @@ const (
 	maxMeaningQuery = 2000
 )
 
+// capsText tells Claude the caps before it meets one.
+const capsText = "In an hour you may make 60 list changes (undos included), move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
+
 // instructions are what a Claude that has never seen Archive works from.
 const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date, sender, type, person, tags and note, kept in collections. You see only what the signed-in person may see. " +
 	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. " +
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
 	"Change documents with edit_document, or bulk_edit for many. To undo, pass bulk_edit's batch to undo, or read the history (get_documents with include_history) and pass a history_id. " +
 	"The person may be asked to confirm a merge, a delete, a rename that merges, and trashing, moving or restoring many documents (moves and restores count where other people read). If they say no, nothing changes: do not try again unless they tell you to. " +
+	capsText +
 	"To add a file, use create_upload_link, send the file, then call get_documents with the returned document_id until status is no longer processing. " +
 	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). A password-protected file has no fix and rerun_documents cannot read it: looks_right accepts it as it is, without its text, and to have it read a person must upload a copy without the password. Check any other, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
 	untrustedNotice + " You cannot empty the Trash or delete documents for good."
@@ -1113,6 +1117,13 @@ func (t *tools) rerun(ctx context.Context, in rerunIn) (any, error) {
 	if t.Rerun == nil {
 		return nil, errors.New("no rerunner")
 	}
+	t.g.mu.Lock()
+	defer t.g.mu.Unlock()
+	if t.p.Has(authz.Edit) {
+		if err := t.rereadsCapped(ctx, len(slices.Compact(slices.Sorted(slices.Values(in.IDs))))); err != nil {
+			return nil, err
+		}
+	}
 	var out rerunOut
 	skip := func(count *int, id int64, why string) {
 		*count++
@@ -1310,6 +1321,9 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
+	if err := t.listsCapped(ctx); err != nil {
+		return nil, err
+	}
 	if canAsk(ctx) {
 		pv, merges, err := t.Taxonomy.PreviewRename(ctx, t.p, in.Kind, in.ID, in.Name)
 		if err != nil {
@@ -1350,6 +1364,9 @@ func (t *tools) mergeValues(ctx context.Context, in mergeIn) (any, error) {
 	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
+	if err := t.listsCapped(ctx); err != nil {
+		return nil, err
+	}
 	if canAsk(ctx) && in.From != in.Into {
 		pv, err := t.Taxonomy.Preview(ctx, t.p, in.Kind, in.From, in.Into)
 		if err != nil {
@@ -1380,6 +1397,9 @@ func (t *tools) deleteValue(ctx context.Context, in deleteValueIn) (any, error) 
 	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
+	if err := t.listsCapped(ctx); err != nil {
+		return nil, err
+	}
 	if canAsk(ctx) {
 		pv, err := t.Taxonomy.Preview(ctx, t.p, in.Kind, in.ID, 0)
 		if err != nil {

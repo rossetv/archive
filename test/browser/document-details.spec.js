@@ -411,3 +411,21 @@ test.describe('filing again', () => {
     await expect.poll(() => runs).toBe(1);
   });
 });
+
+test('a note half typed when the document turns out to be gone is said back and not sent', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.bill}`;
+  await open(page, samples.bill, NARROW);
+  await summary(page).click();
+  await sheet(page).getByRole('textbox', { name: 'Note' }).fill('Half a thought');
+  let sent = 0;
+  await page.route(`**${path}`, (route) => {
+    if (route.request().method() === 'PATCH') sent++;
+    return route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+  expectError(404, path);
+  await page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
+  await expect(page.getByRole('alert')).toContainText('Half a thought');
+  await expect(sheet(page)).toHaveCount(0);
+  await frames(page);
+  expect(sent).toBe(0);
+});

@@ -61,6 +61,7 @@ function textField(key, el) {
   // The default, not only the value, so that what has been typed since can be told apart.
   el.defaultValue = value(key, saved());
   el.addEventListener('change', () => {
+    if (el.dataset.done) return;
     const v = key === 'title' ? el.value.trim() : el.value;
     if (key === 'title' && !v) {
       st.ctx.toast('A document needs a title', { kind: 'bad' });

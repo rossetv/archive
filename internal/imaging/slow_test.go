@@ -3,6 +3,7 @@ package imaging
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,4 +64,59 @@ func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T
 	}
 	heavy.Forget(photo)
 	once("after forgetting", read(), 7)
+}
+
+func TestAHEICsSizeIsReadInAProcessThatCanBeEnded(t *testing.T) {
+	dir := t.TempDir()
+	frozen := filepath.Join(dir, "frozen")
+	if err := os.WriteFile(frozen, []byte("#!/bin/sh\necho >> \"$0.starts\"\nexec /bin/sleep 30\n"), 0o700); err != nil { //nolint:gosec // run by the test
+		t.Fatal(err)
+	}
+	was, limit := program, photoTime
+	t.Cleanup(func() { program, photoTime = was, limit })
+	program = func() (string, error) { return frozen, nil }
+	photo := filepath.Join("testdata", "tiny.heic")
+
+	photoTime = 200 * time.Millisecond
+	if w, h, err := Dimensions(context.Background(), NewHeavy(), photo, HEIC); !errors.Is(err, ErrTooSlow) {
+		t.Errorf("past its time: %dx%d %v", w, h, err)
+	}
+
+	photoTime = time.Minute
+	if err := os.Remove(frozen + ".starts"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Cancelled once the process is running, as a request is that its reader leaves.
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(frozen + ".starts"); err == nil {
+				cancel()
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	if w, h, err := Dimensions(ctx, NewHeavy(), photo, HEIC); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %dx%d %v", w, h, err)
+	}
+}
+
+func TestAThumbnailWhoseProcessIsKilledRestsBeforeItIsTriedAgain(t *testing.T) {
+	killed := filepath.Join(t.TempDir(), "killed")
+	if err := os.WriteFile(killed, []byte("#!/bin/sh\nkill -9 $$\n"), 0o700); err != nil { //nolint:gosec // run by the test
+		t.Fatal(err)
+	}
+	was := program
+	t.Cleanup(func() { program = was })
+	program = func() (string, error) { return killed, nil }
+	photo := filepath.Join("testdata", "tiny.heic")
+
+	heavy := NewHeavy()
+	if _, err := Thumbnail(context.Background(), heavy, photo, HEIC); err == nil || errors.Is(err, ErrTooSlow) {
+		t.Fatalf("killed: %v, want its own failure", err)
+	}
+	if _, err := Thumbnail(context.Background(), heavy, photo, HEIC); !errors.Is(err, ErrTooSlow) {
+		t.Errorf("straight after: %v, want a refusal", err)
+	}
 }

@@ -69,7 +69,7 @@ func TestDimensionsReadsHeaders(t *testing.T) {
 		"png":  {writeImage(t, "a.png", 40, 30, encPNG), PNG},
 		"heic": {filepath.Join("testdata", "tiny.heic"), HEIC},
 	} {
-		w, h, err := Dimensions(tc.path, tc.kind)
+		w, h, err := Dimensions(context.Background(), nil, tc.path, tc.kind)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -228,5 +228,19 @@ func TestDetectNeedsAHEICBrandNotJustTheContainer(t *testing.T) {
 	}
 	if k, ok := Detect(box("heic")); !ok || k != HEIC {
 		t.Errorf("a HEIC major brand: %q %v", k, ok)
+	}
+}
+
+func TestDimensionsAreThoseOfTheUprightPhoto(t *testing.T) {
+	t.Parallel()
+	for o := 1; o <= 8; o++ {
+		path := jpegWithOrientation(t, 40, 30, o)
+		_, w, h, err := ToJPEG(context.Background(), nil, path, JPEG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dw, dh, err := Dimensions(context.Background(), nil, path, JPEG); err != nil || dw != w || dh != h {
+			t.Errorf("orientation %d: %dx%d %v, the photo is shown %dx%d", o, dw, dh, err, w, h)
+		}
 	}
 }

@@ -1,16 +1,20 @@
 // Package pdf reads PDFs through pdfium, run as WebAssembly in a child process
-// of the same program. The child starts on first use and is ended after an idle
-// period, so an idle server holds none of its memory, and it is killed when a
-// file breaks it or takes too long: wazero can interrupt a running module, but
-// code compiled for that draws a scan more than four times slower.
+// of the same program. A child serves one file: another file gets another, one
+// or two of which are kept started, so that it need not wait. All are ended
+// after an idle period, so an idle server holds none of their memory, and a
+// child is killed when its file breaks it or takes too long: wazero can
+// interrupt a running module, but code compiled for that draws a scan more than
+// four times slower.
 package pdf
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -45,9 +49,20 @@ type Engine struct {
 	sem      imaging.Heavy // held for every pdfium call: one heavy decode at a time
 
 	start func(cacheDir string) (*child, error) // startChild, or a test's stand-in
+	slow  atomic.Bool                           // the last start took too long to keep a spare
+
+	waiting atomic.Int32 // callers waiting for sem
+
+	mu    sync.Mutex
+	kept  *time.Timer // set while sem is kept for the next call on turn
+	turn  string      // the file sem was last taken for
+	since time.Time   // when it was
 
 	// Fields below are guarded by holding sem.
 	child  *child
+	spares []chan *child         // each gives a process started for a file to come, nil if it failed
+	file   string                // the one file child is given
+	worked time.Duration         // on requests so far, waiting and starting left out
 	rests  map[task]imaging.Rest // of work that ran too long
 	closed int                   // times Close has run; a document from before the last is closed
 	timer  *time.Timer
@@ -110,14 +125,71 @@ func New(opts ...Option) *Engine {
 	return e
 }
 
-func (e *Engine) acquire(ctx context.Context) error { return e.sem.Acquire(ctx) }
+const (
+	// keepTurn is how long a file keeps its turn for its next call, which mostly
+	// comes at once: changing file costs a process.
+	keepTurn = 5 * time.Millisecond
+	// maxTurn is how long a file's turn lasts before others are let in.
+	maxTurn = 50 * time.Millisecond
+	// maxSpares is how many processes wait for files to come, at some 50 MB each.
+	maxSpares = 2
+)
 
-// release lets the next caller in and arms the idle timer.
-func (e *Engine) release() {
-	if e.child != nil {
+// acquire waits for the turn of the file at path, which goes on if it has it.
+func (e *Engine) acquire(ctx context.Context, path string) error {
+	if e.leave(path, false) {
+		return nil
+	}
+	e.waiting.Add(1)
+	err := e.sem.Acquire(ctx)
+	e.waiting.Add(-1)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.turn, e.since = path, time.Now()
+	return nil
+}
+
+// leave ends the keeping of the turn for path, and reports whether it was kept.
+// Unless free is set, the caller then has the turn.
+func (e *Engine) leave(path string, free bool) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.kept == nil || e.turn != path {
+		return false
+	}
+	e.kept.Stop()
+	e.kept = nil
+	if free {
+		e.sem.Release()
+	}
+	return true
+}
+
+// release arms the idle timer and lets the next caller in, a little later when
+// more is to come for the same file.
+func (e *Engine) release(more bool) {
+	if e.child != nil || len(e.spares) > 0 {
 		e.timer.Reset(e.idle)
 	}
-	e.sem.Release()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !more || time.Since(e.since) >= maxTurn {
+		e.sem.Release()
+		return
+	}
+	var t *time.Timer
+	t = time.AfterFunc(keepTurn, func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.kept == t {
+			e.kept = nil
+			e.sem.Release()
+		}
+	})
+	e.kept = t
 }
 
 func (e *Engine) onIdle() {
@@ -135,15 +207,73 @@ func (e *Engine) onIdle() {
 func (e *Engine) Running() bool {
 	_ = e.sem.Acquire(context.Background())
 	defer e.sem.Release()
-	return e.child != nil
+	return e.child != nil || len(e.spares) > 0
 }
 
-// stop ends the child process, if there is one. The caller holds sem.
+// stop ends the child process and the spares, if there are any. The caller holds
+// sem.
 func (e *Engine) stop() {
 	e.timer.Stop()
+	e.drop()
+	for _, spare := range e.spares {
+		if c := <-spare; c != nil {
+			c.end()
+		}
+	}
+	e.spares = nil
+}
+
+// drop ends the child process, if there is one. The caller holds sem.
+func (e *Engine) drop() {
 	if e.child != nil {
 		e.child.end()
 		e.child = nil
+	}
+}
+
+// load starts a process, which a machine that has to compile pdfium for it
+// takes seconds and much memory for: no spares are started there.
+func (e *Engine) load() (*child, error) {
+	began := time.Now()
+	c, err := e.start(e.cacheDir)
+	e.slow.Store(time.Since(began) > time.Second)
+	return c, err
+}
+
+// next takes a spare, or starts a process when there is none or it failed.
+// The caller holds sem.
+func (e *Engine) next(ctx context.Context) (c *child, wasSpare bool, err error) {
+	if len(e.spares) > 0 {
+		select {
+		case c = <-e.spares[0]:
+			e.spares = e.spares[1:]
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+	}
+	if c != nil {
+		return c, true, nil
+	}
+	c, err = e.load()
+	return c, false, err
+}
+
+// prepare starts a process for the next file while this one is worked on, and
+// more when callers are waiting. The caller holds sem.
+func (e *Engine) prepare() {
+	if e.slow.Load() {
+		return
+	}
+	for len(e.spares) < min(1+int(e.waiting.Load()), maxSpares) {
+		spare := make(chan *child, 1)
+		e.spares = append(e.spares, spare)
+		go func() {
+			c, err := e.load()
+			if err != nil {
+				slog.Warn("pdf: start a spare process", "err", err)
+			}
+			spare <- c
+		}()
 	}
 }
 
@@ -153,21 +283,38 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	if e.refused(w) {
 		return answer{}, ErrTooSlow
 	}
-	for {
+	if e.file != q.Path {
+		e.drop()
+	}
+	for again := false; ; again = true {
 		fresh := e.child == nil
 		if fresh {
-			c, err := e.start(e.cacheDir)
+			var c *child
+			var spare bool
+			var err error
+			if again {
+				c, err = e.load()
+			} else {
+				c, spare, err = e.next(ctx)
+			}
 			if err != nil {
 				return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)
 			}
-			e.child = c
+			e.child, e.file, fresh = c, q.Path, !spare
+			// The wait for the process is no part of the file's turn.
+			e.mu.Lock()
+			e.since = time.Now()
+			e.mu.Unlock()
+			e.prepare()
 		}
 		c, began := e.child, time.Now()
 		a, err := c.ask(ctx, q)
+		took := time.Since(began)
+		e.worked += took
 		if c.broken {
-			e.stop()
+			e.drop()
 		}
-		long := time.Since(began) > limits.PdfiumCallTime/2
+		long := took > limits.PdfiumCallTime/2
 		if c.broken && long {
 			e.rests[w] = e.rests[w].After(1)
 			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
@@ -209,42 +356,63 @@ type Doc struct {
 	path   string
 	closed int // the engine's count when the document was opened
 	shut   atomic.Bool
+	worked atomic.Int64 // nanoseconds
 	Pages  int
 }
+
+// Worked is how long the engine has worked on the document since it was opened,
+// without the time its calls waited for others.
+func (d *Doc) Worked() time.Duration { return time.Duration(d.worked.Load()) }
 
 // Open opens the PDF at path. It returns ErrEncrypted, ErrTooManyPages or
 // ErrInvalid for the files that are no use, ErrUnread for one that cannot be
 // read now, fs.ErrNotExist for one that is gone, and ErrFailed for one that
 // breaks the engine or takes too long.
-func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
+func (e *Engine) Open(ctx context.Context, path string) (doc *Doc, err error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	if err := e.acquire(ctx); err != nil {
+	if err := e.acquire(ctx, path); err != nil {
 		return nil, err
 	}
-	defer e.release()
+	defer func() { e.release(err == nil) }()
+	before := e.worked
 	a, err := e.ask(ctx, request{Op: opCount, Path: path})
 	if err != nil {
 		return nil, err
 	}
-	return &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}, nil
+	d := &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}
+	d.worked.Store(int64(e.worked - before))
+	return d, nil
 }
 
 // use has the engine do q, on a page of the document.
-func (d *Doc) use(ctx context.Context, q request) (answer, error) {
+func (d *Doc) use(ctx context.Context, q request) (a answer, err error) {
 	if q.Page < 1 || q.Page > d.Pages {
 		return answer{}, fmt.Errorf("pdf: page %d out of range 1..%d", q.Page, d.Pages)
 	}
-	if err := d.e.acquire(ctx); err != nil {
+	if err := d.e.acquire(ctx, d.path); err != nil {
 		return answer{}, err
 	}
-	defer d.e.release()
+	defer func() { d.e.release(err == nil) }()
 	if d.shut.Load() || d.closed != d.e.closed {
 		return answer{}, ErrClosed
 	}
 	q.Path = d.path
+	before := d.e.worked
+	defer func() { d.worked.Add(int64(d.e.worked - before)) }()
 	return d.e.ask(ctx, q)
+}
+
+// Size is a page's width and height as displayed, in points.
+type Size struct{ W, H float64 }
+
+// PageSizes returns the size of every page, in order, without reading the pages
+// themselves. A page whose size cannot be told is zero.
+func (d *Doc) PageSizes(ctx context.Context) ([]Size, error) {
+	// Every document has a page 1; the answer covers them all.
+	a, err := d.use(ctx, request{Op: opSizes, Page: 1})
+	return a.Sizes, err
 }
 
 // Text is the text layer of a page, cut at limits.MaxPageTextBytes, and the
@@ -306,5 +474,6 @@ func (d *Doc) ViewPageAt(ctx context.Context, n, width int) ([]byte, error) {
 // Close closes the document. It is safe to call after the engine closed.
 func (d *Doc) Close(context.Context) error {
 	d.shut.Store(true)
+	d.e.leave(d.path, true)
 	return nil
 }

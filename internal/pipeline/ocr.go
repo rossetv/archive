@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -24,8 +25,14 @@ import (
 // AI until a person asks for it to be read again: twice the pages of the longest.
 const maxDocumentPictures = 2 * limits.MaxPages
 
-// errSpent says that the document's pictures have all been sent.
-var errSpent = errors.New("the document's limit of page pictures is reached")
+// maxEngineTime is how long the PDF engine may work on reading one document
+// until a person asks for it to be read again. The slowest scans measured take
+// 1.3 s a page and ordinary ones under 0.3 s, so 1,000 of either fit.
+const maxEngineTime = 30 * time.Minute
+
+// errSpent says that the document's pictures have all been sent, or that the
+// PDF engine's time for it is used up.
+var errSpent = errors.New("the document's limit of reading is reached")
 
 // countPictures counts n pictures about to be sent, and reports false when they
 // are over the document's limit. Counted first, so a crash cannot forget them.
@@ -43,16 +50,60 @@ func (p *Pipeline) countPictures(ctx context.Context, id int64, n int) (ok bool,
 	return ok, err
 }
 
-// restartPictureCount starts the document's count over when a person has asked
-// for it to be read again since the count began; a job's retry has not.
-func (p *Pipeline) restartPictureCount(ctx context.Context, id int64) error {
+// restartCounts starts the document's counts of pictures and of the engine's
+// time over when a person has asked for it to be read again since they began; a
+// job's retry has not.
+func (p *Pipeline) restartCounts(ctx context.Context, id int64) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET ai_pictures = 0, ai_pictures_since = h.id
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET ai_pictures = 0, engine_ms = 0, ai_pictures_since = h.id
 			FROM (SELECT MAX(id) AS id FROM history WHERE document_id = ?1 AND field = 'reread'
 				AND user_id IS NOT NULL AND via_claude = 0) h
 			WHERE documents.id = ?1 AND h.id > ai_pictures_since`, id)
 		return err
 	})
+}
+
+// engineTime counts the PDF engine's work on reading a document, over all the
+// jobs that read it.
+type engineTime struct {
+	p     *Pipeline
+	id    int64
+	doc   *pdf.Doc
+	total time.Duration // as stored on the document
+	saved time.Duration // the part of total that doc has worked
+}
+
+func (p *Pipeline) engineTime(ctx context.Context, id int64, doc *pdf.Doc) (*engineTime, error) {
+	var ms int64
+	err := p.DB.R.QueryRowContext(ctx, `SELECT engine_ms FROM documents WHERE id = ?`, id).Scan(&ms)
+	return &engineTime{p: p, id: id, doc: doc, total: time.Duration(ms) * time.Millisecond}, err
+}
+
+// spent reports whether the document's time is used up. It stores the time every
+// second of work, so that a crash forgets no more than the page it came at.
+func (t *engineTime) spent(ctx context.Context) bool {
+	if t.p.worked(t.doc)-t.saved >= time.Second {
+		t.save(ctx)
+	}
+	return t.total+t.p.worked(t.doc)-t.saved >= maxEngineTime
+}
+
+// save stores the work not stored yet, on a job that is being stopped too.
+func (t *engineTime) save(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	more := (t.p.worked(t.doc) - t.saved).Truncate(time.Millisecond)
+	if more == 0 {
+		return
+	}
+	err := t.p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET engine_ms = engine_ms + ? WHERE id = ?`, more.Milliseconds(), t.id)
+		return err
+	})
+	if err != nil {
+		slog.Warn("could not store the PDF engine's time", "document", t.id, "err", err)
+		return
+	}
+	t.total, t.saved = t.total+more, t.saved+more
 }
 
 // pageSource renders the pages of a stored file as JPEGs, several for a tall
@@ -90,6 +141,8 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return err
 		})
 		switch {
+		case errors.Is(err, imaging.ErrTooHeavy): // also an ErrTooLarge
+			return nil, "This picture takes too much memory to open. Save it as an ordinary JPEG (not progressive or CMYK) and add it again.", nil
 		case errors.Is(err, imaging.ErrTooLarge):
 			return nil, "This picture is too large. Take or save it under 25 megapixels (on an iPhone, turn off Resolution Control, or ProRAW & Resolution Control, in Settings, Camera, Formats) and add it again.", nil
 		case errors.Is(err, imaging.ErrUnsupported):
@@ -119,9 +172,16 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	case err != nil:
 		return nil, "", err // the engine failing to start does not name the file
 	}
+	engine, err := p.engineTime(ctx, d.id, doc)
+	if err != nil {
+		return nil, "", err
+	}
 	return &pageSource{
 		pages: doc.Pages,
-		close: func() { _ = doc.Close(context.WithoutCancel(ctx)) },
+		close: func() {
+			engine.save(ctx)
+			_ = doc.Close(context.WithoutCancel(ctx))
+		},
 		typed: func(ctx context.Context, n int) string {
 			// A page whose text cannot be got has none stored either.
 			if text, err := p.pageText(doc, ctx, n); err == nil && textcheck.Typed(text.Kept) {
@@ -130,6 +190,9 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			return ""
 		},
 		render: func(ctx context.Context, n int) ([][]byte, error) {
+			if engine.spent(ctx) {
+				return nil, errSpent
+			}
 			data, err := p.pageImages(doc, ctx, n)
 			if err != nil {
 				return nil, fileProblem(err)
@@ -172,7 +235,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	defer src.close()
 
-	if err := p.restartPictureCount(ctx, d.id); err != nil {
+	if err := p.restartCounts(ctx, d.id); err != nil {
 		return err
 	}
 	have, err := p.readPages(ctx, d.id, pl.Replace)
@@ -387,6 +450,14 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			continue
 		}
 		imgs, err := src.render(ctx, n)
+		if errors.Is(err, errSpent) {
+			// The pages drawn before it are still read.
+			if err := flush(); err != nil {
+				return err
+			}
+			spent = true
+			break
+		}
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, pdf.ErrClosed) {
 				return err
@@ -465,7 +536,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if failure != nil {
 			return p.readingFailed(ctx, d.id, pl.Restore, failure)
 		}
-		if renderErr != nil {
+		if renderErr != nil && !spent {
 			return renderErr
 		}
 	}

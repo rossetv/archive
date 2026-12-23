@@ -40,6 +40,14 @@ const (
 // ErrTooLarge is returned for an image over limits.MaxImagePixels.
 var ErrTooLarge = errors.New("imaging: image has too many pixels")
 
+// ErrTooHeavy is the ErrTooLarge of a JPEG within the pixel limit whose kind
+// takes more memory to decode than there is for it.
+var ErrTooHeavy = fmt.Errorf("%w: it takes too much memory, save it as an ordinary JPEG", ErrTooLarge)
+
+// decodeMemory is what a photo's process may take to decode a JPEG: the
+// container has 768 MB, the archive itself included.
+const decodeMemory = 500 << 20
+
 // ErrUnsupported is returned for content that is not JPEG, PNG or HEIC.
 var ErrUnsupported = errors.New("imaging: unsupported image format")
 
@@ -232,14 +240,31 @@ func (r Rest) Resting() bool { return time.Now().Before(r.until) }
 // Stale reports whether r is old enough to be forgotten.
 func (r Rest) Stale() bool { return time.Since(r.until) > limits.SlowAgainRest }
 
-// Dimensions reads the pixel size from the file header without decoding.
-func Dimensions(path string, kind Kind) (w, h int, err error) {
+// Dimensions reads the pixel size of the photo, upright, from the file header
+// without decoding. A HEIC's is read by a child, as ToJPEG decodes it: its
+// parser must not run in this process.
+func Dimensions(ctx context.Context, heavy Heavy, path string, kind Kind) (w, h int, err error) {
+	if kind == HEIC {
+		a, err := run(ctx, heavy, path, kind, jobSize)
+		return a.Width, a.Height, err
+	}
 	f, err := os.Open(path) //nolint:gosec // caller-owned store path
 	if err != nil {
 		return 0, 0, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
-	return dimensions(f, kind)
+	w, h, err = dimensions(f, kind)
+	if err != nil || kind != JPEG {
+		return w, h, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return 0, 0, err
+	}
+	// From 5 on the photo is turned a quarter.
+	if jpegOrientation(f) >= 5 {
+		w, h = h, w
+	}
+	return w, h, nil
 }
 
 func dimensions(f *os.File, kind Kind) (int, int, error) {
@@ -357,6 +382,10 @@ func EncodeThumb(img image.Image) ([]byte, error) {
 
 // render does j on the photo f, in the child.
 func render(f *os.File, kind Kind, j job) (a answer, err error) {
+	if j == jobSize {
+		a.Width, a.Height, err = dimensions(f, kind)
+		return a, err
+	}
 	src, err := decode(f, kind)
 	if err != nil {
 		return a, err
@@ -410,11 +439,18 @@ func decode(f *os.File, kind Kind) (image.Image, error) {
 		return nil, err
 	}
 	limit := int64(limits.MaxImagePixels)
-	if kind == JPEG && baselineJPEG(f) {
-		limit = limits.MaxBaselineJPEGPixels
+	var head frame
+	if kind == JPEG {
+		var ok bool
+		if head, ok = jpegFrame(f); ok && head.baseline() {
+			limit = limits.MaxBaselineJPEGPixels
+		}
 	}
 	if sw <= 0 || sh <= 0 || int64(sw)*int64(sh) > limit {
 		return nil, ErrTooLarge
+	}
+	if head.memory() > decodeMemory {
+		return nil, ErrTooHeavy
 	}
 	if err := rewind(); err != nil {
 		return nil, err

@@ -280,6 +280,18 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
 });
 
+test('a press on the Library link held while the save it began lands still leaves', async ({ page, standin }) => {
+  await open(page, standin);
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+  // The icon is what a phone's link shows, and what the press lands on.
+  await page.locator('.bar.doc a[href="#/library"] svg').hover();
+  await page.mouse.down();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/library/);
+});
+
 test('a date typed where one is asked for is saved on leaving without "Set date"', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });

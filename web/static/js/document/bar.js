@@ -216,7 +216,8 @@ function update(old, next) {
         else has.removeAttribute(name);
       }
       update(has, want);
-    } else has.replaceWith(want);
+    } else if (!has.isEqualNode(want)) has.replaceWith(want);
+    // Otherwise it stays: an icon drawn anew under a held press would lose the click.
   });
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }

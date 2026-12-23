@@ -145,7 +145,7 @@ export async function load() {
     settle(mine, doc);
     st.doc = doc;
     // One being read again may have no count for a moment, which is no reason to forget the page.
-    if (doc.pages) st.page = Math.min(st.page, doc.pages);
+    if (doc.pages) [st.page, st.jump] = [st.page, st.jump].map((n) => Math.min(n, doc.pages));
     draw();
   }
   poll();
@@ -281,7 +281,16 @@ function inPanel(panel, scroll) {
   // At the panel's start, what appears above is there to be seen.
   if (!key || panel.getBoundingClientRect().top >= 0) return undefined;
   const { root } = st;
-  return { n: Math.max(1, st.doc.pages), fy: 1, y: read.getBoundingClientRect().top, get el() { return root.querySelector(`.doc-side > [data-key="${key}"]`); } };
+  return {
+    n: Math.max(1, st.doc.pages),
+    y: read.getBoundingClientRect().top,
+    get el() {
+      const now = root.querySelector(`.doc-side > [data-key="${key}"]`);
+      // A section that has gone leaves the reader at the foot of the last page.
+      if (!now) this.fy ??= 1;
+      return now;
+    },
+  };
 }
 
 // Notes where the panel is being read, and returns what puts it back there once it has been drawn again. The window

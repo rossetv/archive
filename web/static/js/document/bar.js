@@ -210,15 +210,16 @@ function nextBelow() {
   after.replaceChildren(...(more ? [h('button', { type: 'button', class: 'btn', onclick: () => walk(1, 'Next document') }, 'Next document', icon('chevron-right', 's'))] : []));
 }
 
-// Only the page on screen is printed, and the paper says so. A page listener, as browsers print by many routes.
+// Only the page on screen is printed, as a picture or as text, and the paper says so. A page listener, as browsers print by many routes.
 let printNote;
 addEventListener('beforeprint', () => {
   printNote?.remove();
   const d = st?.doc;
   st?.root.querySelectorAll('.slot').forEach((slot, i) => slot.classList.toggle('now', i + 1 === st.page));
-  if (!d || st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return;
+  if (!d || d.pages < 2 || d.photo || beingRead(d)) return;
   const way = can('download') ? ' To print every page, download the original and print that.' : '';
-  printNote = h('p', null, `Only page ${st.page} of ${d.pages} is printed here.${way}`);
+  const what = st.mode === 'text' ? 'the text of page' : 'page';
+  printNote = h('p', null, `Only ${what} ${st.page} of ${d.pages} is printed here.${way}`);
   st.root.querySelector('.reader')?.prepend(printNote);
 });
 addEventListener('afterprint', () => printNote?.remove());

@@ -67,6 +67,30 @@ test.describe('while page 17 is being read', () => {
     await unmoved(page, was);
   });
 
+  // The title's box is given its height a moment after it is drawn, above what is being read.
+  for (const [what, title] of [['', 'Lease of the garden flat, signed'], [' that makes the title longer', 'Lease of the garden flat at the back of the house, signed by both parties and witnessed, with the inventory and the deposit certificate']]) {
+    test(`on a narrow window a save${what} leaves the details being read where they are`, async ({ page, samples }) => {
+      await page.setViewportSize({ width: 390, height: 700 });
+      await asNeedingALook(page, samples.agreement, 'PATCH');
+      await open(page, samples.agreement);
+      const side = page.locator('.doc-side');
+      await expect(side.locator('.history')).toBeAttached();
+      await page.evaluate(() => new Promise((done) => {
+        addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+        window.scrollBy({ top: document.querySelector('.doc-side').getBoundingClientRect().top + 100, behavior: 'instant' });
+      }));
+      expect(await side.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(-20);
+      const read = await side.evaluate((el) => [...el.children].find((s) => s.getBoundingClientRect().top >= 0).dataset.key);
+      const top = () => side.locator(`:scope > [data-key="${read}"]`).evaluate((el) => el.getBoundingClientRect().top);
+      const was = await top();
+      await patch(page, title);
+      await expect(page.locator('.callout')).toBeAttached();
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+      // Each of the two redraws rounds the scroll to a whole pixel.
+      expect(Math.abs(await top() - was)).toBeLessThan(2);
+    });
+  }
+
   test('a move to the bin elsewhere, and the way back from it, move nothing', async ({ page, samples }) => {
     const was = await readingPage17(page, samples.agreement);
     await page.evaluate(async (id) => (await window.appModule('api.js')).api.post(`/api/documents/${id}/trash`), samples.agreement);
@@ -115,10 +139,13 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   await page.evaluate(() => scrollBy(0, 200));
   const left = await page.evaluate(() => scrollY);
   expect(left).toBeGreaterThan(0);
+  // The document puts its reader back itself, so the browser is told not to, and only for as long as it is shown.
+  const restoration = () => page.evaluate(() => history.scrollRestoration);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, samples.agreement);
+  await expect.poll(restoration).toBe('manual');
   await leaf(page, 17).evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
   await expect(page).toHaveURL(/page=17/);
-  // Part of the way down it, where a browser that restored the scroll itself would leave the reader.
+  // Part of the way down it: coming back is to its top, not to where the scroll was.
   await page.evaluate(() => scrollBy(0, 300));
   await expect.poll(() => topOf(page, 17)).toBeLessThan(0);
 
@@ -135,9 +162,12 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   await there();
   await page.reload();
   await there();
-  // By now a browser that puts the old scroll back itself would have done so.
+  // Once more when the picture has come.
   await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
   await there();
+  // By a new address, as each entry of the history remembers the setting for itself.
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect.poll(restoration).toBe('auto');
 });
 
 test('printing gives only the page being read, with its details and a note', async ({ page, samples }) => {
@@ -151,6 +181,48 @@ test('printing gives only the page being read, with its details and a note', asy
   await expect(page.locator('.leaf:visible')).toHaveAttribute('aria-label', `Page ${n} of 48`);
   await expect(page.locator('.doc-title')).toBeVisible();
   await expect(page.locator('.reader')).toContainText(`Only page ${n} of 48 is printed here.`);
+});
+
+test('printing the text of a long document says that only one page of it is printed', async ({ page, samples }) => {
+  await open(page, `${samples.bill}?q=Brindlewick`);
+  await expect(leaf(page, 1, 3).locator('.words')).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
+  await expect(page.locator('.reader')).toContainText('Only the text of page 1 of 3 is printed here.');
+});
+
+test('the text of a photo is set on the screen, not on a print of it', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  await open(page, `${documents.find((d) => d.photo).id}?q=a`);
+  const sheet = page.locator('.pages.reading-words .leaf[data-state="ok"]').first();
+  await expect(sheet).toBeVisible();
+  expect(await sheet.evaluate((el) => [getComputedStyle(el).boxShadow, getComputedStyle(el).cursor])).toEqual(['none', 'auto']);
+});
+
+test('right-to-left text is read from the right', async ({ page, samples }) => {
+  await page.route('**/api/documents/*/text?*', (route) => route.fulfill({ json: { text: 'שלום לכולם\nWater bill', ranges: [] } }));
+  await open(page, `${samples.bill}?q=bill`);
+  const words = leaf(page, 1, 3).locator('.words');
+  await expect(words).toBeVisible();
+  // How far each line stops short of the box's two sides.
+  const [hebrew, english] = await words.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.textContent.split('\n').map((line) => {
+      const range = document.createRange();
+      const from = el.textContent.indexOf(line);
+      range.setStart(el.firstChild, from);
+      range.setEnd(el.firstChild, from + line.length);
+      const r = range.getBoundingClientRect();
+      return { left: r.left - box.left, right: box.right - r.right };
+    });
+  });
+  expect(hebrew.right).toBeLessThanOrEqual(1);
+  expect(english.left).toBeLessThanOrEqual(1);
+});
+
+test('a search link past the last page lands on that page’s first match', async ({ page, samples }) => {
+  await open(page, `${samples.agreement}?q=Quillon&page=99`);
+  await expect(counter(page)).toHaveText('48 of 48');
+  await expect(leaf(page, 48).locator('mark.on')).toBeInViewport();
 });
 
 for (const [width, height, paperWidth] of [[320, 640, 288], [844, 390, 760]]) {

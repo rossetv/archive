@@ -354,6 +354,20 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: SECOND } });
   });
 
+  test('an answer refused over someone else’s change turns a phone to its question', async ({ page, samples, expectError }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, samples.certificate);
+    expectError(409, `/api/documents/${samples.certificate}`);
+    await typeAnswer(page, 0, 'Somebody New');
+    await button(page, 'File it').click();
+    await expect(card(page)).toContainText('Question 2 of 2');
+    await page.waitForTimeout(400);
+    await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
+    await button(page, '11 March 2026').click();
+    await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
+    await expect(card(page).locator('[data-q="0"] input')).toHaveValue('Somebody New');
+  });
+
   test('an answer picked on a document someone else has filed waits to be saved or discarded', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

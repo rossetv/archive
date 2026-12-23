@@ -634,6 +634,10 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 		if last, ok := e.Detail["last"].(float64); ok {
 			line.LastAt = settingsTime(int64(last))
 		}
+		// The row holds the first address only.
+		if e.Detail["many_addresses"] == true {
+			line.Where = ""
+		}
 		out.Entries = append(out.Entries, line)
 	}
 	if next != 0 {

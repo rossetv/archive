@@ -224,3 +224,15 @@ func TestSecurityLogSaysAnUploadedFileWasAlreadyThere(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestACountedLineFromSeveralAddressesShowsNone(t *testing.T) {
+	e := newSettingsEnv(t)
+	makeOwner(t, e)
+	if err := seclog.New(e.f.DB).Write(context.Background(), seclog.UploadRefused, nil, "192.0.2.1",
+		map[string]any{"reason": "rate limit", "count": 3, "many_addresses": true}); err != nil {
+		t.Fatal(err)
+	}
+	if body := e.ok(t, 200, "GET", "/api/security-log?limit=1", ""); strings.Contains(body, "192.0.2.1") {
+		t.Errorf("one address for several: %s", body)
+	}
+}

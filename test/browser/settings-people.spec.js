@@ -454,3 +454,26 @@ test('behind a gateway the invite says they sign in through it', async ({ page }
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Invite someone' })).toContainText('sign in through your gateway');
 });
+
+test('a new group pressed again after a lost answer says its name was perhaps taken by that press', async ({ page, expectError }) => {
+  expectError(0, '/api/groups');
+  expectError(409, '/api/groups');
+  await page.goto('/#/settings/users');
+  await page.getByRole('tab', { name: 'Groups' }).click();
+  await page.getByRole('button', { name: 'New group' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New group' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Made once');
+  // The group is made, and the answer saying so never arrives.
+  await page.route('**/api/groups', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fetch();
+    await route.abort();
+  }, { times: 2 });
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not');
+  await page.unroute('**/api/groups');
+  await dialog.getByRole('button', { name: 'Create group' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('perhaps made by your own press');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Made once' })).toBeVisible();
+});

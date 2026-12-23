@@ -549,3 +549,27 @@ test('a page whose reading is slow says it is loading', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Security log' })).toBeVisible();
   await expect(page.locator('.wait')).toHaveCount(0);
 });
+
+test('a slow tab or filter puts the rows it leaves out of reach and says it is loading', async ({ page }) => {
+  let release;
+  let held;
+  const hold = async (route) => { await held; await route.fallback(); };
+  const slow = async (address, control, old) => {
+    held = new Promise((resolve) => { release = resolve; });
+    await page.route(address, hold);
+    await control.click();
+    await expect(old).toHaveAttribute('inert');
+    await expect(old).toHaveCSS('opacity', '0');
+    await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+    release();
+    await expect(page.locator('.wait')).toHaveCount(0);
+    await expect(page.locator('.spage > [inert]')).toHaveCount(0);
+  };
+  const card = page.locator('.spage > .card');
+  await page.goto('/#/settings/taxonomy');
+  await expect(card).toBeVisible();
+  await slow('**/api/taxonomy/type', page.getByRole('tab', { name: /^Types/ }), card);
+  await page.goto('/#/settings/log');
+  await expect(card).toBeVisible();
+  await slow('**/api/security-log?*kind=*', page.locator('.kinds button').nth(1), card);
+});

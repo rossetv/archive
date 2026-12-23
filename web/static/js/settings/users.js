@@ -1,8 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { waiting } from '../router.js';
-import { when, midSentence, plural, holdHere, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, permBadges, PERM_LABELS } from './ui.js';
+import { when, midSentence, plural, holdHere, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, leaveRows, confirmDialog, showLink, permBadges, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
 // Draws the list of the Users page opened last.
@@ -20,12 +19,7 @@ export async function users(c, ctx) {
       usersTab = k;
       for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
       holdHere();
-      // The other tab's rows are not this one's: out of reach at once, and gone from sight if the list is slow.
-      for (const old of c.querySelectorAll(':scope > :not(.page-head, .tabs, .wait)')) {
-        old.inert = true;
-        old.classList.add('outgoing');
-      }
-      if (!c.querySelector('.wait')) c.append(waiting());
+      leaveRows(c);
       draw();
     },
   }, l)));
@@ -323,8 +317,14 @@ function groupDialog(ctx, g, everything) {
       };
       const saved = async (answer) => { sayEnded(ctx, answer); close(); await draw(); };
       if (g) await saveAccess(ctx, '/api/groups/' + g.id, { ...body, version: g.version }, close, saved);
-      else await saved(await api.post('/api/groups', body));
-    }, { reload: () => { close(); draw(); } });
+      else {
+        await saved(await api.post('/api/groups', body).catch((e) => {
+          // A name taken may be by a group the list does not show yet.
+          if (e.status === 409) draw();
+          throw e;
+        }));
+      }
+    }, { creates: !g, reload: () => { close(); draw(); } });
     const del = g && h('button', { type: 'button', class: 'btn danger', onclick: () => { close(); deleteGroup(ctx, g, everything); } }, 'Delete');
     return {
       body: [field('Name', name),

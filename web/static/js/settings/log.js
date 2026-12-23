@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
-import { when, head } from './ui.js';
+import { when, head, leaveRows } from './ui.js';
 
 const LOG_KINDS = [['', 'All'], ['signin', 'Sign-ins'], ['settings', 'Settings'], ['users', 'Users'], ['upload_links', 'Upload links'], ['trash', 'Trash'], ['claude', 'Claude']];
 let logKind = '';
@@ -9,11 +9,24 @@ export async function log(c, ctx) {
   const body = h('tbody');
   const more = h('div', { class: 'more' });
   let cursor = '';
+  let drawn = 0;
+  let back = () => {};
   const load = async (append) => {
+    const mine = ++drawn;
     const q = new URLSearchParams({ limit: '50' });
     if (logKind) q.set('kind', logKind);
     if (append && cursor) q.set('cursor', cursor);
-    const r = await api.get('/api/security-log?' + q);
+    let r;
+    try {
+      r = await api.get('/api/security-log?' + q);
+    } catch (e) {
+      if (mine !== drawn) return;
+      back();
+      throw e;
+    }
+    // A filter pressed since has the list.
+    if (mine !== drawn) return;
+    back();
     if (!append) body.replaceChildren();
     body.append(...r.entries.map((e) => h('tr', null,
       h('td', { class: 't2 when' }, when(e.at)),
@@ -28,6 +41,7 @@ export async function log(c, ctx) {
     onclick: (e) => {
       logKind = k;
       kinds.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); });
+      back = leaveRows(c);
       load(false).catch((err) => ctx.toast(err.message, { kind: 'bad' }));
     },
   }, l)));

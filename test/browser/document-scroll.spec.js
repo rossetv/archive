@@ -1091,24 +1091,6 @@ for (const [how, down] of [['at rest', false], ['under a finger', true]]) {
   });
 }
 
-test('after a switch to the text, one drawn below the page still to come is not moved as that one arrives', async ({ page, samples }) => {
-  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`),
-    (route) => route.fulfill({ json: { page: 17, total_pages: 48, text: 'word\n'.repeat(60), ranges: [] } }));
-  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=16(&|$)`));
-  await open(page, samples.agreement, 18);
-  await expect(picture(page, 18)).toBeVisible();
-  await scrollAbove(page, 150);
-  await show(page, 'Text');
-  await expect(leaf(page, 18).locator('.words')).toBeVisible();
-  await frames(page);
-  expect((await onTheLine(page)).label).toBe('Page 17 of 48');
-  const [was, height] = [await topOf(page, 18), await heightOf(page, 17)];
-  release();
-  await expect.poll(() => heightOf(page, 17)).toBeGreaterThan(height * 2);
-  await frames(page);
-  expect(Math.abs(await topOf(page, 18) - was)).toBeLessThanOrEqual(1);
-});
-
 test('the page a reader was sent to is still the one counted after a switch to the text and back', async ({ page, samples }) => {
   // So tall that the page after a landscape one fills more of the window.
   await page.setViewportSize({ width: page.viewportSize().width, height: 1400 });

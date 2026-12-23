@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { account, quiet } = require('./support/session');
+const { account, quiet, slowPasskey, touch } = require('./support/session');
 const { noSidewaysScroll } = require('./support/helpers');
 const { startStandin } = require('./support/standin');
 
@@ -397,3 +397,34 @@ test('a password whose save got no answer may have been saved', async ({ page, e
   await page.clock.runFor(61_000);
   await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
 });
+
+for (const { change, lost, start } of [
+  {
+    change: 'a password', lost: '/api/stepup/begin', start: async (page) => {
+      await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();
+      await page.getByRole('dialog').getByLabel('New password').fill('a long enough password');
+      await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    },
+  },
+  {
+    change: 'a passkey removal', lost: '/api/stepup/finish', start: async (page) => {
+      await page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+      await touch(page);
+    },
+  },
+]) {
+  test(`${change} whose passkey check is lost is not said to be in doubt`, async ({ page, expectError }) => {
+    expectError(403, change === 'a password' ? '/api/password' : '/api/passkeys/1');
+    expectError(0, lost);
+    const refused = (route) => route.fulfill({ status: 403, json: { error: 'recent' } });
+    await page.route('**/api/password', refused);
+    await page.route('**/api/passkeys/1', refused);
+    await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old laptop', added_at: '2026-01-05T12:00:00Z' }], has_password: true, has_code: true } }));
+    await open(page);
+    await slowPasskey(page);
+    await page.route(`**${lost}`, (route) => route.abort());
+    await start(page);
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Can’t reach the archive');
+  });
+}

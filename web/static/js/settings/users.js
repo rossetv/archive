@@ -148,11 +148,24 @@ function inviteDialog(ctx, { groups, collections, draw }) {
     const email = h('input', { class: 'field', type: 'email', autocomplete: 'off', placeholder: 'name@example.com', 'aria-label': 'Email' });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), []);
     const picks = ctx.can('view') ? collections.map((x) => ({ id: x.id, ...checkbox(x.name, '', false) })) : [];
+    // The group made for this invite, kept while an invite that got no answer may be using it.
+    let made;
     const { note, btn } = submitter('Create invite link', async () => {
       const page = document.querySelector('.spage');
       const who = name.value.trim() || email.value.trim();
       const only = ticked(picks);
-      const own = only.length ? await api.post('/api/groups', { name: ownGroupName(groups, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true }) : null;
+      const madeFor = JSON.stringify([who, only]);
+      // Read on every press: a group may have changed since, or be there although its answer was lost.
+      const now = only.length ? (await api.get('/api/groups')).groups : [];
+      // The mark goes with any edit, after which the group may give other than what is ticked.
+      let own = only.length && made?.madeFor === madeFor && now.some((g) => g.id === made.id && g.for_invite) ? made : null;
+      const fresh = only.length > 0 && !own;
+      if (fresh) {
+        const group = await api.post('/api/groups', { name: ownGroupName(now, who), perms: ['view'], all_collections: false, collection_ids: only, for_invite: true })
+          // Whatever became of the group, the invite was never sent.
+          .catch((e) => { throw Object.assign(e, { unanswered: false }); });
+        own = made = { id: group.id, madeFor };
+      }
       let link;
       try {
         link = await api.post('/api/invites', { name: name.value.trim(), email: email.value.trim(), group_ids: [...ticked(boxes), ...(own ? [own.id] : [])] });
@@ -161,7 +174,11 @@ function inviteDialog(ctx, { groups, collections, draw }) {
         if (e.unanswered) {
           e.advice = 'If the invite was made, its link wasn’t shown: use Renew link under Users and groups.';
           redraw();
-        } else if (own) await api.del('/api/groups/' + own.id).catch(() => {});
+        } else {
+          made = null;
+          // One kept from an earlier press may belong to the invite made then.
+          if (fresh) await api.del('/api/groups/' + own.id).catch(() => {});
+        }
         throw e;
       }
       close();

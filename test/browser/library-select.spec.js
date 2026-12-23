@@ -310,8 +310,18 @@ test('on a low screen the search can still be changed while choosing', async ({ 
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByText('Best matches')).toHaveCount(0);
   await expect(box).toBeFocused();
-  await box.blur();
-  await expect(bar(page)).toContainText('1 selected');
+  // A sheet opened from the search gives the keyboard back to it.
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(box).toBeFocused();
+  // Escape empties the search, and once more goes back to the selection.
+  await box.fill('water');
+  await box.press('Escape');
+  await expect(box).toHaveValue('');
+  await expect(box).toBeFocused();
+  await box.press('Escape');
+  await expect(bar(page).getByRole('button', { name: '1 selected' })).toBeFocused();
   await expect(box).toBeHidden();
 });
 

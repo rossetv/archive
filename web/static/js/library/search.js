@@ -8,7 +8,7 @@ import { openFilters } from './rail.js';
 import { startSelecting } from './select.js';
 
 export function searchBar() {
-  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', maxlength: '200', value: S.q, oninput: onSearchInput });
+  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', maxlength: '200', value: S.q, oninput: onSearchInput, onkeydown: onEscape });
   T.input = input;
   T.clearQ = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: clearSearch }, icon('close', 's'));
   T.hint = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
@@ -31,7 +31,19 @@ export function focusSearch() {
 }
 
 function leaveSearch(e) {
-  if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('finding');
+  // A sheet opened from the search gives the keyboard back to it.
+  if (!e.currentTarget.contains(e.relatedTarget) && !e.relatedTarget?.closest('.overlay')) e.currentTarget.classList.remove('finding');
+}
+
+// Where the selection's bar is waiting, Escape empties the search, and once more goes back to it.
+function onEscape(e) {
+  const bar = e.key === 'Escape' && T.barHost.querySelector('.selection:not(.leaving)');
+  if (!bar || getComputedStyle(bar).visibility !== 'hidden') return;
+  // Not every browser empties a search box on Escape.
+  e.preventDefault();
+  if (e.target.value) return clearSearch();
+  T.searchEl.classList.remove('finding');
+  bar.querySelector('.sel-count').focus();
 }
 
 // Safari gives a pressed button no focus: the bar would go from under the press.

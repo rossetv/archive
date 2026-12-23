@@ -27,6 +27,8 @@ const DefaultCacheBudget = 500 << 20
 var (
 	// ErrTooLarge is returned by Put when the input exceeds the size cap.
 	ErrTooLarge = errors.New("files: file too large")
+	// ErrNoSpace is returned by Put when the disk is too full to take a file.
+	ErrNoSpace = errors.New("files: not enough disk space")
 	// ErrInvalid is returned for a malformed sha, variant or page.
 	ErrInvalid = errors.New("files: invalid name")
 

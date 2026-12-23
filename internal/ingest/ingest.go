@@ -33,6 +33,10 @@ var (
 	ErrTooLarge = errors.New("ingest: file is too large")
 	// ErrForbidden means the principal may not upload, or not into that collection.
 	ErrForbidden = errors.New("ingest: not allowed to upload")
+	// ErrNoSpace means the disk is too full to take the file.
+	ErrNoSpace = files.ErrNoSpace
+	// ErrNotRecorded means the file was stored, but no document was made.
+	ErrNotRecorded = errors.New("ingest: stored, but no document was made")
 )
 
 const (
@@ -57,6 +61,8 @@ type Input struct {
 	// CollectionID of 0 leaves the choice to the collection rules; otherwise it
 	// must be one the principal may see, and the rules do not move it.
 	CollectionID int64
+	// Recheck, called after the body is stored, gives the sender's rights as they are then.
+	Recheck func(context.Context) (authz.Principal, error)
 }
 
 // Result is the outcome of Ingest.

@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 // Service issues links and serves the drop route.
@@ -38,7 +39,12 @@ type Service struct {
 	PublicURL func(ctx context.Context) (string, error)
 	// MaxBytes caps one upload; zero means limits.MaxUploadBytes.
 	MaxBytes int64
+	// Log is the security log; nil records nothing.
+	Log *seclog.Log
 }
+
+// ErrTooManyLinks means the person already has as many live links as one may have.
+var ErrTooManyLinks = errors.New("uploadlink: too many live upload links")
 
 // Options are the optional hints given with a new link.
 type Options struct {

@@ -8,6 +8,21 @@ const (
 	// MaxUploadBytes caps one uploaded file; it bounds disk use and the memory
 	// a request can pin.
 	MaxUploadBytes = 100 << 20
+	// MinFreeDiskBytes is kept free beside an upload, so that storing files cannot
+	// leave the database without room to write.
+	MinFreeDiskBytes = 1 << 30
+	// MaxUploadsAtOnce caps uploads by link running together, each of which holds
+	// disk and memory until it ends.
+	MaxUploadsAtOnce = 8
+	// MaxFileNameBytes caps the file name a caller may send; the stored name is
+	// cut shorter.
+	MaxFileNameBytes = 1024
+	// UploadDeadline is the time one upload has in all: MaxUploadBytes in that
+	// time needs under 1.5 Mbit/s.
+	UploadDeadline = 10 * time.Minute
+	// DropReadDeadline is how long an upload link request may take to send before
+	// it has claimed a link, so that an unknown sender cannot hold a connection.
+	DropReadDeadline = 10 * time.Second
 	// MaxPages caps pages per document so a huge PDF cannot run OCR for hours.
 	MaxPages = 500
 	// MaxPageTextBytes caps the text layer kept of one page: a page set solid in
@@ -103,6 +118,11 @@ const (
 
 	// UploadLinkTTL is how long a one-time upload link works.
 	UploadLinkTTL = 15 * time.Minute
+	// MaxLiveUploadLinks caps the links one person has waiting at once.
+	MaxLiveUploadLinks = 50
+	// UploadLinkTries is how often one link may be tried: room to send the right
+	// file after a refused one, but not without end.
+	UploadLinkTries = 5
 	// MCPBulkCap caps ids per bulk call from Claude, which acts faster than a
 	// person can review.
 	MCPBulkCap = 100

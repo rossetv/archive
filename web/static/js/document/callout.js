@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { reasonText, sameName, stepLabel, steps } from '../common.js';
 import { st, url, can, value, patch } from './state.js';
-import { draw, atSection } from '../document.js';
+import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { answerButtons, ASK } from '../review/answers.js';
@@ -63,24 +63,6 @@ function keyNotice(missing) {
   return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI providers'), '. '];
 }
 
-// Draws the page anew for a question that has come. Read below the paper, it is the details that stay where they are,
-// not the last page above them.
-function arrive() {
-  const scroll = st.scroll?.started && st.scroll.pages;
-  const panel = st.root.querySelector('.doc-side');
-  if (scroll && panel) {
-    // Where the reading line is; only on a narrow window does the panel start below the pages.
-    const line = innerHeight * 0.35;
-    const end = scroll.el.getBoundingClientRect().bottom;
-    if (end <= line && panel.getBoundingClientRect().top >= end - 1) {
-      const read = [...panel.children].find((el) => !el.matches('.doc-head, .callout') && el.getBoundingClientRect().bottom > line);
-      const { top } = read?.getBoundingClientRect() ?? {};
-      if (read?.dataset.key && top <= line) return scroll.hold(draw, atSection(read.dataset.key, top));
-    }
-  }
-  return draw();
-}
-
 // What the review would ask about the document as it now is, read once; its data comes a moment later.
 function asked(d) {
   const mine = st;
@@ -95,7 +77,7 @@ function asked(d) {
     ask.data = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
     ask.since = performance.now();
     if (ask.data) carry(ask, old);
-    if (st === mine && mine.ask === ask) arrive();
+    if (st === mine && mine.ask === ask) draw();
   });
   return ask;
 }

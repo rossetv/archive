@@ -2,6 +2,7 @@
 import { T, M } from './state.js';
 import { load, filed } from './data.js';
 import { uploaded } from './arrivals.js';
+import { otherTabs } from '../upload.js';
 
 export function listen(target, type, fn, opts) {
   target.addEventListener(type, fn, opts);
@@ -12,4 +13,5 @@ export function dropEvents() {
   // The wait for new arrivals is short again, as after coming back to the tab.
   listen(window, 'archive:uploaded', (e) => { uploaded(e.detail || []); T.since = Date.now(); load(); });
   listen(window, 'archive:filed', (e) => e.detail.push(filed()));
+  listen(otherTabs(), 'message', (e) => { uploaded(e.data); T.since = Date.now(); load({ quiet: !T.busy }); });
 }

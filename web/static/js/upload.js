@@ -9,6 +9,10 @@ import { sheet, leave, closeSheet } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
 import { getPlace, setPlace } from './library/context.js';
 
+// Carries what was added to the other tabs; a channel does not hear itself, so this tab is not told twice.
+let channel;
+export const otherTabs = () => (channel ??= new BroadcastChannel('archive-added'));
+
 let picker;
 
 export function openPicker() {
@@ -29,7 +33,7 @@ export function openPicker() {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const open = (id) => ({ label: 'Open', fn: () => navigate(`#/doc/${id}`) });
+const open = (id) => can('view') && { label: 'Open', fn: () => navigate(`#/doc/${id}`) };
 const who = () => me()?.user?.email;
 
 // What the server takes in one file; a larger one is refused there.
@@ -284,6 +288,7 @@ export async function uploadFiles(files, skipped = []) {
   const added = sent.filter((r) => !r.duplicate);
   if (sent.length) {
     dispatchEvent(new CustomEvent('archive:uploaded', { detail: added.map((r) => r.id) }));
+    if (added.length) otherTabs().postMessage(added.map((r) => r.id));
     api.get('/api/me').then(setMe).catch(() => {});
   }
   // A plain message, which then changes to say what was filed.
@@ -319,7 +324,8 @@ export async function uploadFiles(files, skipped = []) {
     });
     if (!more) said = message;
   }
-  if (added.length) watch(added.map((r) => r.id), user, said);
+  // What became of them can be neither asked nor shown without View.
+  if (added.length && can('view')) watch(added.map((r) => r.id), user, said);
 }
 
 const SUPPORTED = /\.(pdf|jpe?g|png|heic)$/i;

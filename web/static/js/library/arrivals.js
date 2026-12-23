@@ -71,6 +71,10 @@ export function releaseCard() {
 // Every document that is not ready yet, in the list below.
 function showPending() {
   S.f.status.add('needs');
-  if (T.arrivals.processing_total) S.f.status.add('processing');
+  if (T.arrivals.processing_total) {
+    S.f.status.add('processing');
+    // Unread files have no date yet: any order by date would put them last.
+    S.sort = 'added';
+  }
   changed();
 }

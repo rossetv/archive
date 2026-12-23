@@ -174,7 +174,21 @@ test('coming back to what needs a look since shows the card, as one line', async
   await expect(card.locator('.entry')).toHaveCount(0);
   const filtered = page.waitForRequest((r) => r.url().includes('/api/documents?') && new URL(r.url()).searchParams.getAll('status').includes('processing'));
   await card.getByRole('button', { name: 'Show arriving documents' }).click();
-  await filtered;
+  // Newest added first: what is still unread has no date, and any order by date would put it last.
+  expect(new URL((await filtered).url()).searchParams.get('sort')).toBe('added');
+});
+
+test('a file added in another tab brings the card to a Library already open', async ({ page, context }) => {
+  const { now, arriving, card } = await changingArrivals(page, 0);
+  const own = arriving[0];
+  const other = await context.newPage();
+  await other.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: own.id }] } }) : route.fallback()));
+  await other.goto('/#/settings/account');
+  await expect(other.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  now.processing = [own];
+  await other.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
+  await expect(card).toContainText('1 arriving');
 });
 
 test('one\u2019s own upload brings the card as one line, without moving the rows being read', async ({ page }) => {

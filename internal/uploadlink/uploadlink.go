@@ -55,6 +55,9 @@ type Service struct {
 // claimWait bounds the wait for the database's writer to take a link.
 const claimWait = time.Minute
 
+// answerWait bounds the reads for the answer to a finished upload.
+const answerWait = 2 * time.Second
+
 // endWait bounds each write after an upload, which still holds one of the few places.
 const endWait = 2 * time.Minute
 
@@ -357,7 +360,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logUsed(r, c.userID, res)
 	out := map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate}
-	if title, status, err := s.filed(r.Context(), p, res.DocumentID); err == nil {
+	// A stop or a sender gone cancels the request's context, and the file is in all the same.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), answerWait)
+	defer cancel()
+	if title, status, err := s.filed(ctx, p, res.DocumentID); err == nil {
 		out["status"] = status
 		// The sender of a copy need not know what the archive calls the original.
 		if !res.Duplicate {
@@ -368,7 +374,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		slog.Error("upload link answer failed", "err", err)
 	}
 	if s.PublicURL != nil {
-		base, err := s.PublicURL(r.Context())
+		base, err := s.PublicURL(ctx)
 		if err != nil {
 			slog.Error("upload link answer: read public address", "err", err)
 		} else if base != "" {

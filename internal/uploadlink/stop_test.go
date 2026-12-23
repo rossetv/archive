@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -41,5 +43,28 @@ func TestAnUploadStillArrivingWhenArchiveStopsIsAnsweredAndItsLinkKept(t *testin
 	want := `upload_refused 1 {"reason":"Archive stopped during the upload"}`
 	if got := e.logged(t); len(got) != 1 || got[0] != want {
 		t.Fatalf("log: %q", got)
+	}
+}
+
+func TestAFinishedUploadIsAnsweredInFullWhenItsRequestIsCutOff(t *testing.T) {
+	e := setup(t)
+	token := e.link(t)
+	ctx, cut := context.WithCancel(context.Background())
+	defer cut()
+	e.s.PublicURL = func(ctx context.Context) (string, error) { return "https://archive.example.com", ctx.Err() }
+	// Asked again as the document is made, when the whole file is in.
+	inner, asked := e.s.PrincipalFor, 0
+	e.s.PrincipalFor = func(ctx context.Context, id int64) (authz.Principal, error) {
+		if asked++; asked == 2 {
+			cut()
+		}
+		return inner(ctx, id)
+	}
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop/"+token, pdf("a")))
+	for _, want := range []string{`"status":`, `"title":`, `"url":`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%d %s lacks %s", rec.Code, rec.Body, want)
+		}
 	}
 }

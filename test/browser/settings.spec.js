@@ -535,3 +535,17 @@ test('adding a sender is not offered to someone who cannot see every collection'
   await page.goto('/#/settings/email');
   await expect(page.getByRole('button', { name: 'Add sender' })).toBeDisabled();
 });
+
+test('a page whose reading is slow says it is loading', async ({ page }) => {
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/security-log*', async (route) => { await held; await route.fallback(); });
+  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
+  await expect(page.locator('.snav a[data-page=log]')).toHaveClass('on');
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'Security log' })).toBeVisible();
+  await expect(page.locator('.wait')).toHaveCount(0);
+});

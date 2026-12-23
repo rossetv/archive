@@ -1,6 +1,6 @@
 // The words of a document's pages in the one scroll, and the way through the matches of a search.
 import { h, mark } from '../dom.js';
-import { st, url } from './state.js';
+import { fail, st, url } from './state.js';
 
 const AT_ONCE = 3;
 // For the height of a page whose text has not come.
@@ -163,12 +163,16 @@ export function finder({ q, total, scroll, texts, line }) {
   let busy = Promise.resolve();
   let over = false;
 
+  // Resolves to nothing, or to why the pages could not be had.
   function ask() {
     asked ??= api.get(path).then((r) => {
       if (over) return;
       pages = r.pages;
       told();
-    }, () => { asked = null; });
+    }, (e) => {
+      asked = null;
+      return e;
+    });
     return asked;
   }
 
@@ -204,7 +208,8 @@ export function finder({ q, total, scroll, texts, line }) {
 
   // Returns what stand() does, or nothing where the reader is left be.
   async function walk(by, moved) {
-    await ask();
+    const failed = await ask();
+    if (failed && !over) fail(failed);
     const here = at?.n ?? st.page;
     const far = (n) => (((n - here) * by) % total + total) % total;
     const order = [...new Set(at ? [...pages, here] : pages)].sort((a, b) => far(a) - far(b));

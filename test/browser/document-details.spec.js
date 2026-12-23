@@ -281,3 +281,133 @@ test.describe('someone who may only read', () => {
     });
   }
 });
+
+test.describe('the sheet of a phone on its side', () => {
+  test.use({ ownStandin: true });
+
+  test('the sheet says that a save is done however far down it is read', async ({ page, samples }) => {
+    await open(page, samples.bill, { width: 844, height: 390 });
+    await summary(page).click();
+    await sheet(page).getByRole('button', { name: 'History' }).click();
+    const note = sheet(page).getByRole('textbox', { name: 'Note' });
+    await note.fill('Paid');
+    await sheet(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await note.evaluate((el) => el.blur());
+    await expect(sheet(page).getByRole('status')).toHaveText('Saved');
+    await expect(sheet(page).getByRole('status')).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test('a tablet turned while a field is being typed in leaves the keyboard on that field', async ({ page, samples }) => {
+  const upright = { width: 820, height: 1180 };
+  const turned = { width: 1180, height: 820 };
+  await open(page, samples.bill, upright);
+  await page.locator('.doc-top').getByRole('textbox', { name: 'Title' }).focus();
+  await page.setViewportSize(turned);
+  await expect(side(page).getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await page.setViewportSize(upright);
+  await expect(page.locator('.doc-top').getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await summary(page).click();
+  await expect(sheet(page)).toBeVisible();
+  await page.setViewportSize(turned);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.locator('#page')).toBeFocused();
+});
+
+test.describe('printing', () => {
+  test.use({ ownStandin: true });
+
+  test('a change drawn while the page is laid out for paper leaves a wide window its details', async ({ page, samples }) => {
+    await open(page, samples.bill, WIDE);
+    await page.emulateMedia({ media: 'print' });
+    // The paper's width.
+    await page.setViewportSize(NARROW);
+    await page.evaluate(async () => (await window.appModule('document/state.js')).patch({ title: 'Printed' }, 'title', 'Printed'));
+    await page.setViewportSize(WIDE);
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await expect(side(page).locator('.drow[data-key="sender"]')).toBeVisible();
+  });
+});
+
+test('the last row of an opened history can be scrolled clear of the faded foot', async ({ page, samples }) => {
+  await open(page, samples.bill, { width: 1280, height: 520 });
+  await side(page).getByRole('button', { name: 'History' }).click();
+  const last = side(page).locator('.drow[data-key="via"]');
+  await expect(last).toBeVisible();
+  await expect.poll(() => side(page).evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return Math.round(el.querySelector('.drow[data-key="via"]').getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top);
+  })).toBeLessThanOrEqual(0);
+});
+
+// How far the focused control reaches into the fade at the foot of the window.
+const faded = (page) => page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top));
+
+test('tabbing down a tall panel keeps the focused row clear of its faded foot', async ({ page, samples, browserName }) => {
+  // WebKit on a Mac tabs past buttons without Alt.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await open(page, samples.bill, { width: 1280, height: 520 });
+  await side(page).getByRole('textbox', { name: 'Title' }).focus();
+  const under = [];
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press(tab);
+    await expect(side(page).locator(':focus')).toHaveCount(1);
+    const by = await faded(page);
+    if (by > 0) under.push([await page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent), by]);
+  }
+  expect(under).toEqual([]);
+});
+
+test('someone who asked for less motion sees the history open without a turning arrow', async ({ page, samples }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, samples.bill, WIDE);
+  await expect(side(page).locator('.history-h > .i')).toHaveCSS('transition-duration', '0s');
+});
+
+test.describe('filing again', () => {
+  test.use({ ownStandin: true });
+
+  test('filing again with an answer picked and not saved asks before it is run', async ({ page, samples }) => {
+    let runs = 0;
+    page.on('request', (r) => { if (r.url().endsWith(`/api/documents/${samples.certificate}/rerun`)) runs++; });
+    await open(page, samples.certificate, WIDE);
+    const picked = side(page).locator('.callout [data-q="0"] .ask-c > button:not(.ask-see)').first();
+    // A press just after a question appears is not taken.
+    await expect(async () => {
+      await picked.click();
+      await expect(picked).toHaveAttribute('aria-pressed', 'true', { timeout: 100 });
+    }).toPass();
+    const again = async () => {
+      await side(page).getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: /File again with AI/ }).click();
+    };
+    const ask = page.getByRole('dialog', { name: 'File again with AI?' });
+    await again();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(picked).toHaveAttribute('aria-pressed', 'true');
+    expect(runs).toBe(0);
+    await again();
+    await ask.getByRole('button', { name: 'File again' }).click();
+    await expect.poll(() => runs).toBe(1);
+  });
+});
+
+test('a note half typed when the document turns out to be gone is said back and not sent', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.bill}`;
+  await open(page, samples.bill, NARROW);
+  await summary(page).click();
+  await sheet(page).getByRole('textbox', { name: 'Note' }).fill('Half a thought');
+  let sent = 0;
+  await page.route(`**${path}`, (route) => {
+    if (route.request().method() === 'PATCH') sent++;
+    return route.fulfill({ status: 404, json: { error: 'Not found' } });
+  });
+  expectError(404, path);
+  await page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
+  await expect(page.getByRole('alert')).toContainText('Half a thought');
+  await expect(sheet(page)).toHaveCount(0);
+  await frames(page);
+  expect(sent).toBe(0);
+});

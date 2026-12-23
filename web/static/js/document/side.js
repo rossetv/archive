@@ -5,6 +5,8 @@ import { fmtDate, fmtSize, when, viaText, thisCentury, sameName, spelled } from 
 import { draw } from '../document.js';
 import { place, walk } from './bar.js';
 import { beingRead, pageless } from './reader.js';
+import { halfAnswered } from './callout.js';
+import { confirmDialog } from '../settings/ui.js';
 import { st, url, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
 import { DOUBT } from '../review/pile.js';
@@ -59,6 +61,7 @@ function textField(key, el) {
   // The default, not only the value, so that what has been typed since can be told apart.
   el.defaultValue = value(key, saved());
   el.addEventListener('change', () => {
+    if (el.dataset.done) return;
     const v = key === 'title' ? el.value.trim() : el.value;
     if (key === 'title' && !v) {
       st.ctx.toast('A document needs a title', { kind: 'bad' });
@@ -496,9 +499,14 @@ function rarer() {
   }
   // Where no page came of it, there is nothing to read again, whatever its status now says.
   if (!can('rerun') || (!beingRead(d) && pageless(d))) return [];
-  return [{ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
-    { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') }];
+  return [{ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: askingFirst('File again with AI?', 'File again', () => rerun('classify', 'Filing again')) },
+    { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: askingFirst('Read the text again?', 'Read again', () => rerun('text', 'Reading the text again')) }];
 }
+
+// What is picked or typed in answer to a question, and not saved, may not outlast another filing.
+const askingFirst = (title, label, run) => () => (halfAnswered()
+  ? confirmDialog(st.ctx, { title, label, danger: false, keep: 'Keep editing', desc: 'What you picked or typed in answer is not saved, and this may drop it.' }, run)
+  : run());
 
 export function actions() {
   const d = st.doc;

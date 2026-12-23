@@ -397,3 +397,42 @@ test('closed after the reader has gone on from what opened it, a narrow window s
   await page.waitForTimeout(300);
   expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThanOrEqual(3);
 });
+
+test('J and K go to the next and previous page of the enlarged view', async ({ page, samples }) => {
+  await bill(page, samples, 1);
+  await page.keyboard.press('+');
+  await expect(view(page)).toBeVisible();
+  const count = view(page).locator('.bar .count');
+  await page.keyboard.press('Home');
+  await expect(count).toHaveText('1 of 3');
+  await page.keyboard.press('j');
+  await expect(count).toHaveText('2 of 3');
+  await page.keyboard.press('k');
+  await expect(count).toHaveText('1 of 3');
+});
+
+test('the keyboard on the enlarged pages is shown by a ring', async ({ page, samples }) => {
+  const ring = () => view(page).locator('.closeup').evaluate((el) => getComputedStyle(el, '::after').outlineStyle);
+  await bill(page, samples, 1);
+  await press(page, leaf(page, 1, 3));
+  await expect(scroller(page)).toBeFocused();
+  expect(await ring(), 'no ring for a mouse').toBe('none');
+  // Away and back, as Tab goes.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(scroller(page)).toBeFocused();
+  expect(await ring()).toBe('solid');
+});
+
+test('a screen reader is told the page the enlarged view comes to rest on', async ({ page, samples }) => {
+  await bill(page, samples, 1);
+  await page.keyboard.press('+');
+  await expect(view(page)).toBeVisible();
+  const said = view(page).locator('[aria-live]');
+  await page.keyboard.press('Home');
+  await expect(said).toHaveText('Page 1 of 3');
+  await page.keyboard.press('j');
+  await expect(said).toHaveText('Page 2 of 3');
+  await page.keyboard.press('End');
+  await expect(said).toHaveText('Page 3 of 3');
+});

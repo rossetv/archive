@@ -109,6 +109,7 @@ function drop(ask, field) {
 // the document now says; one that no box can hold is told of.
 function renew(mine, ask, data) {
   const lost = [];
+  let back;
   for (const [field, answer] of Object.entries(answers(ask))) {
     const still = data?.doubts.some((q) => q.field === field);
     if (still && current(ask.data.doc, field) === current(data.doc, field)) continue;
@@ -117,12 +118,15 @@ function renew(mine, ask, data) {
     if (still && answer && field !== 'collection') {
       ask.open.add(field);
       ask.typed[field] = answer;
+      back ??= field;
       ask.failed = CHANGED;
     } else lost.push(field === 'collection' ? 'the collection' : `“${shown(field, answer)}”`);
   }
   for (const field of ask.open) if (!data?.doubts.some((q) => q.field === field)) drop(ask, field);
   ask.data = data;
   if (data) ask.at = Math.min(ask.at, data.doubts.length - 1);
+  // A phone shows one question: turned to the answer given back, unless a box is open on the one shown.
+  if (back && !ask.open.has(data.doubts[ask.at].field)) ask.at = data.doubts.findIndex((q) => q.field === back);
   if (lost.length) mine.ctx.toast(`${CHANGED} Your answer was ${lost.join(', ')}.`, { kind: 'bad' });
 }
 
@@ -130,6 +134,8 @@ function renew(mine, ask, data) {
 // that one is done with, and one given since is still to be sent. open names the boxes open then: one opened since
 // is waiting for its answer.
 export function landed(ask, doc, was, open = ask.open) {
+  // Read again, there may be nothing left to ask.
+  if (!ask.data) return;
   for (const field of Object.keys(was)) {
     const since = ask.open.has(field) && !open.has(field);
     if (answers(ask)[field] === was[field]) drop(ask, field);

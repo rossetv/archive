@@ -34,6 +34,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const ears = { move: new Set(), still: new Set(), tap: new Set() };
   const dressers = [];
   const filled = new Set();
+  // Pages drawn but not yet at their own height, each with what stood there before.
+  const covered = new Map();
   let provider = null;
   let unlisten = null;
   let zoom = 1;
@@ -42,6 +44,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   // Where the reader was sent, until they move: that page is the one being read, whatever fills the window.
   let aim = null;
+  // The number of that page, which outlasts what on it they were sent to.
+  let named = null;
   // Where the reader stands, noted before anything changes, and kept as it was so that no rounding adds up.
   let kept = null;
   // The scroll as last seen or set here. Any other is the reader's doing, or the browser's for them.
@@ -141,17 +145,20 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Drawn at the height it will keep, with a real part of it between the bars.
   function readable(s, v = view(), from = origin()) {
     const top = from + s.top;
-    return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && provider.box(s.n, sizes()).h === s.h;
+    return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && sized(s);
   }
   // The place to keep: on the reading line if that page can be read; else on the nearest that can be, above first so
-  // that the top of the one still to come stays; with none, the page named keeps its top.
+  // that the top of the one still to come stays; with none, on the line still if that page shows something, though not
+  // yet at its height; or else the page named keeps its top.
   function reading() {
     const on = onLine();
     const v = view();
     const from = origin();
     const can = (s) => readable(s, v, from);
-    if (can(slots[on.n - 1])) return on;
+    const own = slots[on.n - 1];
+    if (can(own)) return on;
     const other = slots.slice(0, on.n - 1).findLast(can) ?? slots.slice(on.n).find(can);
+    if (!other && drawn(own) && !covered.has(own)) return on;
     if (!other) return { ...on, n: now, fy: 0, over: on.y - from - slots[now - 1].top, pic: false };
     const top = from + other.top;
     return { ...point(on.x, clamp(v.line, top, top + other.h), true), spare: true };
@@ -172,7 +179,22 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   function lay(stays) {
     const s = sizes();
-    return column.lay((n) => provider.box(n, s), Math.round(s.fit * zoom), stays);
+    const waits = column.lay((n) => provider.box(n, s), Math.round(s.fit * zoom), stays);
+    for (const one of covered.keys()) if (sized(one)) uncover(one);
+    return waits;
+  }
+  const sized = (s) => provider.box(s.n, sizes()).h === s.h;
+  // Shown before it has its height, it would be seen to move as it takes it. A picture is kept in place by itself.
+  function cover(s, stood) {
+    if (!drawn(s) || pictured(s) || sized(s)) return;
+    covered.set(s, stood);
+    s.leaf.classList.add('covered');
+    s.face.append(...stood);
+  }
+  function uncover(s) {
+    covered.get(s)?.forEach((el) => el.remove());
+    covered.delete(s);
+    s.leaf.classList.remove('covered');
   }
 
   const atFoot = () => port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
@@ -236,7 +258,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (performance.now() - turning < 1000) return;
     }
     turns++;
-    aim = kept = null;
+    aim = kept = named = null;
     stir();
   }
   function stir() {
@@ -250,12 +272,16 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     resting = setTimeout(rested, ms);
   }
   function rested() {
-    if (over || fingers || run || !(moving || pending)) return;
+    if (settle()) tell('still');
+  }
+  // Returns whether the reader has come to a stop.
+  function settle() {
+    if (over || fingers || run || !(moving || pending)) return false;
     clearTimeout(resting);
     moving = false;
     if (pending) hold();
     look();
-    tell('still');
+    return true;
   }
 
   function stopRun() {
@@ -268,7 +294,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     if (!run) return;
     stopRun();
     turns++;
-    aim = null;
+    aim = named = null;
     stir();
   }
 
@@ -307,9 +333,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   /* ---------- going to a page ---------- */
 
   // To the top of page n, or fy of the way down it, or to el, at y in the window or else below the top bar;
-  // foot, with that at the foot of the window; home, to the very start; spot, back to what place once told.
+  // foot, with that at the foot of the window; home, to the very start; spot, back to what place once told;
+  // passing, with more to come, so that no stop is told of.
   // Resolves once there: true, or false if the reader or another go took over.
-  function go(n, { jump = false, fy, el, y, foot, home = false, spot } = {}) {
+  function go(n, { jump = false, fy, el, y, foot, home = false, spot, passing = false } = {}) {
     if (over) return Promise.resolve(false);
     stopRun();
     const to = { n: clamp(n, 1, slots.length), fy, el, y, foot };
@@ -318,10 +345,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     // What stands above the first page is shown with it, where there is room for both.
     to.home = home || (to.n === 1 && !to.fy && !el && !foot && to.y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2);
     aim = to;
-    kept = null;
+    kept = named = null;
     if (jump || calm()) {
       shift(gap(to));
-      arrive();
+      arrive(passing);
       return Promise.resolve(true);
     }
     // A far page is reached at once, all but the last of the way.
@@ -346,10 +373,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       look();
     });
   }
-  function arrive() {
+  function arrive(passing = false) {
     moving = true;
     // Under a finger it waits like everything else.
     if (fingers) look();
+    else if (passing) settle();
     else rested();
   }
 
@@ -385,7 +413,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (top < v.bottom + innerHeight && top + s.h > v.top - innerHeight) fill(s);
       else if (filled.has(s) && !provider.keeps?.(s.n)) empty(s);
     }
-    now = (aim?.back ? null : aim?.n) ?? (port.scrollTop <= 1 ? 1 : atEnd() ? slots.length : most.s.n);
+    now = (aim?.back ? null : aim?.n) ?? named ?? (port.scrollTop <= 1 ? 1 : atEnd() ? slots.length : most.s.n);
     first ??= most;
     last ??= most;
     const into = ({ s, top }, y) => s.n - 1 + (s.h ? clamp((y - top) / s.h, 0, 1) : 0);
@@ -406,6 +434,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   }
   function empty(s) {
     filled.delete(s);
+    uncover(s);
     s.face.replaceChildren();
     s.key = '';
     s.layers.forEach((layer) => layer.remove());
@@ -501,7 +530,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       stopRun();
       // The gaps between pages do not grow, so this errs on the low side.
       const to = Math.min(z, zoom * TALLEST / Math.max(1, column.height));
-      aim = kept = null;
+      aim = kept = named = null;
       hold(() => { zoom = to; }, at);
       look();
       return zoom;
@@ -510,7 +539,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     use(next) {
       if (over) return next.end();
       // What was gone to leaves with what drew it: the reader is kept on the spot they see.
-      if (aim?.el) aim = kept = null;
+      if (aim?.el) {
+        named = aim.n;
+        aim = kept = null;
+      }
       notice();
       // All is drawn anew, so it is the page on the line that is kept.
       if (provider && column.el.isConnected && port.scrollTop > 1) {
@@ -528,10 +560,12 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           notice();
           // Noted before the page is drawn: what shows something now is what stays.
           if (!run && column.el.isConnected && !paper.matches) place();
+          const stood = s && !drawn(s) ? [...s.face.children] : null;
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           // A place noted before its page had a picture is noted again, on the picture.
           if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1 && point(kept.x, kept.y).n === n) kept = point(kept.x, kept.y, true);
           reshape();
+          if (stood) cover(s, stood);
           look();
         });
         slots.filter((s) => provider.keeps?.(s.n)).forEach(fill);
@@ -580,7 +614,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       }
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
-      hold();
+      hold(() => {
+        // And once more after this, as a text can be measured only once its page has its width.
+        if (turned) lay();
+      });
       if (!pinched()) {
         across = innerWidth;
         turning = 0;

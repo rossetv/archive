@@ -608,7 +608,9 @@ const oneRow = (bar) => bar.evaluate((el) => [el, el.querySelector('.trashed')].
   const controls = [...box.querySelectorAll('a, button, .in-trash')].filter((n) => n.getClientRects().length && (box !== el || !n.closest('.trashed')));
   const middles = controls.map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
   const { left, right } = box.getBoundingClientRect();
-  return left >= 0 && right <= innerWidth && (!middles.length || Math.max(...middles) - Math.min(...middles) < 2);
+  // A bar too narrow for its controls cuts them off without itself leaving the window.
+  const inside = controls.every((n) => { const r = n.getBoundingClientRect(); return r.left >= left - 1 && r.right <= right + 1; });
+  return inside && left >= 0 && right <= innerWidth && (!middles.length || Math.max(...middles) - Math.min(...middles) < 2);
 }));
 
 for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {

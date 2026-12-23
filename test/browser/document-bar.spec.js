@@ -444,3 +444,62 @@ test('a wheel past the end of the details leaves the paper where it is, and over
   await wheel();
   await expect.poll(down).toBeGreaterThan(500);
 });
+
+test('a control that T takes off the bar hands the keyboard to the pages or text button', async ({ page, samples }) => {
+  await open(page, samples.bill, '?q=standing+charge');
+  await expect(pressed(page, 'Next match')).toBeVisible();
+  await pressed(page, 'Next match').focus();
+  await page.keyboard.press('t');
+  await expect(pressed(page, 'Next match')).toHaveCount(0);
+  await expect(bar(page).getByRole('button', { name: /^(Pages|Photo)$/ })).toBeFocused();
+});
+
+test('details that turn short under a resting pointer let the wheel move the paper at once', async ({ page, hasTouch, samples }) => {
+  test.skip(hasTouch, 'no wheel');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await open(page, samples.agreement);
+  const side = page.locator('.doc-side');
+  const history = side.getByRole('button', { name: 'History' });
+  await expect(history).toBeVisible();
+  // Just tall enough for the details with History folded.
+  await page.setViewportSize({ width: 1440, height: await side.evaluate((el) => el.scrollHeight + innerHeight - parseFloat(getComputedStyle(el).maxHeight)) + 8 });
+  await history.press('Enter');
+  await expect.poll(() => side.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  const r = await side.boundingBox();
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await history.press('Enter');
+  await expect.poll(() => side.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+});
+
+test('what is typed straight after "/" reaches the search box of a Library slow to come', async ({ page, samples }) => {
+  let arrive;
+  const slow = new Promise((resolve) => { arrive = resolve; });
+  await page.route('**/js/library.js', async (route) => { await slow; await route.fallback(); });
+  await open(page, samples.bill);
+  await page.keyboard.press('/');
+  await page.keyboard.type('water');
+  arrive();
+  await expect(page.locator('#q')).toHaveValue('water');
+  await expect(page.locator('#q')).toBeFocused();
+});
+
+for (const answer of ['Leave', 'Keep editing']) {
+  test(`"/" over a note that was not saved, answered "${answer}"`, async ({ page, samples, expectError }) => {
+    await page.route(`**/api/documents/${samples.bill}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback()));
+    expectError(500, `/api/documents/${samples.bill}`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.bill);
+    const note = page.locator('.doc-side').getByRole('textbox', { name: 'Note' });
+    await note.fill('In the blue folder');
+    await note.blur();
+    await expect(page.locator('.doc-side').getByText('Not saved', { exact: true })).toBeVisible();
+    await page.keyboard.press('/');
+    await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: answer }).click();
+    if (answer === 'Leave') await expect(page.locator('#q')).toBeFocused();
+    else await expect(page.locator('#page')).toBeFocused();
+    // The box that held the keyboard meanwhile is gone.
+    await expect(page.locator('body > input')).toHaveCount(0);
+  });
+}

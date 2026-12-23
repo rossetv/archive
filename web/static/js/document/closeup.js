@@ -51,12 +51,14 @@ function view(from, gesture) {
   const inn = tool('Larger', icon('plus'), () => step(1));
   const percent = h('span', { class: 'percent', role: 'status' });
   const count = h('span', { class: 'count' });
+  // The counter follows the scroll; what is read out waits until the paper rests.
+  const said = h('span', { class: 'vh', 'aria-live': 'polite' });
   const pad = h('div', { class: 'closeup-pad' });
   const scroller = h('div', { class: 'closeup-scroll', tabindex: '0', role: 'group', 'aria-label': 'Pages, enlarged' }, pad);
   const bar = h('div', { class: 'bar glass dense fit' }, out, percent, inn,
     h('button', { type: 'button', class: 'tool whole', onclick: () => whole() }, 'Whole page'),
     doc.pages > 1 && count, h('span', { class: 'sep' }), tool('Close', icon('close'), () => shut()));
-  const content = h('div', { class: 'closeup' }, scroller, bar);
+  const content = h('div', { class: 'closeup' }, scroller, bar, doc.pages > 1 && said);
 
   main.pause();
   const was = main.rects();
@@ -162,7 +164,11 @@ function view(from, gesture) {
   else scroll.glide(was);
   say();
   scroller.focus({ preventScroll: true });
+  // No ring for the focus it opens with, which some browsers draw even after a press; it shows once come back to.
+  scroller.classList.add('as-opened');
+  scroller.addEventListener('blur', () => scroller.classList.remove('as-opened'), { once: true });
   scroll.on('move', () => say(pinch ? scroll.z * pinch.k : scroll.z));
+  scroll.on('still', () => write(said, `Page ${scroll.now} of ${doc.pages}`));
   scroll.on('tap', (p) => {
     pressed = p;
     pressedShut = performance.now();
@@ -220,6 +226,8 @@ function view(from, gesture) {
     0: () => shut(),
     ArrowLeft: sideways(-1),
     ArrowRight: sideways(1),
+    k: () => { scroll.next(-1); },
+    j: () => { scroll.next(1); },
     Home: () => { scroll.go(1, { home: true }); },
     End: () => { scroll.go(doc.pages, { fy: 1, y: scroller.getBoundingClientRect().bottom - inset().bottom }); },
     ArrowUp: down(() => -LINE),

@@ -8,7 +8,7 @@
 @media (prefers-reduced-motion: no-preference) { .asked-box.look { animation: asked-look 900ms var(--easing-out); } }
 @keyframes asked-look { 0% { box-shadow: 0 0 0 4px rgb(240 176 74 / 22%), 0 0 0 6px rgb(240 176 74 / 70%); } 100% { box-shadow: 0 0 0 4px rgb(240 176 74 / 22%), 0 0 0 30px rgb(240 176 74 / 0%); } }
 /* Which question, where there are several. */
-.asked-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: #c07a12; color: #fff; font-size: 11px; font-weight: var(--font-weight-semibold); line-height: 1; }
+.asked-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: #c07a12; color: var(--colour-ink); font-size: 11px; font-weight: var(--font-weight-semibold); line-height: 1; }
 .asked-box > .asked-n { position: absolute; top: 0; left: 0; translate: -100% -50%; }
 .c-ask > .asked-n { margin-right: var(--space-6); vertical-align: 1px; }
 

@@ -8,13 +8,15 @@ const KEPT = 8;
 const SMALL = 480;
 const SMALL_KEPT = 40;
 const SETTLE_MS = 90;
+// How long a small picture that could not be had is left alone.
+const AGAIN_MS = 5000;
 const A4 = Math.SQRT2;
 // A drawn page is cut to whole pixels, which is not another shape.
 const alike = (a, b) => Math.abs(a / b - 1) < 0.02;
 
 export function pageStore(doc) {
   const pages = Array.from({ length: Math.max(1, doc.pages) }, (_, i) => ({
-    n: i + 1, state: 'idle', ratio: null, text: null, src: null, width: 0, image: null, refused: 0, small: null, noSmall: false,
+    n: i + 1, state: 'idle', ratio: null, text: null, src: null, width: 0, image: null, refused: 0, small: null, noSmall: 0,
   }));
   const leases = new Set();
   const ears = new Set();
@@ -27,6 +29,8 @@ export function pageStore(doc) {
   let seeking = 0;
   let common = A4;
   let over = false;
+  // Whether the shapes are to be asked for once more, as no answer came.
+  let unread = false;
 
   const tell = (n) => ears.forEach((fn) => fn(n));
 
@@ -83,9 +87,11 @@ export function pageStore(doc) {
         if (smalls.length > SMALL_KEPT) smalls.shift().small = null;
       } else Object.assign(p, { state: 'ok', image, width, src: image.getAttribute('src') });
       shape(p, image.naturalHeight / image.naturalWidth);
+      // The server answers again.
+      if (unread) readSizes();
     }));
     image.onerror = () => ended(() => {
-      if (small) p.noSmall = true;
+      if (small) p.noSmall = Date.now();
       // The picture there is stays, until the width wanted changes.
       else if (p.state === 'ok') p.refused = width;
       else p.state = 'failed';
@@ -115,7 +121,7 @@ export function pageStore(doc) {
       if (width) fetchPicture(p, width);
     }
     const p = pages[glance - 1];
-    if (p && !p.small && !p.noSmall && !underway(p, true) && jobs.size < AT_ONCE) fetchPicture(p, SMALL, true);
+    if (p && !p.small && Date.now() - p.noSmall > AGAIN_MS && !underway(p, true) && jobs.size < AT_ONCE) fetchPicture(p, SMALL, true);
   }
 
   function letGo() {
@@ -128,17 +134,21 @@ export function pageStore(doc) {
     }
   }
 
-  api.get(`/api/documents/${doc.id}/sizes`).then((sizes) => {
-    if (over) return;
-    sizes.pages.slice(0, pages.length).forEach(({ w, h, text }, i) => {
-      const p = pages[i];
-      p.text = text;
-      // A picture that has come knows its own shape.
-      if (w && h) p.ratio ??= h / w;
-    });
-    vote();
-    tell(0);
-  }, () => {}); // the shapes seen do instead
+  function readSizes(first = false) {
+    unread = false;
+    api.get(`/api/documents/${doc.id}/sizes`).then((sizes) => {
+      if (over) return;
+      sizes.pages.slice(0, pages.length).forEach(({ w, h, text }, i) => {
+        const p = pages[i];
+        p.text = text;
+        // A picture that has come knows its own shape.
+        if (w && h) p.ratio ??= h / w;
+      });
+      vote();
+      tell(0);
+    }, (e) => { unread = first && !(e.status >= 400 && e.status < 500); }); // the shapes seen do instead
+  }
+  readSizes(true);
 
   return {
     // {state: 'idle' | 'waiting' | 'ok' | 'failed', ratio, text, src, width} of page n, ratio being height over
@@ -186,7 +196,7 @@ export function pageStore(doc) {
     },
     retry(n) {
       if (pages[n - 1].state !== 'failed') return;
-      Object.assign(pages[n - 1], { state: 'idle', noSmall: false });
+      Object.assign(pages[n - 1], { state: 'idle', noSmall: 0 });
       pump();
       tell(n);
     },

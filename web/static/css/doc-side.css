@@ -5,8 +5,13 @@
 #savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
 .along #savepill { position: static; }
 /* In the sheet its room is kept under the title, so that it covers nothing and moves nothing. */
-.doc-sheet .panel-head { position: relative; padding-bottom: var(--size-control-small); }
-.sheet-pill { position: absolute; bottom: 0; right: 0; }
+/* The head stays, so that "Saving" and "Saved" are seen wherever the sheet is read. */
+.doc-sheet { --head-top: var(--pad); --head-side: var(--pad); }
+@media (width < 700px) { .doc-sheet { --head-top: var(--space-8); --head-side: var(--space-20); } }
+.doc-sheet .panel-head { position: sticky; top: calc(-1 * var(--head-top)); z-index: 1; margin: calc(-1 * var(--head-top)) calc(-1 * var(--head-side)) 0; padding: var(--head-top) var(--head-side) var(--size-control-small); background: var(--glass-tint-solid); }
+.sheet-pill { position: absolute; bottom: 0; right: var(--head-side); }
+/* What is brought into view must come out from under that head. */
+.doc-sheet .panel-body * { scroll-margin-top: var(--space-96); }
 .unsaved > span { min-width: 0; overflow-wrap: anywhere; }
 /* The title's field reaches past the column on both sides, and the scrolling panel must hold it. */
 @media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
@@ -40,7 +45,6 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 /* The line down the marks runs on past a group, unless the history ends there. */
 .ev-group > .fold .ev:last-child::before { display: block; }
 .ev-group:last-child .fold .ev:last-child::before, .ev-group:last-child > .ev-fold[aria-expanded='false']::before { display: none; }
-@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
 
 /* The history, folded away with the file's name and how it came in. */
 .past { border-top: 1px solid var(--colour-line); }
@@ -51,6 +55,8 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .past:has(.history-h[aria-expanded='true']) > .fold { grid-template-rows: 1fr; visibility: visible; }
 /* A group left open inside a folded history must not come with it. */
 .past:not(:has(.history-h[aria-expanded='true'])) .fold .fold { visibility: hidden; }
+/* After every transition it takes away. */
+@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
 
 /* The way back and along the list. */
 .along { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); }
@@ -82,7 +88,8 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }
 .doc-sheet .panel-body { gap: var(--space-20); margin-top: 0; }
-.doc-sheet h2 { overflow-wrap: anywhere; }
+/* A long title must not take the sheet; it is whole above the paper. */
+.doc-sheet h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
 /* Above the paper on a narrow window. */
 .doc-top > div { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }

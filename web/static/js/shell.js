@@ -168,7 +168,33 @@ function openSearch() {
   }
   // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.
   const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0;font-size:16px' });
-  hold.addEventListener('blur', () => { state.searching = null; hold.remove(); });
+  let asking = false;
+  hold.addEventListener('blur', (e) => {
+    if (asking) return;
+    const box = e.relatedTarget;
+    // The page being left asks first: the wish to search waits for the answer.
+    if (box?.closest?.('.overlay')) {
+      asking = true;
+      // A turn later, when the question up is the one canLeave() answers with: asked at once, it puts a second.
+      Promise.resolve().then(canLeave).then((ok) => {
+        asking = false;
+        if (ok) return hold.focus({ preventScroll: true });
+        parts.page.focus({ preventScroll: true });
+        state.searching = null;
+        hold.remove();
+      });
+      return;
+    }
+    state.searching = null;
+    hold.remove();
+    // What was typed before the box was there goes into it, after it has selected what it held.
+    if (box?.id === 'q' && hold.value) {
+      queueMicrotask(() => {
+        box.value = hold.value;
+        box.dispatchEvent(new Event('input'));
+      });
+    }
+  });
   document.body.append(hold);
   state.searching = hold;
   hold.focus({ preventScroll: true });

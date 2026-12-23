@@ -192,8 +192,8 @@ export function drawBar() {
   if (bar) {
     const held = bar.contains(document.activeElement) && document.activeElement.ariaLabel;
     update(bar, next);
-    // What the bar holds can shift along it, which replaces the control the keyboard was on.
-    if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
+    // What the bar holds can shift along it, which replaces the control the keyboard was on, or take it away.
+    if (held && document.activeElement === document.body) (bar.querySelector(`[aria-label="${held}"]`) ?? bar.querySelector('.seg [aria-pressed="true"]'))?.focus({ preventScroll: true });
   } else {
     ctx.barHost.replaceChildren(next);
     attend(next);
@@ -263,10 +263,15 @@ function attend(bar) {
   listen(tight, 'change', () => away(false));
   // The details keep an overrun of a wheel or a finger from the paper only while they scroll: set on a panel with
   // nothing to scroll, it would hold the paper still under it.
+  // Said on the frame: a panel unlike the one drawn next is replaced whole, with whatever is being pressed in it.
+  const fit = (side) => side.parentElement?.classList.toggle('contain', side.scrollHeight > side.clientHeight);
+  // The details may turn short under a resting pointer, which the wheel would tell only after its first notch.
+  const sized = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
   const contain = (e) => {
     const side = e.target.closest?.('.doc-side');
-    // Said on the frame: a panel unlike the one drawn next is replaced whole, with whatever is being pressed in it.
-    side?.parentElement.classList.toggle('contain', side.scrollHeight > side.clientHeight);
+    if (!side) return;
+    sized.observe(side);
+    fit(side);
   };
   for (const type of ['pointerover', 'touchstart', 'wheel']) listen(document, type, contain);
   const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });
@@ -276,6 +281,7 @@ function attend(bar) {
     cancelAnimationFrame(frame);
     events.abort();
     gone.disconnect();
+    sized.disconnect();
     keys();
     away(false);
   };

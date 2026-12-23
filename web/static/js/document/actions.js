@@ -2,7 +2,7 @@
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
-import { st, url, save, doubt, patch } from './state.js';
+import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
 import { arrived, entriesSince, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
@@ -150,6 +150,9 @@ export async function noDate() {
   if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'))) refreshMe();
 }
 
+// Takes back the "Saved" of a send that wrote nothing.
+const wroteNothing = (mine) => { if (st === mine) setPill(mine.pending ? 'saving' : null); };
+
 // The values of a document as its page shows them.
 const seenIn = (d) => ({
   title: d.title || '', date: d.date || '', sender: d.sender?.name || '', type: d.type?.name || '', person: d.person?.name || '',
@@ -182,6 +185,7 @@ export async function looksRight() {
       return api.get(path, opts);
     }
   }, (d) => d.status !== 'needs');
+  if (ok && changed) wroteNothing(mine);
   mine.confirming = false;
   redraw();
   if (!ok) return;
@@ -252,6 +256,9 @@ export async function answer(ask, keep) {
     return !!there;
   });
   mine.confirming = false;
+  if (ok && beaten) wroteNothing(mine);
+  // Before the redraw, which would send answers held on a filed document that show no failure.
+  if (!ok) ask.failed ||= 'Not saved.';
   if (st === mine) draw();
   if (!ok) return false;
   refreshMe();

@@ -752,7 +752,8 @@ test('while the reader is still moving, a page between the reading line and a dr
   tellSizes();
   await came;
   await frames(page);
-  expect(Math.abs(await at() - was)).toBeLessThan(1);
+  // The page ignores a scroll of 1.5px or less, so a height arriving just after this 1px one takes that pixel back.
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
   await stop();
 });
 
@@ -931,6 +932,29 @@ test.describe('turning a phone', () => {
       expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
     }
   });
+
+  test('a text read near its end is back at the same line once the phone is turned back', async ({ page, samples, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chrome is emulated as a phone that turns');
+    await open(page, samples.agreement, 17);
+    await expect(picture(page, 17)).toBeVisible();
+    await show(page, 'Text');
+    await textShown(page);
+    await barRisen(page);
+    const { line } = await between(page);
+    await scrollBy(page, await leaf(page, 17).evaluate((el, y) => el.getBoundingClientRect().top + el.offsetHeight * 0.97 - y, line));
+    await textShown(page);
+    await barRisen(page);
+    const spot = await onTheLine(page);
+    const column = () => leaf(page, 17).evaluate((el) => el.offsetWidth);
+    const upright = await column();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(column).toBeGreaterThan(upright);
+    await textShown(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(column).toBe(upright);
+    await textShown(page);
+    expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+  });
 });
 
 test('a scroll made while pinch zoomed is not taken back, though the window then calls itself narrower', async ({ page, samples }) => {
@@ -1013,3 +1037,178 @@ for (const how of ['late', 'by Retry']) {
     expect(Math.abs(await topOf(page, 22) - was)).toBeLessThan(1);
   });
 }
+
+test('a text that comes above a drawn one under a finger shows only once it has its own height', async ({ page, samples }) => {
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await show(page, 'Text');
+  await expect(leaf(page, 18).locator('.words')).toBeVisible();
+  await scrollAbove(page, 100);
+  const height = await heightOf(page, 17);
+  await touch(leaf(page, 18), 'touchstart', 1);
+  release();
+  await expect(leaf(page, 17).locator('.words')).toBeAttached();
+  await frames(page);
+  expect(await heightOf(page, 17)).toBe(height);
+  await expect(leaf(page, 17).locator('.words')).toBeHidden();
+  await expect(leaf(page, 17).locator('.words-wait')).toBeVisible();
+  await touch(leaf(page, 18), 'touchend', 0);
+  await expect(leaf(page, 17).locator('.words')).toBeVisible();
+  expect(await heightOf(page, 17)).not.toBe(height);
+  await expect(leaf(page, 17).locator('.words-wait')).toHaveCount(0);
+});
+
+test('the page a reader was sent to is still the one counted after a switch to the text and back', async ({ page, samples }) => {
+  // So tall that the page after a landscape one fills more of the window.
+  await page.setViewportSize({ width: page.viewportSize().width, height: 1400 });
+  await open(page, samples.agreement, 16);
+  await expect(picture(page, 16)).toBeVisible();
+  // As to a match of a search, part of the way down its page.
+  await page.evaluate(async () => {
+    const { pages } = (await window.appModule('document/state.js')).st.scroll;
+    await pages.go(17, { el: document.querySelectorAll('.leaf')[16].querySelector('.face'), fy: 0.7, y: 300, jump: true });
+  });
+  await expect(counter(page)).toHaveText('17 of 48');
+  for (const mode of ['Text', 'Page']) {
+    await show(page, mode);
+    if (mode === 'Text') await textShown(page);
+    else await expect(picture(page, 17)).toBeVisible();
+    await frames(page);
+    await expect(counter(page)).toHaveText('17 of 48');
+  }
+  await scrollBy(page, 900);
+  await expect(counter(page)).not.toHaveText('17 of 48');
+});
+
+for (const [what, answer] of [['still to come', null], ['that failed', 422]]) {
+  test(`low down a page ${what}, what it says is in the window`, async ({ page, samples, expectError }) => {
+    const path = `/api/documents/${samples.receipt}/pages/1`;
+    await holdBack(page, `**/api/documents/${samples.receipt}/pages/1?*`);
+    if (answer) {
+      await page.route(`**${path}?*`, (route) => route.fulfill({ status: answer }));
+      expectError(answer, path);
+    }
+    await open(page, samples.receipt);
+    const said = answer ? leaf(page, 1, 1).getByRole('button', { name: 'Try again' }) : leaf(page, 1, 1).getByText('Page 1', { exact: true });
+    await expect(said).toBeAttached();
+    await barRisen(page);
+    await scrollBy(page, await leaf(page, 1, 1).evaluate((el) => el.offsetHeight * 0.6));
+    const { top, bottom } = await between(page);
+    const r = await said.evaluate((el) => el.getBoundingClientRect().toJSON());
+    expect(r.top).toBeGreaterThanOrEqual(top);
+    expect(r.bottom).toBeLessThanOrEqual(bottom);
+  });
+}
+
+test('shapes that could not be read are asked for once more when a picture comes, and move nothing', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.agreement}/sizes`;
+  let times = 0;
+  const release = await holdBack(page, `**${path}`);
+  await page.route(`**${path}`, (route) => {
+    times += 1;
+    return times === 1 ? route.fulfill({ status: 503 }) : route.fallback();
+  });
+  expectError(503, path);
+  await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollBy(page, 150);
+  expect(await shape(page, 17)).toBeGreaterThan(1);
+  const spot = await onTheLine(page);
+  release();
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+  expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+  expect(times).toBe(2);
+});
+
+test('a small picture that could not be had is asked for again on a later glance, and not over and over', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.book}/pages/200`;
+  let refused = 0;
+  await page.route(`**${path}?*`, (route) => { refused += 1; return route.fulfill({ status: 422 }); }, { times: 1 });
+  expectError(422, path);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  const glance = () => page.evaluate(async () => (await window.appModule('document/state.js')).st.pages.peek(200));
+  await expect.poll(async () => { await glance(); return refused; }).toBe(1);
+  const again = [];
+  page.on('request', (r) => { if (r.url().includes(`${path}?`)) again.push(r.url()); });
+  // Looked at all the while, as under a pointer that moves.
+  for (let i = 0; i < 4; i += 1) {
+    await glance();
+    await page.waitForTimeout(120);
+  }
+  expect(again).toEqual([]);
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
+  await expect.poll(glance).toContain('/pages/200?');
+});
+
+test('a drag through the pages says only the page it ends on', async ({ page, samples }) => {
+  await open(page, samples.agreement);
+  await expect(picture(page, 1)).toBeVisible();
+  await barRisen(page);
+  await page.evaluate(() => {
+    window.said = [];
+    const status = document.querySelector('.bar.doc .at [role="status"]');
+    new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+  });
+  // The page line of a wide window, or the handle that comes with a scroll on a narrow one.
+  const wide = page.viewportSize().width >= 1060;
+  if (!wide) await scrollBy(page, 300);
+  const held = wide ? page.getByRole('slider', { name: 'Page' }) : page.locator('.line-handle');
+  await expect(held).toBeVisible();
+  const r = await held.boundingBox();
+  const [x, y] = [r.x + r.width - (wide ? 14 : 20), wide ? r.y + 5 : r.y + r.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i += 1) {
+    await page.mouse.move(x, y + i * 50);
+    await frames(page);
+  }
+  expect(await page.evaluate(() => window.said)).toEqual([]);
+  await page.mouse.up();
+  const n = parseInt(await counter(page).textContent(), 10);
+  expect(n).toBeGreaterThan(5);
+  await expect.poll(() => page.evaluate(() => window.said)).toEqual([`Page ${n} of 48`]);
+});
+
+for (const mode of ['pages', 'text']) {
+  test(`trying a page of the ${mode} again from the keyboard shows that the focus is on the page`, async ({ page, samples, expectError }) => {
+    const path = `/api/documents/${samples.bill}/${mode === 'pages' ? 'pages/1' : 'text'}`;
+    await page.route(mode === 'pages' ? `**${path}?*` : `**${path}?page=1`, (route) => route.fulfill({ status: 422 }), { times: 1 });
+    expectError(422, path);
+    await open(page, samples.bill);
+    await expect(picture(page, mode === 'pages' ? 2 : 1, 3)).toBeAttached();
+    if (mode === 'text') await show(page, 'Text');
+    await leaf(page, 1, 3).getByRole('button', { name: /^(Try again|Retry)$/ }).press('Enter');
+    await expect(leaf(page, 1, 3)).toBeFocused();
+    expect(await leaf(page, 1, 3).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  });
+}
+
+test('without the shapes of the pages, a picture being read under a finger stays as its page takes its height', async ({ page, samples, expectError }) => {
+  await noShapes(page, samples.agreement, expectError);
+  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/pages/(?!17\\?)`));
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await page.setViewportSize({ width: page.viewportSize().width, height: 1400 });
+  await open(page, samples.agreement, 17);
+  await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
+  await barRisen(page);
+  const { line } = await between(page);
+  // Low enough for the page after it to fill more of the window.
+  await scrollBy(page, await topOf(page, 17) + await heightOf(page, 17) * 0.88 - line);
+  await touch(leaf(page, 17), 'touchstart', 1);
+  release();
+  await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+  await scrollBy(page, -10);
+  await expect(counter(page)).toHaveText('18 of 48');
+  // The foot of the picture, shown whole in the middle of the room there was.
+  const foot = () => picture(page, 17).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return (r.top + r.bottom + Math.min(r.height, r.width * el.naturalHeight / el.naturalWidth)) / 2;
+  });
+  const was = await foot();
+  await touch(leaf(page, 17), 'touchend', 0);
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+  expect(Math.abs(await foot() - was)).toBeLessThanOrEqual(1);
+});

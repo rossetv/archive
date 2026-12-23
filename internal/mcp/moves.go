@@ -156,15 +156,22 @@ func (t *tools) naming(ctx context.Context, ids []int64) (them, list string, err
 func (t *tools) titled(ctx context.Context, id int64) (string, error) {
 	var now string
 	var was sql.NullString
-	// Only Claude's changes since the last title a person gave count.
-	err := t.DB.R.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(d.title, ''), d.filename),
-		(SELECT COALESCE(NULLIF(json_extract(h.old, '$'), ''), d.filename) FROM history h
-			WHERE h.document_id = d.id AND h.field = 'title' AND h.via_claude = 1 AND h.at >= ?
-				AND h.id > COALESCE((SELECT MAX(p.id) FROM history p WHERE p.document_id = d.id AND p.field = 'title'
+	var byClaude sql.NullBool
+	// The first of Claude's changes, or of undos by whoever, since the last title a person gave.
+	err := t.DB.R.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(NULLIF(e.was, ''), IIF(e.at IS NULL, NULL, d.filename)), e.claude
+		FROM documents d LEFT JOIN (
+			SELECT h.at, h.id, json_extract(h.old, '$') AS was, 1 AS claude FROM history h
+			WHERE h.document_id = ?1 AND h.field = 'title' AND h.via_claude = 1 AND h.at >= ?2
+				AND h.id > COALESCE((SELECT MAX(p.id) FROM history p WHERE p.document_id = ?1 AND p.field = 'title'
 					AND p.via_claude = 0 AND p.user_id IS NOT NULL AND p.undone_at IS NULL), 0)
-			ORDER BY h.id LIMIT 1)
-		FROM documents d WHERE d.id = ?`, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
-	return earlier(shown(now), was), err
+			UNION ALL
+			SELECT h.undone_at, h.id, json_extract(h.new, '$'), 0 FROM history h
+			WHERE h.document_id = ?1 AND h.field = 'title' AND h.undone_at >= ?2
+				AND NOT EXISTS (SELECT 1 FROM history p WHERE p.document_id = ?1 AND p.field = 'title'
+					AND p.via_claude = 0 AND p.user_id IS NOT NULL AND p.undone_at IS NULL AND p.at > h.undone_at)
+		) e
+		WHERE d.id = ?1 ORDER BY e.at, e.id LIMIT 1`, id, t.now().Add(-countedFor).Unix()).Scan(&now, &was, &byClaude)
+	return earlier(shown(now), was, byClaude.Bool), err
 }
 
 // called is the name of a value as a question gives it, where name is how it
@@ -172,11 +179,13 @@ func (t *tools) titled(ctx context.Context, id int64) (string, error) {
 func (t *tools) called(ctx context.Context, kind string, id int64, name string) (string, error) {
 	var now string
 	var was sql.NullString
-	// Only Claude's renames since the last one a person made count.
-	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT c.old_name FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
-		`WHERE c.kind = ?1 AND c.old_id = v.id AND c.action = 'rename' AND c.via_claude = 1 AND c.at >= ?2
-				AND c.id > COALESCE((SELECT MAX(p.id) FROM value_changes p WHERE p.kind = ?1 AND p.old_id = v.id
-					AND p.action = 'rename' AND p.via_claude = 0 AND p.undone_at IS NULL), 0)
+	// An undo takes its new name away. Ids are reused, and a person's rename is theirs: nothing before either counts.
+	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT IIF(c.action = 'rename', c.old_name, c.new_name) FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
+		`WHERE c.kind = ?1 AND c.old_id = v.id AND c.via_claude = 1 AND c.at >= ?2
+				AND (c.action = 'rename' OR c.action = 'undo' AND EXISTS (SELECT 1 FROM value_changes r WHERE r.kind = ?1 AND r.old_id = v.id
+					AND r.action = 'rename' AND r.id < c.id AND r.undone_at IS NOT NULL AND r.old_name = c.old_name AND r.new_name = c.new_name))
+				AND c.id > COALESCE((SELECT MAX(p.id) FROM value_changes p WHERE p.kind = ?1 AND p.old_id = v.id AND p.undone_at IS NULL
+					AND (p.action IN ('merge', 'delete') OR p.action = 'rename' AND p.via_claude = 0)), 0)
 			ORDER BY c.id LIMIT 1) FROM `+valueTables[kind]+" v WHERE v.id = ?3", kind, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
 	if errors.Is(err, sql.ErrNoRows) {
 		return shown(name), nil
@@ -184,15 +193,20 @@ func (t *tools) called(ctx context.Context, kind string, id int64, name string) 
 	if was.Valid && shown(was.String) == shown(now) {
 		was.Valid = false
 	}
-	return earlier(shown(name), was), err
+	return earlier(shown(name), was, true), err
 }
 
-// earlier adds to a quoted name the one it had before Claude renamed it.
-func earlier(now string, was sql.NullString) string {
+// earlier adds to a quoted name the one it had before, saying who changed it
+// only where that is known.
+func earlier(now string, was sql.NullString, byClaude bool) string {
 	if !was.Valid || shown(was.String) == now {
 		return now
 	}
-	return now + " (called " + shown(was.String) + " until Claude renamed it in the last day)"
+	until := " until the last day)"
+	if byClaude {
+		until = " until Claude renamed it in the last day)"
+	}
+	return now + " (called " + shown(was.String) + until
 }
 
 // placed is a document and where it is.

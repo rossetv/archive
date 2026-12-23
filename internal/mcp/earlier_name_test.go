@@ -171,3 +171,64 @@ func TestAnUndoQuestionGivesTheEarlierNameOfTheValueItBringsBack(t *testing.T) {
 		t.Errorf("asked %q", words)
 	}
 }
+
+// age puts every change made so far three days back.
+func (f *fixture) age(t *testing.T) {
+	t.Helper()
+	exec(t, f, `UPDATE value_changes SET at = at - 259200`)
+	exec(t, f, `UPDATE history SET at = at - 259200`)
+}
+
+func TestAnOldRenameUndoneTodayGivesTheNameItTookAway(t *testing.T) {
+	f := newFixture(t)
+	cs, asks := f.refusing(t)
+	rename(t, cs, "tag", f.AlexTag, "misc")
+	text, isErr := call(t, cs, "rename_value", m{"kind": "tag", "id": f.AlexTag, "name": alexTag})
+	if isErr {
+		t.Fatalf("rename back: %s", text)
+	}
+	f.age(t)
+	if text, isErr := call(t, cs, "undo", m{"batch": batchOf(t, text)}); isErr {
+		t.Fatalf("undo: %s", text)
+	}
+	want := "‘misc’ (called ‘" + alexTag + "’" + until
+	if words := asks("delete_value", m{"kind": "tag", "id": f.AlexTag}); !strings.Contains(words, want) {
+		t.Errorf("asked %q", words)
+	}
+}
+
+func TestAnOldRetitleUndoneTodayGivesTheTitleItTookAway(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	cs, asks := f.refusing(t)
+	var text string
+	for _, title := range []string{"junk", "Payslip"} {
+		var isErr bool
+		if text, isErr = call(t, cs, "edit_document", m{"id": ids[0], "title": title}); isErr {
+			t.Fatalf("retitle: %s", text)
+		}
+	}
+	f.age(t)
+	if text, isErr := call(t, cs, "undo", m{"batch": batchOf(t, text)}); isErr {
+		t.Fatalf("undo: %s", text)
+	}
+	// The history does not say who undid it.
+	want := "‘junk’ (called ‘Payslip’ until the last day)"
+	if words := asks("bulk_edit", m{"ids": ids, "op": "trash"}); !strings.Contains(words, want) {
+		t.Errorf("asked %q", words)
+	}
+}
+
+func TestANewValueOnAReusedIdHasNoEarlierName(t *testing.T) {
+	f := newFixture(t)
+	cs, asks := f.refusing(t)
+	rename(t, cs, "tag", f.AlexTag, "misc")
+	if err := f.Deps.Taxonomy.Delete(context.Background(), byPerson(f.Alex), "tag", f.AlexTag); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, f, `INSERT INTO tags (id, name) VALUES (?, 'fresh')`, f.AlexTag)
+	exec(t, f, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, f.AlexDoc, f.AlexTag)
+	if words := asks("delete_value", m{"kind": "tag", "id": f.AlexTag}); strings.Contains(words, "called") {
+		t.Errorf("asked %q", words)
+	}
+}

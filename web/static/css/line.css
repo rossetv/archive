@@ -1,0 +1,25 @@
+/* The page line beside the paper of a wide window, and on a narrow one the handle at its edge. */
+.line { position: fixed; top: calc(50dvh + var(--space-4)); translate: 0 -50%; width: 72px; height: min(calc(var(--n) * 58px), calc(100dvh - 232px)); border-radius: var(--radius-small); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.line-bar { position: absolute; top: 0; bottom: 0; right: 14px; width: 3px; background-image: linear-gradient(var(--colour-fill-pressed) calc(100% - 2px), transparent 0); background-size: 100% calc(100% / var(--n)); }
+.line-bar.dense { background: var(--colour-fill-pressed); }
+.line:is(:hover, .held, :focus-visible) .line-bar { width: 5px; }
+/* Wider than the line, so that colour is not all that tells. */
+.line-mark { position: absolute; left: -2px; right: -2px; height: max(3px, calc(100% / var(--n) - 2px)); border-radius: 2px; background: var(--colour-accent); opacity: 0.65; }
+.line-lit { position: absolute; top: 0; right: 13px; width: 5px; border-radius: 3px; background: var(--colour-text-primary); pointer-events: none; }
+.line-n, .line-now { position: absolute; right: 28px; translate: 0 -50%; font-size: var(--font-size-caption); color: var(--colour-text-tertiary); pointer-events: none; }
+.line-now { top: 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); color: var(--colour-text-primary); }
+.line-peek { position: absolute; left: 74px; z-index: var(--z-bar); translate: 0 -50%; display: grid; gap: var(--space-6); justify-items: center; width: 148px; padding: var(--space-10); border-radius: var(--radius-row); background: var(--glass-tint-solid); box-shadow: var(--glass-edge), var(--elevation-float); font-size: var(--font-size-caption); color: var(--colour-text-secondary); pointer-events: none; }
+.line-paper { width: 100%; overflow: hidden; border-radius: var(--radius-thumb); background: color-mix(in srgb, var(--colour-paper) 12%, transparent); }
+.line-paper img { display: block; width: 100%; background: var(--colour-paper); }
+
+.line-handle { position: fixed; top: 0; right: var(--safe-right); z-index: var(--z-bar); display: grid; place-items: center end; width: 60px; height: 52px; opacity: 0; visibility: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.line-handle.on { opacity: 1; visibility: visible; }
+.line-grip { display: grid; place-items: center; width: 46px; height: 40px; border-radius: 20px 0 0 20px; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); }
+.line-handle.held .line-grip { width: 76px; color: var(--colour-accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .line-bar { transition: width var(--duration-quick) var(--easing-out); }
+  .line-n { transition: opacity var(--duration-quick); }
+  .line-handle { transition: opacity var(--duration-standard) var(--easing-out), visibility var(--duration-standard); }
+  .line-grip { transition: width var(--duration-quick) var(--easing-out); }
+}

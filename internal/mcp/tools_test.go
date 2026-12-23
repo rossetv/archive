@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 func decode[T any](t *testing.T, text string) T {
@@ -269,7 +270,7 @@ func TestRenamingOntoANameUsedOnlyOnHiddenDocumentsSaysTheNameCannotBeUsed(t *te
 		t.Fatal(err)
 	}
 	text, isErr := call(t, f.session(t, f.Alex), "rename_value", m{"kind": "sender", "id": f.AlexSender, "name": "Hidden Supplier"})
-	if !isErr || text != "that name can't be used" {
+	if !isErr || text != taxonomy.NameUnusableText {
 		t.Fatalf("%v %q", isErr, text)
 	}
 }

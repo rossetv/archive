@@ -106,7 +106,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 		v, err = s.valueByID(r, newID)
 	}
 	if errors.Is(err, taxonomy.ErrNameUnusable) {
-		err = settingsBad(err.Error())
+		err = settingsBad(taxonomy.NameUnusableText)
 	}
 	if err != nil {
 		settingsFail(w, err)

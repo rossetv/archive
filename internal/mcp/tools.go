@@ -155,7 +155,7 @@ func toolError(tool string, err error) *sdk.CallToolResult {
 	case errors.Is(err, taxonomy.ErrBadName):
 		msg = "the name cannot be blank or too long"
 	case errors.Is(err, taxonomy.ErrNameUnusable):
-		msg = "that name can't be used"
+		msg = taxonomy.NameUnusableText
 	case errors.Is(err, taxonomy.ErrBadKind):
 		msg = "kind must be one of " + strings.Join(kinds, ", ")
 	case errors.As(err, &bad):
@@ -1197,14 +1197,22 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 	if !known {
 		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, in.Kind, id)})
 	}
-	var note string
-	if !t.p.AllCollections || !t.p.Has(authz.View) {
-		note = "Until a document you can see uses it, it is not listed, renamed or taken by id; give it by name when editing."
-	}
-	return struct {
-		ID   int64  `json:"id"`
+	out := struct {
+		ID   int64  `json:"id,omitempty"`
+		Name string `json:"name,omitempty"`
 		Note string `json:"note,omitempty"`
-	}{id, note}, nil
+	}{ID: id}
+	if !t.p.AllCollections || !t.p.Has(authz.View) {
+		out.Note = "Until a document you can see uses it, it is not listed, renamed or taken by id; give it by name when editing."
+		seen, err := t.Taxonomy.OnSeen(ctx, t.p, in.Kind, id)
+		if err != nil {
+			return nil, err
+		}
+		if !seen {
+			out.ID, out.Name = 0, in.Name
+		}
+	}
+	return out, nil
 }
 
 type renameIn struct {

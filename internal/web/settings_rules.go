@@ -180,7 +180,7 @@ func rulesUnchanged(ctx context.Context, tx *sql.Tx, version string, next []stri
 	return nil
 }
 
-// seesEverything reports whether no document can be hidden from p.
+// seesEverything reports whether p views every collection.
 func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(authz.View) }
 
 // errPartialSight refuses a change that could reach what the caller cannot see.

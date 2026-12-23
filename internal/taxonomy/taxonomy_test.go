@@ -349,3 +349,14 @@ func TestANameIsTheSameInCapitalsWhateverItsLetters(t *testing.T) {
 		t.Errorf("rename to a name held in other capitals: id %d merged %v %v", got, merged, err)
 	}
 }
+
+func TestRenamingOntoANameNoDocumentUsesTakesItOver(t *testing.T) {
+	s, d := setup(t)
+	if _, err := d.W.Exec(`INSERT INTO senders (id, name) VALUES (4, 'Mine'); UPDATE documents SET sender_id = 4 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	id, merged, err := s.Rename(ctx, scopedAdmin, taxonomy.Sender, 4, "unused")
+	if err != nil || !merged || id != 3 {
+		t.Fatalf("id %d, merged %v, %v", id, merged, err)
+	}
+}

@@ -24,7 +24,7 @@ func TestScopedAdminRenamingOntoANameUsedOnlyOnHiddenDocumentsIsToldTheNameCanno
 	mine := ins(fmt.Sprint(e.f.AlexDoc), "Acme Energy")
 	ins(fmt.Sprint(e.f.SamDoc), "Hidden Supplier")
 	rec := e.do(e.f.Alex, "POST", fmt.Sprintf("/api/taxonomy/sender/%d/rename", mine), `{"name":"Hidden Supplier"}`)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "that name can't be used") {
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "That name can't be used here.") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

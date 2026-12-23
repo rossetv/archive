@@ -135,6 +135,7 @@ function rail({ scroll, pages, total, box }) {
     return pageAt((e.clientY - r.top) / r.height, total);
   };
   function release() {
+    if (down?.to) scroll.go(down.to.n, { jump: true, fy: down.to.fy });
     down = null;
     el.classList.remove('held');
   }
@@ -146,7 +147,7 @@ function rail({ scroll, pages, total, box }) {
     // Or the arrows and Space would go on to the line, or to the button last used, instead of scrolling the paper.
     document.getElementById('page')?.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
-    down = { y: e.clientY, dragged: false };
+    down = { y: e.clientY, to: null };
     el.classList.add('held');
   });
   listen('pointermove', (e) => {
@@ -155,13 +156,13 @@ function rail({ scroll, pages, total, box }) {
       if (e.pointerType === 'mouse') glance(n);
       return;
     }
-    if (!down.dragged && Math.abs(e.clientY - down.y) < DRAG) return;
-    down.dragged = true;
+    if (!down.to && Math.abs(e.clientY - down.y) < DRAG) return;
+    down.to = { n, fy };
     away();
-    scroll.go(n, { jump: true, fy });
+    scroll.go(n, { jump: true, fy, passing: true });
   });
   listen('pointerup', (e) => {
-    if (down && !down.dragged) scroll.go(under(e).n);
+    if (down && !down.to) scroll.go(under(e).n);
     release();
   });
   listen('pointercancel', release);
@@ -232,7 +233,9 @@ function handle({ scroll, total, box }) {
   }
   function release() {
     if (!held) return;
+    const { to } = held;
     held = null;
+    if (to) scroll.go(to.n, { jump: true, fy: to.fy });
     el.classList.remove('held');
     follow();
     show();
@@ -262,7 +265,8 @@ function handle({ scroll, total, box }) {
     const part = clamp((e.clientY - held.grip - held.top) / held.size, 0, 1);
     put(held, part);
     const { n, fy } = pageAt((part * held.room) / total, total);
-    scroll.go(part < 1 ? n : total, { jump: true, fy: part < 1 ? fy : 0 });
+    held.to = part < 1 ? { n, fy } : { n: total, fy: 0 };
+    scroll.go(held.to.n, { jump: true, fy: held.to.fy, passing: true });
   });
   listen(el, 'pointerup', release);
   listen(el, 'pointercancel', release);

@@ -294,13 +294,17 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     resting = setTimeout(rested, ms);
   }
   function rested() {
-    if (over || fingers || run || !(moving || pending)) return;
+    if (settle()) tell('still');
+  }
+  // Returns whether the reader has come to a stop.
+  function settle() {
+    if (over || fingers || run || !(moving || pending)) return false;
     clearTimeout(resting);
     moving = false;
     if (pending) hold(null, undefined, true);
     if (tail && origin() + column.height >= view().bottom && port.scrollTop <= lowest() - tail) setTail(0);
     look();
-    tell('still');
+    return true;
   }
 
   function stopRun() {
@@ -352,9 +356,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   /* ---------- going to a page ---------- */
 
   // To the top of page n, or fy of the way down it, or to el, at y in the window or else below the top bar;
-  // foot, with that at the foot of the window; home, to the very start; spot, back to what place once told.
+  // foot, with that at the foot of the window; home, to the very start; spot, back to what place once told;
+  // passing, with more to come, so that no stop is told of.
   // Resolves once there: true, or false if the reader or another go took over.
-  function go(n, { jump = false, fy, el, y, foot, home = false, spot } = {}) {
+  function go(n, { jump = false, fy, el, y, foot, home = false, spot, passing = false } = {}) {
     if (over) return Promise.resolve(false);
     stopRun();
     const to = { n: clamp(n, 1, slots.length), fy, el, y, foot };
@@ -366,7 +371,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     kept = named = null;
     if (jump || calm()) {
       shift(gap(to));
-      arrive();
+      arrive(passing);
       return Promise.resolve(true);
     }
     // A far page is reached at once, all but the last of the way.
@@ -391,10 +396,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       look();
     });
   }
-  function arrive() {
+  function arrive(passing = false) {
     moving = true;
     // Under a finger it waits like everything else.
     if (fingers) look();
+    else if (passing) settle();
     else rested();
   }
 

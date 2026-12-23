@@ -1192,3 +1192,32 @@ test('a small picture that could not be had is asked for again on a later glance
   await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 60_000; });
   await expect.poll(glance).toContain('/pages/200?');
 });
+
+test('a drag through the pages says only the page it ends on', async ({ page, samples }) => {
+  await open(page, samples.agreement);
+  await expect(picture(page, 1)).toBeVisible();
+  await barRisen(page);
+  await page.evaluate(() => {
+    window.said = [];
+    const status = document.querySelector('.bar.doc .at [role="status"]');
+    new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+  });
+  // The page line of a wide window, or the handle that comes with a scroll on a narrow one.
+  const wide = page.viewportSize().width >= 1060;
+  if (!wide) await scrollBy(page, 300);
+  const held = wide ? page.getByRole('slider', { name: 'Page' }) : page.locator('.line-handle');
+  await expect(held).toBeVisible();
+  const r = await held.boundingBox();
+  const [x, y] = [r.x + r.width - (wide ? 14 : 20), wide ? r.y + 5 : r.y + r.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i += 1) {
+    await page.mouse.move(x, y + i * 50);
+    await frames(page);
+  }
+  expect(await page.evaluate(() => window.said)).toEqual([]);
+  await page.mouse.up();
+  const n = parseInt(await counter(page).textContent(), 10);
+  expect(n).toBeGreaterThan(5);
+  await expect.poll(() => page.evaluate(() => window.said)).toEqual([`Page ${n} of 48`]);
+});

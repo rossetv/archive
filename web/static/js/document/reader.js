@@ -65,15 +65,9 @@ function askForText() {
   }, () => {});
 }
 
-// The pages in one scroll. It is kept while the document has the same pages, and the reader's place with it.
+// The pages in one scroll.
 function scrolled() {
   const d = st.doc;
-  const of = `${d.pages} ${d.photo}`;
-  if (st.scroll?.of === of) {
-    show();
-    return st.scroll.box;
-  }
-  endPages();
   const mine = st;
   // Not a landmark each: a long document would have hundreds.
   const box = h('div', { class: 'pages' });
@@ -87,7 +81,7 @@ function scrolled() {
   };
   const scroll = pageScroll({ doc: d, inset, fit: width, room: width });
   mine.pages = d.pages ? pageStore(d) : null;
-  const open = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: scroll.el.querySelector(`.slot:nth-child(${st.page}) img:not(.page-soft)`), onClose: (n) => scroll.go(n, { jump: true }) });
+  const open = () => openViewer({ page: st.page, pages: d.photo ? 1 : Math.max(1, d.pages), shown: scroll.el.querySelector(`.slot:nth-child(${st.page}) img:not(.page-soft)`), onClose: (n) => st === mine && st.scroll?.pages.go(n, { jump: true }) });
   box.append(h('button', { type: 'button', class: 'open-full', 'aria-label': 'Full screen', onclick: open }, icon('expand')), scroll.el);
   scroll.on('tap', open);
   scroll.on('move', () => {
@@ -102,12 +96,14 @@ function scrolled() {
     sayPage();
     keepSoon();
   });
-  const go = (n) => () => { scroll.go(n); };
   const by = (n) => () => { scroll.next(n); };
-  const keys = layer({ ArrowLeft: by(-1), k: by(-1), ArrowRight: by(1), j: by(1), Home: go(1), End: go(d.pages) });
+  const home = () => { scroll.go(1, { home: true }); };
+  // To the foot of the last page, which may be far below its top.
+  const end = () => { scroll.go(d.pages, { fy: 1, y: innerHeight - inset().bottom }); };
+  const keys = layer({ ArrowLeft: by(-1), k: by(-1), ArrowRight: by(1), j: by(1), Home: home, End: end });
   const texts = textStore(mine.ctx.api, url(), mine.q);
   const find = mine.q ? finder({ q: mine.q, total: Math.max(1, d.pages), scroll, texts, line }) : null;
-  mine.scroll = { of, box, pages: scroll, keys, texts, find };
+  mine.scroll = { box, pages: scroll, keys, texts, find };
   show();
   return box;
 }
@@ -117,14 +113,38 @@ export function startPages() {
   if (!st.scroll || st.scroll.started) return;
   st.scroll.started = true;
   const { pages, find } = st.scroll;
-  const { page, jump } = st;
+  const { page, jump, details } = st;
   st.jump = 0;
+  st.details = null;
   pages.resize();
+  for (const { key, y } of details ?? []) {
+    const el = st.root.querySelector(`.doc-side > [data-key="${key}"]`);
+    if (!el) continue;
+    pages.go(Math.max(1, st.doc.pages), { jump: true, el, y });
+    return;
+  }
   if (page > 1 || scrollY > 1) pages.go(page, { jump: true });
   if (jump && st.mode === 'text') find?.land(jump);
 }
 
+// On a narrow window the details follow the pages. Whoever is reading them as the pages are built anew is kept at
+// their section, so it is noted while the old ones still stand.
+function noteDetails() {
+  const box = st?.root.querySelector('.docframe > .reader');
+  if (!box?.firstChild) return;
+  const panel = box.parentElement.querySelector(':scope > .doc-side');
+  const { top } = panel.getBoundingClientRect();
+  st.details = null;
+  // Beside the pages rather than after them, or not yet up to the line the eyes are on.
+  if (scrollY <= 1 || top < box.getBoundingClientRect().bottom - 1 || top > innerHeight * 0.35) return;
+  const sections = [...panel.children].filter((el) => el.dataset.key);
+  const first = sections.findIndex((el) => el.getBoundingClientRect().top >= 0);
+  // From the first that starts on screen: one of them may be gone once drawn anew, as word of the reading is.
+  st.details = sections.slice(first).map((el) => ({ key: el.dataset.key, y: el.getBoundingClientRect().top }));
+}
+
 export function endPages() {
+  noteDetails();
   if (!st?.scroll) return;
   st.scroll.keys();
   st.scroll.find?.end();

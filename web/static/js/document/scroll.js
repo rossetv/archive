@@ -82,19 +82,24 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     const top = from + s.top;
     const fy = s.h ? clamp((y - top) / s.h, 0, 1) : 0;
     const { left, width } = s.leaf.getBoundingClientRect();
-    return { n: s.n, fx: width ? clamp((x - left) / width, 0, 1) : 0, fy, over: y - top - fy * s.h, x, y };
+    const fx = width ? clamp((x - left) / width, 0, 1) : 0;
+    return { n: s.n, fx, fy, beside: x - left - fx * width, over: y - top - fy * s.h, x, y };
   }
 
   // How far the window has to scroll for a place to be where it belongs.
   function gap(place) {
     if (place.home) return -port.scrollTop;
     const y = place.y ?? view().top;
+    const s = slots[place.n - 1];
+    const top = origin() + s.top;
     if (place.el?.isConnected) {
       const r = place.el.getBoundingClientRect();
-      return r.top + (place.fy ?? 0) * r.height - y;
+      const at = r.top + (place.fy ?? 0) * r.height;
+      // Noted as a way down the page, for when what is drawn anew takes el with it.
+      place.down = s.h ? (at - top) / s.h : 0;
+      return at - y;
     }
-    const s = slots[place.n - 1];
-    return origin() + s.top + (place.fy ?? 0) * s.h + (place.over ?? 0) - y;
+    return top + (place.down ?? place.fy ?? 0) * s.h + (place.over ?? 0) - y;
   }
 
   /* ---------- the one writer of the scroll ---------- */
@@ -134,9 +139,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     column.el.style.width = scroll.wide ? `${column.width}px` : '';
     if (was) {
       let left = 0;
-      if (at && scroller) {
+      if (at?.fx !== undefined) {
         const r = slots[at.n - 1].leaf.getBoundingClientRect();
-        left = r.left + at.fx * r.width - at.x;
+        left = r.left + at.fx * r.width + at.beside - at.x;
       }
       shift(gap(was), left);
       if (was !== aim && !run) kept = was;
@@ -201,6 +206,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   function onScroll() {
     if (run) return;
+    // Due already, an ask would run before this scroll is looked at, for pages flying past.
+    clearTimeout(asking);
+    cancelAnimationFrame(settling);
     notice();
     frame ||= requestAnimationFrame(() => {
       frame = 0;
@@ -220,13 +228,14 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   /* ---------- going to a page ---------- */
 
-  // To the top of page n, or fy of the way down it, or to el, at y in the window or else below the top bar. Resolves
-  // once there: true, or false if the reader or another go took over.
-  function go(n, { jump = false, fy = 0, el, y } = {}) {
+  // To the top of page n, or fy of the way down it, or to el, at y in the window or else below the top bar;
+  // home, to the very start. Resolves once there: true, or false if the reader or another go took over.
+  function go(n, { jump = false, fy = 0, el, y, home = false } = {}) {
+    if (over) return Promise.resolve(false);
     stopRun();
     const to = { n: clamp(n, 1, slots.length), fy, el, y };
     // What stands above the first page is shown with it, where there is room for both.
-    to.home = to.n === 1 && !fy && !el && y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2;
+    to.home = home || (to.n === 1 && !fy && !el && y === undefined && origin() + port.scrollTop + slots[0].top < innerHeight / 2);
     aim = to;
     kept = null;
     if (jump || calm()) {
@@ -273,7 +282,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     }
   }
 
-  const atEnd = () => port.scrollTop > 1 && port.scrollTop + port.clientHeight >= port.scrollHeight - 2;
+  // A phone's window grows as its bars slide away, which the root element's height does not tell.
+  const atEnd = () => port.scrollTop > 1 && port.scrollTop + (scroller ? port.clientHeight : innerHeight) >= port.scrollHeight - 2;
 
   function look() {
     if (over || !provider) return;
@@ -391,6 +401,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     get place() { return reading(); },
     hold,
     setZoom(z, at = reading()) {
+      if (over) return zoom;
       stopRun();
       // The gaps between pages do not grow, so this errs on the low side.
       const to = Math.min(z, zoom * TALLEST / Math.max(1, column.height));
@@ -401,6 +412,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     },
     // Puts what a provider draws in the pages, and leaves the reader at the same place of the same page.
     use(next) {
+      if (over) return next.end();
       // What was gone to leaves with what drew it: the reader is kept on the spot they see.
       if (aim?.el) aim = kept = null;
       hold(() => {
@@ -432,8 +444,11 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           : [{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: EASE });
       }
     },
-    // While something covers the pages, none is asked for.
-    pause() { paused = true; },
+    // While something covers the pages, none is asked for, not even one already waiting its turn.
+    pause() {
+      paused = true;
+      provider?.drop();
+    },
     resume() {
       paused = false;
       look();
@@ -441,14 +456,21 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     // To be called once the pages are on screen, and as the room for them changes.
     resize() {
       notice();
+      const turned = innerWidth !== across;
       // A phone's bars come and go with the scroll, which is no change of the window.
-      if (innerWidth !== across || Math.abs(innerHeight - high) > 150) high = innerHeight;
+      if (turned || Math.abs(innerHeight - high) > 150) high = innerHeight;
+      // They do so mid-flick, where putting a height right moves the page under the finger. Never before the first lay.
+      if (!turned && column.height && (moving || fingers || run)) {
+        pending = true;
+        return;
+      }
       const v = view();
       if (kept && (kept.y < v.top || kept.y > v.bottom)) kept.y = v.line;
       hold();
       across = innerWidth;
       look();
-      ask();
+      // Once the caller is done: it may go to a page next, and only that one is to be asked for.
+      queueMicrotask(ask);
     },
     on(type, fn) {
       ears[type].add(fn);

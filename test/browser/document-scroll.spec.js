@@ -220,7 +220,8 @@ test('the counter names the page that fills most of the window', async ({ page, 
 });
 
 test('at the very end the counter names the last page, though the one before is seen as well', async ({ page, samples }) => {
-  await page.setViewportSize({ width: page.viewportSize().width, height: 2400 });
+  // Pages small enough for the last two to be seen whole.
+  await page.setViewportSize({ width: 700, height: 3000 });
   await open(page, samples.bill);
   await expect(picture(page, 1, 3)).toBeVisible();
   await scrollBy(page, 100_000);
@@ -300,4 +301,296 @@ test('a change of size keeps the spot it is made about, and no size is taller th
   for (const by of result.moved) expect(by).toBeLessThanOrEqual(1);
   expect(result.z).toBeGreaterThan(4);
   expect(result.tall).toBeLessThan(8.1e6);
+});
+
+// Touch events as a browser would send them, which no test driver can make in every engine.
+const touch = (target, type, count) => target.evaluate((el, [name, n]) => {
+  const e = new Event(name, { bubbles: true });
+  Object.defineProperty(e, 'touches', { value: Array(n).fill({ clientX: 100, clientY: 300 }) });
+  el.dispatchEvent(e);
+}, [type, count]);
+const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+// A reader's scroll that goes on, a few pixels in every frame, until stop() is called. No scrollend comes of it.
+async function keepScrolling(page, by) {
+  await page.evaluate((px) => {
+    window.moving = true;
+    const step = () => { if (!window.moving) return; window.scrollBy({ top: px, behavior: 'instant' }); requestAnimationFrame(step); };
+    step();
+  }, by);
+  return () => page.evaluate(() => { window.moving = false; });
+}
+const noScrollend = (page) => page.addInitScript(() => addEventListener('scrollend', (e) => e.stopImmediatePropagation()));
+const noShapes = async (page, id, expectError) => {
+  const path = `/api/documents/${id}/sizes`;
+  await page.route(`**${path}`, (route) => route.fulfill({ status: 422, json: { error: 'no' } }));
+  expectError(422, path);
+};
+
+test('a window that only changes its height under a finger moves nothing until the finger lifts', async ({ page, samples, expectError }) => {
+  await noShapes(page, samples.agreement, expectError);
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollBy(page, 150);
+  await barRisen(page);
+  await touch(picture(page, 18), 'touchstart', 1);
+  release();
+  await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+  const from = await page.evaluate(() => scrollY);
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width, height: height + 60 });
+  await frames(page);
+  expect(await page.evaluate(() => scrollY)).toBe(from);
+  expect(await shape(page, 17)).toBeGreaterThan(1);
+  await touch(picture(page, 18), 'touchend', 0);
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+});
+
+test('a window that changes height in mid-flight asks for no page flown past', async ({ page, samples }) => {
+  const seen = asked(page);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
+  await page.evaluate(() => new Promise((done) => {
+    const to = document.querySelectorAll('.slot')[199].getBoundingClientRect().top + scrollY;
+    const step = () => {
+      window.scrollBy(0, 9000);
+      dispatchEvent(new Event('resize'));
+      if (scrollY < to) requestAnimationFrame(step); else done();
+    };
+    step();
+  }));
+  await expect(counter(page)).toHaveText(/^[23]\d\d of 500$/);
+  const n = parseInt(await counter(page).textContent(), 10);
+  await expect(picture(page, n, 500)).toBeVisible();
+  expect(seen.pages.filter((p) => p > 5 && p < n - 2)).toEqual([]);
+});
+
+test('an ask that is due as the reader flies on is not made', async ({ page, samples }) => {
+  // A scrollend would look, and so put the ask off again, before it is made.
+  await noScrollend(page);
+  const seen = asked(page);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
+  await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const to = (n) => window.scrollTo(0, document.querySelectorAll('.slot')[n - 1].offsetTop);
+    window.scrollBy(0, 5);
+    await frame();
+    await frame();
+    // Busy for longer than the wait before an ask, and then on to another page.
+    const until = performance.now() + 150;
+    while (performance.now() < until);
+    to(100);
+    // The timer that has come due runs before this one, ahead of the frame that tells of the scroll.
+    await new Promise((done) => setTimeout(done));
+    await frame();
+    await frame();
+    to(300);
+  });
+  await expect(picture(page, 300, 500)).toBeVisible();
+  expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);
+});
+
+test('a place gone to by an element is still kept once the element is drawn anew', async ({ page, samples }) => {
+  await open(page, samples.agreement, 6);
+  await expect(picture(page, 6)).toBeVisible();
+  await barRisen(page);
+  const tops = await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    const { pages } = st.scroll;
+    const redo = pages.decorate((n, layer) => {
+      const spot = layer.appendChild(document.createElement('i'));
+      spot.style.cssText = 'position: absolute; top: 60%';
+    });
+    const spot = () => document.querySelectorAll('.leaf')[5].querySelector('.layer i');
+    const top = () => spot().getBoundingClientRect().top;
+    await pages.go(6, { el: spot(), y: 300, jump: true });
+    const was = top();
+    redo();
+    pages.hold();
+    return [was, top()];
+  });
+  for (const top of tops) expect(Math.abs(top - 300)).toBeLessThanOrEqual(1);
+});
+
+test('a scroll that is over moves the window no more', async ({ page, samples }) => {
+  await open(page, samples.agreement, 5);
+  await expect(picture(page, 5)).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    const { pages } = st.scroll;
+    pages.end();
+    const from = scrollY;
+    const went = await Promise.race([Promise.all([pages.go(20), pages.next(1)]), new Promise((done) => setTimeout(done, 2000, 'never'))]);
+    return { went, moved: scrollY - from };
+  });
+  expect(result).toEqual({ went: [false, false], moved: 0 });
+});
+
+test('closing the full screen view after the pages were built anew goes to the page last looked at', async ({ page, samples }) => {
+  await open(page, samples.agreement, 30);
+  await expect(picture(page, 30)).toBeVisible();
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const view = page.getByRole('dialog', { name: 'Full screen' });
+  await expect(view).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(view.getByRole('status')).toContainText('31');
+  await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    st.doc = { ...st.doc, pages: 40 };
+    (await window.appModule('document.js')).draw();
+  });
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  await expect(counter(page)).toHaveText('31 of 40');
+  await expect.poll(async () => Math.abs(await topOf(page, 31, 40) - (await between(page)).top)).toBeLessThanOrEqual(1);
+});
+
+test('End goes to the foot of a page taller than the window', async ({ page, samples }) => {
+  await open(page, samples.receipt);
+  await expect(picture(page, 1, 1)).toBeVisible();
+  await barRisen(page);
+  await page.keyboard.press('End');
+  await expect.poll(async () => Math.abs(await leaf(page, 1, 1).evaluate((el) => el.getBoundingClientRect().bottom) - (await between(page)).bottom)).toBeLessThanOrEqual(1);
+});
+
+test('Home goes to the very start, even where the first page begins far down the window', async ({ page, samples }) => {
+  await open(page, samples.agreement, 5);
+  await expect(picture(page, 5)).toBeVisible();
+  // As what stands above the pages on a narrow window.
+  await page.evaluate(() => {
+    const above = document.createElement('div');
+    above.style.height = '1200px';
+    document.querySelector('.pages-column').before(above);
+  });
+  await page.keyboard.press('Home');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('the first page asked for is the one the address names', async ({ page, samples }) => {
+  const seen = asked(page);
+  await open(page, samples.book, 250);
+  await expect(picture(page, 250, 500)).toBeVisible();
+  expect(seen.pages[0]).toBe(250);
+});
+
+test('a glance that runs across the pages asks only for the one it rests on', async ({ page, samples }) => {
+  const small = [];
+  page.on('request', (r) => { const n = /\/pages\/(\d+)\?w=480$/.exec(r.url())?.[1]; if (n) small.push(Number(n)); });
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    for (let n = 200; n <= 212; n += 1) {
+      st.pages.peek(n);
+      await new Promise((done) => setTimeout(done, 5));
+    }
+  });
+  await expect.poll(() => page.evaluate(async () => (await window.appModule('document/state.js')).st.pages.peek(212))).toContain('/pages/212?');
+  // A narrow window asks for the pages in view at this width too.
+  expect(small.filter((n) => n > 50)).toEqual([212]);
+});
+
+test('at the end the last page is counted, though the browser says the window is shorter than it is', async ({ page, samples }) => {
+  // Pages small enough for the last two to be seen whole.
+  await page.setViewportSize({ width: 700, height: 3000 });
+  await open(page, samples.bill);
+  await expect(picture(page, 1, 3)).toBeVisible();
+  // As on a phone whose address bar has slid away.
+  await page.evaluate(() => Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, get: () => innerHeight - 100 }));
+  await scrollBy(page, 100_000);
+  await expect(counter(page)).toHaveText('3 of 3');
+});
+
+test('a change of size made about a spot keeps it sideways too where the window scrolls', async ({ page, samples, browserName, isMobile }) => {
+  test.skip(isMobile && browserName === 'chromium', 'a phone’s Chrome widens its window instead of scrolling it sideways');
+  await open(page, samples.agreement, 5);
+  await expect(picture(page, 5)).toBeVisible();
+  await barRisen(page);
+  const moved = await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    const { pages } = st.scroll;
+    pages.setZoom(3);
+    const r = document.querySelectorAll('.leaf')[4].getBoundingClientRect();
+    const spot = pages.point(innerWidth * 0.3, Math.max(200, r.top + 50));
+    const off = () => {
+      const now = document.querySelectorAll('.leaf')[spot.n - 1].getBoundingClientRect();
+      return Math.abs(now.left + spot.fx * now.width + spot.beside - spot.x);
+    };
+    return [4, 3].map((z) => { pages.setZoom(z, spot); return off(); });
+  });
+  for (const by of moved) expect(by).toBeLessThanOrEqual(1);
+});
+
+test('nothing waiting its turn is asked for once the pages are covered', async ({ page, samples }) => {
+  const seen = asked(page);
+  const release = await holdBack(page, `**/api/documents/${samples.book}/pages/*`);
+  await open(page, samples.book, 100);
+  await expect.poll(() => seen.pages.length).toBe(2);
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.pause());
+  release();
+  await expect(picture(page, 100, 500)).toBeVisible();
+  await expect.poll(() => seen.open.size).toBe(0);
+  expect(seen.pages.length).toBe(2);
+});
+
+test('a page’s new height waits while the scroll goes on, though no finger is down', async ({ page, samples, expectError }) => {
+  await noScrollend(page);
+  await noShapes(page, samples.agreement, expectError);
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollBy(page, 150);
+  const stop = await keepScrolling(page, 1);
+  release();
+  await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+  await frames(page);
+  expect(await shape(page, 17)).toBeGreaterThan(1);
+  await stop();
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+});
+
+test('pages that go by slowly are asked for while the scroll goes on', async ({ page, samples }) => {
+  await noScrollend(page);
+  const seen = asked(page);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  const stop = await keepScrolling(page, 8);
+  await expect.poll(() => Math.max(...seen.pages), { timeout: 15_000 }).toBeGreaterThan(5);
+  await stop();
+});
+
+test('pictures of pages left far behind are let go', async ({ page, samples }) => {
+  await open(page, samples.book);
+  for (const n of [1, 30, 60, 90]) {
+    if (n > 1) await page.evaluate(async (to) => (await window.appModule('document/state.js')).st.scroll.pages.go(to, { jump: true }), n);
+    await expect(picture(page, n, 500)).toBeVisible();
+  }
+  const held = () => page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    return [1, 90].map((n) => st.pages.at(n).src !== null);
+  });
+  await expect.poll(held).toEqual([false, true]);
+});
+
+test('details being read stay where they are as the document finishes being read', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let reading = true;
+  await page.route(`**/api/documents/${samples.agreement}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), ...reading && { status: 'processing', step: 'classify' } } });
+  });
+  await open(page, samples.agreement);
+  const details = page.locator('.doc-side > [data-key="details"]');
+  await expect(details).toBeVisible();
+  await details.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 120, behavior: 'instant' }));
+  const at = () => details.evaluate((el) => el.getBoundingClientRect().top);
+  const was = await at();
+  reading = false;
+  await page.evaluate(async () => (await window.appModule('document.js')).load());
+  await expect(leaf(page, 1)).toHaveCount(1);
+  await frames(page);
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
 });

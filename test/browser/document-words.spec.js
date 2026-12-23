@@ -284,3 +284,25 @@ test('a page with no text says so', async ({ page, isMobile, samples }) => {
   await show(page, isMobile, 'Text');
   await expect(leaf(page, 2, 3)).toContainText('No text on this page');
 });
+
+test('the first text asked for is that of the page the search found', async ({ page, samples }) => {
+  const seen = [];
+  page.on('request', (r) => { const n = /\/text\?page=(\d+)/.exec(r.url())?.[1]; if (n) seen.push(Number(n)); });
+  await open(page, samples.agreement, search(23));
+  await expect.poll(() => uncovered(page)).toBe(true);
+  expect(seen[0]).toBe(23);
+});
+
+test('no text waiting its turn is asked for once the pages are covered', async ({ page, isMobile, samples }) => {
+  const seen = [];
+  page.on('request', (r) => { if (r.url().includes('/text?')) seen.push(r.url()); });
+  const release = await holdBack(page, `**/api/documents/${samples.book}/text?*`);
+  await open(page, samples.book);
+  await show(page, isMobile, 'Text');
+  await expect.poll(() => seen.length).toBe(3);
+  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.pause());
+  release();
+  await expect(said(page, 1, 500)).toBeVisible();
+  await expect(said(page, 3, 500)).toBeVisible();
+  expect(seen.length).toBe(3);
+});

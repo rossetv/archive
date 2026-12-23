@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails } = require('./support/helpers');
+const { openDetails, closeDetails } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages > 1 && !d.photo);
@@ -254,4 +254,58 @@ test('a date still being typed as the sheet closes is saved though the document 
   });
   await expect(page).toHaveURL(/#\/library/);
   await expect.poll(async () => (await stored(page, id)).date).toBe(typed);
+});
+
+test('"/" opens the search from the page, but not from a box or over what is open', async ({ page }) => {
+  const doc = await paged(page);
+  await page.goto(`/#/doc/${doc.id}`);
+  await expect(page.getByRole('img', { name: `Page 1 of ${doc.pages}` })).toBeVisible();
+  const stays = async () => {
+    await page.keyboard.press('/');
+    await expect(page).toHaveURL(new RegExp(`#/doc/${doc.id}`));
+  };
+  await page.getByRole('textbox', { name: 'Title' }).focus();
+  await stays();
+  await page.getByRole('textbox', { name: 'Title' }).press('Escape');
+  await page.evaluate(() => document.activeElement.blur());
+
+  const panel = await openDetails(page);
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  if (await sheet.isVisible()) await stays();
+  await panel.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await stays();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await closeDetails(page);
+
+  await page.evaluate(async () => (await window.appModule('document/closeup.js')).openCloseup());
+  const close = page.getByRole('dialog', { name: 'Close up' });
+  await expect(close).toBeVisible();
+  await stays();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.keyboard.press('/');
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await expect(page).toHaveURL(/#\/library/);
+  await expect(box).toHaveCount(1);
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+});
+
+test('"/" with a change that was not saved asks before leaving', async ({ page, standin, expectError }) => {
+  const { id } = await addDocument(page, standin);
+  await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  expectError(500, `/api/documents/${id}`);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  const note = panel.getByRole('textbox', { name: 'Note' });
+  await note.fill('In the blue folder');
+  await note.blur();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
+  await closeDetails(page);
+  await page.keyboard.press('/');
+  await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
 });

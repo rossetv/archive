@@ -16,13 +16,7 @@ import (
 // taxonomyValues lists the kind's values, or fails with the reason.
 func (s *settingsAPI) taxonomyValues(r *http.Request) ([]taxonomy.Value, error) {
 	p, _ := PrincipalFrom(r.Context())
-	vs, err := s.Taxonomy.List(r.Context(), p, r.PathValue("kind"))
-	if !p.Has(authz.View) {
-		for i := range vs {
-			vs[i].Count = 0
-		}
-	}
-	return vs, err
+	return s.Taxonomy.List(r.Context(), p, r.PathValue("kind"))
 }
 
 func (s *settingsAPI) listTaxonomy(w http.ResponseWriter, r *http.Request) {

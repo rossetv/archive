@@ -412,3 +412,34 @@ test('rules refused after the page was left say that the collections were saved'
   release();
   await expect(page.locator('.toasts .msg')).toHaveText('Partly saved: Collections. The collections were saved, the rules were not: No room left');
 });
+
+test('the pressed tab is marked before its names arrive', async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/taxonomy/tag', async (route) => { await gate; await route.continue(); });
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  await page.getByRole('tab', { name: 'Tags' }).click();
+  await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Senders/ })).toHaveAttribute('aria-selected', 'false');
+  release();
+});
+
+test('collections that got no answer leave the rules typed, and say they were not sent', async ({ page, expectError }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  expectError(0, '/api/collections');
+  await page.route('**/api/collections', (route) => (route.request().method() === 'PUT' ? undefined : route.fallback()));
+  await open(page, 'collections', 'Collections');
+  await page.getByRole('textbox', { name: 'Collection name' }).first().fill('Renamed');
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/collections'));
+  await addSenderRule(page, '@example.org');
+  await sent;
+  await page.clock.runFor(61_000);
+  await expect(page.locator('.savebar')).toContainText(/the rules were not sent/i);
+});

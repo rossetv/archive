@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
+import { setSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
@@ -25,7 +26,7 @@ export function emptyArchive() {
     upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
     icon('upload', 'l'), h('strong', { class: 'dz-title' }, touch ? 'Add your first document' : 'Drop PDFs or photos here'),
-    h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files'), input),
+    h('span', { class: 'fn' }, touch ? 'A PDF, or a photo of a letter or receipt' : 'or choose files, or paste one'), input),
     h('div', { class: 'welcome' },
       upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Upload opens the camera. Letters, receipts and certificates all work.')),
       h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), M.ctx.can('manage_settings')
@@ -195,8 +196,10 @@ function glide(from) {
 }
 
 function failure() {
+  // A refusal may come without a full stop.
+  const said = /[.!?…]$/.test(T.error) ? T.error : `${T.error}.`;
   return h('div', { class: ['callout bad', T.stale && 'stale'], role: 'alert', style: 'margin-block:var(--space-12)' }, icon('warning', 's'),
-    h('div', null, h('p', null, T.error, T.stale && ' What’s below is from before.'),
+    h('div', null, h('p', null, T.stale ? `${said} The list below is from before.` : T.error),
       T.retry && h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn small', onclick: T.retry }, 'Try again'))));
 }
 
@@ -229,8 +232,15 @@ export function redrawMain(keep) {
 // The arrivals card's rows come and go on their own.
 const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
+// Only an order picked here is remembered: one that came with an address is that address's own.
+function choose(sort) {
+  S.sort = sort;
+  setSort(sort);
+  changed();
+}
+
 function sortMenu(e) {
-  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => { S.sort = k; changed(); } }));
-  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => { S.sort = null; changed(); } });
+  const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => choose(k) }));
+  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => choose(null) });
   M.ctx.menu(e.currentTarget, items);
 }

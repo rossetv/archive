@@ -113,6 +113,18 @@ for (const needs of [8, 0]) {
   });
 }
 
+test('nor do they on the narrowest phone, whatever the card comes to say', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const { now, look, arriving, card, stillThere } = await changingArrivals(page, 8);
+  for (const [processing, words] of [[arriving, '2 arriving · 8 need a look'], [[], '8 need a look']]) {
+    now.processing = processing;
+    await look();
+    await expect(card).toContainText(words);
+    await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+    await stillThere();
+  }
+});
+
 test('a card that has settled holds its place, and takes what arrives next without moving a row', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const arriving = documents.slice(-2).map((d) => ({ ...d, status: 'processing' }));
@@ -160,4 +172,68 @@ test('coming back to what needs a look since shows the card, as one line', async
   await expect(card).toContainText('1 arriving · 3 need a look');
   await expect(card.getByRole('button', { name: 'Review 3' })).toBeVisible();
   await expect(card.locator('.entry')).toHaveCount(0);
+  const filtered = page.waitForRequest((r) => r.url().includes('/api/documents?') && new URL(r.url()).searchParams.getAll('status').includes('processing'));
+  await card.getByRole('button', { name: 'Show arriving documents' }).click();
+  await filtered;
+});
+
+test('one\u2019s own upload brings the card as one line, without moving the rows being read', async ({ page }) => {
+  const { now, look, arriving, card } = await changingArrivals(page, 0);
+  const [others, own] = arriving;
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: own.id }] } }) : route.fallback()));
+  await page.evaluate(() => scrollTo(0, 600));
+  const id = await page.locator('#results .entry').evaluateAll((els) => els.find((el) => el.getBoundingClientRect().top > 100).dataset.id);
+  const top = () => page.locator(`#results .entry[data-id="${id}"]`).evaluate((el) => el.getBoundingClientRect().top);
+  // What came by another way waits until the person comes back.
+  now.processing = [others];
+  const asked = page.waitForResponse(/\/api\/documents\?/);
+  await look();
+  await asked;
+  await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+  await expect(card).toHaveCount(0);
+  const before = await top();
+  now.processing = [own];
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
+  await expect(card).toContainText('1 arriving');
+  await expect(card.getByRole('button', { name: 'Show arriving documents' })).toBeVisible();
+  await expect(card.locator('.entry')).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  await noSidewaysScroll(page);
+});
+
+test('Show stays on an open card once nothing is arriving', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  const now = { arriving: 1, needs: 2 };
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: documents.slice(0, now.arriving).map((d) => ({ ...d, status: 'processing' })), processing_total: now.arriving,
+      needs_look: documents.slice(1, 1 + now.needs).map((d) => ({ ...d, status: 'needs' })), needs_look_total: now.needs,
+    },
+  }));
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.goto('/#/library');
+  const card = page.locator('#results .arrivals');
+  await expect(card.locator('.entry')).toHaveCount(3);
+  now.arriving = 0;
+  await look();
+  await expect(card).not.toContainText('arriving');
+  const show = card.getByRole('button', { name: 'Show documents that need a look' });
+  await expect(show).toBeVisible();
+});
+
+test('the keyboard stays on Show when its name changes', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=10')).json();
+  let arriving = 0;
+  await page.route('**/api/arrivals', (route) => route.fulfill({
+    json: {
+      processing: documents.slice(0, arriving).map((d) => ({ ...d, status: 'processing' })), processing_total: arriving,
+      needs_look: documents.slice(1, 3).map((d) => ({ ...d, status: 'needs' })), needs_look_total: 2,
+    },
+  }));
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Show documents that need a look' }).focus();
+  arriving = 1;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('button', { name: 'Show arriving documents' })).toBeFocused();
 });

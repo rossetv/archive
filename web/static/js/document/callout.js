@@ -62,7 +62,8 @@ export function callout() {
       h('strong', null, 'This document is in the Trash.'), can('restore') ? ' Restore it to edit it again.' : ' Someone allowed to restore can bring it back.',
       d.status === 'processing' && h('p', null, 'Filing paused while in the Trash.'),
       h('div', { class: 'c-actions' },
-        can('restore') && h('button', { type: 'button', class: 'btn primary small', onclick: () => after(restore) }, icon('restore', 's'), 'Restore'),
+        can('restore') && h('button', { type: 'button', class: 'btn primary small', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: () => after(restore) },
+          st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
         can('delete_forever') && h('button', { type: 'button', class: 'btn ghost small', onclick: deleteForever }, 'Delete for good…'))));
   }
   if (d.status !== 'needs') delete st.textless;

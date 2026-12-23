@@ -4,8 +4,10 @@ import { icon } from './icons.js';
 import { api } from './api.js';
 import { can, me, setMe } from './shell.js';
 import { navigate } from './router.js';
-import { sheet, leave } from './sheet.js';
+import { uncovered } from './steps.js';
+import { sheet, leave, closeSheet } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
+import { getPlace, setPlace } from './library/context.js';
 
 let picker;
 
@@ -128,6 +130,24 @@ function report(rows, user) {
   lists.add(box);
 }
 
+const turn = () => new Promise((resolve) => setTimeout(resolve));
+
+// The Library with the latest additions first and no search or filter in the way, at its top, in the view last used.
+async function showAdded() {
+  const last = location.hash.startsWith('#/library') ? location.hash : getPlace()?.query;
+  const hash = `#/library?sort=added${last?.includes('view=grid') ? '&view=grid' : ''}`;
+  closeSheet();
+  await uncovered();
+  // What the closing sheet left unwritten is written first, or it would take the place of the new address. That
+  // write waits one turn itself, which may have been asked for after this one, hence two.
+  await turn();
+  await turn();
+  // At the top before leaving, so that no place further down is kept for the same address.
+  scrollTo(0, 0);
+  setPlace(null);
+  navigate(hash);
+}
+
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
 const LIST_WAIT = 3000;
 
@@ -192,7 +212,7 @@ async function watch(ids, user, said) {
     : `${done.length} documents filed`;
   say(text, {
     kind: needs.length ? '' : 'ok',
-    action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: () => navigate('#/library') },
+    action: needs.length === 1 ? open(needs[0].id) : { label: 'Show', fn: showAdded },
   });
 }
 
@@ -263,7 +283,7 @@ export async function uploadFiles(files, skipped = []) {
   const sent = rows.filter((r) => r.sent);
   const added = sent.filter((r) => !r.duplicate);
   if (sent.length) {
-    dispatchEvent(new CustomEvent('archive:uploaded'));
+    dispatchEvent(new CustomEvent('archive:uploaded', { detail: added.map((r) => r.id) }));
     api.get('/api/me').then(setMe).catch(() => {});
   }
   // A plain message, which then changes to say what was filed.
@@ -336,7 +356,32 @@ export async function dropFiles(transfer) {
   return uploadFiles(files, skipped);
 }
 
-const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+// A picture dragged within the page carries a file too, and is not one being added.
+let dragging = false;
+const dragOver = () => { dragging = false; };
+function watchOwnDrags() {
+  addEventListener('dragstart', (e) => {
+    dragging = true;
+    e.target.addEventListener('dragend', dragOver, { once: true });
+    // A row redrawn during the drag may take its dragend with it: no pointer moves are reported until a drag is over.
+    addEventListener('pointermove', dragOver, { once: true });
+  });
+}
+
+const hasFiles = (e) => !dragging && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+
+const TEXT_FIELD = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="button"])';
+
+// Copied cells come as words and markup with a picture of them beside: the words are what was copied.
+function isText(data) {
+  if (!data.types.includes('text/plain') || !data.types.includes('text/html')) return false;
+  // Copying a picture in Safari says both too, its markup holding only the picture.
+  const { body } = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
+  return Boolean(body.textContent.trim()) || !body.querySelector('img');
+}
+
+// A file aimed at a dialog is not aimed at the archive behind it.
+const dialogOpen = () => Boolean(document.querySelector('.overlay'));
 
 // The sign that a drop will be taken, up while files are held over the window.
 function dropSign() {
@@ -344,7 +389,7 @@ function dropSign() {
   let veil = null;
   const hide = () => { depth = 0; if (veil) leave(veil); veil = null; };
   addEventListener('dragenter', (e) => {
-    if (!can('upload') || !hasFiles(e)) return;
+    if (!can('upload') || !hasFiles(e) || dialogOpen()) return;
     e.preventDefault();
     // Entering a child is reported before leaving its parent, so only a count says when the window is left.
     if (depth++ === 0) {
@@ -364,12 +409,23 @@ function dropSign() {
 export function listenForUploads() {
   addEventListener('archive:signout', forgetPerson);
   addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
+  watchOwnDrags();
   dropSign();
   // Taken even from someone who may not upload, or the browser would open the file in place of the app.
-  addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (dialogOpen()) e.dataTransfer.dropEffect = 'none';
+  });
   addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    dropFiles(e.dataTransfer);
+    if (!dialogOpen()) dropFiles(e.dataTransfer);
+  });
+  addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!files.length || e.target.closest?.(TEXT_FIELD) || dialogOpen() || isText(e.clipboardData)) return;
+    e.preventDefault();
+    uploadFiles(files);
   });
 }

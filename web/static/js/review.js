@@ -299,7 +299,8 @@ const once = (fn) => (e) => {
 };
 
 // Runs a save; the screen stays as it is, with what was typed, until the server has it.
-async function sending(send) {
+// about is the step the save is of, where that is not the one on show; again is offered if it fails.
+async function sending(send, failed = 'Not saved', about, again) {
   const mine = R;
   const step = cur();
   mine.saving = true;
@@ -311,11 +312,12 @@ async function sending(send) {
   try {
     // Asked once the server has answered: whether the person is still looking at this step.
     await send(() => { done(); return R === mine && !mine.ended && cur() === step; });
+    if (input && !mine.loading) input.readOnly = false;
   } catch (e) {
     done();
-    if (e.status === 404 && R === mine && !mine.ended && cur() === step) return passOver(step, true);
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
     if (input) input.readOnly = false;
-    mine.ctx.toast(`Not saved: ${e.message || 'something went wrong'}`, { kind: 'bad' });
+    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
   }
   done();
 }
@@ -372,7 +374,8 @@ function answer(value, byHand) {
       return;
     }
     const picks = { ...step.picks };
-    Object.assign(step, { done: 'filed', summary: summary(picks) });
+    Object.assign(step, { done: 'filed', summary: summary(picks), partly: false });
+    step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
   });
@@ -380,21 +383,67 @@ function answer(value, byHand) {
 
 function toastFiled(step, ctx, text) {
   const back = async () => {
+    // One answer or Undo of this sitting is on its way: this one waits for it.
+    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
-    if (R?.steps.includes(step) && !R.ended && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
+    // While another loads, the bar still holds what was typed for the answer just saved.
+    let left;
+    if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
       if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
       // Going back rewrites the address.
       await uncovered();
-      if (R?.steps.includes(step)) fresh(cur());
+      left = cur();
     }
+    // Nothing else is answered or turned to until the server has, as with the bar's Undo.
+    if (R?.steps.includes(step)) return sending(() => undo(step, ctx, left), 'Not undone', step, back);
     await undo(step, ctx);
   };
   ctx.toast(text, { kind: 'ok', undo: step.undo.length ? back : undefined });
 }
 
-// Takes a filed step back, on this screen or after it has been left.
-async function undo(step, ctx) {
-  await takeBack(step.undo);
+// Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
+// words that say so and the document as it now is.
+async function takeAll(step, ctx) {
+  const had = step.undo.length;
+  for (;;) {
+    try {
+      await takeBack(step.undo);
+      return {};
+    } catch (e) {
+      step.partly ||= step.undo.length < had;
+      if (!(e.status >= 400 && e.status < 500)) throw e;
+      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+      // An undo whose answer was lost has still been done: the rest is sent without it.
+      const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+      const left = step.undo.filter((id) => !undone.has(id));
+      if (left.length < step.undo.length) {
+        step.partly = true;
+        step.undo.splice(0, step.undo.length, ...left);
+        continue;
+      }
+      // Refused with the document still as it was saved: the server's own reason stands.
+      if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
+      step.undo.length = 0;
+      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.` };
+    }
+  }
+}
+
+// Takes a filed step back, on this screen or after it has been left. left is the step whose typed answers the
+// person has agreed to lose by turning back, and keeps them unless that happens.
+async function undo(step, ctx, left) {
+  const mine = R;
+  const seq = mine?.seq;
+  let doc, refused;
+  try {
+    ({ doc, refused } = await takeAll(step, ctx));
+  } catch (e) {
+    // Some of it may have been taken back, answered or not.
+    if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
+    throw e;
+  }
+  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
+  const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
   step.done = null;
   step.data = null;
   fresh(step);
@@ -402,13 +451,39 @@ async function undo(step, ctx) {
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.
     dispatchEvent(new CustomEvent('archive:uploaded'));
-    ctx.toast('Undone');
+    tell();
     return;
   }
+  // The person has gone on to something else meanwhile: the step opens again without pulling them back to it.
+  if (R === mine && R.seq !== seq && cur() !== step) {
+    if (R.ended) finish();
+    else progress();
+    tell();
+    return;
+  }
+  if (left && left !== step) fresh(left);
   const i = R.trail.lastIndexOf(step);
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;
   await visit(step, 'undo');
+  if (refused) tell();
+}
+
+// It stays filed, as somebody else left it, with nothing to take back.
+function showLatest(step, ctx, doc, text) {
+  ctx.toast(text, { kind: 'bad' });
+  ctx.refreshMe();
+  if (!R?.steps.includes(step)) {
+    dispatchEvent(new CustomEvent('archive:uploaded'));
+    return;
+  }
+  step.data.doc = doc;
+  step.picks = Object.fromEntries(Object.keys(step.picks).map((field) => [field, current(doc, field)]));
+  step.summary = summary(step.picks);
+  if (cur() === step && !R.ended) {
+    drawBar();
+    show();
+  }
 }
 
 function retry() {
@@ -534,7 +609,7 @@ function drawBar() {
     on: {
       back: () => backward(),
       skip: () => forward('next'),
-      undo: (e) => { e.currentTarget.disabled = true; message?.close(); sending(() => undo(step, R.ctx)); },
+      undo: () => { message?.close(); sending(() => undo(step, R.ctx), 'Not undone'); },
       pick: (value, e) => once(() => answer(value))(e),
       asIs: once(() => answer()),
       retry: once(retry),

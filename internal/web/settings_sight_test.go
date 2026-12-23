@@ -76,6 +76,9 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 		if tag, err = taxonomy.Upsert(ctx, tx, "tag", "Energy"); err != nil {
 			return err
 		}
+		if _, err := taxonomy.Upsert(ctx, tx, "tag", "Spare"); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, e.f.AlexDoc, tag); err != nil {
 			return err
 		}
@@ -94,7 +97,7 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 		}
 	}
 	var tags api.TaxonomyResponse
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/taxonomy/tag", "")), &tags); err != nil || len(tags.Values) != 1 || tags.Values[0].Count != 0 {
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/taxonomy/tag", "")), &tags); err != nil || len(tags.Values) != 1 || tags.Values[0].Name != "Spare" {
 		t.Errorf("tags: %+v %v", tags, err)
 	}
 	for _, req := range []struct {
@@ -116,5 +119,16 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 	}
 	if rec := e.do(e.f.Alex, "GET", "/api/collections", ""); rec.Code != 403 {
 		t.Errorf("without View or manage_settings: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestTheListsCardSaysThereAreNoneOnlyToWhoeverSeesEveryFile(t *testing.T) {
+	e := newSettingsEnv(t)
+	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No names you can change here") {
+		t.Errorf("seeing some collections: %s", card)
+	}
+	e.seeAll(t)
+	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No senders or tags yet") {
+		t.Errorf("seeing every file: %s", card)
 	}
 }

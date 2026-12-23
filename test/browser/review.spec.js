@@ -948,3 +948,220 @@ test.describe('the next page on a dense phone', () => {
     await expect.poll(() => natural(page, 1)).toBeGreaterThan(0);
   });
 });
+
+const change = (page, standin, id, data) => page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+
+// Files the first of two documents by its title and goes back to it, its bar saying "Filed".
+async function filedAndBack(page, standin) {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await button(bar(page), 'Previous document').click();
+  await expect(bar(page)).toContainText('Filed');
+  return first;
+}
+
+test('Undo after leaving Review shows on the document page', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeVisible();
+  const before = await title.inputValue();
+  // Without a reload, as the panel's Review button goes.
+  await page.evaluate(async (wanted) => {
+    const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+    openReview(navigate, wanted);
+  }, id);
+  await read_it(page);
+  await (await typeTitle(page, 'Filed in Review')).press('Enter');
+  await button(page, 'Leave review').click();
+  await expect(title).toHaveValue('Filed in Review');
+  await button(toast(page), 'Undo').click();
+  await expect(title).toHaveValue(before);
+});
+
+test('the details of a document just filed show what was saved', async ({ page, standin }) => {
+  await filedAndBack(page, standin);
+  await button(page, 'Details of this document').click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('First filed');
+  // Nothing is left in doubt on a filed one, the file and how it came in least of all.
+  await expect(page.getByRole('dialog').locator('.rv-flag')).toHaveCount(0);
+});
+
+test('a refused Undo says the document was changed elsewhere and shows it as it is', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await change(page, standin, first, { title: 'Changed elsewhere' });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('this document was changed elsewhere. It now shows the latest.');
+  await expect(bar(page)).toContainText('Changed elsewhere');
+  await expect(button(bar(page), 'Undo')).toHaveCount(0);
+  expect((await read(page, first)).title).toBe('Changed elsewhere');
+});
+
+test('an Undo that fails on the way can be pressed again', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }), { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('Not undone: The disk is full');
+  await button(bar(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, first)).status).toBe('needs');
+});
+
+// The first undo asked for reaches the server, and its answer is lost.
+async function loseAnUndo(page, expectError) {
+  await page.route('**/api/history/*/undo', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+}
+
+test('an Undo whose answer was lost is finished by pressing it again', async ({ page, standin, expectError }) => {
+  const first = await filedAndBack(page, standin);
+  await loseAnUndo(page, expectError);
+  await button(bar(page), 'Undo').click();
+  await expect(toast(page)).toContainText('Not undone');
+  // What was done already is refused the second time round.
+  expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  await button(bar(page), 'Undo').click();
+  await expect(bar(page)).toContainText('The top is cut off');
+  await expect(toast(page)).not.toContainText('changed elsewhere');
+  const now = await read(page, first);
+  expect([now.status, now.title === 'First filed']).toEqual(['needs', false]);
+});
+
+test('an Undo whose answer was lost after Review was left still shows on the document page', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/doc/${id}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeVisible();
+  await page.evaluate(async (wanted) => {
+    const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+    openReview(navigate, wanted);
+  }, id);
+  await read_it(page);
+  await (await typeTitle(page, 'Filed in Review')).press('Enter');
+  await button(page, 'Leave review').click();
+  await expect(title).toHaveValue('Filed in Review');
+  await loseAnUndo(page, expectError);
+  await button(toast(page), 'Undo').click();
+  // What the server holds once the first entry has gone back.
+  await expect(page.getByRole('main')).toContainText('The AI couldn’t read this one.');
+});
+
+// Files the first document by its title and holds the Undo pressed on the message, from the next one on.
+async function slowUndo(page, standin) {
+  const [first, second] = await waiting(page, standin, 2);
+  // These two alone, whatever else waits in the made-up Archive.
+  await rows(page, (docs) => docs.filter((d) => d.id === first || d.id === second));
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  const release = await hold(page, '**/api/history/*/undo', 'POST');
+  return { first, second, release };
+}
+
+test('Review is locked while an Undo from the message is on its way', async ({ page, standin }) => {
+  const { first, second, release } = await slowUndo(page, standin);
+  await read_it(page);
+  await button(toast(page), 'Undo').click();
+  await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
+  await page.keyboard.press('ArrowRight');
+  await button(bar(page), 'Another title').click({ force: true });
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(bar(page).getByRole('textbox')).toHaveCount(0);
+  release();
+  await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+  await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
+});
+
+test('an Undo pressed on the message and again in the bar is sent once', async ({ page, standin }) => {
+  const { first, release } = await slowUndo(page, standin);
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/undo')) sent.push(r.url()); });
+  await button(bar(page), 'Previous document').click();
+  await read_it(page);
+  await button(toast(page), 'Undo').click();
+  await button(bar(page), 'Undo').click({ force: true });
+  release();
+  await expect(bar(page)).toContainText('The top is cut off');
+  expect(sent.length).toBe(new Set(sent).size);
+  await expect(toast(page)).not.toContainText('changed elsewhere');
+  expect((await read(page, first)).status).toBe('needs');
+});
+
+test('an Undo that answers after the person has gone on leaves them where they are', async ({ page, standin }) => {
+  const { first, release } = await slowUndo(page, standin);
+  await read_it(page);
+  await button(bar(page), 'Skip').click();
+  await expect(page.getByRole('heading', { name: 'That’s all for now' })).toBeVisible();
+  await button(toast(page), 'Undo').click();
+  await button(page, 'Look again').click();
+  await expect(page).toHaveURL(/#\/review\/\d+$/);
+  await expect(page).not.toHaveURL(new RegExp(`#/review/${first}$`));
+  const at = page.url();
+  release();
+  await expect(toast(page)).toContainText('Undone');
+  await expect.poll(async () => (await read(page, first)).status).toBe('needs');
+  expect(page.url()).toBe(at);
+  await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
+});
+
+const TWO_FIELDS = [doubt('title', 'The top is cut off', null), doubt('sender', 'Two names appear on it', 'Oakridge School', 'Harbour Library')];
+
+// Both ways the Undo can come to nothing once the person has agreed to lose what they typed.
+for (const [name, undoFails] of [
+  ['is lost on the way', async (page, expectError) => {
+    await page.route('**/api/history/*/undo', (route) => route.abort(), { times: 1 });
+    expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  }],
+  ['is refused', async (page, expectError, standin, first) => {
+    await change(page, standin, first, { title: 'Changed elsewhere' });
+    await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 400, json: { error: 'Invalid request' } }));
+    expectError(0, `${new URL(page.url()).origin}/api/history/`);
+  }],
+]) {
+  test(`an Undo from the message that ${name} leaves each answer under the question it was given to`, async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await doubts(page, first, ONE_FIELD);
+    await doubts(page, second, TWO_FIELDS);
+    await page.goto(`/#/review/${first}`);
+    await read_it(page);
+    await (await typeTitle(page, 'First filed')).press('Enter');
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await read_it(page);
+    await (await typeTitle(page, 'Typed title')).press('Enter');
+    await expect(bar(page)).toContainText('Two names appear on it');
+    await undoFails(page, expectError, standin, first);
+    await button(toast(page), 'Undo').click();
+    await button(question(page), 'Leave').click();
+    await expect(toast(page)).toContainText(/Not undone|changed elsewhere/);
+    const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${second}`));
+    await read_it(page);
+    await button(bar(page), 'Harbour Library').click();
+    const { title, sender } = (await saved).postDataJSON();
+    expect([title, sender]).toEqual(['Typed title', { name: 'Harbour Library' }]);
+  });
+}
+
+test('Undo while the next document is still loading asks nothing about the answer just saved', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await button(toast(page), 'Undo').click();
+  await expect(question(page)).toHaveCount(0);
+  await expect.poll(async () => (await read(page, first)).status).toBe('needs');
+  release();
+});

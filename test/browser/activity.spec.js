@@ -63,6 +63,18 @@ test.describe('someone who may only view, after an update', () => {
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 
+  test('is told who can settle a doubt, not that it takes a few seconds', async ({ page }) => {
+    await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/activity', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'doubt' }], needs_look_total: 1, needs_look_causes: { doubt: 1 } } });
+    });
+    await page.goto('/#/activity');
+    await expect(page.getByText('Someone who may edit can settle it')).toBeVisible();
+    await expect(page.getByText('It takes a few seconds')).toHaveCount(0);
+  });
+
   test('sees the pile, is offered nothing that changes it and is not counted as owing it', async ({ page }) => {
     // The made-up document has no file to picture.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));

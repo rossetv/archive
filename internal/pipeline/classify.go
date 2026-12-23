@@ -45,12 +45,21 @@ func strJSON(s string) any {
 	return string(b)
 }
 
-// errRulesNotAsked retries a classification that no longer fits the document.
+// errRulesNotAsked marks a classification that no longer fits the document.
 var errRulesNotAsked = errors.New("the collection was handed back to the rules during the call")
 
 // classify asks the classifying model for the document's details and applies
 // the ones no person has set, then files the document in its collection.
 func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
+	err := p.classifyOnce(ctx, job)
+	// Asked again at once, now with the rules, not after the job's wait.
+	if errors.Is(err, errRulesNotAsked) {
+		err = p.classifyOnce(ctx, job)
+	}
+	return err
+}
+
+func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
 		return err
@@ -215,22 +224,17 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return errRulesNotAsked
 		}
 		a := &applier{p: p, ctx: ctx, tx: tx, id: d.id, now: p.Now().Unix()}
-		// The mask can lag behind the history, so a person's edit there counts too.
+		// The mask can lag behind the history, so a person's edit of the date there
+		// counts too. A sender's history also holds what Settings did to the list.
 		mask := classify.Field(cur.bits)
-		for _, f := range []struct {
-			field string
-			bit   classify.Field
-		}{{"date", classify.FieldDate}, {"sender", classify.FieldSender}} {
-			if mask&f.bit != 0 {
-				continue
-			}
+		if mask&classify.FieldDate == 0 {
 			var edited bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL
-				AND (user_id IS NOT NULL OR via_claude = 1))`, d.id, f.field).Scan(&edited); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
+				AND (user_id IS NOT NULL OR via_claude = 1))`, d.id).Scan(&edited); err != nil {
 				return err
 			}
 			if edited {
-				mask |= f.bit
+				mask |= classify.FieldDate
 			}
 		}
 		allowed := res.Fields &^ mask

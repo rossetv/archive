@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/limits"
 )
@@ -13,6 +14,10 @@ const DefaultEmbedModel = "text-embedding-3-small"
 
 // EmbedBatch is the most inputs sent in one embeddings call.
 const EmbedBatch = 100
+
+// embedBatchLetters ends a call early: a script that takes several tokens a
+// letter would otherwise pass the provider's limit on tokens in one request.
+const embedBatchLetters = 75_000
 
 // Embed returns one vector of limits.EmbedDims floats per input (OpenAI only).
 func (c *Client) Embed(ctx context.Context, model string, inputs []string) ([][]float32, Usage, error) {
@@ -24,8 +29,9 @@ func (c *Client) Embed(ctx context.Context, model string, inputs []string) ([][]
 		model = DefaultEmbedModel
 	}
 	out := make([][]float32, 0, len(inputs))
-	for start := 0; start < len(inputs); start += EmbedBatch {
-		batch := inputs[start:min(start+EmbedBatch, len(inputs))]
+	for start := 0; start < len(inputs); {
+		batch := embedBatch(inputs[start:])
+		start += len(batch)
 		body, err := c.do(ctx, "POST", "/v1/embeddings", map[string]any{
 			"model": model, "input": batch, "dimensions": limits.EmbedDims, "encoding_format": "float",
 		})
@@ -54,4 +60,16 @@ func (c *Client) Embed(ctx context.Context, model string, inputs []string) ([][]
 		usage.InputTokens += r.Usage.PromptTokens
 	}
 	return out, usage, nil
+}
+
+// embedBatch is the inputs from the front that go in one call, at least one.
+func embedBatch(inputs []string) []string {
+	n, letters := 0, 0
+	for ; n < min(EmbedBatch, len(inputs)); n++ {
+		letters += utf8.RuneCountInString(inputs[n])
+		if n > 0 && letters > embedBatchLetters {
+			break
+		}
+	}
+	return inputs[:n]
 }

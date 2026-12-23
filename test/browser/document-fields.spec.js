@@ -280,6 +280,18 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
 });
 
+test('a press on the Library link held while the save it began lands still leaves', async ({ page, standin }) => {
+  await open(page, standin);
+  await page.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+  // The icon is what a phone's link shows, and what the press lands on.
+  await page.locator('.bar.doc a[href="#/library"] svg').hover();
+  await page.mouse.down();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#\/library/);
+});
+
 test('a date typed where one is asked for is saved on leaving without "Set date"', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
@@ -400,6 +412,33 @@ test('a save that never answers neither traps the reader nor loses the text', as
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(async () => (await saved(page, id)).note).toBe('Stuck');
 });
+
+for (const [ends, status] of [['the save gets through', 200], ['the save fails', 500]]) {
+  test(`the question about leaving follows the save when ${ends}`, async ({ page, standin, expectError }) => {
+    await page.clock.install();
+    const { id, note } = await open(page, standin);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await gate;
+      return status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'Out of order' } });
+    });
+    if (status !== 200) expectError(status, `/api/documents/${id}`);
+    await note.fill('Slow');
+    await note.blur();
+    await page.locator('.bar.doc a[href="#/library"]').click();
+    await page.clock.runFor(5000);
+    await expect(leaveQuestion(page)).toContainText('still being saved');
+    release();
+    if (status === 200) {
+      await expect(leaveQuestion(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/library$/);
+    } else {
+      await expect(leaveQuestion(page)).toContainText('was not saved');
+    }
+  });
+}
 
 test('a long sender with nowhere to break stays inside the panel', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);

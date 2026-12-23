@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/rossetv/archive/internal/api"
@@ -54,7 +55,8 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 			out.Results = append(out.Results, api.UploadResult{Name: name, Error: "Not sent: too many files in one upload"})
 			continue
 		}
-		res, err := d.Ingest.Ingest(r.Context(), p, ingest.Input{Reader: part, Filename: name, Source: "upload"})
+		src := &sentFile{r: part}
+		res, err := d.Ingest.Ingest(r.Context(), p, ingest.Input{Reader: src, Filename: name, Source: "upload"})
 		if msg := docsUploadRefusal(err); msg != "" {
 			out.Results = append(out.Results, api.UploadResult{Name: name, Error: msg})
 			if errors.Is(err, ingest.ErrTooLarge) {
@@ -62,9 +64,20 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if err != nil {
-			docsUploadFail(w, err)
+		if src.err != nil {
+			docsUploadFail(w, src.err)
 			return
+		}
+		if err != nil {
+			slog.Error("web: store an uploaded file", "err", err)
+			const failed = "Archive could not store the file"
+			if len(out.Results) == 0 {
+				Error(w, http.StatusInternalServerError, failed)
+				return
+			}
+			// The files before it are stored, and the answer has to say so.
+			out.Results = append(out.Results, api.UploadResult{Name: name, Error: failed})
+			continue
 		}
 		out.Results = append(out.Results, api.UploadResult{Name: name, DocumentID: res.DocumentID, Duplicate: res.Duplicate})
 	}
@@ -73,6 +86,20 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// sentFile keeps a failure to read what was sent, to tell it from one to store it.
+type sentFile struct {
+	r   io.Reader
+	err error
+}
+
+func (f *sentFile) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if err != nil && err != io.EOF {
+		f.err = err
+	}
+	return n, err
 }
 
 // docsUploadRefusal is the sentence for a file that was refused on its own

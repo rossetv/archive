@@ -40,9 +40,10 @@ export async function sendDelete(token, send) {
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
   st = { root, ctx, rows: [], total: 0, seen: '', query: '', picked: new Set(), els: new Map(), ui: null, asking: false };
-  if (!ctx.can('restore')) {
+  if (!ctx.can('view') || !(ctx.can('restore') || ctx.can('empty_trash'))) {
+    const why = ctx.can('view') ? 'Ask an admin if a document needs removing.' : 'Your groups don’t let you view documents. Ask an admin if you need to.';
     root.append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('trash', 'xl'),
-      h('h2', null, 'Trash isn’t available to you'), h('p', null, 'Ask an admin if a document needs removing.'))));
+      h('h2', null, 'Trash isn’t available to you'), h('p', null, why))));
     return;
   }
   await load();
@@ -264,7 +265,7 @@ async function leave(ids) {
     const at = listed.indexOf(held);
     const stays = (el) => !el.classList.contains('leaving');
     const next = listed.slice(at + 1).find(stays) || listed.slice(0, at).reverse().find(stays);
-    (next?.querySelector('.restore') || document.getElementById('page'))?.focus({ preventScroll: true });
+    (next?.querySelector('.acts button') || document.getElementById('page'))?.focus({ preventScroll: true });
   }
   await Promise.race([
     Promise.all(gone.flatMap((el) => el.getAnimations().map((a) => a.finished))).catch(() => {}),
@@ -316,7 +317,7 @@ function update() {
   ui.none.hidden = visible.length > 0 && !part;
   const searched = `Only the newest ${rows.length.toLocaleString('en-GB')} were searched.`;
   ui.none.textContent = !part ? 'Nothing in the Trash matches.' : visible.length ? searched : `Nothing matches. ${searched}`;
-  for (const r of rows) st.els.get(r.id).querySelector('.check').setAttribute('aria-checked', String(picked.has(r.id)));
+  for (const r of rows) st.els.get(r.id).querySelector('.check')?.setAttribute('aria-checked', String(picked.has(r.id)));
   const ticked = visible.filter((r) => picked.has(r.id)).length;
   ui.all.setAttribute('aria-checked', String(visible.length > 0 && ticked === visible.length));
   ui.all.disabled = !visible.length;
@@ -379,7 +380,7 @@ function draw() {
       h('div', null, head, ui.sub),
       ui.empty),
     filter,
-    h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
+    ctx.can('restore') && h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));
   update();
 }
@@ -391,10 +392,10 @@ function row(r) {
     ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), `Claude, for ${r.moved_by}`), ' waits for you']
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' },
-    h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
+    st.ctx.can('restore') && h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
     h('a', { class: 'open', href: `#/doc/${r.id}` }, thumb({ photo: r.photo, type: r.type }),
       h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
-      h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
+      st.ctx.can('restore') && h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),
       st.ctx.can('empty_trash') && h('button', { type: 'button', class: 'btn ghost small', onclick: () => deleteForever(r) }, 'Delete for good…')));
 }

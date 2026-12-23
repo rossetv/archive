@@ -125,7 +125,8 @@ async function stepTo(id, button) {
   // Asked already: the router is not to ask again.
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
-  pressed = { id, button };
+  // A step that waited for a save and then went by itself leaves the button alone, or a stray Enter takes another.
+  if (!mine.wentAlone) pressed = { id, button };
   // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
   history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
@@ -145,6 +146,12 @@ function step(label, glyph, by, end) {
   return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
 }
 
+async function restoreHere() {
+  await restore();
+  // The button has gone with the Trash, and would take the keyboard with it.
+  if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
+}
+
 export function drawBar() {
   const { ctx, doc: d } = st;
   const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
@@ -159,6 +166,10 @@ export function drawBar() {
         h('span', { class: 'count', role: 'status' }, `p. ${st.page} of ${d.pages}`),
         h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
       paged && h('span', { class: 'sep' })),
+    // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
+    d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
+    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
+      st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
     !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
@@ -210,12 +221,13 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-pressed']) {
+      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }
       update(has, want);
-    } else has.replaceWith(want);
+    } else if (!has.isEqualNode(want)) has.replaceWith(want);
+    // Otherwise it stays: an icon drawn anew under a held press would lose the click.
   });
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }

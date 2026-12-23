@@ -34,7 +34,7 @@ export async function signin(c, ctx) {
       // Asked before anything is saved, so that a refusal leaves the proxies as they were too.
       if (s.mode !== was || proxyDirty || moved) {
         const check = await api.post('/api/settings/signin/test', body(), { timeout: SAVE_LIMIT })
-          .catch((e) => { throw e.timedOut ? new Error('The check got no answer, so nothing was saved.') : e; });
+          .catch((e) => { throw e.unanswered ? new Error('The check got no answer, so nothing was saved.') : e; });
         if (!check.ok) throw new Error(check.message);
       }
       if (s.mode !== was) {
@@ -44,7 +44,8 @@ export async function signin(c, ctx) {
     // Before sign-in, because a change of sign-in mode can end this session.
     let part;
     if (proxyDirty) {
-      const kept = await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim(), version: proxies.version });
+      const kept = await api.put('/api/settings/proxies', { cidrs: proxies.cidrs.map((x) => x.trim()).filter(Boolean), header: proxies.header.trim(), version: proxies.version })
+        .catch((e) => { throw signinDirty ? Object.assign(e, { unsent: 'the sign-in settings' }) : e; });
       // Should sign-in then be refused, a further change to the proxies starts from this one.
       proxies.version = kept.version;
       proxyDirty = false;
@@ -53,7 +54,8 @@ export async function signin(c, ctx) {
     if (signinDirty) {
       try { await api.put('/api/settings/signin', body()); } catch (e) { throw Object.assign(e, part); }
       // Signing out goes by who signs people in now; a refused read leaves what was known.
-      if (s.mode !== was) await api.get('/api/me', { ask: false, timeout: SAVE_LIMIT }).then(ctx.refreshMe, () => {});
+      // Never waited for: an answer that does not come must not hold the page.
+      if (s.mode !== was) api.get('/api/me', { ask: false }).then(ctx.refreshMe).catch(() => {});
     }
   }, () => reload(ctx), () => [body(), proxies && [proxies.cidrs, proxies.header]]);
   const mark = () => { signinDirty = true; bar.mark(); };

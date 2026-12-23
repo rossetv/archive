@@ -8,7 +8,7 @@ import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
 import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
-import { setList, getPlace, setPlace, setAnswer, getAnswer } from './context.js';
+import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
 import { matchTicked, awaitingIds } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -34,7 +34,8 @@ function readAddress(text) {
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
-  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : null;
+  // An address with no order of its own means the person's.
+  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }
 
@@ -43,7 +44,13 @@ export function openView() {
   const place = getPlace();
   const at = location.hash.indexOf('?');
   if (at >= 0) readAddress(location.hash.slice(at + 1));
-  else if (!M.known && place) readAddress(place.query);
+  else {
+    if (!M.known && place) readAddress(place.query);
+    // A bare link just followed keeps the visit's order. The first look, and a bare entry gone back to, show the
+    // person's own: the place kept may be of an order that was only another address's.
+    if (!M.known || M.back) S.sort = getSort();
+  }
+  M.back = false;
   M.known = true;
   return place && place.query === addressQuery() ? place : null;
 }
@@ -267,7 +274,9 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     }
     if (awaitingIds()) T.matched = null;
     T.noAccess = e.status === 403;
-    T.error = T.noAccess ? NO_ACCESS : e.message;
+    // A fault of the server's own says nothing a reader can use.
+    const fault = more || plain() ? 'Something went wrong.' : 'The search didn’t go through.';
+    T.error = T.noAccess ? NO_ACCESS : e.status === 500 ? fault : e.message;
     if (T.noAccess) Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '' });
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);

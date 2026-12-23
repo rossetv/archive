@@ -157,6 +157,10 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 // hiddenScope is a condition on documents p can see neither live nor in the
 // Trash, with its arguments.
 func hiddenScope(p authz.Principal, alias string) (string, []any) {
+	// Without View no document is seen.
+	if !p.Has(authz.View) {
+		return "1", nil
+	}
 	live, la := authz.Visible(p, alias, authz.Live)
 	trash, ta := authz.Visible(p, alias, authz.InTrash)
 	return "NOT (" + live + " OR " + trash + ")", append(la, ta...)
@@ -427,9 +431,10 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 			if into != 0 && !hasTag(before, into) {
 				after = append(after, ref{into, intoName}.json())
 			}
-			oldJSON, newJSON = tagsJSON(before), "["+strings.Join(after, ",")+"]"
+			gone := ref{from, fromName}
+			oldJSON, newJSON = strings.Replace(tagsJSON(before), gone.json(), gone.byList(), 1), "["+strings.Join(after, ",")+"]"
 		} else {
-			oldJSON = ref{from, fromName}.json()
+			oldJSON = ref{from, fromName}.byList()
 			if into != 0 {
 				newJSON = ref{into, intoName}.json()
 			}
@@ -512,6 +517,12 @@ func (r ref) json() string {
 		Name string `json:"name"`
 	}{r.id, r.name})
 	return string(b)
+}
+
+// byList is json marked as taken off a document by a change to the list, which
+// undo must not count as a person's choice.
+func (r ref) byList() string {
+	return strings.TrimSuffix(r.json(), "}") + `,"by_list":true}`
 }
 
 func tagList(ctx context.Context, tx *sql.Tx, doc int64) ([]ref, error) {

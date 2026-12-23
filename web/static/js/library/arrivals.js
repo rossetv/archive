@@ -11,11 +11,16 @@ import { entry } from './list.js';
 // With something on its way the card is open on the first few; otherwise it is one line, and those documents keep
 // their place in the list below. The first list with rows settles which, and it stays so until the person leaves: a
 // card that came, opened or went under a reader would move the rows from under a finger. An answer kept from an
-// earlier visit settles only a card it shows: one that the server's answer then adds comes as the one line.
+// earlier visit settles only a card it shows: one that the server's answer then adds comes as the one line. So does
+// one for a document uploaded from this tab: the reader asked for that one.
+const own = new Set();
+export const uploaded = (ids) => ids.forEach((id) => own.add(id));
+
 function card() {
   const a = T.arrivals;
   if (!a) return 'none';
   const now = a.processing_total ? 'open' : a.needs_look_total ? 'shut' : 'none';
+  if (T.card === 'none' && a.processing.concat(a.needs_look).some((d) => own.has(d.id))) T.card = 'shut';
   if (!T.docs.length) return T.card ?? now;
   if (T.unchecked) {
     if (now === 'none') T.late = true;
@@ -49,7 +54,7 @@ export function arrivalsCard() {
   return box(
     h('div', { class: 'arrivals-head' }, h('span', { class: ['dot', arriving ? 'busy' : 'warn'] }),
       h('span', null, arrivalsWords(a.processing_total, n)),
-      !arriving && h('button', { type: 'button', class: 'btn ghost small', 'aria-label': 'Show documents that need a look', onclick: showPending }, 'Show'),
+      (!arriving || !rows.length) && h('button', { type: 'button', class: 'btn ghost small', 'data-key': 'arrivals-show', 'aria-label': arriving ? 'Show arriving documents' : 'Show documents that need a look', onclick: showPending }, 'Show'),
       review > 0
         ? h('button', { type: 'button', class: 'btn primary small', 'data-key': 'arrivals-review', onclick: () => openReview(navigate) }, `Review ${review}`)
         : h('a', { href: '#/activity', class: 'arrivals-activity' }, 'Activity', icon('chevron-right', 's'))),

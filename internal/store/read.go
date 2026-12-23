@@ -405,7 +405,7 @@ func (s *Store) facetValues(ctx context.Context, q string, args []any, facet que
 }
 
 func canSeeTrash(p authz.Principal) bool {
-	return p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash)
+	return p.Has(authz.View) && (p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash))
 }
 
 // find loads one document that p may see, live first and then in the Trash.

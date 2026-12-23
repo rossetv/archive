@@ -368,8 +368,10 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 				return errStale
 			}
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NULL AND `+vis+`),
-			(SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NOT NULL AND `+vis+`) FROM collections c`, append(slices.Clone(vargs), vargs...)...) //nolint:gosec // vis is built by authz.Visible
+		//nolint:gosec // vis is built by authz.Visible
+		query := `SELECT c.id, c.name, c.is_default, (SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NULL AND ` + vis + `),
+			(SELECT count(*) FROM documents d WHERE d.collection_id = c.id AND d.trashed_at IS NOT NULL AND ` + vis + `) FROM collections c`
+		rows, err := tx.QueryContext(ctx, query, append(slices.Clone(vargs), vargs...)...)
 		if err != nil {
 			return err
 		}

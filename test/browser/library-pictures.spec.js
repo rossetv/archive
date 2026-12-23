@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 const rows = (page) => page.locator('#results .entry');
@@ -227,7 +228,7 @@ test('a list that arrives once nobody is signed in is not drawn', async ({ page 
   await expect(rows(page)).toHaveCount(3);
   let held;
   await page.route(/\/api\/documents\?/, (route) => { held = route; });
-  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await (await searchBox(page)).fill('water');
   await expect.poll(() => Boolean(held)).toBe(true);
   // What a session ending does, ahead of the move to the sign-in page.
   await page.evaluate(async () => (await window.appModule('shell.js')).setMe(null));

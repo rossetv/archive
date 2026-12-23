@@ -166,7 +166,7 @@ function openSearch() {
     return;
   }
   // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.
-  const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0' });
+  const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0;font-size:16px' });
   hold.addEventListener('blur', () => { state.searching = null; hold.remove(); });
   document.body.append(hold);
   state.searching = hold;
@@ -182,7 +182,11 @@ function accountButton(u) {
   parts.account ||= h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: accountMenu });
   parts.account.setAttribute('aria-label', 'Account: ' + (u.name || ''));
   parts.account.textContent = initials(u);
-  parts.account.classList.toggle('on', ['trash', 'settings'].includes(state.route.name));
+  const on = ['trash', 'settings'].includes(state.route.name);
+  parts.account.classList.toggle('on', on);
+  // A phone's bar has no link to these, so the button that leads there says it is the current one.
+  if (on && phone.matches) parts.account.setAttribute('aria-current', 'page');
+  else parts.account.removeAttribute('aria-current');
   return parts.account;
 }
 
@@ -317,7 +321,7 @@ function onKeyboard() {
   const up = v.scale < 1.01 && innerHeight - v.height > 100;
   root.style.setProperty('--keyboard', `${covered}px`);
   // Put away without a word to the page, as by Back on some phones, it takes the search box along.
-  if (root.classList.contains('typing') && !up) document.querySelector('.bar.finding input:focus')?.blur();
+  if (root.classList.contains('typing') && !up && v.scale < 1.01) document.querySelector('.bar.finding input:focus')?.blur();
   root.classList.toggle('typing', up);
 }
 
@@ -342,6 +346,7 @@ export function mount(app) {
   addEventListener('scroll', scrolled, { passive: true });
   scrolled();
   for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, onKeyboard);
+  phone.addEventListener('change', renderChrome);
   listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };

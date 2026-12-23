@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
 const { newPDF } = require('./support/documents');
 
 const PHONE = { width: 390, height: 844 };
@@ -12,7 +13,8 @@ const open = async (page, hash = '#/library') => {
 const dated = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents
   .find((d) => d.status === 'ready' && d.date && d.sender);
 const choose = async (page) => {
-  await page.getByRole('search').getByRole('button', { name: 'Select' }).click();
+  // A phone in the middle of a search has a Select above the list and one in the search bar.
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
   return page.getByRole('toolbar', { name: 'Selection' });
 };
 
@@ -30,7 +32,7 @@ test('a row under a month gives the day without its year, a search result the wh
   await open(page);
   const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
   await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2}$/);
-  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await (await searchBox(page)).fill(doc.title);
   await expect(page.getByText('Best matches')).toBeVisible();
   await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
 });
@@ -51,11 +53,11 @@ test('choosing on a phone puts the navigation away, and Select with it', async (
   const nav = page.getByRole('navigation', { name: 'Main' });
   const bar = await choose(page);
   await expect(nav).toBeHidden();
-  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeHidden();
   await expect(bar.getByRole('button', { name: 'None yet' })).toBeFocused();
   await bar.getByRole('button', { name: 'End selection' }).click();
   await expect(nav).toBeVisible();
-  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
 });
 
 test('the row of the document the pane shows by itself is marked, and keeps no focus', async ({ page }) => {
@@ -90,7 +92,7 @@ test('a search marks the words in the title, and says nothing of page 1', async 
   const doc = await dated(page);
   const word = doc.title.split(' ')[0];
   await open(page);
-  await page.getByRole('searchbox', { name: 'Search' }).fill(word);
+  await (await searchBox(page)).fill(word);
   await expect(page.getByText('Best matches')).toBeVisible();
   await expect(rows(page).first().locator('.ttl mark').first()).toHaveText(new RegExp(`^${word}$`, 'i'));
   await expect(page.locator('#results')).not.toContainText('text, page');
@@ -109,7 +111,7 @@ test('a search that finds nothing keeps the choices, counting none, and offers n
   await open(page);
   const rail = page.getByRole('complementary', { name: 'Filters' });
   await expect(rail.getByRole('button', { name: /^Bill\s*\d+$/ })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await (await searchBox(page)).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await expect(rail.getByRole('button', { name: /^Bill\s*0$/ })).toBeVisible();
   await expect(page.locator('#results').getByRole('button', { name: /^Sort/ })).toHaveCount(0);
@@ -133,9 +135,9 @@ test('a screen reader is told what a search came to', async ({ page }) => {
   await open(page);
   const said = page.locator('#barhost [role="status"]');
   await expect(said).toHaveText('');
-  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await (await searchBox(page)).fill(doc.title);
   await expect(said).toHaveText(/^\d+ of \d+ documents$/);
-  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await (await searchBox(page)).fill('qqzzqq');
   await expect(said).toHaveText('Nothing matches');
 });
 
@@ -200,7 +202,7 @@ test('an upload is said to be filed once the list shows it', async ({ page, stan
   });
   await open(page);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await page.getByRole('button', { name: /^(Upload|Add)$/ }).click();
   await (await chooser).setFiles(newPDF(standin));
   const message = page.locator('.toast:not(.leaving) .msg');
   await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -232,7 +234,7 @@ test('a search that finds nothing leaves every row of the filters where it was, 
   const rail = page.getByRole('complementary', { name: 'Filters' });
   const type = rail.getByRole('heading', { name: 'Type' });
   const before = (await type.boundingBox()).y;
-  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await (await searchBox(page)).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await expect(rail).toHaveAttribute('inert');
   // Layout may round a fraction of a pixel differently.
@@ -246,7 +248,7 @@ test('a filter that leaves nothing stays in the column, to be taken off', async 
   const bill = rail.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.click();
   await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await (await searchBox(page)).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await expect(page.getByRole('group', { name: 'View' })).toHaveCount(0);
   await expect(rail.getByRole('heading', { name: 'Person' })).toBeVisible();
@@ -260,7 +262,7 @@ test('date boxes opened and left empty close again', async ({ page }) => {
   const rail = page.getByRole('complementary', { name: 'Filters' });
   await rail.getByRole('button', { name: 'Between dates…' }).click();
   await rail.getByLabel('To date').focus();
-  await page.getByRole('searchbox', { name: 'Search' }).focus();
+  await (await searchBox(page)).focus();
   await expect(rail.getByRole('button', { name: 'Between dates…' })).toBeVisible();
   await expect(rail.getByLabel('From date')).toBeHidden();
 });
@@ -288,12 +290,12 @@ test('after Trash the focus is on the row that took the place, or on Select when
   await expect(page.locator(`#results .entry[data-id="${next}"]`)).toBeFocused();
 
   const doc = await dated(page);
-  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await (await searchBox(page)).fill(doc.title);
   await expect(rows(page)).toHaveCount(1);
   await (await choose(page)).waitFor();
   await rows(page).first().click();
   await bar.getByRole('button', { name: 'Trash' }).press('Enter');
-  await expect(page.getByRole('search').getByRole('button', { name: 'Select' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
 });
 
 test('dropping the last hidden ticks leaves the focus on a row', async ({ page }) => {
@@ -301,7 +303,9 @@ test('dropping the last hidden ticks leaves the focus on a row', async ({ page }
   await open(page);
   const bar = await choose(page);
   await page.locator(`#results .entry:not([data-id="${doc.id}"])`).first().click();
-  await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+  await (await searchBox(page)).fill(doc.title);
+  // A phone's search box stands where the selection's bar was until the keyboard leaves it.
+  await page.locator('#q').blur();
   await expect(bar.getByText('1 hidden by filters')).toBeVisible();
   await bar.getByRole('button', { name: 'Drop' }).press('Enter');
   await expect(rows(page).first()).toBeFocused();
@@ -310,7 +314,7 @@ test('dropping the last hidden ticks leaves the focus on a row', async ({ page }
 test('a search that found nothing still has its filters after a visit elsewhere', async ({ page }) => {
   await page.setViewportSize(DESK);
   await open(page);
-  await page.getByRole('searchbox', { name: 'Search' }).fill('qqzzqq');
+  await (await searchBox(page)).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trash' }).click();
   await expect(page.locator('#results')).toHaveCount(0);
@@ -373,7 +377,7 @@ test('a search only other types match leaves those types to be pressed, with the
   const rail = page.getByRole('complementary', { name: 'Filters' });
   await rail.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
   await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search' }).fill(letter.title);
+  await (await searchBox(page)).fill(letter.title);
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await rail.getByRole('button', { name: /^Letter\s*[1-9]\d*$/ }).click({ timeout: 2000 });
   await expect(rows(page).first()).toBeVisible();

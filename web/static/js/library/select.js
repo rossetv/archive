@@ -35,8 +35,13 @@ function sendable() {
   return [...T.picked].filter((id) => here.has(id));
 }
 
+// A phone has its Select above the list; wider screens have it in the search bar.
+const selectButton = () => (T.selectBtn?.offsetWidth ? T.selectBtn : T.main.querySelector('.lib-tools .select'));
+
 export function startSelecting() {
-  const pressed = document.activeElement === T.selectBtn;
+  const pressed = document.activeElement === selectButton();
+  // A search still holding the keyboard would keep the selection's bar out of sight.
+  T.input.blur();
   T.selecting = true;
   drawBar();
   mark();
@@ -145,7 +150,7 @@ function keepKeyboard(at) {
   if (document.activeElement !== document.body) return;
   if (el.isConnected && !el.inert) return parts.count.focus({ preventScroll: true });
   const all = rows();
-  (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
+  (all[Math.min(at, all.length - 1)] || selectButton() || T.main.querySelector('button'))?.focus({ preventScroll: true });
 }
 
 export function endSelecting() {
@@ -154,7 +159,7 @@ export function endSelecting() {
   T.selecting = false;
   redraw();
   // Not the search box: that would raise the phone's keyboard.
-  if (!onRow) T.searchEl.lastElementChild?.focus({ preventScroll: true });
+  if (!onRow) selectButton()?.focus({ preventScroll: true });
 }
 
 function showHidden() {
@@ -230,7 +235,10 @@ async function selectMenu(e) {
     if (!at.isConnected) return;
   }
   const n = Math.min(shownIds().length, BULK_CAP);
+  // The narrowest phones have no room in the bar for its Search.
+  const searchHere = innerWidth < 700 && !at.parentElement.querySelector('.find-low').offsetWidth;
   M.ctx.menu(at, [
+    searchHere && { label: 'Search', icon: 'search', fn: focusSearch },
     { label: `Select all ${fmtN(n)} shown`, icon: 'check', fn: () => { add(shownIds()); redraw(); } },
     all && { label: all.total > all.ids.length ? `Select first ${fmtN(all.ids.length)} of ${fmtN(all.total)} matching` : `Select all ${fmtN(all.total)} matching`,
       icon: 'check', fn: () => {
@@ -405,6 +413,7 @@ export function longPress(root) {
     timer = setTimeout(() => {
       fired = true;
       T.selecting = true;
+      T.input.blur();
       add([Number(r.dataset.id)]);
       anchor = Number(r.dataset.id);
       redraw();

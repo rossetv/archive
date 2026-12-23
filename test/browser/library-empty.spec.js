@@ -54,7 +54,7 @@ test('somebody who may add files but not view them is told so, and that an uploa
     : { status: 403, json: { error: 'forbidden' } }));
   await page.goto('/#/library');
   await expect(page.getByRole('heading', { name: 'You can add files here' })).toBeVisible();
-  await expect(page.getByRole('search')).toBeHidden();
+  await expect(page.locator('#barhost [role=search]')).toHaveJSProperty('hidden', true);
   await page.evaluate(async () => {
     const { uploadFiles } = await window.appModule('upload.js');
     uploadFiles([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })]);
@@ -71,12 +71,12 @@ test('search comes back once the Library may be seen again', async ({ page, expe
   await page.route(/\/api\/(documents|facets|arrivals)(\?|$)/, (route) => (refused ? route.fulfill({ status: 403, json: { error: 'forbidden' } }) : route.fallback()));
   await page.goto('/#/library');
   await expect(page.getByRole('heading', { name: 'No documents to show yet' }).or(page.getByRole('heading', { name: 'You can add files here' }))).toBeVisible();
-  await expect(page.getByRole('search')).toBeHidden();
+  await expect(page.locator('#barhost [role=search]')).toHaveJSProperty('hidden', true);
   // The right to view is given while the page is open, and the list is asked for again.
   refused = false;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('archive:uploaded')));
   await expect(page.locator('#results .entry').first()).toBeVisible();
-  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.locator('#barhost [role=search]')).toHaveJSProperty('hidden', false);
 });
 
 test.describe('on a phone', () => {

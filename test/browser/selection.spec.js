@@ -5,7 +5,7 @@ test('selected documents are moved to the Trash together', async ({ page, standi
   const own = [await addDocument(page, standin), await addDocument(page, standin)];
   await page.goto('/#/library');
   // By text: a narrow window shows these buttons as icons only.
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   for (const { title } of own) await page.locator('#results').getByRole('link', { name: title, exact: true }).first().click();
   await page.getByRole('toolbar', { name: 'Selection' }).locator('button', { hasText: 'Trash' }).click();
   for (const { id, title } of own) {
@@ -22,7 +22,7 @@ test('every match can be selected, beyond the rows on screen', async ({ page }) 
   });
   await page.goto('/#/library');
   const { total } = await (await page.request.get('/api/documents/ids')).json();
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   const bar = page.getByRole('toolbar', { name: 'Selection' });
   await bar.getByRole('button', { name: /documents$|^None yet$/ }).click();
   await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
@@ -32,7 +32,7 @@ test('every match can be selected, beyond the rows on screen', async ({ page }) 
 test('an undo that leaves a document says so', async ({ page, standin }) => {
   const own = [await addDocument(page, standin), await addDocument(page, standin)];
   await page.goto('/#/library');
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   for (const { title } of own) await page.locator('#results').getByRole('link', { name: title, exact: true }).first().click();
   await page.getByRole('toolbar', { name: 'Selection' }).locator('button', { hasText: 'Trash' }).click();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
@@ -45,7 +45,7 @@ test('an undo that leaves a document says so', async ({ page, standin }) => {
 test('the selection goes with the right to see the documents', async ({ page, expectError }) => {
   await page.goto('/#/library');
   await page.locator('#results .entry[data-id]').first().waitFor();
-  await page.getByRole('search').locator('button', { hasText: 'Select' }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
   const selection = page.getByRole('toolbar', { name: 'Selection' });
   await page.locator('#results .entry[data-id] .check').first().click();
   await expect(selection).toContainText('1 selected');

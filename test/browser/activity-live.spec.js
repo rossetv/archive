@@ -80,11 +80,11 @@ test('an idle page looks again after half a minute, and not while hidden', async
   await expect.poll(() => server.asked).toBe(before + 1);
 });
 
-test('what is arriving comes first, and only the top bar offers Upload', async ({ page }) => {
+test('what is arriving comes first, and one button offers to add', async ({ page }) => {
   await activity(page, { needs_look: [undated(1)], processing: [reading(2)] });
   await page.goto('/#/activity');
   await expect(page.locator('#page h2').first()).toContainText('Arriving');
-  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^(Upload|Add)$/ })).toHaveCount(1);
 });
 
 test('one request brings the screen and its badge, and a warning that appears reaches the pill', async ({ page }) => {
@@ -189,7 +189,7 @@ test('an upload made while scrolled down does not move what is being read', asyn
   server.now.processing = [reading(2)];
   // A real upload: it is after one that the browser stops holding the place by itself.
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await page.getByRole('button', { name: /^(Upload|Add)$/ }).click();
   await (await chooser).setFiles(newPDF(standin));
   await expect(page.getByText('letter-2.pdf')).toBeAttached();
   await expect.poll(top).toBe(before);

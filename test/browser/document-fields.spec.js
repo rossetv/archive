@@ -181,7 +181,7 @@ test('leaving while a re-read is on its way leaves the next screen alone', async
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Read the text again' }).click();
   await page.locator('.bar.doc a[href="#/library"]').click();
-  await expect(page.getByRole('searchbox').first()).toBeVisible();
+  await expect(page.locator('#q')).toBeAttached();
   const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
   release();
   await reply;

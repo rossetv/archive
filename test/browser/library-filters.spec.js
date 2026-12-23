@@ -17,7 +17,7 @@ async function openFilters(page, { dates = true } = {}) {
   await expect(page.locator('#results .entry').first()).toBeVisible();
   let filters = page.getByRole('complementary', { name: 'Filters' });
   if (page.viewportSize().width < 1100) {
-    await page.locator('.bar button[aria-haspopup="dialog"]').click();
+    await page.getByRole('button', { name: /^Filters/ }).click();
     filters = page.getByRole('dialog', { name: 'Filters' });
     // While it slides in, two boxes read one after the other can be of different moments.
     await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
@@ -243,7 +243,7 @@ async function sheetOver(page, query) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/library?' + query);
   await expect(page.locator('#results > *').first()).toBeVisible();
-  await page.locator('.bar button[aria-haspopup="dialog"]').click();
+  await page.getByRole('button', { name: /^Filters/ }).click();
   return page.getByRole('dialog', { name: 'Filters' });
 }
 

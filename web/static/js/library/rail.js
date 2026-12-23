@@ -295,7 +295,13 @@ export function activeChips() {
   const searched = S.q && h('span', { class: 'chip on has-x phone-only' }, h('span', { class: 't', title: S.q }, `“${S.q}”`),
     h('button', { type: 'button', class: 'x', 'aria-label': 'Clear search', onclick: clearSearch }, icon('close', 's')));
   if (!chips.length) return searched && h('div', { class: 'active-chips phone-only' }, searched);
-  return h('div', { class: 'active-chips' }, searched, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: clearAll }, 'Clear all'));
+  // Where the search is a chip, Clear all takes it too.
+  const all = () => {
+    const chipped = searched && searched.offsetWidth;
+    clearAll();
+    if (chipped) clearSearch();
+  };
+  return h('div', { class: 'active-chips' }, searched, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: all }, 'Clear all'));
 }
 
 // Phones get the filters in a sheet; each choice reloads the list behind it.
@@ -352,7 +358,14 @@ export function openFilters() {
   };
   // Filled first: the sheet focuses a date box, and one still empty then would be saved as no date on leaving it.
   fill();
-  const s = M.ctx.sheet(content, { label: 'Filters', wide: true, onClose: () => { T.onFilters = null; } });
+  const s = M.ctx.sheet(content, {
+    label: 'Filters', wide: true,
+    onClose: () => {
+      T.onFilters = null;
+      // The list drawn behind the sheet replaced the chip that opened it, so the focus fell to the page.
+      if (document.activeElement?.id === 'page') T.main?.querySelector('.filters-chip')?.focus({ preventScroll: true });
+    },
+  });
   T.onFilters = fill;
   // Or the sheet goes on to focus the first date field, which opens a phone's picker.
   foot.querySelector('.btn.primary').focus({ preventScroll: true });

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, searchBox } = require('./support/helpers');
 
 let sent;
 let rows;
@@ -55,7 +55,7 @@ test('a tick that the filters hide is said and not acted on', async ({ page, has
 
   await expect(bar(page)).toContainText('2 selected');
   await expect(bar(page)).toContainText('1 hidden by filters');
-  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  if (page.viewportSize().width >= 700) await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
   await noSidewaysScroll(page);
   await rerun(page);
   await expect.poll(() => sent.map((b) => b.ids)).toEqual([[bill.id]]);
@@ -172,7 +172,7 @@ test('the keyboard ticks the focused row, ends the selection and follows the gri
 test('the Search key of a touch keyboard shows the results and puts the keyboard away', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'with a mouse or trackpad Enter opens the best match');
   await open(page);
-  const search = page.getByRole('searchbox', { name: 'Search' });
+  const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
   await expect(search).not.toBeFocused();
@@ -186,7 +186,7 @@ test('Enter in the search box opens the best match', async ({ page, isMobile }) 
   const wanted = documents.find((d) => d.sender?.name === 'Initech Insurance');
   const best = await (await page.request.get(`/api/documents?q=${encodeURIComponent(wanted.title)}`)).json();
   await open(page);
-  const search = page.getByRole('searchbox', { name: 'Search' });
+  const search = await searchBox(page);
   await search.fill(wanted.title);
   await search.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/doc/${best.documents[0].id}\\b`));
@@ -196,7 +196,7 @@ test('Enter in the search box asks for its results once', async ({ page, isMobil
   await open(page);
   const asked = [];
   page.on('request', (r) => { if (r.url().includes('/api/documents?') && r.url().includes('q=')) asked.push(r.url()); });
-  const search = page.getByRole('searchbox', { name: 'Search' });
+  const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
   if (isMobile) await expect(page.locator('#results .match').first()).toBeVisible();
@@ -263,7 +263,7 @@ for (const [motion, left] of [['no-preference', 'fade-out, inert'], ['reduce', '
   test(`an ended selection's bar goes out of reach at once, with motion ${motion}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion });
     await page.goto('/#/library');
-    const select = page.getByRole('search').getByRole('button', { name: 'Select' });
+    const select = page.getByRole('button', { name: 'Select', exact: true });
     await select.click();
     const toolbar = page.getByRole('toolbar', { name: 'Selection' });
     await expect(toolbar).toBeVisible();
@@ -332,7 +332,7 @@ test('ticks made under Best match are still counted once the search is cleared',
   await open(page);
   await page.getByRole('button', { name: /^Sort: / }).click();
   await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
-  await page.getByRole('searchbox', { name: 'Search' }).fill(documents.at(-1).title);
+  await (await searchBox(page)).fill(documents.at(-1).title);
   await expect(page.getByText('Best matches')).toBeVisible();
   await page.getByRole('button', { name: 'Sort: Title' }).click();
   await page.getByRole('menuitemradio', { name: 'Best match' }).click();

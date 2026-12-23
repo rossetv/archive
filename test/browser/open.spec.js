@@ -1,5 +1,6 @@
 // Getting from the Library to a document, by every door.
 const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
 
 let doc;
 let entry;
@@ -14,7 +15,7 @@ const views = {
   list: async () => {},
   grid: async (page) => page.getByRole('button', { name: 'Grid' }).click(),
   'search results': async (page) => {
-    await page.getByRole('searchbox', { name: 'Search' }).fill(doc.title);
+    await (await searchBox(page)).fill(doc.title);
     await expect(page.getByText('Best matches')).toBeVisible();
   },
 };

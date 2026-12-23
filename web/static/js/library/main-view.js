@@ -36,6 +36,14 @@ export function emptyArchive() {
         h('a', { href: '#/settings/claude', class: 'cl' }, 'Connector address'))));
 }
 
+function noAccess() {
+  // Somebody who may add files is in a group already, and is told what became of theirs.
+  const [title, text] = !M.ctx.can('upload') ? ['No documents to show yet', T.error]
+    : T.news ? ['Your upload arrived', 'Your groups don’t let you view documents, so it isn’t listed here.']
+      : ['You can add files here', 'Your groups don’t let you view documents, so none are listed here.'];
+  return h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, title), h('p', null, text));
+}
+
 function noMatch() {
   const filtered = filterCount() > 0;
   return h('div', { class: 'empty' }, icon('search', 'xl'),
@@ -50,6 +58,8 @@ export function drawMain() {
   const main = T.main;
   // A reply can come after the session has ended, with the page still up.
   if (!main || !T.loaded || !M.ctx.me()) return;
+  // With no document to see there is nothing to search or filter.
+  T.searchEl.hidden = !!T.noAccess;
   const refocus = holdFocus(main);
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
@@ -92,7 +102,7 @@ function holdFocus(main) {
 
 function paint(main) {
   if (T.error && !T.docs.length) {
-    if (T.noAccess) return put(main, h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, 'No documents to show yet'), h('p', null, T.error)));
+    if (T.noAccess) return put(main, noAccess());
     // The chips stay, so that a filter the server refuses can still be taken off.
     return put(main, activeChips(), h('div', { class: 'empty' }, icon('warning', 'xl'), h('h2', null, 'The library didn’t load'), h('p', null, T.error),
       T.retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again'))));

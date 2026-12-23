@@ -41,3 +41,24 @@ test('somebody who may not upload is not told to', async ({ page }) => {
   await expect(page.getByText('Ask an admin which address')).toBeVisible();
   await expect(page.getByText('Photograph paper')).toHaveCount(0);
 });
+
+test('somebody who may add files but not view them is told so, and that an upload arrived', async ({ page, expectError }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), perms: ['upload'] } });
+  });
+  // Each of the two looks at the Library is refused three times.
+  for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) for (let i = 0; i < 2; i++) expectError(403, path);
+  await page.route(/\/api\/(documents|facets|arrivals)(\?|$)/, (route) => route.fulfill(route.request().method() === 'POST'
+    ? { json: { results: [{ name: 'a.pdf', document_id: 1 }] } }
+    : { status: 403, json: { error: 'forbidden' } }));
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { name: 'You can add files here' })).toBeVisible();
+  await expect(page.getByRole('search')).toBeHidden();
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    uploadFiles([new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })]);
+  });
+  await expect(page.getByRole('heading', { name: 'Your upload arrived' })).toBeVisible();
+  await expect(page.getByText('Ask an admin')).toHaveCount(0);
+});

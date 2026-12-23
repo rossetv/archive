@@ -6,8 +6,8 @@ import { settles } from './document/callout.js';
 import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
-import { cameFrom, needsKey } from './review/pile.js';
-import { asAsked, current, file, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
+import { cameFrom, needsKey, whenBack, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
+import { asAsked, current, file, made, onScreen, plural, read, said, shown, takeBack } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -16,6 +16,8 @@ let R = null;
 // The message of this screen now showing: a new one takes its place.
 let message;
 const LOSE = 'What you typed is not saved. If you leave, it is lost.';
+// What leaving would lose, or may not have been kept.
+const lossSaid = () => (R.steps.some((s) => !s.done && s.had) ? LEFT_IN_DOUBT : LOSE);
 // The question about leaving while it is open.
 let leaving = null;
 
@@ -86,6 +88,7 @@ export function destroy() {
   R?.bg?.classList.add('dim');
   document.body.style.removeProperty('--rv-bar');
   document.body.style.removeProperty('--rv-kb');
+  R?.waiting?.();
   R = null;
 }
 
@@ -100,13 +103,13 @@ const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.si
 
 // kept holds typed answers that were not saved, which their fields open with again.
 function fresh(step, kept = {}) {
-  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)) });
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), had: null });
 }
 
 export function canLeave() {
   if (!typed()) return true;
   // A second ask while the first is still being answered gets the same answer.
-  leaving ||= askLeave(R.ctx, LOSE).answer.finally(() => { leaving = null; });
+  leaving ||= askLeave(R.ctx, lossSaid()).answer.finally(() => { leaving = null; });
   return leaving;
 }
 
@@ -202,11 +205,13 @@ async function check(step, stillHere) {
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
   const typedNow = unsent() && { [doubt().field]: $('#rv-input').value };
+  // After a lost answer the change may be the person's own.
+  const own = step.had;
   fresh(step, { ...Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])), ...typedNow });
   take(step, data);
   R.edit = false;
   draw();
-  R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
+  if (!own) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
@@ -317,7 +322,7 @@ async function sending(send, failed = 'Not saved', about, again) {
     done();
     if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
     if (input) input.readOnly = false;
-    mine.ctx.toast(`${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
+    mine.ctx.toast(e.unanswered ? DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
   }
   done();
 }
@@ -346,15 +351,23 @@ function answer(value, byHand) {
     show();
     return;
   }
+  submit(step);
+}
+
+function submit(step) {
   sending(async (stillHere) => {
     const ctx = R.ctx;
     const title = nameOf(step);
     let result;
     try {
       // With nothing picked, what the person accepts is all they were shown.
-      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc));
+      result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc), step.had);
     } catch (e) {
-      if (e.status !== 409) throw e;
+      if (e.status !== 409) {
+        step.had = e.had ?? null;
+        if (e.unanswered && R?.steps.includes(step)) settleLater(step);
+        throw e;
+      }
       fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
       step.data = null;
       if (stillHere()) await visit(step);
@@ -364,6 +377,7 @@ function answer(value, byHand) {
     const here = stillHere();
     if (!result) { if (here) passOver(step); return; }
     step.typed.clear();
+    step.had = null;
     step.undo.push(...result.undo);
     ctx.refreshMe();
     if (!result.done) {
@@ -381,6 +395,25 @@ function answer(value, byHand) {
   });
 }
 
+// An answer lost with the line down is looked for once it is back.
+function settleLater(step) {
+  const mine = R;
+  mine.waiting?.();
+  const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.had;
+  mine.waiting = whenBack(async () => {
+    if (!stillAsked()) return;
+    const doc = await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    if (!stillAsked() || mine.saving || mine.loading) return;
+    // Anything typed since is theirs to send.
+    const input = $('#rv-input');
+    if (input && input.value !== step.picks[doubt().field]) return;
+    // Found saved, it is finished as a second press would, which sends nothing.
+    if (made(doc, step.picks, step.had)) return submit(step);
+    step.had = null;
+    mine.ctx.toast(`Not saved: “${nameOf(step)}”`, { kind: 'bad' });
+  });
+}
+
 function toastFiled(step, ctx, text) {
   const back = async () => {
     // One answer or Undo of this sitting is on its way: this one waits for it.
@@ -389,7 +422,7 @@ function toastFiled(step, ctx, text) {
     // While another loads, the bar still holds what was typed for the answer just saved.
     let left;
     if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
-      if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
+      if (!await askLeave(R.ctx, lossSaid()).answer) return toastFiled(step, ctx, text);
       // Going back rewrites the address.
       await uncovered();
       left = cur();
@@ -411,8 +444,9 @@ async function takeAll(step, ctx) {
       return {};
     } catch (e) {
       step.partly ||= step.undo.length < had;
-      if (!(e.status >= 400 && e.status < 500)) throw e;
-      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+      const refused = e.status >= 400 && e.status < 500;
+      if (!refused && !e.unanswered) throw e;
+      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`).catch((unread) => { throw refused ? unread : e; });
       // An undo whose answer was lost has still been done: the rest is sent without it.
       const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
       const left = step.undo.filter((id) => !undone.has(id));
@@ -421,12 +455,35 @@ async function takeAll(step, ctx) {
         step.undo.splice(0, step.undo.length, ...left);
         continue;
       }
+      // Read, so it is known not to have been undone.
+      if (!refused) throw Object.assign(e, { unanswered: false });
       // Refused with the document still as it was saved: the server's own reason stands.
       if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
       step.undo.length = 0;
       return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.` };
     }
   }
+}
+
+// As settleLater, for an Undo of the step on show: what is found undone is not sent again.
+function undoLater(step, ctx) {
+  const mine = R;
+  mine.waiting?.();
+  const stillShown = () => R === mine && !mine.ended && cur() === step && step.done === 'filed';
+  mine.waiting = whenBack(async () => {
+    if (!stillShown()) return;
+    const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    if (!stillShown() || mine.saving || mine.loading) return;
+    const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+    const left = step.undo.filter((id) => !undone.has(id));
+    if (left.length === step.undo.length) {
+      mine.ctx.toast(`Not undone: “${nameOf(step)}”`, { kind: 'bad' });
+      return;
+    }
+    step.partly = true;
+    step.undo.splice(0, step.undo.length, ...left);
+    sending(() => undo(step, ctx), 'Not undone');
+  });
 }
 
 // Takes a filed step back, on this screen or after it has been left. left is the step whose typed answers the
@@ -438,6 +495,7 @@ async function undo(step, ctx, left) {
   try {
     ({ doc, refused } = await takeAll(step, ctx));
   } catch (e) {
+    if (e.unanswered && R?.steps.includes(step)) undoLater(step, ctx);
     // Some of it may have been taken back, answered or not.
     if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
     throw e;
@@ -489,7 +547,15 @@ function showLatest(step, ctx, doc, text) {
 function retry() {
   const step = cur();
   sending(async (stillHere) => {
-    await R.ctx.api.post(`/api/documents/${step.docs[0].id}/rerun`, { what: 'retry' });
+    const path = `/api/documents/${step.docs[0].id}`;
+    const { api } = R.ctx;
+    try {
+      await api.post(path + '/rerun', { what: 'retry' });
+    } catch (e) {
+      if (!e.unanswered) throw e;
+      const now = await api.get(path).catch(() => null);
+      if (now?.status !== 'processing') throw Object.assign(e, { unanswered: !now });
+    }
     step.done = 'again';
     if (!stillHere()) return;
     R.ctx.refreshMe();

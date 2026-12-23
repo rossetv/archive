@@ -1,0 +1,232 @@
+// A change whose answer was lost, on a document's page and in Review.
+const { test, expect } = require('./support/fixtures');
+const { addDocument, newPDF, filed } = require('./support/documents');
+
+// Every test changes documents, so each has an Archive of its own.
+test.use({ ownStandin: true });
+
+const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const toast = (page) => page.locator('.toasts');
+const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
+const question = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+const DOUBT = 'may or may not have been saved';
+const MAYBE = 'What you changed on this page may not have been saved.';
+
+// Loses the answer of each change to url, after the server has made it unless made is false. While the line
+// is down nothing can be read either. Returns the line, with the changes sent.
+async function losing(page, standin, expectError, url, { down = false, made = true, method = 'PATCH' } = {}) {
+  const line = { down, sent: 0 };
+  for (let i = 0; i < 20; i++) expectError(0, standin.url);
+  await page.route(url, async (route) => {
+    if (route.request().method() === method && !line.sent++) {
+      if (made) await route.fetch();
+      return route.abort();
+    }
+    if (line.down) return route.abort();
+    await route.fallback();
+  });
+  line.back = async () => {
+    line.down = false;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+  };
+  return line;
+}
+
+// Waited for, so that a line taken down does not take the page's first read with it.
+async function show(page, id) {
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
+}
+
+async function retitle(page, title) {
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await field.fill(title);
+  await field.press('Enter');
+  return field;
+}
+
+async function doubted(page) {
+  const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+  return documents.find((d) => d.reason.includes('two different dates'));
+}
+
+test.describe('on the document page', () => {
+  test('a save that had gone through is shown as saved', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    await show(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`);
+    const field = await retitle(page, 'Kept all the same');
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(field).toHaveValue('Kept all the same');
+    await expect(page.locator('.unsaved')).toHaveCount(0);
+    await expect(toast(page)).not.toContainText('reach the archive');
+    expect(line.sent).toBe(1);
+  });
+
+  test('with the line down it is in doubt, and settles once the line is back', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    await show(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { down: true });
+    const field = await retitle(page, 'Kept all the same');
+    await expect(page.locator('.unsaved')).toContainText(DOUBT);
+    await expect(page.locator('.unsaved')).not.toContainText('Not saved');
+    await page.locator('.bar.doc').getByRole('link', { name: 'Library' }).click();
+    await expect(question(page)).toContainText(MAYBE);
+    await button(question(page), 'Keep editing').click();
+    await line.back();
+    await expect(page.locator('.unsaved')).toHaveCount(0);
+    await expect(field).toHaveValue('Kept all the same');
+    expect(line.sent).toBe(1);
+    expect((await read(page, id)).history.filter((e) => e.what.includes('to Kept all the same'))).toHaveLength(1);
+  });
+
+  test('one that never arrived is called unsaved once that is known, and can be retried', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    await show(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { down: true, made: false });
+    const field = await retitle(page, 'Typed with the line down');
+    await expect(page.locator('.unsaved')).toContainText(DOUBT);
+    await line.back();
+    await expect(page.locator('.unsaved')).toContainText('Not saved');
+    await expect(field).toHaveValue('Typed with the line down');
+    await button(page.locator('.unsaved'), 'Retry').click();
+    await expect.poll(async () => (await read(page, id)).title).toBe('Typed with the line down');
+  });
+
+  test('going back to the old value while in doubt is sent', async ({ page, standin, expectError }) => {
+    const { id, title } = await addDocument(page, standin);
+    await show(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { down: true });
+    await retitle(page, 'Kept all the same');
+    await expect(page.locator('.unsaved')).toContainText(DOUBT);
+    line.down = false;
+    await retitle(page, title);
+    await expect(page.locator('.unsaved')).toHaveCount(0);
+    await expect.poll(async () => (await read(page, id)).title).toBe(title);
+  });
+
+  test('"Looks right" pressed again does not send it twice or blame someone else', async ({ page, standin, expectError }) => {
+    const { id } = await doubted(page);
+    await page.goto(`/#/doc/${id}`);
+    const look = page.getByRole('button', { name: 'Looks right' });
+    await expect(look).toBeVisible();
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { down: true });
+    await look.click();
+    await expect(toast(page)).toContainText(DOUBT);
+    line.down = false;
+    await look.click();
+    await expect(page.locator('.doc-side .callout')).toBeHidden();
+    await expect(toast(page)).toContainText('Marked as looking right');
+    await expect(toast(page)).not.toContainText(/changed|sorted out/);
+    expect(line.sent).toBe(1);
+  });
+
+  test('an Undo that had gone through is shown as done', async ({ page, standin, expectError }) => {
+    const { id, title } = await addDocument(page, standin);
+    await page.goto(`/#/doc/${id}`);
+    await losing(page, standin, expectError, '**/api/history/*/undo', { method: 'POST' });
+    await page.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
+    await expect(page.getByRole('textbox', { name: 'Title' })).not.toHaveValue(title);
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(toast(page)).not.toContainText(/reach the archive|changed elsewhere/);
+  });
+
+  test('a move to Trash that had gone through leaves the document', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    await page.goto(`/#/doc/${id}`);
+    await losing(page, standin, expectError, `**/api/documents/${id}/trash`, { method: 'POST' });
+    await button(page, 'More actions').click();
+    await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+    await expect(page).toHaveURL(/#\/library/);
+    await expect(toast(page)).toContainText('moved to Trash');
+  });
+
+  test('a Restore that had gone through says so', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    expect((await page.request.post(`/api/documents/${id}/trash`, { headers: headers(standin) })).ok()).toBe(true);
+    await page.goto(`/#/doc/${id}`);
+    await losing(page, standin, expectError, `**/api/documents/${id}/restore`, { method: 'POST' });
+    await page.locator('.doc-side .callout').getByRole('button', { name: 'Restore' }).click();
+    await expect(toast(page)).toContainText('Restored');
+    await expect(page.locator('.doc-side .callout')).toBeHidden();
+  });
+});
+
+test.describe('in Review', () => {
+  async function waiting(page, standin, count) {
+    await standin.control('/ai', { mode: 'error400' });
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: newPDF(standin) } });
+      const [{ document_id: id }] = (await added.json()).results;
+      await filed(page, id);
+      ids.unshift(id);
+      await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+        json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'title', why: 'The top is cut off', others: [] }] },
+      }));
+    }
+    await standin.control('/ai', { mode: 'ok' });
+    return ids;
+  }
+
+  // Past the moment in which a press counts for the question before.
+  const settle = (page) => page.waitForTimeout(400);
+
+  async function answer(page, title) {
+    await settle(page);
+    await button(bar(page), 'Another title').click();
+    const field = bar(page).getByRole('textbox', { name: 'Title' });
+    await field.fill(title);
+    await field.press('Enter');
+    return field;
+  }
+
+  test('an answer that had gone through moves on, with its Undo', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
+    await answer(page, 'Filed all the same');
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await expect(toast(page)).toContainText('Filed as “Filed all the same”');
+    await expect(button(toast(page), 'Undo')).toBeVisible();
+    expect(line.sent).toBe(1);
+  });
+
+  test('with the line down it is in doubt, keeps what was typed, and moves on once the line is back', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
+    // Set as the change is lost, after what the save reads first.
+    page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
+    const field = await answer(page, 'Filed all the same');
+    await expect(toast(page)).toContainText(DOUBT);
+    await expect(toast(page)).not.toContainText('Not saved');
+    await expect(field).toHaveValue('Filed all the same');
+    await button(page, 'Leave review').click();
+    await expect(question(page)).toContainText(MAYBE);
+    await button(question(page), 'Keep editing').click();
+    await line.back();
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await expect(toast(page)).toContainText('Filed as “Filed all the same”');
+    expect(line.sent).toBe(1);
+  });
+
+  test('a key save whose answer was lost says so', async ({ page, standin, expectError }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.route('**/api/documents?status=needs*', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, documents: json.documents.map((d) => (d.id === id ? { ...d, cause: 'no_key' } : d)).filter((d) => d.id === id) } });
+    });
+    await page.goto('/#/review');
+    await losing(page, standin, expectError, '**/api/settings/ai', { method: 'PUT' });
+    await settle(page);
+    await button(bar(page), 'Add the key').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByLabel('Key').fill('made-up');
+    await button(sheet, 'Save and test').click();
+    await expect(sheet).toContainText(DOUBT);
+  });
+});

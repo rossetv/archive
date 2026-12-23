@@ -5,6 +5,10 @@ import { fmtDate, fmtSize, when, viaText, thisCentury } from '../common.js';
 import { draw } from '../document.js';
 import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
 import { undo } from './actions.js';
+import { DOUBT } from '../review/pile.js';
+
+// A save that is known to have failed, which going back to the saved value takes back.
+const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
 
 const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
@@ -31,8 +35,9 @@ export function unsaved(key, what = 'Not saved') {
   };
   const box = () => st.root.querySelector(`.doc-side [data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
     || (/^(un)?tag:/.test(key) ? addTagButton() : st.root.querySelector(`.doc-side [data-field="${key}"]`));
+  const said = d.send ? what : `${what}: ${d.failed}`;
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
-    h('span', null, d.send ? what : `${what}: ${d.failed}`),
+    h('span', null, !d.doubt ? said : /^(un)?tag:/.test(key) ? `“${d.value}”: ${DOUBT}` : DOUBT),
     d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
     // A click takes the focus first, and a box sends what it holds when it is left.
     h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(() => discard(key), box) }, 'Discard'));
@@ -49,7 +54,7 @@ function textField(key, el) {
       st.ctx.toast('A document needs a title', { kind: 'bad' });
       el.value = saved();
       discard(key);
-    } else if (st.drafts[key]?.failed && v === saved()) discard(key);
+    } else if (failed(key) && v === saved()) discard(key);
     else if (v !== value(key, saved())) patch({ [key]: v }, key, v);
   });
   el.addEventListener('keydown', (e) => {
@@ -156,7 +161,7 @@ function dateProblem(v) {
 
 function setDate(v) {
   const saved = st.doc.date || '';
-  if (st.drafts.date?.failed && v === saved) delete st.drafts.date;
+  if (failed('date') && v === saved) delete st.drafts.date;
   if (v === value('date', saved)) return Promise.resolve(false);
   // The draft or the save holds it now: the box that asks for one must not bring it back after an undo.
   delete st.needsDate;
@@ -248,7 +253,7 @@ function editor(f) {
     pick: (name, ref) => {
       const saved = st.doc[f]?.name || '';
       if (st.editing === f) st.editing = null;
-      if (st.drafts[f]?.failed && name === saved) discard(f);
+      if (failed(f) && name === saved) discard(f);
       else if (name === value(f, saved)) draw();
       else patch({ [f]: ref }, f, name);
     },

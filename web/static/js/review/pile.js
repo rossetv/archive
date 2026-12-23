@@ -13,6 +13,36 @@ export function reviewable(causes, total, can) {
   return can('manage_settings') ? total : total - keyless(causes);
 }
 
+// What is said of a change whose answer was lost, which the server may yet have made.
+export const DOUBT = 'No answer came back, so it may or may not have been saved.';
+export const LEFT_IN_DOUBT = 'What you changed on this page may not have been saved.';
+
+const WAITS = [2000, 5000, 15_000, 30_000, 60_000];
+
+// Runs read once the line may be back: after a few widening waits and when the browser says it is, until read
+// stops throwing. Returns what calls it off.
+export function whenBack(read) {
+  let timer;
+  let tries = 0;
+  let over = false;
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    removeEventListener('online', attempt);
+  };
+  const later = () => { if (tries < WAITS.length) timer = setTimeout(attempt, WAITS[tries++]); };
+  async function attempt() {
+    clearTimeout(timer);
+    try {
+      await read();
+      stop();
+    } catch { if (!over) later(); }
+  }
+  addEventListener('online', attempt);
+  later();
+  return stop;
+}
+
 let from = '';
 
 export function openReview(navigate, id) {

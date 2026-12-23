@@ -76,18 +76,37 @@ function changes(doc, picks) {
   return body;
 }
 
+const alike = (field, a, b) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b : a.toLowerCase() === b.toLowerCase());
+
+// Whether a save of these answers has reached the document. had names the history from before it.
+export function made(doc, picks, had) {
+  if (!Object.entries(picks).every(([field, value]) => alike(field, current(doc, field), value))) return false;
+  // Holding what was picked is not enough where that was already there: the save also has to have left a mark.
+  return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id)));
+}
+
 // Saves the answers, all or none. seen holds the values that were on screen: the server refuses with 409
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
-// the history entries that take it all back. null when somebody else settled it first.
-export async function file(id, picks, seen) {
-  const before = await api.get(url(id));
+// the history entries that take it all back. null when somebody else settled it first. A save whose answer was
+// lost throws with had, which the next try is given, so that what went through is not sent again.
+export async function file(id, picks, seen, had) {
+  const before = await api.get(url(id)).catch((e) => { throw had ? Object.assign(e, { unanswered: true, had }) : e; });
+  const result = (doc, since) => ({ done: doc.status !== 'needs', doc, undo: doc.history.filter((e) => !since.has(e.id) && e.can_undo).map((e) => e.id) });
+  if (had && made(before, picks, had)) return result(before, had);
   if (settled(before)) return null;
-  const had = ids(before);
+  const since = had || ids(before);
   const body = changes(before, picks);
   // Sent even for a document with no date, which says that it has none.
   if ('date' in picks && !picks.date) body.date = '';
-  const after = await api.patch(url(id), { ...body, seen, confirm: true });
-  return { done: after.status !== 'needs', doc: after, undo: after.history.filter((e) => !had.has(e.id) && e.can_undo).map((e) => e.id) };
+  try {
+    return result(await api.patch(url(id), { ...body, seen, confirm: true }), since);
+  } catch (e) {
+    if (!e.unanswered) throw e;
+    const now = await api.get(url(id)).catch(() => null);
+    if (now && made(now, picks, since)) return result(now, since);
+    // Read and not there, it was not saved; not read, nobody knows yet.
+    throw Object.assign(e, { unanswered: !now, had: now ? null : since });
+  }
 }
 
 // Newest first, so that each entry is still the latest of its field when it is undone.

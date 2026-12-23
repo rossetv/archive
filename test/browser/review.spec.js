@@ -1025,8 +1025,11 @@ async function loseAnUndo(page, expectError) {
 test('an Undo whose answer was lost is finished by pressing it again', async ({ page, standin, expectError }) => {
   const first = await filedAndBack(page, standin);
   await loseAnUndo(page, expectError);
+  // Nor can what became of it be read.
+  await page.route(`**/api/documents/${first}`, (route) => route.abort(), { times: 1 });
+  expectError(0, `${new URL(page.url()).origin}/api/documents/`);
   await button(bar(page), 'Undo').click();
-  await expect(toast(page)).toContainText('Not undone');
+  await expect(toast(page)).toContainText('may or may not have been saved');
   // What was done already is refused the second time round.
   expectError(0, `${new URL(page.url()).origin}/api/history/`);
   await button(bar(page), 'Undo').click();

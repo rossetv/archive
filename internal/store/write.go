@@ -212,8 +212,8 @@ func (e *editor) upsert(table, name string) (nameRef, error) {
 		id, err = db.Named(e.ctx, e.tx, table, name, 0)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		name = cleantext.Line(name, maxNameRunes+1)
-		if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
+		var cut bool
+		if name, cut = cleantext.Cut(name, maxNameRunes); name == "" || cut {
 			return nameRef{}, invalid("bad name")
 		}
 		id, err = db.Named(e.ctx, e.tx, table, name, 0)

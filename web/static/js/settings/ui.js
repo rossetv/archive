@@ -214,25 +214,29 @@ const DOUBT = 'No answer came back, so it may or may not have been saved.';
 const CHANGED_AFTER_DOUBT = 'Not saved: this has changed since you opened it, perhaps by your own save that got no answer. What you typed stays here until you reload.';
 
 // A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
-// has said so itself. creates says that fn makes something new, under a name that has to be free.
+// has said so itself. Where fn makes something new, under a name that has to be free, creates returns that name.
 export function submitter(label, fn, { danger, creates, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
   // A press got no answer, so the server may hold it.
   let doubt = false;
+  // The names sent that way, folded as the server compares them.
+  const lost = new Set();
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
     const panel = btn.closest('.panel');
     // Dismissed while the request was on its way: how it ended is still to be told.
     const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
+    const name = creates?.().toLowerCase();
     const tell = (kind, lead, why) => toast(`${lead}: ${panel.getAttribute('aria-label').replace(/\?$/, '')}. ${why ? sentence(why) : ''}`.trim(), { kind, ...(why && { sticky: true, dismiss: () => {} }) });
     try {
       const said = await fn();
       if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
       doubt ||= !!e.unanswered;
+      if (e.unanswered) lost.add(name);
       // advice says what to do about the doubt, where there is something.
-      const own = creates && doubt && e.status === 409 && !e.stale && `${e.message}, perhaps made by your own press that got no answer. Close this and look at the list to see.`;
+      const own = creates && lost.has(name) && e.status === 409 && !e.stale && `${e.message}, perhaps made by your own press that got no answer. Close this and look at the list to see.`;
       const why = (e.stale && (doubt ? CHANGED_AFTER_DOUBT : CHANGED)) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || own || e.message;
       if (dismissed()) { tell('bad', e.unanswered ? 'No answer' : 'Not done', why); return; }
       note.append(notice(why));

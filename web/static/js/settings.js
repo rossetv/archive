@@ -87,7 +87,8 @@ export async function render(root, params, ctx) {
     return;
   }
   // The router's spinner goes once the list of pages is up, before what the page reads has come.
-  const loading = !document.querySelector('.wait') && content.parentNode.appendChild(spinner());
+  // Only one over the body counts: the copy held of the page being left has its own.
+  const loading = !document.querySelector('body > .wait') && content.parentNode.appendChild(spinner());
   try {
     await mod[page](content, ctx);
   } catch (e) {

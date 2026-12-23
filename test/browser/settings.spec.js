@@ -573,3 +573,33 @@ test('a slow tab or filter puts the rows it leaves out of reach and says it is l
   await expect(card).toBeVisible();
   await slow('**/api/security-log?*kind=*', page.locator('.kinds button').nth(1), card);
 });
+
+test('a page left while still reading does not stop the next from saying it is loading', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const hold = async (route) => { await held; await route.fallback(); };
+  await page.route('**/api/security-log*', hold);
+  await page.route('**/api/settings/ai', hold);
+  await page.goto('/#/settings/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  await page.locator('.snav a[data-page=ai]').evaluate((a) => a.click());
+  await expect(page.locator('.snav a[data-page=ai]')).toHaveClass('on');
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI providers' })).toBeVisible();
+});
+
+test('a log filter that fails leaves the chip that the rows belong to', async ({ page, expectError }) => {
+  expectError(500, '/api/security-log');
+  await page.goto('/#/settings/log');
+  const chips = page.locator('.kinds button');
+  await expect(page.locator('.log tbody tr').first()).toBeVisible();
+  await page.route('**/api/security-log?*kind=*', (route) => route.fulfill({ status: 500, json: { error: 'no luck' } }));
+  await chips.nth(1).click();
+  await expect(page.locator('.toast.bad')).toBeVisible();
+  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'false');
+});

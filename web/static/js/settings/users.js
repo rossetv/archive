@@ -20,6 +20,9 @@ export async function users(c, ctx) {
       for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
       holdHere();
       leaveRows(c);
+      // The header's button is the left tab's too.
+      const add = c.querySelector('.page-head button');
+      if (add) add.disabled = true;
       draw();
     },
   }, l)));
@@ -120,6 +123,7 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
         if (!e.unanswered) return ctx.toast(e.message, { kind: 'bad' });
         ctx.toast(`No answer came back. The old link for ${who} may have stopped working: press Renew link again.`, { kind: 'bad', sticky: true, dismiss: () => {} });
         // A renewed invite is a new one, which the old button does not name.
+        holdHere();
         redraw();
       }
     }));
@@ -324,7 +328,7 @@ function groupDialog(ctx, g, everything) {
           throw e;
         }));
       }
-    }, { creates: !g, reload: () => { close(); draw(); } });
+    }, { creates: g ? undefined : () => name.value.trim(), reload: () => { close(); draw(); } });
     const del = g && h('button', { type: 'button', class: 'btn danger', onclick: () => { close(); deleteGroup(ctx, g, everything); } }, 'Delete');
     return {
       body: [field('Name', name),

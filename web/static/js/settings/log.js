@@ -11,10 +11,18 @@ export async function log(c, ctx) {
   let cursor = '';
   let drawn = 0;
   let back = () => {};
+  // The filter whose rows are in the table.
+  let shown = logKind;
+  const press = () => kinds.querySelectorAll('button').forEach((b, i) => {
+    const on = LOG_KINDS[i][0] === logKind;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
   const load = async (append) => {
     const mine = ++drawn;
+    const kind = logKind;
     const q = new URLSearchParams({ limit: '50' });
-    if (logKind) q.set('kind', logKind);
+    if (kind) q.set('kind', kind);
     if (append && cursor) q.set('cursor', cursor);
     let r;
     try {
@@ -22,11 +30,15 @@ export async function log(c, ctx) {
     } catch (e) {
       if (mine !== drawn) return;
       back();
+      // The chip goes back to the rows still there, which "Show more" carries on from.
+      logKind = shown;
+      press();
       throw e;
     }
     // A filter pressed since has the list.
     if (mine !== drawn) return;
     back();
+    shown = kind;
     if (!append) body.replaceChildren();
     body.append(...r.entries.map((e) => h('tr', null,
       h('td', { class: 't2 when' }, when(e.at)),
@@ -38,9 +50,9 @@ export async function log(c, ctx) {
   };
   const kinds = h('div', { class: 'kinds' }, LOG_KINDS.map(([k, l]) => h('button', {
     type: 'button', class: ['chip small', logKind === k && 'on'], 'aria-pressed': String(logKind === k),
-    onclick: (e) => {
+    onclick: () => {
       logKind = k;
-      kinds.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); });
+      press();
       back = leaveRows(c);
       load(false).catch((err) => ctx.toast(err.message, { kind: 'bad' }));
     },

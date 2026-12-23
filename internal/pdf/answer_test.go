@@ -8,8 +8,11 @@ import (
 	"image"
 	"io"
 	"math"
+	"os"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -166,5 +169,46 @@ func TestTheWordsOfAnErrorAreCutOnAWholeCharacter(t *testing.T) {
 	_, err := e.Open(t.Context(), path)
 	if !errors.Is(err, ErrInvalid) || len(err.Error()) > 1100 || !utf8.ValidString(err.Error()) {
 		t.Errorf("%d bytes, valid %v, an ErrInvalid %v", len(err.Error()), utf8.ValidString(err.Error()), errors.Is(err, ErrInvalid))
+	}
+}
+
+func TestAProcessThatTakesNoFilesIsReplacedAndHoldsNobodyUp(t *testing.T) {
+	path, other := write(t, textPDF("hello")), write(t, textPDF("there"))
+	e := New(WithIdle(time.Minute))
+	var started atomic.Int32
+	var pipes sync.Map
+	e.start = func(string) (*child, error) {
+		started.Add(1)
+		ours, theirs, err := filePipe()
+		if err != nil {
+			return nil, err
+		}
+		pipes.Store(theirs, nil)
+		c := fakeChild(func(request) (answer, bool) { return answer{Pages: 9}, true })
+		end := c.end
+		c.files, c.end = ours, func() { end(); _ = ours.Close(); _ = theirs.Close() }
+		return c, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		// More calls than files fit on their way to one process.
+		err := read(context.Background(), e, path, 9)
+		for range 300 {
+			err = errors.Join(err, read(context.Background(), e, path, 9))
+		}
+		done <- errors.Join(err, read(context.Background(), e, other, 1), e.Close())
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+		// One for each file and one kept ready would do without a replacement.
+		if n := started.Load(); n < 4 {
+			t.Errorf("%d processes started, so none was replaced", n)
+		}
+	case <-time.After(20 * time.Second):
+		pipes.Range(func(theirs, _ any) bool { _ = theirs.(*os.File).Close(); return true })
+		t.Fatal("a call still waits")
 	}
 }

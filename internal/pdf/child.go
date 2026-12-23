@@ -190,10 +190,16 @@ func filePipe() (ours, theirs *os.File, err error) {
 	return os.NewFile(uintptr(fds[0]), "files"), os.NewFile(uintptr(fds[1]), "files"), nil
 }
 
-// giveFile sends f over a filePipe, for takeFile in the child.
+// giveFile sends f over a filePipe, for takeFile in the child. It never waits: a
+// sound child has taken each file before it answers, so there is room.
 func giveFile(to, f *os.File) error {
+	fd := int(to.Fd())
+	// Not MSG_DONTWAIT, which macOS passes over when sending.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		return os.NewSyscallError("setnonblock", err)
+	}
 	return os.NewSyscallError("sendmsg",
-		syscall.Sendmsg(int(to.Fd()), []byte{0}, syscall.UnixRights(int(f.Fd())), nil, 0))
+		syscall.Sendmsg(fd, []byte{0}, syscall.UnixRights(int(f.Fd())), nil, 0))
 }
 
 // takeFile is the child's side: the PDF of the request it just read.

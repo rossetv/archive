@@ -59,6 +59,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   let sample = { t: 0, y: 0 };
   let high = innerHeight;
   let across = innerWidth;
+  // Under a pinch WebKit has innerWidth shrink, which is no other window.
+  const pinched = () => (window.visualViewport?.scale ?? 1) >= 1.01;
+  const widthChanged = () => !pinched() && innerWidth !== across;
   let pressed = null;
 
   const tell = (type, ...args) => ears[type].forEach((fn) => fn(...args));
@@ -181,7 +184,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     // told of, if only a moment later.
     // Not so where there was no room to scroll to it: the place is kept for when there is.
     const off = kept ? gap(kept) : 0;
-    if (innerWidth === across && Math.abs(off) > 1 && !stopped(off)) kept = null;
+    if (!widthChanged() && Math.abs(off) > 1 && !stopped(off)) kept = null;
     const was = at ?? place();
     const result = change?.();
     pending = false;
@@ -222,7 +225,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     if (run || paper.matches || Math.abs(port.scrollTop - known) <= 1.5) return;
     known = port.scrollTop;
     // As a window turns, a browser may move the scroll by a little of its own.
-    if (innerWidth !== across) return;
+    if (widthChanged()) return;
     turns++;
     aim = kept = null;
     stir();
@@ -548,7 +551,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     resize() {
       if (paper.matches) return;
       notice();
-      const turned = innerWidth !== across;
+      const turned = widthChanged();
       // A phone's bars come and go with the scroll, which is no change of the window.
       if (turned || Math.abs(innerHeight - high) > 150) high = innerHeight;
       // They do so mid-flick, where putting a height right moves the page under the finger. Never before the first lay.
@@ -566,7 +569,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
       hold();
-      across = innerWidth;
+      if (!pinched()) across = innerWidth;
       look();
       // Once the caller is done: it may go to a page next, and only that one is to be asked for.
       queueMicrotask(ask);

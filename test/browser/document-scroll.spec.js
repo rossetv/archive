@@ -895,3 +895,30 @@ test.describe('turning a phone', () => {
     }
   });
 });
+
+test('a scroll made while pinch zoomed is not taken back, though the window then calls itself narrower', async ({ page, samples }) => {
+  await open(page, samples.agreement, 30);
+  await expect(picture(page, 30)).toBeVisible();
+  const moved = await page.evaluate(async () => {
+    const { st } = await window.appModule('document/state.js');
+    const wide = innerWidth;
+    // As WebKit reports a pinch: the window's width shrinks with it.
+    const pinch = (scale) => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => Math.round(wide / scale) });
+      Object.defineProperty(window.visualViewport, 'scale', { configurable: true, get: () => scale });
+    };
+    const read = () => {
+      const from = scrollY;
+      window.scrollBy({ top: 260, behavior: 'instant' });
+      st.scroll.pages.hold();
+      return scrollY - from;
+    };
+    pinch(1.5);
+    const zoomed = read();
+    // A resize that comes while zoomed, as when the bars fold away, and then the pinch is let go.
+    window.dispatchEvent(new Event('resize'));
+    pinch(1);
+    return [zoomed, read()];
+  });
+  expect(moved).toEqual([260, 260]);
+});

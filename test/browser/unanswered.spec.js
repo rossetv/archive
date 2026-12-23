@@ -158,6 +158,26 @@ test.describe('on the document page', () => {
     await expect(toast(page)).not.toContainText(/reach the archive|changed elsewhere/);
   });
 
+  test('a "Try again" that had run and ended says so', async ({ page, standin, expectError }) => {
+    await standin.control('/ai', { mode: 'error400' });
+    const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: newPDF(standin) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    await filed(page, id);
+    await standin.control('/ai', { mode: 'ok' });
+    await page.goto(`/#/doc/${id}`);
+    const again = page.locator('.doc-side .callout').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    expectError(0, standin.url);
+    await page.route(`**/api/documents/${id}/rerun`, async (route) => {
+      await route.fetch();
+      await filed(page, id);
+      await route.abort();
+    });
+    await again.click();
+    await expect(toast(page)).toContainText('Trying again');
+    await expect(toast(page)).not.toContainText('reach the archive');
+  });
+
   test('a move to Trash that had gone through leaves the document', async ({ page, standin, expectError }) => {
     const { id } = await addDocument(page, standin);
     await page.goto(`/#/doc/${id}`);
@@ -284,7 +304,7 @@ test.describe('in Review', () => {
     await expect(toast(page)).toContainText(DOUBT);
     await field.fill('Corrected');
     await line.back();
-    await expect(toast(page)).toContainText('not the change you typed since');
+    await expect(toast(page)).toContainText('was not sent');
     await expect(field).toHaveValue('Corrected');
     await field.press('Enter');
     await expect.poll(async () => (await read(page, first)).title).toBe('Corrected');
@@ -307,6 +327,64 @@ test.describe('in Review', () => {
     await button(bar(page), 'Previous document').click();
     await expect(button(bar(page), 'Undo')).toBeVisible();
     await expect(toast(page)).not.toContainText('sorted out');
+  });
+
+  // A first answer that goes through and is lost, with the line down from then on.
+  async function lostWithLineDown(page, standin, expectError, id) {
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`);
+    page.on('request', (r) => { if (r.method() === 'PATCH' && !line.sent) line.down = true; });
+    return line;
+  }
+
+  test('Undo after a correction of a lost answer brings the first value back', async ({ page, standin, expectError }) => {
+    const [first] = await waiting(page, standin, 2);
+    const { title } = await read(page, first);
+    await page.goto(`/#/review/${first}`);
+    const line = await lostWithLineDown(page, standin, expectError, first);
+    const field = await answer(page, 'Frist name');
+    await expect(toast(page)).toContainText(DOUBT);
+    line.down = false;
+    await field.fill('First name');
+    await field.press('Enter');
+    await expect(toast(page)).toContainText('Filed as “First name”');
+    await button(toast(page), 'Undo').click();
+    await expect.poll(async () => (await read(page, first)).title).toBe(title);
+  });
+
+  test('a field emptied to be typed again keeps the screen as the line returns', async ({ page, standin, expectError }) => {
+    const [first] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const line = await lostWithLineDown(page, standin, expectError, first);
+    const field = await answer(page, 'First try');
+    await expect(toast(page)).toContainText(DOUBT);
+    await field.fill('');
+    await line.back();
+    await expect(toast(page)).toContainText('was not sent');
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+    await expect(field).toHaveValue('');
+  });
+
+  test('another choice made with the line down is not sent by itself', async ({ page, standin, expectError }) => {
+    const [first] = await waiting(page, standin, 2);
+    await page.unroute(`**/api/documents/${first}/review`);
+    await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+    await page.route(`**/api/documents/${first}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', others: [{ value: '2025-06-03' }] }] },
+    }));
+    await page.goto(`/#/review/${first}`);
+    const line = await lostWithLineDown(page, standin, expectError, first);
+    await settle(page);
+    await button(bar(page), 'Looks right').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    await button(bar(page), '3 June 2025').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    await line.back();
+    await expect(toast(page)).toContainText('was not sent');
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+    expect(line.sent).toBe(1);
+    expect((await read(page, first)).date).toBe('2025-06-12');
+    await button(bar(page), '3 June 2025').click();
+    await expect.poll(async () => (await read(page, first)).date).toBe('2025-06-03');
   });
 
   // Documents whose reading failed, which "Try again" reads again.

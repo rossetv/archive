@@ -3,7 +3,7 @@ import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
 import { st, url, save, doubt } from './state.js';
-import { DOUBT, late } from '../review/pile.js';
+import { DOUBT, late, ran } from '../review/pile.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -11,7 +11,13 @@ export async function rerun(what, message) {
   const mine = st;
   const { api, toast } = mine.ctx;
   const path = url('/rerun');
-  if (!await save(null, null, (opts) => api.post(path, { what }, opts), (d) => d.status === 'processing') || st !== mine) return;
+  const had = new Set(mine.doc.history.map((e) => e.id));
+  // Kept only where the document, read after, shows that it did not run.
+  const send = (opts) => api.post(path, { what }, opts).catch((e) => {
+    if (e.unanswered) e.message = 'No answer came back, and it was not read again.';
+    throw e;
+  });
+  if (!await save(null, null, send, (d) => ran(d, had)) || st !== mine) return;
   toast(message + '…');
   load();
 }

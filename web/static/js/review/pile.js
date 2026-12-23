@@ -20,6 +20,10 @@ export const LEFT_IN_DOUBT = 'What you changed on this page may not have been sa
 // A gateway that gave up waiting, which says nothing of what the server goes on to do.
 export const late = (e) => e.status >= 502 && e.status <= 504;
 
+// Whether a "Try again" has reached the document: it is being read, or has been. had names the history before it.
+export const ran = (doc, had) => doc.status === 'processing'
+  || doc.history.some((e) => !had.has(e.id) && (e.kind === 'reread' || e.kind === 'reclassify'));
+
 const WAITS = [2000, 5000, 15_000, 30_000, 60_000];
 
 // Runs read once the line may be back: after a few widening waits and when the browser says it is, until read

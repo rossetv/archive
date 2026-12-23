@@ -55,6 +55,53 @@ test('a key has one status line, and search off says what to do with the saved k
   await expect(page.getByRole('button', { name: 'Try it: Search by meaning' })).toBeHidden();
 });
 
+test('the saved model shows, and can be tried, while the provider is still listing its models', async ({ page }) => {
+  let answer;
+  const hold = async () => {
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.unroute('**/api/ai/models?provider=*');
+    await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
+  };
+  await hold();
+  await page.goto('/#/settings/ai');
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
+  await expect(model.locator('option:checked')).toHaveText('gpt-5-mini');
+  await expect(model).toBeEnabled();
+  const tried = row(page, 'File documents').getByRole('status');
+  await page.getByRole('button', { name: 'Try it: File documents' }).click();
+  await expect(tried).toHaveText('It works.');
+  // The list says nothing of the model that was tried, so the answer stays.
+  answer();
+  await expect(model.getByRole('option', { name: 'gpt-4.1' })).toBeAttached();
+  await expect(model).toHaveValue('gpt-5-mini');
+  await expect(tried).toHaveText('It works.');
+
+  // Come back to, the page offers the last list while it asks again.
+  await hold();
+  await page.goto('/#/settings/mail');
+  await expect(model).toHaveCount(0);
+  await page.goto('/#/settings/ai');
+  await expect(model.getByRole('option', { name: 'gpt-4.1' })).toBeAttached();
+  await expect(model).toHaveValue('gpt-5-mini');
+  answer();
+});
+
+test('a newly chosen provider says its models are loading until they are listed', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
+  await page.goto('/#/settings/ai');
+  const provider = page.getByRole('combobox', { name: 'File documents: provider' });
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
+  await provider.selectOption('');
+  await provider.selectOption('openai');
+  await expect(model.getByRole('option')).toHaveText(['Loading models…']);
+  await expect(model).toBeDisabled();
+  answer();
+  await expect(model).toBeEnabled();
+  await expect(model).not.toHaveValue('');
+});
+
 test('a model list that arrives after the provider changed again is dropped', async ({ page }) => {
   // Each provider offers one model, and the lists are answered only when the test says so.
   const held = {};

@@ -1,0 +1,43 @@
+/* The open questions, and the words on the paper their answers are printed in. */
+.asked-box { position: absolute; padding: 0; border: 0; border-radius: 4px; background: rgb(240 176 74 / 22%); box-shadow: 0 0 0 2px #c07a12; pointer-events: auto; cursor: pointer; }
+/* Easier to hit than a line of small print is high. */
+.asked-box::after { content: ''; position: absolute; inset: -8px; }
+.asked-box:focus-visible { outline: 3px solid var(--colour-accent); outline-offset: 3px; }
+.reading-words .asked-box { display: none; }
+@media (prefers-reduced-motion: no-preference) { .asked-box.look { animation: asked-look 900ms var(--easing-out); } }
+@keyframes asked-look { 0% { box-shadow: 0 0 0 2px #c07a12, 0 0 0 0 rgb(240 176 74 / 70%); } 100% { box-shadow: 0 0 0 2px #c07a12, 0 0 0 26px rgb(240 176 74 / 0%); } }
+/* Which question, where there are several. */
+.asked-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; background: #c07a12; color: #fff; font-size: 11px; font-weight: var(--font-weight-semibold); line-height: 1; }
+.asked-box > .asked-n { position: absolute; top: 0; left: 0; translate: -100% -50%; }
+.c-ask > .asked-n { margin-right: var(--space-6); vertical-align: 1px; }
+
+.callout.questions { display: block; container-type: inline-size; padding: var(--space-16) var(--space-20); background-color: var(--colour-fill-card); box-shadow: var(--elevation-card); }
+.ask-head { display: flex; align-items: center; gap: var(--space-10); }
+.ask-turn { display: flex; margin: calc(-1 * var(--space-8)) calc(-1 * var(--space-10)) calc(-1 * var(--space-8)) auto; }
+.ask-q { margin-top: var(--space-14); }
+.ask-q + .ask-q { padding-top: var(--space-14); border-top: 1px solid var(--colour-line); }
+.ask-why { color: var(--colour-text-secondary); }
+.callout.questions .answers { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); margin-top: var(--space-10); }
+.ask-c { display: flex; align-items: stretch; min-width: 0; border-radius: var(--radius-row); background: var(--colour-fill); }
+.ask-c.on { background: var(--colour-accent-wash); color: var(--colour-accent); }
+/* The value the document has already is the one that stands out. */
+.ask-c:has([data-main]) { box-shadow: inset 0 0 0 1px var(--colour-accent); }
+.callout.questions .ask-c > :is(.chip, .btn):not(.ask-see) { flex: 1; justify-content: flex-start; gap: var(--space-6); min-width: 0; height: auto; min-height: var(--size-touch); padding: var(--space-4) var(--space-14); border-radius: inherit; background: none; box-shadow: none; color: inherit; font-size: var(--font-size-body); font-weight: var(--font-weight-medium); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.ask-see { flex: none; padding: 0 var(--space-14); border-radius: inherit; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+@media (hover: hover) { .ask-c > button:hover { background: var(--colour-fill); } .ask-see:hover { color: var(--colour-accent); text-decoration: underline; } }
+.callout.questions .answers > :is(.chip, .btn) { align-self: flex-start; }
+.callout.questions .answers > .chip.outline { background: none; box-shadow: none; color: var(--colour-text-secondary); }
+.ask-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: var(--space-10); color: var(--colour-bad); }
+.callout.questions .ask-foot { margin: var(--space-6) 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-14)); }
+.ask-foot .btn { color: var(--colour-text-secondary); }
+@media (pointer: coarse) {
+  .ask-turn .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+  .callout.questions .answers > :is(.chip, .btn) { height: auto; min-height: var(--size-touch); }
+  .ask-see { min-width: var(--size-touch); }
+}
+/* Where the card has the width of the paper, a question stands beside its answers. */
+@container (width >= 600px) {
+  .ask-q { display: grid; grid-template-columns: minmax(170px, 240px) minmax(0, 1fr); gap: var(--space-8) var(--space-20); align-items: center; }
+  .callout.questions .answers { flex-flow: row wrap; align-items: center; margin: 0; }
+  .callout.questions .answers > :is(.chip, .btn) { align-self: center; }
+}

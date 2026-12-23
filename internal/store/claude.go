@@ -120,12 +120,12 @@ func sharesAgain(ctx context.Context, q querier, p authz.Principal, entries []in
 	for _, hid := range entries {
 		var field string
 		var at, to int64
-		var there bool
+		var private bool // nobody new reads it: it is there already, or waits for the rules
 		err := q.QueryRowContext(ctx, `SELECT h.field, h.at,
 			CASE h.field WHEN 'collection' THEN COALESCE(h.old ->> 'id', 0) ELSE d.collection_id END,
-			h.field = 'collection' AND d.collection_id IS h.old ->> 'id' AND d.awaiting_rules = 0
+			CASE h.field WHEN 'collection' THEN d.collection_id IS h.old ->> 'id' AND d.awaiting_rules = 0 ELSE d.awaiting_rules END
 			FROM history h JOIN documents d ON d.id = h.document_id WHERE h.id = ? AND h.field IN ('trash', 'collection')`, hid).
-			Scan(&field, &at, &to, &there)
+			Scan(&field, &at, &to, &private)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -133,7 +133,7 @@ func sharesAgain(ctx context.Context, q querier, p authz.Principal, entries []in
 			return nil, err
 		}
 		free := field == fieldTrash && !(changed.Valid && changed.Int64 >= at) && now.Sub(time.Unix(at, 0)) < takenBackFree
-		if there || free {
+		if private || free {
 			continue
 		}
 		yes, err := readByOthers(ctx, q, p, to)

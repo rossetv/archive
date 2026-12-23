@@ -235,6 +235,9 @@ func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error)
 	m.moved = idsOf(docs)
 	read := map[int64]bool{}
 	for _, d := range docs {
+		if d.waiting {
+			continue
+		}
 		yes, known := read[d.collection]
 		if !known {
 			if yes, err = t.Store.ReadByOthers(ctx, t.p, d.collection); err != nil {

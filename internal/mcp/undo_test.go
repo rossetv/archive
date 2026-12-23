@@ -369,3 +369,30 @@ func TestAQuestionNamesNoDocumentToAnAccountThatMayNotView(t *testing.T) {
 		t.Errorf("asked %q, %s", who.asked, text)
 	}
 }
+
+func TestBringingBackADocumentStillWaitingForTheRulesSharesNothing(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 22, home)
+	f.insert(t, `UPDATE documents SET awaiting_rules = 1 WHERE title = 'Payslip'`)
+	cs := dial(t, f.serve(t), "alex-token", nil)
+	trash := func(ids []int64) string {
+		t.Helper()
+		text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "trash"})
+		if isErr {
+			t.Fatal(text)
+		}
+		f.insert(t, `UPDATE history SET at = at - 90000 WHERE field = 'trash'`)
+		f.insert(t, `UPDATE documents SET trashed_at = trashed_at - 90000 WHERE trashed_at IS NOT NULL`)
+		return batchOf(t, text)
+	}
+	trash(ids[:11])
+	for _, id := range ids[:11] {
+		if text, isErr := call(t, cs, "restore_from_trash", m{"id": id}); isErr {
+			t.Fatalf("restore: %s", text)
+		}
+	}
+	if text, isErr := call(t, cs, "undo", m{"batch": trash(ids[11:])}); isErr {
+		t.Errorf("undo: %s", text)
+	}
+}

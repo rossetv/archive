@@ -28,6 +28,27 @@ test('Activity shows each first page, and a refresh keeps them without asking ag
   expect(asked).toEqual(['2/thumb?w=240', '4/thumb?w=240']);
 });
 
+test('a refresh keeps the keyboard on the same document, and on no other once it has gone', async ({ page }) => {
+  await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+  const doc = (id, added = '2026-01-05T12:00:00Z') => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: added });
+  const data = { processing: [], processing_total: 0, needs_look: [], needs_look_total: 0, recent: [doc(1), doc(2), doc(3)], held: [], warnings: [] };
+  await page.route('**/api/activity', (route) => route.fulfill({ json: data }));
+  await page.goto('/#/activity');
+  const row = (title) => page.getByRole('link', { name: title });
+  await row('Letter 2').focus();
+
+  // Its own text changes as two others arrive above it.
+  data.recent = [doc(4), doc(5), doc(1), doc(2, '2025-03-04T12:00:00Z'), doc(3)];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(row('Letter 4')).toBeVisible();
+  await expect(row('Letter 2')).toBeFocused();
+
+  data.recent = [doc(4), doc(5), doc(1), doc(3)];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(row('Letter 2')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Recently added' })).toBeFocused();
+});
+
 test.describe('the Trash', () => {
   // It adds a document, which other tests must not see.
   test.use({ ownStandin: true });

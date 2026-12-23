@@ -192,8 +192,8 @@ export function drawBar() {
   if (bar) {
     const held = bar.contains(document.activeElement) && document.activeElement.ariaLabel;
     update(bar, next);
-    // What the bar holds can shift along it, which replaces the control the keyboard was on.
-    if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
+    // What the bar holds can shift along it, which replaces the control the keyboard was on, or take it away.
+    if (held && document.activeElement === document.body) (bar.querySelector(`[aria-label="${held}"]`) ?? bar.querySelector('.seg [aria-pressed="true"]'))?.focus({ preventScroll: true });
   } else {
     ctx.barHost.replaceChildren(next);
     attend(next);

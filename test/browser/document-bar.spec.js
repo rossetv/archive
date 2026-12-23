@@ -444,3 +444,12 @@ test('a wheel past the end of the details leaves the paper where it is, and over
   await wheel();
   await expect.poll(down).toBeGreaterThan(500);
 });
+
+test('a control that T takes off the bar hands the keyboard to the pages or text button', async ({ page, samples }) => {
+  await open(page, samples.bill, '?q=standing+charge');
+  await expect(pressed(page, 'Next match')).toBeVisible();
+  await pressed(page, 'Next match').focus();
+  await page.keyboard.press('t');
+  await expect(pressed(page, 'Next match')).toHaveCount(0);
+  await expect(bar(page).getByRole('button', { name: /^(Pages|Photo)$/ })).toBeFocused();
+});

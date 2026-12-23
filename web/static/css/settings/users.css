@@ -25,3 +25,5 @@
 .invite-row + .invite-row { border-top: 1px solid var(--colour-line); }
 .invite-row .grow { flex-basis: 220px; }
 @media (pointer: coarse) { .invite-row .btn, .group-list .btn, .perm-grid .checkline { min-height: var(--size-touch); } }
+/* The list of the tab just left: faded only once the wait is long enough to be noticed. */
+.spage > .outgoing { opacity: 0; transition: opacity var(--duration-quick) linear var(--delay-reveal); }

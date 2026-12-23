@@ -1,6 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
+import { waiting } from '../router.js';
 import { when, midSentence, plural, holdHere, sgroup, head, seg, checkbox, notice, failed, dialog, submitter, confirmDialog, showLink, permBadges, PERM_LABELS } from './ui.js';
 
 let usersTab = 'people';
@@ -19,6 +20,12 @@ export async function users(c, ctx) {
       usersTab = k;
       for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
       holdHere();
+      // The other tab's rows are not this one's: out of reach at once, and gone from sight if the list is slow.
+      for (const old of c.querySelectorAll(':scope > :not(.page-head, .tabs, .wait)')) {
+        old.inert = true;
+        old.classList.add('outgoing');
+      }
+      if (!c.querySelector('.wait')) c.append(waiting());
       draw();
     },
   }, l)));
@@ -115,7 +122,12 @@ function inviteList(ctx, { groups, collections, invites, draw }) {
         if (!page.isConnected) return notShown(ctx, who, 'Renew link');
         showLink(ctx, `New invite link for ${who}`, `${sendIt(ctx)} The old one no longer works.`, link);
         await draw();
-      } catch (e) { ctx.toast(e.message, { kind: 'bad' }); }
+      } catch (e) {
+        if (!e.unanswered) return ctx.toast(e.message, { kind: 'bad' });
+        ctx.toast(`No answer came back. The old link for ${who} may have stopped working: press Renew link again.`, { kind: 'bad', sticky: true, dismiss: () => {} });
+        // A renewed invite is a new one, which the old button does not name.
+        redraw();
+      }
     }));
     const cancel = h('button', { type: 'button', class: 'btn small ghost danger', 'aria-label': `Cancel the invite for ${who}`, onclick: () => {
       confirmDialog(ctx, { title: `Cancel the invite for ${who}?`, desc: 'The link stops working.', label: 'Cancel invite', keep: 'Keep it' },
@@ -143,7 +155,8 @@ function ownGroupName(groups, who) {
 }
 
 function inviteDialog(ctx, { groups, collections, draw }) {
-  dialog(ctx, { title: 'Invite someone', desc: 'They get a one-time link to set up their own passkey or password.', wide: true }, (close) => {
+  const desc = ctx.me().mode === 'sso' ? 'They get a one-time link to join, and sign in through your gateway.' : 'They get a one-time link to set up their own passkey or password.';
+  dialog(ctx, { title: 'Invite someone', desc, wide: true }, (close) => {
     const name = h('input', { class: 'field', autocomplete: 'off', 'aria-label': 'Name' });
     const email = h('input', { class: 'field', type: 'email', autocomplete: 'off', placeholder: 'name@example.com', 'aria-label': 'Email' });
     const boxes = groupBoxes(groups.filter((g) => !beyond(ctx, g, collections)), []);

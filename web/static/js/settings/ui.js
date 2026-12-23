@@ -200,12 +200,15 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
 
 // What is said of a save given up on unanswered, which the server may yet have made.
 const DOUBT = 'No answer came back, so it may or may not have been saved.';
+const CHANGED_AFTER_DOUBT = 'Not saved: this has changed since you opened it, perhaps by your own save that got no answer. What you typed stays here until you reload.';
 
 // A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
 // has said so itself.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
   const note = h('div', { class: 'dlg-note' });
   const btn = h('button', { type: 'button', class: ['btn', danger ? 'danger' : 'primary'] }, label);
+  // A press got no answer, so the server may hold it.
+  let doubt = false;
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
     const panel = btn.closest('.panel');
@@ -216,8 +219,9 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
       const said = await fn();
       if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
+      doubt ||= !!e.unanswered;
       // advice says what to do about the doubt, where there is something.
-      const why = (e.stale && CHANGED) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || e.message;
+      const why = (e.stale && (doubt ? CHANGED_AFTER_DOUBT : CHANGED)) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || e.message;
       if (dismissed()) { tell('bad', e.unanswered ? 'No answer' : 'Not done', why); return; }
       note.append(notice(why));
       if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));

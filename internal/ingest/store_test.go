@@ -126,6 +126,13 @@ func TestADownloadNameEndsInTheDocumentsType(t *testing.T) {
 		{"IMG_1", "image/heic", "IMG_1.heic"},
 		{"", "application/pdf", "document.pdf"},
 		{"old\u202ename.pdf", "application/pdf", "oldname.pdf"},
+		{".pdf", "application/pdf", "document.pdf"},
+		{" .PDF", "application/pdf", "document.PDF"},
+		{"..", "application/pdf", "document.pdf"},
+		{"\u200e.pdf", "application/pdf", "document.pdf"},
+		{"\u3164.jpg", "image/jpeg", "document.jpg"},
+		{".env.pdf", "application/pdf", "env.pdf"},
+		{"..notes", "image/png", "notes.png"},
 	} {
 		if got := DownloadName(c.name, c.mime); got != c.want {
 			t.Errorf("DownloadName(%q, %q) = %q, want %q", c.name, c.mime, got, c.want)

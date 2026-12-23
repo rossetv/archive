@@ -315,16 +315,29 @@ var extensions = map[string][]string{
 	"image/heic":      {".heic", ".heif"},
 }
 
+// unseen reports a rune that cannot start the name of a downloaded file.
+func unseen(r rune) bool {
+	return r == '.' || unicode.IsSpace(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
 // DownloadName is the name a stored document of type mime is downloaded under:
-// its file name, cleaned, ending in an extension of that type.
+// its file name, cleaned, with something before an extension of that type.
 func DownloadName(name, mime string) string {
 	name = cleanName(name)
 	exts := extensions[mime]
-	if len(exts) == 0 || slices.Contains(exts, strings.ToLower(path.Ext(name))) {
+	if len(exts) == 0 {
 		return name
 	}
-	if name == "" {
-		name = "document"
+	ext := path.Ext(name)
+	if !slices.Contains(exts, strings.ToLower(ext)) {
+		ext = ""
 	}
-	return name + exts[0]
+	stem := strings.TrimLeftFunc(strings.TrimSuffix(name, ext), unseen)
+	if stem == "" {
+		stem = "document"
+	}
+	if ext == "" {
+		ext = exts[0]
+	}
+	return stem + ext
 }

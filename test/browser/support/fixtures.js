@@ -5,8 +5,8 @@ const { startStandin } = require('./standin');
 
 const start = (flags) => startStandin(['-docs', '12', ...flags]);
 
-// A browser's first document can take longer than a test waits for it, on a cold machine. This draws a first page
-// and a thumbnail, by looking only, so that no test is the one that pays.
+// On CI, WebKit can draw no frame for seconds on the first document of a run, and a page's picture is asked for only
+// once it does. This draws one, by looking only, so that no test is the one that waits.
 async function drawOne(browser, standin) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   try {

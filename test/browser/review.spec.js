@@ -988,6 +988,8 @@ test('the details of a document just filed show what was saved', async ({ page, 
   await filedAndBack(page, standin);
   await button(page, 'Details of this document').click();
   await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('First filed');
+  // Nothing is left in doubt on a filed one, the file and how it came in least of all.
+  await expect(page.getByRole('dialog').locator('.rv-flag')).toHaveCount(0);
 });
 
 test('a refused Undo says the document was changed elsewhere and shows it as it is', async ({ page, standin, expectError }) => {

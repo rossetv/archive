@@ -54,12 +54,15 @@ async function mayLeave(mine) {
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
   for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
+  // A typed answer is saved with no draft of its own.
+  const answering = () => mine.confirming && mine.ask?.hand.size;
   // Only what was typed or picked is worth waiting for, and not for ever.
-  if (Object.values(mine.drafts).some((d) => !d.failed)) await patiently(mine.queue);
+  if (Object.values(mine.drafts).some((d) => !d.failed) || answering()) await patiently(mine.queue);
   const said = () => {
     const left = Object.entries(mine.drafts);
     if (left.length) return lossOf(left);
-    return halfAnswered() ? 'What you typed is not saved. If you leave, it is lost.' : '';
+    if (answering()) return 'Your answer is still being saved. If that fails, it is lost.';
+    return st === mine && halfAnswered() ? 'What you typed is not saved. If you leave, it is lost.' : '';
   };
   if (st !== mine || !said()) return true;
   const words = h('span', null, said());

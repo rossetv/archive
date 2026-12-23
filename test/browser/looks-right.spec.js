@@ -96,6 +96,9 @@ test.describe('answering on the document’s page', () => {
     const { id } = await doubted(page);
     await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts } }));
     await page.goto(`/#/doc/${id}`);
+    await expect(page.locator('.answers button').first()).toBeVisible();
+    // Past the moment in which a press on a question just shown is ignored.
+    await page.waitForTimeout(400);
     return { id, callout: page.locator('.doc-side .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
   }
 
@@ -132,6 +135,80 @@ test.describe('answering on the document’s page', () => {
     await page.evaluate(() => { location.hash = '#/library'; });
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
     await expect(question).toHaveCount(0);
+  });
+
+  const TITLE = [{ field: 'title', why: 'The top is cut off', others: [] }];
+
+  // Types an answer and sends it to a server that refuses it, after release() when held.
+  async function refused(page, expectError, held) {
+    const { id, callout } = await asked(page, TITLE);
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await held;
+      return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+    });
+    expectError(500, `/api/documents/${id}`);
+    await callout.getByRole('button', { name: 'Something else…' }).click();
+    const box = callout.getByRole('combobox');
+    await box.fill('Typed answer');
+    await box.press('Enter');
+    return { id, callout, box };
+  }
+
+  test('a typed answer still being sent is not left behind, and is kept when it fails', async ({ page, expectError }) => {
+    let release;
+    const { id, box } = await refused(page, expectError, new Promise((resolve) => { release = resolve; }));
+    await page.evaluate(() => { location.hash = '#/library'; });
+    const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await expect(question).toContainText('still being saved');
+    release();
+    await expect(question).toContainText('What you typed is not saved');
+    await question.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    await expect(box).toHaveValue('Typed answer');
+  });
+
+  test('a refused answer that is given up is not asked about on leaving', async ({ page, expectError }) => {
+    const { callout } = await refused(page, expectError);
+    await expect(page.locator('.toast')).toContainText('The disk is full');
+    await callout.getByRole('button', { name: 'Cancel' }).click();
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('a press the moment the question appears answers nothing', async ({ page }) => {
+    const { id } = await doubted(page);
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'sender', why: 'Hard to read', others: [{ value: 'Oakridge School' }] }] } }));
+    await page.addInitScript(() => new MutationObserver((_, watch) => {
+      const button = document.querySelector('.answers .chip');
+      if (!button) return;
+      watch.disconnect();
+      button.click();
+      window.pressed = true;
+    }).observe(document, { childList: true, subtree: true }));
+    let sent = 0;
+    page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
+    await page.goto(`/#/doc/${id}`);
+    await page.waitForFunction(() => window.pressed);
+    await page.waitForTimeout(300);
+    expect(sent).toBe(0);
+  });
+
+  test('Enter held down answers one question only', async ({ page }) => {
+    const { callout, read } = await asked(page, [
+      { field: 'sender', why: 'Hard to read', others: [{ value: 'Oakridge School' }] },
+      { field: 'title', why: 'The top is cut off', others: [{ value: 'Fair helpers' }] },
+    ]);
+    await callout.getByRole('button', { name: 'Oakridge School' }).focus();
+    await page.keyboard.down('Enter');
+    await expect(callout).toContainText('What should it be called?');
+    await page.waitForTimeout(400);
+    // A second keydown with no keyup is what a held key sends.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(300);
+    expect((await read()).status).toBe('needs');
   });
 });
 

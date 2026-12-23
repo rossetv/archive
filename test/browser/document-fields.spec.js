@@ -138,7 +138,11 @@ test('a document that needs a collection is kept in its own with one button', as
   await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
   await page.goto(`/#/doc/${id}`);
   const sent = page.waitForRequest((r) => r.method() === 'PATCH');
-  await page.getByRole('button', { name: `Keep in ${collection.name}` }).click();
+  const keep = page.getByRole('button', { name: `Keep in ${collection.name}` });
+  await expect(keep).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+  await keep.click();
   expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
 });
 

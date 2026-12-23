@@ -126,9 +126,10 @@ body.on-review #app .page { padding: 0; }
   .rv > .fade-bottom { display: none; }
   .rv > .fade-top { height: calc(var(--safe-top) + var(--space-64)); background: linear-gradient(var(--colour-bg) calc(var(--safe-top) + 50px), transparent); }
   .rv-pages { width: min(700px, 100% - 2 * var(--space-16)); }
-  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(max-content, 1fr) 'chips' auto 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
+  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(max-content, 1fr) 'chips' minmax(var(--size-touch), auto) 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
   .rv-q { align-self: stretch; }
-  .rv-chips { max-height: none; margin-left: 0; overflow: visible; }
+  /* The answers scroll, so that what is under them stays on screen. */
+  .rv-chips { align-self: stretch; align-content: flex-start; min-height: 0; max-height: none; margin-left: 0; overflow-y: auto; }
   .rv-chips .chip { min-height: var(--size-touch); }
   .rv-chips .btn.primary { flex: 1 0 100%; min-height: var(--size-control-sheet); text-align: center; }
   .rv-val .field { max-width: none; margin-left: 0; }

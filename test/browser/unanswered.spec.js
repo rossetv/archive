@@ -142,6 +142,7 @@ test.describe('on the document page', () => {
     await page.goto(`/#/doc/${id}`);
     const pick = page.locator('.doc-side .callout').getByRole('button', { name: 'Fair helpers' });
     await expect(pick).toBeVisible();
+    await page.waitForTimeout(400);
     const line = await losing(page, standin, expectError, `**/api/documents/${id}`);
     page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
     await pick.click();

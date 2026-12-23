@@ -63,12 +63,13 @@ function asked(d) {
   const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting]);
   const old = mine.ask;
   // What was typed stays with its question; a save over a change made meanwhile is refused.
-  if (old && (old.about === about || old.byHand || (old.typing && old.typed))) return old;
-  const ask = mine.ask = { about, at: 0, picks: {}, seen: {}, since: -Infinity };
+  if (old && (old.about === about || old.hand.size || (old.typing && old.typed))) return old;
+  const ask = mine.ask = { about, at: 0, picks: {}, seen: {}, hand: new Set() };
   // Without it, the notice offers what it can by itself.
   read(d.id).catch(() => null).then((data) => {
     // A page nobody could read is no question about a field.
     ask.data = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
+    ask.since = performance.now();
     if (st === mine && mine.ask === ask) draw();
   });
   return ask;
@@ -79,7 +80,7 @@ export function halfAnswered() {
   const { ask, doc } = st;
   if (!ask || st.confirming || doc?.status !== 'needs' || doc.in_trash) return false;
   // A date half filled in has no value, only bad input.
-  return !!(ask.byHand || (ask.typing && (ask.typed || st.root.querySelector('.callout input')?.validity.badInput)));
+  return !!(ask.hand.size || (ask.typing && (ask.typed || st.root.querySelector('.callout input')?.validity.badInput)));
 }
 
 // A press this soon after a question appears was meant for the one before it, as was the second of a double click.
@@ -92,8 +93,13 @@ function early(e) {
 // is looked up when one is pressed.
 function take(value, byHand) {
   const { ask } = st;
-  ask.byHand ||= byHand;
   const { field } = ask.data.doubts[ask.at];
+  // Chosen alone it is only the collection that is answered: confirming would settle doubts never asked.
+  if (field === 'collection' && ask.data.doubts.length === 1) {
+    const mine = st;
+    return patch({ collection: value }, 'collection', String(value)).then((ok) => ok && mine.ctx.refreshMe());
+  }
+  ask.hand[byHand ? 'add' : 'delete'](field);
   ask.picks[field] = value;
   ask.seen[field] = current(ask.data.doc, field) ?? '';
   if (ask.at === ask.data.doubts.length - 1) return answer(ask.picks, ask.seen);
@@ -126,6 +132,7 @@ function typedAnswer(field) {
   };
   const cancel = () => after(() => {
     input.dataset.done = 'true';
+    st.ask.hand.delete(field);
     Object.assign(st.ask, { typing: false, typed: '' });
     draw();
   });

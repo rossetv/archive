@@ -22,7 +22,7 @@ export async function render(root, params, ctx) {
   addEventListener('archive:unsaved', beforeUnload);
   addEventListener('archive:uploaded', reread);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
-  if (st === mine) await load();
+  if (st === mine) await (mine.reading = load());
 }
 
 export function destroy() {
@@ -93,7 +93,8 @@ function onVisibility() {
 // answer would otherwise have this one thrown away.
 function reread() {
   const mine = st;
-  mine.queue.then(() => { if (st === mine && mine.doc) load(); });
+  // A first read on its way may answer with what was there before; one not yet asked for will see it anyway.
+  mine.queue.then(() => mine.reading).then(() => { if (st === mine && mine.reading) load(); });
 }
 
 export async function load() {

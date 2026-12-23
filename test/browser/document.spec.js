@@ -44,3 +44,23 @@ test('news of a change elsewhere redraws the page, keeping what is being typed a
   await expect(note).toHaveValue('Half a sentence');
   await expect(page.getByRole('article', { name: 'Page 3 of 12' })).toBeVisible();
 });
+
+test('news that comes while the page is first being read is not lost', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  let release, read;
+  const held = new Promise((resolve) => { release = resolve; });
+  const answered = new Promise((resolve) => { read = resolve; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    read();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await page.goto(`/#/doc/${id}`);
+  await answered;
+  const changed = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: 'Changed meanwhile' } });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  release();
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed meanwhile');
+});

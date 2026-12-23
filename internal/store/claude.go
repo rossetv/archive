@@ -120,7 +120,7 @@ func sharesAgain(ctx context.Context, q querier, p authz.Principal, entries []in
 	for _, hid := range entries {
 		var field string
 		var at, to int64
-		var private bool // nobody new reads it: it is there already, or waits for the rules
+		var private bool // not shared by the undo: it is there already, or waits for the rules
 		err := q.QueryRowContext(ctx, `SELECT h.field, h.at,
 			CASE h.field WHEN 'collection' THEN COALESCE(h.old ->> 'id', 0) ELSE d.collection_id END,
 			CASE h.field WHEN 'collection' THEN d.collection_id IS h.old ->> 'id' AND d.awaiting_rules = 0 ELSE d.awaiting_rules END

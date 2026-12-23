@@ -9,6 +9,9 @@ const STEPS = [
   ['embed', 'Search by meaning', 'Finds “car insurance” even when the page says “motor policy”. Changing it prepares every document again in the background; searching for words keeps working.'],
 ];
 
+// The last list each provider gave, shown on a later visit while it is asked again.
+const lastLists = {};
+
 // The save of a new key and the test after it can each start stopped documents again. No
 // number is given when the server withholds one: some are documents the person may not see.
 function startedAgain(restarts) {
@@ -30,7 +33,7 @@ export async function ai(c, ctx) {
     if (!usable(provider)) return [];
     // The promise is kept, so two steps asking at once share one request.
     if (!models[provider]) {
-      models[provider] = api.get('/api/ai/models?provider=' + provider).then((r) => r.models, () => { failedLists.add(provider); return []; });
+      models[provider] = api.get('/api/ai/models?provider=' + provider).then((r) => { lastLists[provider] = r.models; return r.models; }, () => { failedLists.add(provider); return []; });
     }
     return models[provider];
   };
@@ -47,7 +50,7 @@ export async function ai(c, ctx) {
   const keyRows = {};
   const redrawKeys = () => Object.values(keyRows).forEach((r) => r.draw());
   // A replaced or removed key may offer other models.
-  const forgetModels = (provider) => { delete models[provider]; failedLists.delete(provider); };
+  const forgetModels = (provider) => { delete models[provider]; delete lastLists[provider]; failedLists.delete(provider); };
 
   const keyRow = (provider, label) => {
     const k = () => s[provider + '_key'];
@@ -141,13 +144,12 @@ export async function ai(c, ctx) {
       } catch { /* the rows keep what they showed */ }
       if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message + (res.restarted ? startedAgain([res.restarted]) : '')));
     }));
-    const fill = async () => {
+    const draw = (all, waiting) => {
       const p = steps[k].provider;
-      const list = (await modelsFor(p)).filter((m) => m.purposes.includes(k));
-      // Another provider may have been chosen while this list was on its way.
-      if (p !== steps[k].provider) return;
-      if (!steps[k].model && list[0]) steps[k].model = list[0].id;
-      const options = list.map((m) => [m.id, m.name, m.recommended]);
+      const list = all.filter((m) => m.purposes.includes(k));
+      if (!waiting && !steps[k].model && list[0]) steps[k].model = list[0].id;
+      const unchosen = waiting && !steps[k].model;
+      const options = unchosen ? [['', 'Loading models…']] : list.map((m) => [m.id, m.name, m.recommended]);
       if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);
       if (!options.length) options.push(['', p ? (failedLists.has(p) ? 'Couldn’t list models: check the key' : 'Add a key to choose a model') : optional ? 'No model needed' : 'Choose a provider first']);
       const option = ([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name);
@@ -157,8 +159,19 @@ export async function ai(c, ctx) {
         ? [h('optgroup', { label: 'Recommended' }, best.map(option)), rest.length ? h('optgroup', { label: 'Others' }, rest.map(option)) : '']
         : rest.map(option)));
       modelSel.value = steps[k].model;
-      modelSel.disabled = !usable(p);
+      modelSel.disabled = !usable(p) || unchosen;
+    };
+    const fill = async () => {
+      const p = steps[k].provider;
+      // The provider can take seconds to list its models, so what is known already is shown first.
+      draw(lastLists[p] || [], usable(p));
       offer();
+      const all = await modelsFor(p);
+      // Another provider may have been chosen while this list was on its way.
+      if (p !== steps[k].provider) return;
+      const shown = steps[k].model;
+      draw(all, false);
+      if (steps[k].model !== shown) offer();
     };
     providerSel.addEventListener('change', async () => {
       steps[k].provider = providerSel.value;
@@ -168,7 +181,6 @@ export async function ai(c, ctx) {
       bar.mark();
     });
     modelSel.addEventListener('change', () => { steps[k].model = modelSel.value; offer(); bar.mark(); });
-    offer();
     fill();
     return h('div', { class: 'srow step' }, h('div', { class: 'head' }, h('span', null, label)), h('div', { class: 'control' }, providerSel, modelSel, tryBtn),
       h('div', { class: 'hint step-notes' }, h('span', null, hint), tried));

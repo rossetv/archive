@@ -32,14 +32,14 @@ test('leaving a page with unsaved changes asks first', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Add rule' })).toBeVisible();
   expect(await asksOnClose()).toBe(false);
   await page.getByRole('button', { name: 'Add rule' }).click();
-  await page.getByRole('textbox', { name: 'Rule 1' }).fill('Not saved yet');
+  await page.getByRole('textbox', { name: 'Rule 9' }).fill('Not saved yet');
   expect(await asksOnClose()).toBe(true);
 
   const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
   await page.evaluate(() => { location.hash = '#/settings/account'; });
   await ask.getByRole('button', { name: 'Keep editing' }).click();
   await expect(page).toHaveURL(/settings\/rules/);
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Not saved yet');
+  await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveValue('Not saved yet');
 
   await page.evaluate(() => { location.hash = '#/settings/account'; });
   await ask.getByRole('button', { name: 'Leave' }).click();

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -146,7 +147,11 @@ func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, erro
 	if q.Authenticated != nil && !*q.Authenticated {
 		verdict = "fail"
 	}
-	domain := q.From[strings.LastIndex(q.From, "@")+1:]
+	domain := q.From
+	if a, err := mail.ParseAddress(q.From); err == nil {
+		domain = a.Address
+	}
+	domain = domain[strings.LastIndex(domain, "@")+1:]
 	clean := textproto.TrimString
 	enc := base64.StdEncoding.EncodeToString(data)
 	var b strings.Builder

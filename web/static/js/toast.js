@@ -37,13 +37,15 @@ function undoKey(e) {
 }
 
 // Where there is room for one message only, the stylesheet hides those behind. The one in use, else a waiting
-// Undo, gives way only to a failure newer than it; without either, the newest is in front.
+// Undo, gives way only to a failure newer than it; without either, the newest is in front, though not over a
+// plain failure still being read.
 function queue() {
   const all = [...slots.values()];
   const held = all.find((i) => i.focus) || (slots.get('undo')?.button && slots.get('undo'));
   const failure = all.reduce((a, b) => (b.badAt > (a?.badAt || 0) ? b : a), null);
   const newest = all.reduce((a, b) => (b.said > a.said ? b : a), all[0]);
-  const front = held ? (failure?.badAt > held.said ? failure : held) : newest;
+  const plain = slots.get('failure');
+  const front = held ? (failure?.badAt > held.said ? failure : held) : plain?.badAt && !newest.badAt ? plain : newest;
   const at = document.activeElement;
   const left = all.find((i) => i !== front && i.el.contains(at));
   for (const item of all) item.el.classList.toggle('behind', item !== front);
@@ -172,7 +174,8 @@ export function clearToasts() {
 export function toast(text, { kind = '', undo, action, sticky = false, progress, dismiss } = {}) {
   host();
   if (kind === 'bad') failures++;
-  const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : 'note';
+  // A plain failure has a place of its own, or the success that follows would wipe it.
+  const slot = undo ? 'undo' : sticky ? Symbol('running') : action ? 'action' : kind === 'bad' ? 'failure' : 'note';
   let item = slots.get(slot);
   // A button still working ignores presses, so what takes its place gets a box of its own.
   let focused = false;

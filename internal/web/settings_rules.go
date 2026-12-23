@@ -183,6 +183,21 @@ func rulesUnchanged(ctx context.Context, tx *sql.Tx, version string, next []stri
 // seesEverything reports whether p views every collection.
 func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(authz.View) }
 
+// clearingTrash says what clears a collection's Trash, offering p only what p can do.
+func clearingTrash(p authz.Principal, them string) string {
+	var can []string
+	if p.Has(authz.Restore) && p.Has(authz.Edit) {
+		can = append(can, "restore and move "+them)
+	}
+	if p.Has(authz.EmptyTrash) {
+		can = append(can, "empty the Trash")
+	}
+	if !p.Has(authz.View) || len(can) == 0 {
+		return "someone who can restore and move " + them + ", or empty the Trash, has to do it"
+	}
+	return strings.Join(can, ", or ")
+}
+
 // errPartialSight refuses a change that could reach what the caller cannot see.
 var errPartialSight = &apiErr{http.StatusConflict, "There may be files you cannot see, so only someone who sees every collection can do this."}
 
@@ -461,7 +476,7 @@ func (s *settingsAPI) putCollections(w http.ResponseWriter, r *http.Request) {
 						them = "it"
 					}
 				}
-				return settingsConflict(exName[id] + " still has " + what + " in Trash; restore and move " + them + ", or empty the Trash")
+				return settingsConflict(exName[id] + " still has " + what + " in Trash; " + clearingTrash(p, them))
 			}
 			if req.Version == "" { // it may have been made since the caller read the list
 				return errStale

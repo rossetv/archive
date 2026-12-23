@@ -11,10 +11,14 @@ let taxKind = 'sender';
 export async function taxonomy(c, ctx) {
   // The touch sizes of the buttons in the table live with the rules' styles.
   await loadStyles('settings/rules');
+  // Without View no name is ever listed.
+  if (!ctx.can('view')) {
+    c.replaceChildren(head('Tags, types and senders', 'Your groups don’t let you view files, so no names are listed here. Someone who can view every collection sees all of them.'));
+    return;
+  }
   let find = '';
-  const counts = ctx.can('view');
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
-  const full = counts && ctx.me().all_collections;
+  const full = ctx.me().all_collections;
   let drawn = 0;
   const draw = async () => {
     const mine = ++drawn;
@@ -34,16 +38,16 @@ export async function taxonomy(c, ctx) {
         return;
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
-      const empty = full ? 'Nothing here yet.' : 'No names you can change here. Names also used on files you can’t see are not listed.';
+      const empty = full ? 'Nothing here yet.' : 'Names show here when they are used only on documents you can see. Someone who can view every collection sees all of them.';
       const shown = values.filter((v) => fold(v.name).includes(fold(find)));
       table.replaceChildren(h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, h('th', null, 'Name'), counts && h('th', { class: 'num' }, 'Documents'), h('th'))),
+        h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
         h('tbody', null, shown.length ? shown.map((v) => h('tr', { 'data-row': v.id },
-          h('td', null, v.name), counts && h('td', { class: 'num t2 nowrap' }, v.count.toLocaleString('en-GB'), !full && ' you can see'),
+          h('td', null, v.name), h('td', { class: 'num t2 nowrap' }, v.count.toLocaleString('en-GB'), !full && ' you can see'),
           h('td', { class: 'num nowrap' }, h('button', {
             type: 'button', class: 'icon-btn small', 'aria-label': `Actions for ${v.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
             onclick: (e) => ctx.menu(e.currentTarget, [
-              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, kind, 'rename', v, values, draw, counts) },
+              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, kind, 'rename', v, values, draw) },
               ...(full ? [
                 { label: 'Merge into…', icon: 'link', fn: () => taxDialog(ctx, kind, 'merge', v, values, draw) },
                 { sep: true },
@@ -54,10 +58,8 @@ export async function taxonomy(c, ctx) {
     };
     const search = h('input', { class: 'field compact find', type: 'search', placeholder: 'Find', 'aria-label': 'Find', value: find });
     search.addEventListener('input', () => { find = search.value; paint(); });
-    const limits = ctx.me().all_collections
-      ? 'Your groups don’t let you view files, so you can rename here but not merge or delete. Someone who can view every collection can.'
-      : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.';
-    c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.' : limits),
+    c.replaceChildren(head('Tags, types and senders', full ? 'Rename, merge or delete. You see what happens to the documents before anything changes.'
+      : 'There may be files you cannot see, so only someone who sees every collection can merge or delete.'),
       h('div', { class: 'tabs', role: 'tablist' }, TAX_KINDS.map(([k, l]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: (e) => {
           taxKind = k;
@@ -74,7 +76,7 @@ export async function taxonomy(c, ctx) {
   await draw();
 }
 
-function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
+function taxDialog(ctx, kind, op, v, values, draw) {
   const base = `/api/taxonomy/${kind}/${v.id}`;
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
   // ready() runs once the person can see what the change will do.
@@ -100,13 +102,13 @@ function taxDialog(ctx, kind, op, v, values, draw, counts = true) {
       const name = h('input', { class: 'field', value: v.name, 'aria-label': 'New name' });
       // What is typed takes the old name's place.
       name.addEventListener('focus', () => name.select(), { once: true });
-      if (counts) showImpact((i) => `${affected(i)} will show the new name.`);
+      showImpact((i) => `${affected(i)} will show the new name.`);
       const { note, btn } = submitter('Rename', async () => {
         if (!name.value.trim()) throw new Error('Enter a name.');
         await api.post(base + '/rename', { name: name.value.trim() });
         return done(close, 'Renamed');
       });
-      return { body: [name, counts && impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
+      return { body: [name, impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'merge') {
     dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {

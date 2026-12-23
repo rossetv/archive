@@ -251,7 +251,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	t.Run("a message over the size limit", func(t *testing.T) {
 		e := newEnv(t)
 		run(e, msg("alex@example.org", acceptAddr, "l1@example.org", goodAuth, att{name: "a.pdf", mime: "application/pdf", body: pdf("l1")}), limits.MaxUploadBytes+1)
-		if got := e.skipped(); len(got) != 1 || got[0].Outcome != "Message too large" || got[0].From != "alex@example.org" {
+		if got := e.skipped(); len(got) != 1 || got[0].Outcome != "Message too large (over 100 MB)" || got[0].From != "alex@example.org" {
 			t.Fatalf("skipped = %+v", got)
 		}
 	})

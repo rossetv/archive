@@ -1,5 +1,6 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
+import { sameName } from '../common.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 
@@ -38,13 +39,15 @@ export function discard(key) {
 // A save that is not answered in this time counts as failed, and lets the ones behind it go.
 const SAVE_TIMEOUT = 30_000;
 
-// Whether the document holds what was typed for key.
-function holds(doc, key, typed) {
+// Whether the document holds what was typed for key. id is that of a stored name picked: two of those may
+// differ by an apostrophe alone, so only a name sent without one is matched as the server would match it.
+function holds(doc, key, typed, id) {
   if (key.startsWith('untag:')) return !doc.tags.some((t) => String(t.id) === key.slice(6));
-  if (key.startsWith('tag:')) return doc.tags.some((t) => t.name.toLowerCase() === typed.toLowerCase());
+  const is = (ref) => (id ? ref?.id === id : sameName(ref?.name || '', typed));
+  if (key.startsWith('tag:')) return doc.tags.some(is);
   if (key === 'collection') return String(doc.collection.id) === typed;
   if (['title', 'date', 'note'].includes(key)) return (doc[key] || '') === typed.trim();
-  return (doc[key]?.name || '').toLowerCase() === typed.toLowerCase();
+  return is(doc[key]);
 }
 
 // Sorts what was left in doubt by what the server now holds.
@@ -55,7 +58,7 @@ export function settle(mine, doc) {
   mine.lost = null;
   for (const [key, draft] of Object.entries(mine.drafts)) {
     if (!draft.doubt) continue;
-    if (holds(doc, key, draft.value)) {
+    if (draft.held(doc)) {
       delete mine.drafts[key];
       made = true;
     // The server may yet do what a gateway gave up on, so that stays in doubt.
@@ -107,7 +110,7 @@ async function sent(mine, path, send, held) {
 export function save(key, typed, send, held = key && ((doc) => holds(doc, key, typed))) {
   const mine = st;
   const path = url();
-  const draft = key && (mine.drafts[key] = { value: typed, send });
+  const draft = key && (mine.drafts[key] = { value: typed, send, held });
   mine.pending++;
   setPill('saving');
   mine.queue = mine.queue.then(async () => {
@@ -153,7 +156,8 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
 export function patch(body, key, typed) {
   const { api } = st.ctx;
   const path = url();
-  return save(key, typed, (opts) => api.patch(path, body, opts));
+  const id = (key.startsWith('tag:') ? body.add_tags[0] : body[key])?.id;
+  return save(key, typed, (opts) => api.patch(path, body, opts), (doc) => holds(doc, key, typed, id));
 }
 
 export function pill() {

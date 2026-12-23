@@ -51,6 +51,23 @@ test('Undo survives other messages, and waits under the pointer and the focus', 
   await expect(undo).toHaveCount(0);
 });
 
+for (const [screen, size, together] of [['a tall', { width: 390, height: 844 }, true], ['a short', { width: 844, height: 390 }, false]]) {
+  test(`on ${screen} screen a failure is not wiped by the success that follows it`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.clock.install();
+    await library(page);
+    await page.evaluate(async () => {
+      const { toast } = await window.appModule('toast.js');
+      toast('Couldn’t copy', { kind: 'bad' });
+      toast('Saved', { kind: 'ok' });
+    });
+    const shown = page.locator('.toast:not(.leaving):visible .msg');
+    await expect(shown).toHaveText(together ? ['Couldn’t copy', 'Saved'] : ['Couldn’t copy']);
+    await page.clock.runFor(4000);
+    await expect(shown).toHaveText(together ? [] : ['Saved']);
+  });
+}
+
 test('Ctrl+Z undoes once, not from a text field, and a failed undo stays offered', async ({ page }) => {
   await library(page);
   await page.evaluate(async () => {

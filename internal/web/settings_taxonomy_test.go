@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 func TestScopedAdminRenamingOntoANameUsedOnlyOnHiddenDocumentsIsToldTheNameCannotBeUsed(t *testing.T) {
@@ -85,7 +86,41 @@ func TestACollectionWithOnlyTrashedDocumentsSaysSoAndWhatToDo(t *testing.T) {
 		}
 	}
 	rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "1 document in Trash; restore and move it, or empty the Trash") {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), `1 document in Trash; restore and move it"`) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestACollectionsTrashRefusalOffersOnlyWhatTheCallerCanDo(t *testing.T) {
+	const has, others = "Alex household still has ", "someone who can restore and move "
+	for _, c := range []struct {
+		name string
+		lack authz.Perm
+		add  authz.Perm
+		want string
+	}{
+		{"no Trash rights", authz.Trash | authz.Restore | authz.EmptyTrash, 0, has + "documents in Trash; " + others + "them, or empty the Trash, has to do it"},
+		{"may only move to Trash", authz.Restore | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it, or empty the Trash, has to do it"},
+		{"may restore but not move", authz.Edit | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it, or empty the Trash, has to do it"},
+		{"may restore and move", authz.EmptyTrash, 0, has + `1 document in Trash; restore and move it"`},
+		{"may do either", 0, authz.EmptyTrash, has + `1 document in Trash; restore and move it, or empty the Trash"`},
+		{"may only empty", authz.Restore, authz.EmptyTrash, has + `1 document in Trash; empty the Trash"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newSettingsEnv(t)
+			e.seeAll(t)
+			if _, err := e.f.DB.W.Exec(`UPDATE documents SET trashed_at = 1 WHERE id = ?`, e.f.AlexDoc); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = perms & ~? | ? WHERE name = 'Alex group'`, c.lack, c.add); err != nil {
+				t.Fatal(err)
+			}
+			var got api.CollectionsResponse
+			authDecodeInto(t, e.do(e.f.Alex, "GET", "/api/collections", ""), &got)
+			rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
+			if rec.Code != 409 || !strings.Contains(rec.Body.String(), c.want) {
+				t.Errorf("%d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }

@@ -106,7 +106,10 @@ export async function collections(c, ctx) {
         added.focus();
         added.scrollIntoView({ block: 'center' });
       } }, icon('plus', 's'), 'New collection')));
-    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: restore and move those, or empty the Trash.', h('table', { class: 'tbl coll' },
+    // Only what this person can do is asked of them.
+    const own = ctx.can('view') ? [ctx.can('restore') && ctx.can('edit') && 'restore and move those', ctx.can('empty_trash') && 'empty the Trash'].filter(Boolean) : [];
+    const trash = own.length ? `${own.join(', or ')}.` : 'someone who can restore and move those, or empty the Trash, has to do it.';
+    c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: ' + trash, h('table', { class: 'tbl coll' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th', { class: 'end' }))),
       h('tbody', null, rows.map((r) => h('tr', null,
         h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),

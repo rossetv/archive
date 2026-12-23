@@ -4,6 +4,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn } from './state.js';
 import { load } from './data.js';
+import { sameName } from '../common.js';
 import { list } from './rail.js';
 import { filterParams, clearAll } from './filters.js';
 import { drawMain } from './main-view.js';
@@ -335,7 +336,7 @@ function finder(kind, heading, choose, create, none) {
       return put(results, h('p', { class: 't2' }, err.message));
     }
     if (mine !== latest) return;
-    const fresh = create && typed && !values.some((v) => v.name.toLowerCase() === typed.toLowerCase());
+    const fresh = create && typed && !values.some((v) => sameName(v.name, typed));
     put(results, none && !typed && hit('close', `No ${kind}`, null, none),
       values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),

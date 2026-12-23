@@ -1,7 +1,6 @@
 package pdf
 
 import (
-	"encoding/gob"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/sandbox"
 )
 
@@ -31,7 +31,7 @@ func TestEveryThreadOfTheProcessHasNoNewPrivs(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	var ready answer
-	if err := gob.NewDecoder(out).Decode(&ready); err != nil || ready.err() != nil {
+	if _, err := imaging.ReadAnswer(out, &ready); err != nil || ready.err() != nil {
 		t.Fatal(err, ready.err())
 	}
 	threads, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/status", cmd.Process.Pid))

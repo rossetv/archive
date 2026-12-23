@@ -5,12 +5,15 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -51,22 +54,22 @@ type answer struct {
 	Sizes         []Size
 	Text          Text
 	HasImage      bool
-	Images        [][]byte   // JPEGs
 	Width, Height int        // of an image that comes alone
 	Box           [4]float64 // x, y, width and height in fractions of the page
 	Found         bool
 	Kind          int // the place in kinds of the error's kind, from 1
 	Err           string
+	images        [][]byte // JPEGs, which go beside the rest
 }
 
 // kinds are the errors that keep their identity on the way out of the child.
 var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed}
 
 func (a answer) image() []byte {
-	if len(a.Images) == 0 {
+	if len(a.images) == 0 {
 		return nil
 	}
-	return a.Images[0]
+	return a.images[0]
 }
 
 func (a *answer) setErr(err error) {
@@ -89,10 +92,34 @@ func (a answer) err() error {
 	return nil
 }
 
+// check refuses an answer to q that no sound child gives: its caller relies on
+// the counts.
+func (a answer) check(q request) error {
+	ok := true
+	switch q.Op {
+	case opCount:
+		ok = a.Pages >= 1 && a.Pages <= limits.MaxPages
+	case opText:
+		ok = len(a.Text.Kept) <= limits.MaxPageTextBytes
+	case opSizes:
+		ok = len(a.Sizes) == q.Page
+	case opFind:
+		for _, v := range a.Box {
+			ok = ok && !math.IsNaN(v) && !math.IsInf(v, 0)
+		}
+	case opRender, opRead, opView, opLarge, opThumb:
+		ok = len(a.images) >= 1
+	}
+	if !ok {
+		return fmt.Errorf("%w: %v", ErrFailed, imaging.ErrAnswer)
+	}
+	return nil
+}
+
 // child is a running copy of this program that does pdfium's work.
 type child struct {
 	in     *gob.Encoder
-	out    *gob.Decoder
+	out    io.Reader
 	files  *os.File // hands it the PDFs, which it cannot open; nil in a test's stand-in
 	end    func()   // ends the process at once, whatever it is doing
 	broken bool     // it was ended, or can no longer be used
@@ -126,7 +153,7 @@ func startChild(cacheDir string) (*child, error) {
 		_ = ours.Close()
 		return nil, err
 	}
-	c := &child{in: gob.NewEncoder(in), out: gob.NewDecoder(out), files: ours, end: func() {
+	c := &child{in: gob.NewEncoder(in), out: out, files: ours, end: func() {
 		_ = ours.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -135,7 +162,7 @@ func startChild(cacheDir string) (*child, error) {
 	stuck := time.AfterFunc(startWait, func() { _ = cmd.Process.Kill() })
 	defer stuck.Stop()
 	var ready answer
-	if err = c.out.Decode(&ready); err == nil {
+	if _, err = imaging.ReadAnswer(out, &ready); err == nil {
 		err = ready.err()
 	}
 	if err != nil {
@@ -208,7 +235,7 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 	go func() {
 		var r reply
 		if r.err = c.in.Encode(q); r.err == nil {
-			r.err = c.out.Decode(&r.answer)
+			r.images, r.err = imaging.ReadAnswer(c.out, &r.answer)
 		}
 		got <- r
 	}()
@@ -218,9 +245,14 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 	for {
 		select {
 		case r := <-got:
-			if r.err == nil {
-				r.err = r.answer.err()
-			} else {
+			switch {
+			case r.err == nil:
+				if r.err = r.answer.err(); r.err == nil {
+					r.err = r.check(q)
+				}
+			case errors.Is(r.err, imaging.ErrAnswer):
+				r.err = fmt.Errorf("%w: %v", ErrFailed, r.err)
+			default:
 				c.lost = true
 				r.err = fmt.Errorf("%w: its process ended: %v", ErrFailed, r.err)
 			}

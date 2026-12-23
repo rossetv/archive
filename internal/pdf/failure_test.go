@@ -52,18 +52,18 @@ func fakeChild(reply func(request) (answer, bool)) *child {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	go func() {
-		dec, enc := gob.NewDecoder(inR), gob.NewEncoder(outW)
+		dec := gob.NewDecoder(inR)
 		for {
 			var q request
 			if dec.Decode(&q) != nil {
 				return
 			}
-			if a, ok := reply(q); ok && enc.Encode(a) != nil {
+			if a, ok := reply(q); ok && imaging.SendAnswer(outW, a, a.images) != nil {
 				return
 			}
 		}
 	}()
-	return &child{in: gob.NewEncoder(inW), out: gob.NewDecoder(outR), end: func() {
+	return &child{in: gob.NewEncoder(inW), out: outR, end: func() {
 		_ = errors.Join(inR.Close(), inW.Close(), outR.Close(), outW.Close())
 	}}
 }
@@ -149,7 +149,7 @@ func TestTheProcessEndsWithItsParent(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	var ready answer
-	if err := gob.NewDecoder(out).Decode(&ready); err != nil || ready.err() != nil {
+	if _, err := imaging.ReadAnswer(out, &ready); err != nil || ready.err() != nil {
 		t.Fatal(err, ready.err())
 	}
 	// The answer is too long for the pipe and nobody reads it, so the request is
@@ -191,7 +191,7 @@ func slowly(t *testing.T, slow func(request) bool, f func(t *testing.T, e *Engin
 		defer func() { _ = e.Close() }()
 		e.start = func(string) (*child, error) {
 			return fakeChild(func(q request) (answer, bool) {
-				return answer{Pages: 9, Text: Text{Kept: "hello"}, Images: [][]byte{{1}}}, !slow(q)
+				return answer{Pages: 9, Text: Text{Kept: "hello"}, images: [][]byte{{1}}}, !slow(q)
 			}), nil
 		}
 		d, err := e.Open(t.Context(), path)

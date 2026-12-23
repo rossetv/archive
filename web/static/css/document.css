@@ -35,9 +35,9 @@
   .page:has(.docframe.one) { padding-bottom: 0; }
   .docframe.one > .reader { padding-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-56)); }
   /* It reaches past its column on both sides, for the title's field and the focus rings, and fades out at its foot.
-     Its end has room to be scrolled above the window's own fade there. */
+     Its end has room to be scrolled above the window's own fade there, and what the keyboard brings into view stops above it. */
   .docframe.contain > .doc-side { overscroll-behavior-y: contain; }
-  .docframe.one > .doc-side { position: sticky; top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); align-self: start; max-height: calc(100dvh - var(--safe-top) - var(--space-96) + var(--space-12)); margin-right: calc(-1 * var(--space-14)); padding: 0 var(--space-14) calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)) var(--space-10); overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - var(--space-40)), transparent); }
+  .docframe.one > .doc-side { position: sticky; top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); align-self: start; max-height: calc(100dvh - var(--safe-top) - var(--space-96) + var(--space-12)); margin-right: calc(-1 * var(--space-14)); padding: 0 var(--space-14) calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)) var(--space-10); scroll-padding-bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-12)); overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - var(--space-40)), transparent); }
   .docframe.one > .doc-side > * { flex: none; }
 }
 @media print { .doc-gutter { display: none; } }

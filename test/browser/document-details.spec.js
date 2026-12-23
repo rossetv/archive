@@ -360,3 +360,19 @@ test('the last row of an opened history can be scrolled clear of the faded foot'
     return Math.round(el.querySelector('.drow[data-key="via"]').getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top);
   })).toBeLessThanOrEqual(0);
 });
+
+// How far the focused control reaches into the fade at the foot of the window.
+const faded = (page) => page.evaluate(() => Math.round(document.activeElement.getBoundingClientRect().bottom - document.querySelector('.fade-bottom').getBoundingClientRect().top));
+
+test('tabbing down a tall panel keeps the focused row clear of its faded foot', async ({ page, samples }) => {
+  await open(page, samples.bill, { width: 1280, height: 520 });
+  await side(page).getByRole('textbox', { name: 'Title' }).focus();
+  const under = [];
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    await expect(side(page).locator(':focus')).toHaveCount(1);
+    const by = await faded(page);
+    if (by > 0) under.push([await page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent), by]);
+  }
+  expect(under).toEqual([]);
+});

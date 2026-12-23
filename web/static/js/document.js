@@ -243,6 +243,7 @@ export function draw() {
   if (fresh) {
     frame = h('div', { class: 'docframe one' }, h('div', { class: 'doc-gutter' }), h('div', { class: 'doc-top' }), h('div', { class: 'reader' }), side);
     clear(root).append(frame);
+    frame.addEventListener('keyup', showTabbed);
     st.shown = '';
   }
   const panel = () => frame.querySelector(':scope > .doc-side');
@@ -265,6 +266,15 @@ export function draw() {
   // The boxes of a page drawn for the first time, too, before anyone is put at what is below them.
   fitBoxes(panel());
   startPages();
+}
+
+// The browser leaves a control that is only partly in view where it is, though the panel's foot is faded.
+function showTabbed(e) {
+  const panel = e.target.closest('.doc-side');
+  if (e.key !== 'Tab' || !panel) return;
+  const foot = parseFloat(getComputedStyle(panel).scrollPaddingBottom);
+  const over = e.target.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + foot;
+  if (over > 0) panel.scrollTop += over;
 }
 
 // Brings what a box holds up to next, keeping the keyboard and whatever is being typed in it, and returns the box,

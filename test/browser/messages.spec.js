@@ -403,6 +403,21 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toBeVisible();
 });
 
+test('on a short screen a failure comes before a waiting Undo, which is still there after it', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await library(page);
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    const upload = toast('Uploading a.pdf', { sticky: true });
+    toast('Moved', { undo: () => {} });
+    upload.update({ kind: 'bad', text: 'a.pdf was not sent', action: { label: 'Close', fn: () => {} } });
+  });
+  const shown = page.locator('.toast:not(.leaving):visible');
+  await expect(shown).toContainText('a.pdf was not sent');
+  await shown.getByRole('button', { name: 'Close' }).click();
+  await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
+});
+
 test('on a short screen many messages do not run off its top', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await library(page);

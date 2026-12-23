@@ -37,12 +37,13 @@ function undoKey(e) {
 }
 
 // Where there is room for one message only, the stylesheet hides those behind: the one in use, else the
-// newest, though a waiting Undo gives way only to a failure.
+// newest, though a waiting Undo gives way to a failure, and only to that.
 function queue() {
   const all = [...slots.values()];
-  const newest = all.reduce((a, b) => (b.said > a.said ? b : a), all[0]);
+  const newer = (a, b) => (b.said > a.said ? b : a);
+  const failed = all.filter((i) => i.el.classList.contains('bad'));
   const undo = slots.get('undo')?.button && slots.get('undo');
-  const front = all.find((i) => i.focus) || (undo && !newest.el.classList.contains('bad') ? undo : newest);
+  const front = all.find((i) => i.focus) || (undo ? failed.length && failed.reduce(newer) || undo : all.reduce(newer, all[0]));
   for (const item of all) item.el.classList.toggle('behind', item !== front);
   for (const item of all) {
     const unseen = !item.el.getClientRects().length;

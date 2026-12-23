@@ -66,6 +66,7 @@ export function pictures(doc, store) {
     },
     want: (ns, view) => lease.want(ns, (n) => box(n, view).w),
     taps: (n) => store.at(n).state === 'ok',
+    drop: lease.drop,
     listen: store.listen,
     end: lease.end,
   };

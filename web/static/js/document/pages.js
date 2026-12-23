@@ -7,6 +7,7 @@ const AT_ONCE = 2;
 const KEPT = 8;
 const SMALL = 480;
 const SMALL_KEPT = 40;
+const SETTLE_MS = 90;
 const A4 = Math.SQRT2;
 // A drawn page is cut to whole pixels, which is not another shape.
 const alike = (a, b) => Math.abs(a / b - 1) < 0.02;
@@ -18,9 +19,12 @@ export function pageStore(doc) {
   const leases = new Set();
   const ears = new Set();
   const jobs = new Set();
+  const dropped = new Set();
   let recent = [];
   let smalls = [];
   let glance = null;
+  let sought = 0;
+  let seeking = 0;
   let common = A4;
   let over = false;
 
@@ -102,7 +106,7 @@ export function pageStore(doc) {
       else if (on) p.state = 'waiting';
       if (pageWidth(wanted(p.n)) < p.refused) p.refused = 0;
     }
-    const order = [...new Set([...leases].flatMap((list) => [...list.keys()]))].map((n) => pages[n - 1]);
+    const order = [...new Set([...leases].filter((list) => !dropped.has(list)).flatMap((list) => [...list.keys()]))].map((n) => pages[n - 1]);
     // Every page before any sharper one.
     const next = [...order.filter((p) => p.state === 'waiting'), ...order.filter((p) => p.state === 'ok')];
     for (const p of next) {
@@ -148,10 +152,13 @@ export function pageStore(doc) {
         // The pages this one needs, the first the most, and the css width each is shown at: a number, or a function of n.
         want(ns, css) {
           list.clear();
+          dropped.delete(list);
           for (const n of ns) list.set(n, typeof css === 'function' ? css(n) : css);
           letGo();
           pump();
         },
+        // Nothing more is started for this one until it wants again. What is on its way still comes.
+        drop() { dropped.add(list); },
         end() {
           leases.delete(list);
           letGo();
@@ -159,13 +166,21 @@ export function pageStore(doc) {
         },
       };
     },
-    // The address of any picture held of page n. With none, null, and a small one is asked for.
+    // The address of any picture held of page n. With none, null, and a small one is asked for once no other page
+    // has been peeked at for a moment.
     peek(n) {
       const p = pages[n - 1];
       const held = p.src ?? p.small?.getAttribute('src') ?? null;
-      if (!held && glance !== n) {
-        glance = n;
-        pump();
+      if (held || n !== sought) {
+        clearTimeout(seeking);
+        sought = held ? 0 : n;
+        if (!held) {
+          seeking = setTimeout(() => {
+            sought = 0;
+            glance = n;
+            pump();
+          }, SETTLE_MS);
+        }
       }
       return held;
     },
@@ -182,6 +197,7 @@ export function pageStore(doc) {
     },
     end() {
       over = true;
+      clearTimeout(seeking);
       jobs.forEach(stop);
       ears.clear();
     },

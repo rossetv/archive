@@ -121,6 +121,7 @@ export function words(doc, texts, store, current) {
       slot.face.replaceChildren(el);
     },
     want: (ns) => texts.want(ns),
+    drop: () => texts.want([]),
     // A text once shown stays, so that the browser's own find and a selection keep working.
     keeps: (n) => texts.at(n)?.state === 'ok',
     listen(fn) {

@@ -71,6 +71,7 @@ type options struct {
 	data, mode, ai  string
 	port, docs, ctl int
 	tls, empty      bool
+	pages           bool
 }
 
 func main() {
@@ -81,6 +82,7 @@ func main() {
 	flag.BoolVar(&o.tls, "tls", false, "public address is https://localhost:port+1")
 	flag.IntVar(&o.docs, "docs", 120, "documents added on top of the 36 of the dev seed")
 	flag.BoolVar(&o.empty, "empty", false, "seed nothing; standin.json gets the one-time setup link")
+	flag.BoolVar(&o.pages, "pages", false, "add long, mixed and tall documents, named in standin.json")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -173,6 +175,9 @@ func run(o options) {
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
 		lib.fill(ctx, o.docs, ids["alex"])
+		if o.pages {
+			lib.addPageSamples(ctx, ids["alex"])
+		}
 	}
 	duplicate := pagesPDF(makePaper(1, 1).Pages, nil, "")
 	if seeded {
@@ -204,6 +209,9 @@ func run(o options) {
 		tok, err := a.Auth.CreateSession(ctx, id, auth.KindNormal, "127.0.0.1", "standin", true)
 		must(err)
 		info[who] = map[string]string{"email": email, "password": creds.Password, "totp_secret": creds.TOTP[who], "session": tok, "access_jwt": sign(email)}
+	}
+	if o.pages && seeded {
+		info["page_samples"] = lib.pageSampleIDs(ctx)
 	}
 	info["mail"] = map[string]any{"server": "127.0.0.1", "port": ms.port, "security": "none", "login": mailLogin, "password": creds.Mail, "accept_for": mailTo}
 	info["control"] = ctl.serve(o.ctl)

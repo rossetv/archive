@@ -97,6 +97,14 @@ const test = base.test.extend({
     if (ownStandin) await standin.stop();
   }, { timeout: 60_000 }],
 
+  // Long, mixed and tall documents, for a file that says test.use({ standinFlags: ['-pages'] }). Their ids by
+  // name: bill (3 pages, "standing charge" on 2 and 3), agreement (48 pages, 17 and 31 landscape), receipt (one
+  // page, 1:7), certificate (2 pages, needs review, answers boxed on both) and book (500 pages).
+  samples: async ({ standin }, use) => {
+    if (!standin.info.page_samples) throw new Error("no samples: test.use({ standinFlags: ['-pages'] })");
+    await use(standin.info.page_samples);
+  },
+
   baseURL: async ({ standin }, use) => use(standin.url),
   ignoreHTTPSErrors: true,
 

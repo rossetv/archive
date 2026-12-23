@@ -3,7 +3,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
 import { can, me, setMe } from './shell.js';
-import { navigate, replace } from './router.js';
+import { navigate } from './router.js';
 import { uncovered } from './steps.js';
 import { sheet, leave, closeSheet } from './sheet.js';
 import { toast, clearToasts } from './toast.js';
@@ -142,8 +142,6 @@ async function showAdded() {
   // write waits one turn itself, which may have been asked for after this one, hence two.
   await turn();
   await turn();
-  // A bare address is not read again on Back, so this one is made to say what it shows.
-  if (location.hash === '#/library') replace('#/library?');
   // At the top before leaving, so that no place further down is kept for the same address.
   scrollTo(0, 0);
   setPlace(null);

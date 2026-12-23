@@ -229,6 +229,33 @@ test('a refusal with no full stop does not run into the next sentence', async ({
   await expect(page.locator('#results').getByRole('alert')).toContainText('No such filter (year). The list below is from before.');
 });
 
+test.describe('someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('finds the chosen order behind a link with none, and behind Activity after a reload', async ({ page }) => {
+    // Nothing to review, so Activity offers the list instead.
+    await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/activity', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });
+    });
+    await page.goto('/#/library');
+    const sorted = (name) => page.getByRole('button', { name: `Sort: ${name}` });
+    await sorted('Newest').click();
+    await page.getByText('Title A–Z').click();
+    await expect(sorted('Title')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/activity'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Show in the Library' }).click();
+    // Nothing this person may see needs a look, so there is no sort button: the address says the order.
+    await expect(page).toHaveURL(/sort=title/);
+    await page.evaluate(() => { location.hash = '#/library?year=2025'; });
+    await expect(sorted('Title')).toBeVisible();
+  });
+});
+
 test('dates the wrong way round are named', async ({ page }) => {
   await page.goto('/#/library?from=2025-02-01&to=2024-01-01');
   await expect(page.locator('#results')).toContainText('The From date is after the To date.');

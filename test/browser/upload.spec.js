@@ -99,6 +99,30 @@ test('Back after Show returns to the order the list had', async ({ page, standin
   await expect(sorted(page, 'Newest')).toBeVisible();
 });
 
+test('Back keeps returning to the order the list had after Show, however often it is gone through', async ({ page, standin }) => {
+  await page.goto('/#/library');
+  await expect(sorted(page, 'Newest')).toBeVisible();
+  await addAndShow(page, standin);
+  for (const [go, name] of [['goBack', 'Newest'], ['goForward', 'Recently added'], ['goBack', 'Newest']]) {
+    await page[go]();
+    await expect(sorted(page, name)).toBeVisible();
+  }
+});
+
+test('Back past a document that was added from returns to the order the list had', async ({ page, standin }) => {
+  await page.goto('/#/library');
+  const first = page.locator('#results .entry').first();
+  await expect(first).toBeVisible();
+  const id = await first.getAttribute('data-id');
+  await page.evaluate((n) => { location.hash = `#/doc/${n}`; }, id);
+  await expect(page.getByRole('toolbar', { name: 'Document' })).toBeVisible();
+  await addAndShow(page, standin);
+  await page.goBack();
+  await expect(page.getByRole('toolbar', { name: 'Document' })).toBeVisible();
+  await page.goBack();
+  await expect(sorted(page, 'Newest')).toBeVisible();
+});
+
 test('Show on the filing message closes the filter sheet and shows the new files', async ({ page, standin }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/library');

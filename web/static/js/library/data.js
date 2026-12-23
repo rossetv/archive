@@ -34,7 +34,8 @@ function readAddress(text) {
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
-  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : null;
+  // An address with no order of its own means the person's.
+  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }
 
@@ -43,11 +44,13 @@ export function openView() {
   const place = getPlace();
   const at = location.hash.indexOf('?');
   if (at >= 0) readAddress(location.hash.slice(at + 1));
-  else if (!M.known) {
-    if (place) readAddress(place.query);
-    // The kept place may be of an order that was only its address's.
-    S.sort = getSort();
+  else {
+    if (!M.known && place) readAddress(place.query);
+    // A bare link just followed keeps the visit's order. The first look, and a bare entry gone back to, show the
+    // person's own: the place kept may be of an order that was only another address's.
+    if (!M.known || M.back) S.sort = getSort();
   }
+  M.back = false;
   M.known = true;
   return place && place.query === addressQuery() ? place : null;
 }

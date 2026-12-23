@@ -293,3 +293,43 @@ test('on a low screen the search bar steps aside while choosing, and the list st
   await expect(search).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(at);
 });
+
+test('on a low screen the search can still be changed while choosing', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await rows.first().getByRole('checkbox').click();
+  await bar(page).getByRole('button', { name: 'Search' }).click();
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await expect(box).toBeFocused();
+  await expect(bar(page)).toBeHidden();
+  await box.fill(documents[0].title);
+  await expect(page.getByText('Best matches')).toBeVisible();
+  // Its own buttons are pressed without the bar going from under them.
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByText('Best matches')).toHaveCount(0);
+  await expect(box).toBeFocused();
+  await box.blur();
+  await expect(bar(page)).toContainText('1 selected');
+  await expect(box).toBeHidden();
+});
+
+test('ticks made under Best match are still counted once the search is cleared', async ({ page, hasTouch }) => {
+  const { documents } = await (await page.request.get('/api/documents?sort=title&limit=200')).json();
+  // Three rows to a page, so that the ticked document is not among those the cleared list loads.
+  await moreToLoad(page, documents.length);
+  await open(page);
+  await page.getByRole('button', { name: /^Sort: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill(documents.at(-1).title);
+  await expect(page.getByText('Best matches')).toBeVisible();
+  await page.getByRole('button', { name: 'Sort: Title' }).click();
+  await page.getByRole('menuitemradio', { name: 'Best match' }).click();
+  await expect(page).toHaveURL(/sort=best/);
+  await selectFirst(page, hasTouch);
+  await rows.and(page.locator(`[data-id="${documents.at(-1).id}"]`)).getByRole('checkbox').click();
+  const asked = page.waitForResponse(/\/api\/documents\/ids\?/);
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  expect((await asked).status()).toBe(200);
+});

@@ -1,7 +1,7 @@
 // The search box in the floating bar.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtN, S, T, M, filterCount } from './state.js';
+import { fmtN, S, T, M, filterCount, leaveBest } from './state.js';
 import { load } from './data.js';
 import { changed } from './filters.js';
 import { openFilters } from './rail.js';
@@ -17,10 +17,26 @@ export function searchBar() {
   const edit = M.ctx.can('edit');
   T.barSep = h('span', { class: ['sep', !edit && 'only-narrow'] });
   T.selectBtn = edit && h('button', { type: 'button', class: 'tool', onclick: startSelecting }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select'));
-  return h('div', { class: 'bar glass in-list', role: 'search' },
+  return h('div', { class: 'bar glass in-list', role: 'search', onfocusout: leaveSearch, onpointerdown: holdFocus },
     h('label', { class: 'find' }, icon('search'), h('span', { class: 'vh' }, 'Search'), input),
     T.clearQ, T.hint, // With nobody to select for, only Filters follows the divider, and wide screens have none.
     T.barSep, T.filterBtn, T.selectBtn);
+}
+
+// Where only one bar fits, the search stands in for the selection's while it has the keyboard.
+export function focusSearch() {
+  if (!T.input?.isConnected) return;
+  T.searchEl.classList.add('finding');
+  T.input.focus();
+}
+
+function leaveSearch(e) {
+  if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('finding');
+}
+
+// Safari gives a pressed button no focus: the bar would go from under the press.
+function holdFocus(e) {
+  if (e.currentTarget.classList.contains('finding') && e.target !== T.input) e.preventDefault();
 }
 
 export function drawBarCount() {
@@ -39,7 +55,7 @@ function onSearchInput(e) {
   const v = e.target.value;
   M.timers.search = setTimeout(() => {
     S.q = v.trim();
-    if (!S.q && S.sort === 'best') S.sort = null;
+    if (!S.q) leaveBest();
     T.current = null;
     drawBarCount();
     load();
@@ -51,7 +67,7 @@ function onSearchInput(e) {
 export function clearSearch() {
   clearTimeout(M.timers.search);
   S.q = '';
-  if (S.sort === 'best') S.sort = null;
+  leaveBest();
   if (T.input) { T.input.value = ''; T.input.focus(); }
   changed();
 }

@@ -35,7 +35,8 @@ function readAddress(text) {
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
   // An address with no order of its own means the person's.
-  S.sort = SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
+  const best = S.q && p.get('sort') === 'best';
+  S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
 }
 

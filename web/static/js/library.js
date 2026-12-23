@@ -7,7 +7,7 @@ import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
 import { drawPreview, loadShot, markShown } from './library/preview.js';
 import { tilePictures, markStuck } from './library/list.js';
-import { searchBar, drawBarCount } from './library/search.js';
+import { searchBar, drawBarCount, focusSearch } from './library/search.js';
 import { releaseCard } from './library/arrivals.js';
 import { drawBar, placeBar } from './library/bar.js';
 import { longPress } from './library/select.js';
@@ -54,7 +54,7 @@ export async function render(root, params, c) {
   put(T.barHost, T.searchEl, T.said);
   drawBarCount();
 
-  listen(window, 'archive:search', () => { if (T.input && T.input.isConnected) T.input.focus(); });
+  listen(window, 'archive:search', focusSearch);
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.
   listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); releaseCard(); });
@@ -87,7 +87,6 @@ function onLibraryLink(e) {
   }
   // Before the link is followed: the router then draws the whole list, with no earlier place to go back to.
   resetFilters();
-  if (S.sort === 'best') S.sort = null;
   setPlace(null);
   T.loaded = false;
 }

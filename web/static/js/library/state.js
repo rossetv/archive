@@ -36,7 +36,13 @@ export const S = {
 export const T = {}; // what the current visit holds
 export const M = { ctx: null, seq: 0, timers: {}, stops: [] }; // what changes under the screen's modules
 
+// Best match is an order of one search: without one, the person's own comes back.
+export function leaveBest() {
+  if (S.sort === 'best') S.sort = getSort();
+}
+
 export function resetFilters() {
+  leaveBest();
   S.q = ''; S.from = ''; S.to = ''; S.noDate = false;
   for (const k of FACETS) S.f[k].clear();
 }

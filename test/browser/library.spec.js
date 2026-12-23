@@ -83,3 +83,20 @@ test('the search box counts no documents before the count is known', async ({ pa
   answer();
   await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveAttribute('placeholder', /^Search \d+ documents$/);
 });
+
+test('Best match for one search leaves the order the person chose', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Sort: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await box.fill('water');
+  await expect(page.getByText('Best matches')).toBeVisible();
+  await page.getByRole('button', { name: 'Sort: Title' }).click();
+  await page.getByRole('menuitemradio', { name: 'Best match' }).click();
+  await expect(page).toHaveURL(/sort=best/);
+  // The address alone brings the same order back.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sort: Best match' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByRole('button', { name: 'Sort: Title' })).toBeVisible();
+});

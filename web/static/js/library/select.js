@@ -8,7 +8,7 @@ import { list } from './rail.js';
 import { filterParams, clearAll } from './filters.js';
 import { drawMain } from './main-view.js';
 import { drawBar, placeBar } from './bar.js';
-import { clearSearch } from './search.js';
+import { clearSearch, focusSearch } from './search.js';
 import { listen } from './drop.js';
 
 const docs = (n) => pageOf(n, 'document', 'documents');
@@ -63,6 +63,7 @@ function build() {
   return h('div', { class: 'bar glass fit in-list selection', role: 'toolbar', 'aria-label': 'Selection' },
     parts.note,
     parts.count,
+    h('button', { type: 'button', class: 'tool find-low', onclick: focusSearch }, icon('search', 's'), h('span', { class: 'lbl' }, 'Search')),
     h('span', { class: 'sep' }),
     tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
@@ -185,7 +186,9 @@ export async function matchTicked(docs) {
   const here = new Set(docs.map((d) => d.id));
   if (noIds || [...T.picked].every((id) => here.has(id))) return null;
   // The order the ticks were made under, so that a new sort does not change which are the first ones.
-  const sort = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
+  const under = T.matched ? T.matched.sort : new URLSearchParams(T.query || '').get('sort');
+  // The server has no best match without a search.
+  const sort = under === 'best' && !S.q ? null : under;
   try {
     const found = await fetchMatched(sort);
     // Only the first ones are given: newer documents push ticks past them, and the other end still has those.

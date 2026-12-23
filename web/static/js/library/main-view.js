@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
 import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn } from './state.js';
 import { load, writeAddress } from './data.js';
-import { setSort } from './context.js';
+import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
 import { entry, groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
@@ -233,6 +233,12 @@ export function redrawMain(keep) {
 const listRows = (main) => [...main.querySelectorAll('.entry')].filter((r) => !r.closest('.arrivals'));
 
 // Only an order picked here is remembered: one that came with an address is that address's own.
+// Best match is for this search only, so it stands in the address over any order the person has.
+function chooseBest() {
+  S.sort = getSort() ? 'best' : null;
+  changed();
+}
+
 function choose(sort) {
   S.sort = sort;
   setSort(sort);
@@ -241,6 +247,6 @@ function choose(sort) {
 
 function sortMenu(e) {
   const items = SORTS.map(([k, l]) => ({ label: l, checked: effectiveSort() === k, fn: () => choose(k) }));
-  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: () => choose(null) });
+  if (S.q) items.unshift({ label: 'Best match', checked: effectiveSort() === 'best', fn: chooseBest });
   M.ctx.menu(e.currentTarget, items);
 }

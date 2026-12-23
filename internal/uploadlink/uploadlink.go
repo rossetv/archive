@@ -120,12 +120,31 @@ const liveLink = `used_at IS NULL AND expires_at > ? AND tries < ?`
 
 // What a refused upload is told; each says what to do next.
 const (
-	deadLink = "this upload link is unknown, used or expired; ask for a new link"
-	tooLarge = "file is too large; send a smaller file to the same link"
-	tryAgain = "something went wrong; try the same link again"
-	askAgain = "something went wrong; ask for a new link"
-	diskFull = "Archive's disk is nearly full"
+	deadLink  = "this upload link is unknown, used or expired; ask for a new link"
+	tooLarge  = "file is too large"
+	wrongKind = "only PDF, JPEG, PNG and HEIC files are accepted"
+	slow      = "the upload took too long"
+	failed    = "something went wrong"
+	diskFull  = "Archive's disk is nearly full"
+	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
+	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
+
+	sendSmaller = "send a smaller file to the same link"
+	sendRight   = "send the right file to the same link"
+	sameLink    = "try the same link again"
+	tryAgain    = failed + "; " + sameLink
 )
+
+// say adds what to do next; a spent link cannot be sent to again.
+func say(problem, again string, spent bool) string {
+	if again == "" {
+		return problem
+	}
+	if spent {
+		again = "ask for a new link"
+	}
+	return problem + "; " + again
+}
 
 // The reasons the security log gives for a refusal.
 const (
@@ -133,6 +152,7 @@ const (
 	overSize     = "file too large"
 	wrongType    = "not a PDF, JPEG, PNG or HEIC file"
 	noRight      = "no upload right"
+	noCollection = "collection gone or not theirs"
 	noRoom       = "disk nearly full"
 	tooSlow      = "upload took too long"
 	accountGone  = "account off or gone"
@@ -167,6 +187,8 @@ func (s *Service) claimLink(ctx context.Context, token string) (c claim, err err
 	}
 	return c, err
 }
+
+func (c claim) spent() bool { return c.tries >= limits.UploadLinkTries }
 
 // held answers errNoLink once the link claimed as c has been removed.
 func (s *Service) held(ctx context.Context, token string, c claim) error {
@@ -253,7 +275,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength > max {
 		s.release(token)
 		s.logRefused(r, c.userID, overSize)
-		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
+		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent()))
 		return
 	}
 	err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limits.UploadDeadline))
@@ -274,13 +296,13 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		status, msg, reason := refusal(err)
-		if errors.Is(err, ingest.ErrNotRecorded) {
-			// The file is stored, so the link stays used.
-			if msg == tryAgain {
-				msg = askAgain
-			}
-		} else {
+		status, problem, again, reason := refusal(err)
+		// The file is stored, so the link stays used.
+		stored := errors.Is(err, ingest.ErrNotRecorded)
+		if reason == noRight && c.collectionID != 0 && p.Has(authz.Upload) {
+			problem, reason = lostColl, noCollection
+		}
+		if !stored {
 			// A refused file does not burn the link, so Claude can send the right one.
 			s.release(token)
 		}
@@ -288,7 +310,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 			slog.Error("upload link ingest failed", "err", err)
 		}
 		s.logRefused(r, c.userID, reason)
-		fail(w, status, msg)
+		fail(w, status, say(problem, again, stored || c.spent()))
 		return
 	}
 	s.logUsed(r, c.userID, res)
@@ -405,21 +427,22 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	return res, p, err
 }
 
-// refusal gives what an upload that failed is answered and why the log says it failed.
-func refusal(err error) (status int, msg, reason string) {
+// refusal gives what an upload that failed is answered, how to send it again
+// where that can help, and why the log says it failed.
+func refusal(err error) (status int, problem, again, reason string) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
-		return http.StatusRequestEntityTooLarge, tooLarge, overSize
+		return http.StatusRequestEntityTooLarge, tooLarge, sendSmaller, overSize
 	case errors.Is(err, ingest.ErrUnsupported):
-		return http.StatusUnsupportedMediaType, "only PDF, JPEG, PNG and HEIC files are accepted; send the right file to the same link", wrongType
+		return http.StatusUnsupportedMediaType, wrongKind, sendRight, wrongType
 	case errors.Is(err, ingest.ErrForbidden):
-		return http.StatusForbidden, "this link may not upload there; an administrator must give the account the Upload permission", noRight
+		return http.StatusForbidden, noUpload, "", noRight
 	case errors.Is(err, ingest.ErrNoSpace):
-		return http.StatusInsufficientStorage, diskFull, noRoom
+		return http.StatusInsufficientStorage, diskFull, "", noRoom
 	case errors.Is(err, os.ErrDeadlineExceeded):
-		return http.StatusRequestTimeout, "the upload took too long; try the same link again", tooSlow
+		return http.StatusRequestTimeout, slow, sameLink, tooSlow
 	default:
-		return http.StatusInternalServerError, tryAgain, uploadFailed
+		return http.StatusInternalServerError, failed, sameLink, uploadFailed
 	}
 }

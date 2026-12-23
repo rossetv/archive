@@ -658,3 +658,30 @@ func TestAnUploadWhoseLinkIsRemovedWhileItIsSentFilesNothing(t *testing.T) {
 		t.Fatalf("%d documents", n)
 	}
 }
+
+func TestARefusalThatUsesTheLastTryAsksForANewLink(t *testing.T) {
+	e := setup(t)
+	token := e.link(t)
+	var last *httptest.ResponseRecorder
+	for range limits.UploadLinkTries {
+		last = e.post(token, strings.NewReader("just text"))
+	}
+	if body := last.Body.String(); strings.Contains(body, "same link") || !strings.Contains(body, "new link") {
+		t.Fatalf("%d %s", last.Code, body)
+	}
+}
+
+func TestACollectionNoLongerTheirsIsToldAsSuch(t *testing.T) {
+	e := setup(t)
+	l, err := e.s.Create(context.Background(), 1, Options{CollectionID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.PrincipalFor = func(context.Context, int64) (authz.Principal, error) {
+		return authz.Principal{UserID: 1, Perms: authz.Upload | authz.View, Collections: []int64{2}}, nil
+	}
+	rec := e.post(l.Token, pdf("a"))
+	if body := rec.Body.String(); rec.Code != 403 || !strings.Contains(body, "collection") || !strings.Contains(body, "new link") {
+		t.Fatalf("%d %s", rec.Code, body)
+	}
+}

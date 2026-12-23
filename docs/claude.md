@@ -28,4 +28,4 @@ Each link takes one file and has to be used within about 15 minutes. An upload m
 
 ## Disconnect
 
-**Settings, Claude connector** lists who is connected and ends a connection at once. Behind a gateway Archive cannot end one: remove Archive from Claude's connectors, and end the session at the gateway.
+**Settings, Claude connector** lists who is connected and ends a connection at once, along with that person's unused upload links and uploads still being sent. Behind a gateway Archive cannot end one: remove Archive from Claude's connectors, and end the session at the gateway.

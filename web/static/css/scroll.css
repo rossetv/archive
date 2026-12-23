@@ -7,7 +7,8 @@
 .leaf.paper { aspect-ratio: auto; padding: 0; overflow: visible; container-type: normal; }
 .leaf[data-state='ok'] { cursor: zoom-in; }
 .face, .layer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
-.face { display: grid; }
+/* Not hidden, which would have what sticks in a page stick to the page and not to the window. */
+.face { display: grid; overflow: clip; }
 .face > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .layer { pointer-events: none; }
 /* A page that turns out to have another shape is shown whole in the room there was, until that can change. */
@@ -19,7 +20,8 @@
 .leaf.paper:not([data-state='ok']) { background-color: color-mix(in srgb, var(--colour-paper) 7%, transparent); box-shadow: var(--edge-track); color: var(--colour-text-secondary); }
 :root[data-theme='light'] .leaf.paper:not([data-state='ok']) { background-color: rgb(255 255 255 / 45%); }
 .leaf.paper:not([data-state='ok']) > .face { mix-blend-mode: normal; }
-.leaf :is(.page-wait, .page-fail) { max-height: 60vh; padding-top: var(--space-56); justify-content: flex-start; }
+/* In sight below the bars wherever in the page the reader is. */
+.leaf :is(.page-wait, .page-fail) { position: sticky; inset: calc(var(--safe-top) + var(--space-40)) 0 auto; align-self: start; max-height: 60vh; padding-top: var(--space-56); justify-content: flex-start; }
 .leaf .page-wait { flex-direction: row; align-items: flex-start; justify-content: center; font-size: var(--font-size-callout); font-variant-numeric: tabular-nums; }
 .leaf .page-wait .spinner { border-color: var(--colour-line-strong); border-top-color: var(--colour-text-secondary); }
 .leaf .page-fail { color: var(--colour-text-primary); }

@@ -1130,3 +1130,23 @@ test('the page a reader was sent to is still the one counted after a switch to t
   await scrollBy(page, 900);
   await expect(counter(page)).not.toHaveText('17 of 48');
 });
+
+for (const [what, answer] of [['still to come', null], ['that failed', 422]]) {
+  test(`low down a page ${what}, what it says is in the window`, async ({ page, samples, expectError }) => {
+    const path = `/api/documents/${samples.receipt}/pages/1`;
+    await holdBack(page, `**/api/documents/${samples.receipt}/pages/1?*`);
+    if (answer) {
+      await page.route(`**${path}?*`, (route) => route.fulfill({ status: answer }));
+      expectError(answer, path);
+    }
+    await open(page, samples.receipt);
+    const said = answer ? leaf(page, 1, 1).getByRole('button', { name: 'Try again' }) : leaf(page, 1, 1).getByText('Page 1', { exact: true });
+    await expect(said).toBeAttached();
+    await barRisen(page);
+    await scrollBy(page, await leaf(page, 1, 1).evaluate((el) => el.offsetHeight * 0.6));
+    const { top, bottom } = await between(page);
+    const r = await said.evaluate((el) => el.getBoundingClientRect().toJSON());
+    expect(r.top).toBeGreaterThanOrEqual(top);
+    expect(r.bottom).toBeLessThanOrEqual(bottom);
+  });
+}

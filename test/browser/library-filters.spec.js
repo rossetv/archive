@@ -19,6 +19,8 @@ async function openFilters(page, { dates = true } = {}) {
   if (page.viewportSize().width < 1100) {
     await page.locator('.bar button[aria-haspopup="dialog"]').click();
     filters = page.getByRole('dialog', { name: 'Filters' });
+    // While it slides in, two boxes read one after the other can be of different moments.
+    await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   }
   // The two date boxes stay shut until asked for.
   if (dates) await filters.getByRole('button', { name: 'Between dates…' }).click();

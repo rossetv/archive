@@ -752,7 +752,8 @@ test('while the reader is still moving, a page between the reading line and a dr
   tellSizes();
   await came;
   await frames(page);
-  expect(Math.abs(await at() - was)).toBeLessThan(1);
+  // The page ignores a scroll of 1.5px or less, so a height arriving just after this 1px one takes that pixel back.
+  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
   await stop();
 });
 

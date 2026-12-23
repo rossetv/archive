@@ -25,8 +25,11 @@ test.describe('settling', () => {
     let sent = 0;
     page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
     // A double click whose answer arrives between the two: what has moved up is then under the second.
+    // Mid-screen, clear of the message that the answer puts at the foot of a phone.
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const box = await button.boundingBox();
-    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    // Towards its lower right corner, where an edit button comes to lie on a narrow screen too.
+    const at = [box.x + box.width - 8, box.y + box.height - 8];
     await page.mouse.move(...at);
     await page.mouse.down();
     await page.mouse.up();

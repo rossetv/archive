@@ -250,16 +250,29 @@ test.describe('in Review', () => {
     await button(bar(page), 'Looks right').click();
     await expect(bar(page)).toContainText('The top is cut off');
     await page.waitForTimeout(600);
-    // The second click of a double click, as a browser with a long double-click time reports it.
-    const at = await button(bar(page), 'Looks right').boundingBox();
-    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-    await page.mouse.down({ clickCount: 2 });
-    await page.mouse.up({ clickCount: 2 });
+    await secondClick(page, button(bar(page), 'Looks right'));
     await page.waitForTimeout(300);
     expect((await read(page, id)).status).toBe('needs');
-    // A single click answers it, as it should.
-    await button(bar(page), 'Looks right').click();
+    // A system may count as double two presses a person meant, each on its own question.
+    await page.waitForTimeout(500);
+    await secondClick(page, button(bar(page), 'Looks right'));
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  });
+
+  test('a double click never opens the next question to type in', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.unroute(`**/api/documents/${id}/review`);
+    await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', others: [] }, { field: 'title', why: 'The top is cut off', others: [] }] },
+    }));
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    await button(bar(page), 'No date').click();
+    await expect(bar(page)).toContainText('The top is cut off');
+    await settle(page);
+    await secondClick(page, button(bar(page), 'Another title'));
+    await expect(bar(page).getByRole('textbox')).toHaveCount(0);
   });
 
   test('a correction typed after a lost answer is kept, and sent by Enter', async ({ page, standin, expectError }) => {

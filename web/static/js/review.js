@@ -327,10 +327,10 @@ function leave() {
 /* ---------- answers ---------- */
 
 // One answer at a time. A press this soon after a question appears was meant for the one before it, which nobody
-// has read yet, and so was the second click of a double click, however slow.
+// has read yet, and so was the second click of a double click, which a system may allow a long second for.
 const once = (fn) => (e) => {
   const age = (e?.timeStamp ?? performance.now()) - R.since;
-  if (R.loading || R.saving || age < 350 || e?.detail > 1) return;
+  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 1000)) return;
   fn();
 };
 
@@ -780,12 +780,13 @@ function drawBar() {
       retry: once(retry),
       key: once(() => { R.note?.close(); addKey(R.ctx, step.docs, () => keyed(step)); }),
       open: () => R.ctx.navigate('#/doc/' + step.docs[0].id),
-      edit: () => {
+      // A second press meant for the question before would open this one to type in.
+      edit: once(() => {
         R.edit = true;
         drawBar();
         if (doubt().field === 'type') offer('type', '');
         R.zoomed = frame(sheet(), doubt(), barHeight());
-      },
+      }),
       cancel,
       save: once(save),
       suggest: (e) => offer(doubt().field, e.target.value.trim()),

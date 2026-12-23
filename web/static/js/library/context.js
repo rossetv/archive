@@ -6,7 +6,7 @@
 //   gives the next ones; total counts every match. Whoever fetches more calls setList again with all ids.
 // getList(): the same object, or null when there is none for whoever is signed in.
 // clearList(): forgets it.
-import { session, PERSON } from '../api.js';
+import { session, signedIn, PERSON } from '../api.js';
 import { me } from '../shell.js';
 
 const LIST = 'archive-list';
@@ -55,6 +55,7 @@ export function forget() {
 
 // Notes whose this tab is now, and says whether it was someone else's, whose search is then forgotten.
 export function nowFor(person) {
+  signedIn();
   const before = session.get(PERSON);
   const other = before !== '' && Number(before) !== person;
   if (other) forget();

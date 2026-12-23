@@ -24,6 +24,17 @@ test('search finds a document and leaves out the rest', async ({ page }) => {
   await expect(entry(other.title)).toHaveCount(0);
 });
 
+test('the words searched for are marked letter for letter, however they are typed', async ({ page }) => {
+  // The server's search is not on trial: it answers with one title made for this.
+  const made = { ...docs[0], title: 'Søren Łódź Cafe\u0301 Straße 5', match: null };
+  await page.route('**/api/documents?q=*', (route) => route.fulfill({ json: { documents: [made], total: 1, next_cursor: '' } }));
+  const marks = page.locator('#results .entry mark');
+  for (const [typed, marked] of [['soren lodz cafe strasse', ['Søren', 'Łódź', 'Cafe\u0301', 'Straße']], ['lod stras 5', ['Łód', 'Straß', '5']]]) {
+    await page.getByRole('searchbox', { name: 'Search' }).fill(typed);
+    await expect(marks).toHaveText(marked);
+  }
+});
+
 test('a type filter narrows the list', async ({ page }) => {
   const bill = docs.find((d) => d.type && d.type.name === 'Bill');
   const other = docs.find((d) => d.type && d.type.name !== 'Bill');

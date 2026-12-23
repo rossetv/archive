@@ -7,6 +7,8 @@
 .nowrap { white-space: nowrap; }
 .after { margin-top: var(--space-28); }
 .spage .find { max-width: 280px; }
+/* A page that takes nothing while its save runs looks it, after long enough to be noticed. */
+.spage[inert] { opacity: .5; transition: opacity var(--duration-quick) var(--easing-out) 333ms; }
 .spage .more { display: flex; justify-content: center; margin-top: var(--space-16); }
 .list-title { display: none; }
 @media (width < 700px) {

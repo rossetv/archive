@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { addStylesheet, fmtDate, fold, thumb } from './common.js';
-import { confirmStepUp, sendStepup } from './stepup.js';
+import { confirmStepUp } from './stepup.js';
 import { navigate } from './router.js';
 
 let st = null;
@@ -12,7 +12,30 @@ export const RESTORING = 'Restoring…, one moment';
 export const restoring = (id) => busy.has(id);
 // A delete on its way, which outlives its dialog and the screen.
 let deleting = false;
-const DELETING = 'Deleting…, one moment';
+export const DELETING = 'Deleting…, one moment';
+export const deletePending = () => deleting;
+// One not answered in this time is given up on, so that it cannot hold up every other.
+const DELETE_TIMEOUT = 60_000;
+const UNSURE = 'No answer came back, so it may or may not have been deleted.';
+export const ALREADY = 'Already deleted: the first try went through.';
+// What a gateway answers when it lost Archive's own answer, or gave up waiting for it.
+const GATEWAY = [502, 503, 504];
+// Asked after a lost answer and a "not found": a document restored meanwhile is refused like that too.
+export const isGone = (api, id) => api.get(`/api/documents/${id}`).then(() => false, (e) => e.status === 404);
+
+// Sends one delete, once. send(opts) hands opts to its request.
+export async function sendDelete(token, send) {
+  deleting = true;
+  try {
+    return await send({ headers: { 'X-Archive-Stepup': token }, timeout: DELETE_TIMEOUT });
+  } catch (e) {
+    // The answer was lost on the way, and the server may have done it all the same.
+    if (!e.status || GATEWAY.includes(e.status)) throw Object.assign(new Error(UNSURE), { lost: true });
+    throw e;
+  } finally {
+    deleting = false;
+  }
+}
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
@@ -130,29 +153,32 @@ async function deleteForever(row) {
   if (deleting) return ctx.toast(DELETING);
   if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
-  let refused = false;
+  let lost = false;
+  let already = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
     what: `“${row.title}” and its history will be gone.`,
     run: async (token) => {
       if (busy.has(row.id)) throw new Error(RESTORING);
-      deleting = true;
       try {
-        await sendStepup('DELETE', `/api/documents/${row.id}`, token);
+        await sendDelete(token, (opts) => ctx.api.del(`/api/documents/${row.id}`, undefined, opts));
       } catch (e) {
-        refused = true;
+        already = lost && e.status === 404 && await isGone(ctx.api, row.id);
+        if (already) return;
+        lost ||= e.lost;
+        // The list may no longer be as it shows.
+        if (st) load();
         throw e;
-      } finally {
-        deleting = false;
       }
     },
   });
   mine.asking = false;
-  if (done) ctx.toast('Deleted for good', { kind: 'ok' });
-  if (done && st === mine) await leave([row.id]);
-  // Another visit to the Trash may still list it, and a refusal says the list may be out of date.
-  else if ((done || refused) && st) await load();
+  if (!done) return;
+  ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+  if (st === mine) await leave([row.id]);
+  // Another visit to the Trash may still list it.
+  else if (st) await load();
 }
 
 // The line under the heading: what will be deleted by itself and what is kept until the person says.
@@ -173,6 +199,7 @@ export function emptyWords(total, shown, waiting) {
 }
 
 const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';
+const NOTHING_MORE = 'The Trash has changed, so nothing more was deleted.';
 
 // since says why the question is being asked a second time.
 async function emptyTrash(since) {
@@ -186,32 +213,37 @@ async function emptyTrash(since) {
   let deleted = n;
   let changed = false;
   let dismissed = false;
+  let lost = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: `Delete ${plural(n)} for good?`,
     what: [since, emptyWords(n, mine.rows.length, waiting)].filter(Boolean).join(' '),
     run: async (token, shut) => {
       if (busy.size) throw new Error(RESTORING);
-      deleting = true;
       try {
-        deleted = (await ctx.api.post('/api/trash/empty', { seen }, { headers: { 'X-Archive-Stepup': token } })).count;
+        deleted = (await sendDelete(token, (opts) => ctx.api.post('/api/trash/empty', { seen }, opts))).count;
       } catch (e) {
-        if (!e.stale) throw e;
+        if (!e.stale) {
+          lost ||= e.lost;
+          if (st) load();
+          throw e;
+        }
         changed = true;
         // Nobody who has closed the dialog is asked again.
         dismissed = shut();
-      } finally {
-        deleting = false;
       }
     },
   });
   mine.asking = false;
   if (done && changed) {
     const listed = st && await load();
-    if (listed && !dismissed && st === mine && mine.total && !busy.size) await emptyTrash(NOTHING_DELETED);
-    else ctx.toast(NOTHING_DELETED, { kind: 'bad' });
+    // A try whose answer was lost may have deleted what was there then.
+    const told = lost ? NOTHING_MORE : NOTHING_DELETED;
+    if (listed && !dismissed && st === mine && mine.total && !busy.size) await emptyTrash(told);
+    else ctx.toast(told, { kind: 'bad' });
   } else if (done) {
-    ctx.toast(`${plural(deleted)} deleted for good`, { kind: 'ok' });
+    // None may mean an earlier try deleted them, or that they were restored: only this much is known.
+    ctx.toast(deleted ? `${plural(deleted)} deleted for good` : 'The Trash is empty now', { kind: 'ok' });
     ctx.refreshMe();
     if (st) await load();
   }

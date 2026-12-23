@@ -1,6 +1,6 @@
 // Coming back to the Library: the list it showed is there at once, and is then checked with the server.
 const { test, expect } = require('./support/fixtures');
-const { answerFirstPages, endsSession } = require('./support/session');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
 
 const rows = (page) => page.locator('#results .entry');
 const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
@@ -181,3 +181,101 @@ test('a recovery session is shown no kept list', async ({ page }) => {
   await expect(page).toHaveURL(/#\/settings\/account/);
   expect(await page.evaluate(() => window.drawn)).toBe(0);
 });
+
+test('a search gone Back to after signing out is not kept for whoever signs in next', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
+  await endsSession(page);
+  // Signed out, the page asks who is there.
+  expectError(401, '/api/me');
+  await page.goto('/#/library?q=invoice');
+  await expect(rows(page).first()).toBeVisible();
+  // A second entry behind the one signing out takes the place of.
+  await leave(page);
+  await signOutFromMenu(page);
+  // Signing out loads the page anew, after the address has changed: Back only once that is done.
+  await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+  // The page turns this one away at once, which page.goBack reports as a failure. Resolves once it has happened.
+  const went = await page.evaluate(() => new Promise((resolve) => {
+    addEventListener('hashchange', (e) => resolve(e.newURL), { once: true });
+    history.back();
+  }));
+  expect(went).toContain('q=invoice');
+  await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/login$/);
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'sam');
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
+// Where in history the page is. Not history.length: a phone's menu leaves an entry ahead.
+const position = (page) => page.evaluate(() => navigation.currentEntry.index);
+
+// Back to the entry rejected just before the one at `then`, where sign-in followed it, and in as alex.
+async function backToRejected(page, standin, then) {
+  const by = then - 1 - await position(page);
+  await page.evaluate((delta) => { setTimeout(() => history.go(delta)); }, by);
+  // Turned away at once, sign-in takes the entry after it.
+  await expect(async () => expect(await position(page)).toBe(then)).toPass();
+  await page.getByRole('link', { name: 'Use email and password' }).click();
+  await signIn(page, standin, 'alex');
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+}
+
+for (const [how, openIt] of [
+  ['the page was loaded on', async (page, expectError) => {
+    await page.context().clearCookies();
+    expectError(401, '/api/me');
+    await page.goto('/#/library?q=invoice');
+  }],
+  ['typed after signing out', async (page, expectError) => {
+    expectError(401, '/api/me');
+    await page.goto('/#/library');
+    await expect(rows(page).first()).toBeVisible();
+    await signOutFromMenu(page);
+    await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/library?q=invoice'; });
+  }],
+]) {
+  test(`the address ${how} with no session is not kept past a later sign-out`, async ({ page, standin, browserName, expectError }) => {
+    test.skip(how === 'the page was loaded on' && browserName === 'webkit', 'WebKit puts sign-in in place of an address it loads signed out: nothing to go Back to');
+    await answerFirstPages(page);
+    await endsSession(page);
+    await openIt(page, expectError);
+    await expect(page).toHaveURL(/#\/login$/);
+    const then = await position(page);
+    await page.getByRole('link', { name: 'Use email and password' }).click();
+    await signIn(page, standin, 'sam');
+    await expect(page).toHaveURL(/#\/library\?q=invoice$/);
+    expectError(401, '/api/me');
+    await signOutFromMenu(page);
+    // The page loads anew: its place in history is read once that is done.
+    await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+    await backToRejected(page, standin, then);
+  });
+}
+
+for (const [how, openIt] of [
+  ['typed', (page) => page.evaluate(() => { location.hash = '#/library?q=invoice'; })],
+  ['loaded from a link', async (page, expectError) => {
+    // The page loaded anew asks once more who is there.
+    expectError(401, '/api/me');
+    await page.goto('about:blank');
+    await page.goto('/#/library?q=invoice');
+  }],
+]) {
+  test(`an address ${how} after signing out is where signing in goes`, async ({ page, standin, expectError }) => {
+    await answerFirstPages(page);
+    await endsSession(page);
+    expectError(401, '/api/me');
+    await page.goto('/#/library');
+    await expect(rows(page).first()).toBeVisible();
+    await signOutFromMenu(page);
+    await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
+    await openIt(page, expectError);
+    await page.getByRole('link', { name: 'Use email and password' }).click();
+    await signIn(page, standin, 'sam');
+    await expect(page).toHaveURL(/#\/library\?q=invoice$/);
+  });
+}

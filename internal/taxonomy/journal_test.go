@@ -523,6 +523,39 @@ func TestUndoingARenameWaitsForTheRemovalOfAValueThatTookTheOldName(t *testing.T
 	want(t, d, before)
 }
 
+func TestUndoingAListChangeFromADocumentsHistorySwapsOnlyItsTag(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'target')`)
+	first := merge(t, s, taxonomy.Tag, 1, 3)
+	merge(t, s, taxonomy.Tag, 2, 3)
+	undo(t, s, admin, first)
+	var id int64
+	if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = 2`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+		t.Fatal(err)
+	}
+	want(t, d, "1:Acme:bills 2:Acme:bills,tax 3:Acme: 4:Zed:bills")
+}
+
+func TestUndoingAListChangeFromADocumentsHistoryFindsATagMadeAgain(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'target')`)
+	merge(t, s, taxonomy.Tag, 1, 3)
+	var id int64
+	if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	gone := remove(t, s, taxonomy.Tag, 3)
+	run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'other')`)
+	undo(t, s, admin, gone)
+	if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+		t.Fatal(err)
+	}
+	want(t, d, "1:Acme:bills 2:Acme:target,tax 3:Acme: 4:Zed:target")
+}
+
 // lists is every sender and tag name, and what each document carries.
 func lists(t *testing.T, d *db.DB) string {
 	t.Helper()

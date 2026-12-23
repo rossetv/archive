@@ -172,9 +172,15 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if err := log.refuse(e.p, log.entries[i]); err != nil {
 		return 0, err
 	}
-	if old := log.entries[i].old; field == "confirmed" {
+	old := log.entries[i].old
+	switch field {
+	case "confirmed":
 		err = e.unconfirm(d, old.String)
-	} else {
+	case "tags":
+		if old, err = e.ownTags(doc, old, log.entries[i].new); err == nil {
+			err = e.revert(d, hid, field, old)
+		}
+	default:
 		err = e.revert(d, hid, field, old)
 	}
 	if err != nil {
@@ -184,6 +190,43 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	return doc, nil
+}
+
+// ownTags is the tag list to restore from an entry. A change to the list took one
+// tag off and may have given another, so only those are swapped on what the
+// document carries now.
+func (e *editor) ownTags(doc int64, old, new sql.NullString) (sql.NullString, error) {
+	var was, became []nameRef
+	if json.Unmarshal([]byte(old.String), &was) != nil || !slices.ContainsFunc(was, func(t nameRef) bool { return t.ByList }) {
+		return old, nil
+	}
+	if err := json.Unmarshal([]byte(new.String), &became); err != nil {
+		return old, invalid("bad history entry")
+	}
+	list, err := e.tags(doc)
+	if err != nil {
+		return old, err
+	}
+	for _, t := range became {
+		if slices.ContainsFunc(was, func(o nameRef) bool { return o.ID == t.ID }) {
+			continue
+		}
+		// By id, which a rename keeps, else by name, for a value made again.
+		i := slices.IndexFunc(list, func(c nameRef) bool { return c.ID == t.ID })
+		if i < 0 {
+			i = slices.IndexFunc(list, func(c nameRef) bool { return c.Name == t.Name })
+		}
+		if i >= 0 {
+			list = slices.Delete(list, i, i+1)
+		}
+	}
+	for _, t := range was {
+		if t.ByList {
+			list = append(list, t)
+		}
+	}
+	out, err := json.Marshal(list)
+	return sql.NullString{String: string(out), Valid: true}, err
 }
 
 // revert puts back the value a change to a field replaced, along with what

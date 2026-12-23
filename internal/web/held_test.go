@@ -129,6 +129,21 @@ func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
 	}
 }
 
+func TestHeldTextGoesOnlyToWhoeverMayDecide(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	rec := e.call(e.Alex, "GET", "/api/held/7/text", nil)
+	if got := decodeInto[api.HeldTextResponse](t, rec); got.Text != "<b>Dear Alex</b>" || !got.Cut || rec.Header().Get("Cache-Control") != "private, no-store" {
+		t.Errorf("words: %d %v %+v", rec.Code, rec.Header(), got)
+	}
+	if rec := e.call(e.Alex, "GET", "/api/held/8/text", nil); rec.Code != 422 {
+		t.Errorf("unreadable: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.call(e.Sam, "GET", "/api/held/7/text", nil); rec.Code != 403 || strings.Contains(rec.Body.String(), "Dear") {
+		t.Errorf("words to a non-admin: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestHeldMailIsLeftToSomeoneWhoSeesEveryCollection(t *testing.T) {
 	e := newDocsEnv(t)
 	// Alex may manage settings here, but sees only one collection.
@@ -140,6 +155,7 @@ func TestHeldMailIsLeftToSomeoneWhoSeesEveryCollection(t *testing.T) {
 		{"POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Alex}},
 		{"POST", "/api/held/7/drop", nil},
 		{"POST", "/api/held/7/undrop", nil},
+		{"GET", "/api/held/7/text", nil},
 		{"GET", "/api/held/7/files", nil},
 		{"GET", "/api/held/7/files/0/preview", nil},
 	} {

@@ -14,4 +14,14 @@
 .held-row .nowrap { white-space: nowrap; }
 .panel p.strong { margin-top: var(--space-10); font-weight: var(--font-weight-semibold); }
 .held-row .s.held-why.auth { color: var(--colour-bad); }
-.held-page { display: block; width: 100%; height: auto; margin-top: var(--space-6); border-radius: var(--radius-card); background-color: var(--colour-fill); }
+/* One held email as a page, laid out as a document is; on a phone what decides comes before the pages. */
+@media (width < 1100px) { .letter .doc-side { order: -1; } }
+.letter-back { align-self: flex-start; margin-left: calc(var(--space-14) * -1); }
+.letter-pages figcaption { margin-bottom: var(--space-8); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.letter-page { display: block; width: 100%; height: auto; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
+.letter .drow .v { overflow-wrap: anywhere; }
+/* A stranger's words: line breaks kept, nothing wider than the column. */
+.letter-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.letter-words > * + * { margin-top: var(--space-8); }
+/* Where the words sit above the pages, a long email must not push them out of reach. */
+@media (width < 1100px) { .letter-text { max-height: 50vh; overflow-y: auto; } }

@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { showFirstPage } from './common.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
+import { letter } from './activity/letter.js';
 import { needsLook } from './activity/needs.js';
 import { arriving, recentRow } from './activity/rows.js';
 import { A, hold, patch } from './activity/ui.js';
@@ -27,7 +28,7 @@ export async function render(root, params, ctx) {
       h('h2', null, 'Activity isn’t available to you'), h('p', null, 'Your groups don’t let you view documents. Ask an admin if you need to.'))));
     return;
   }
-  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null };
+  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, mail: params.mail && { id: params.mail } };
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
   document.addEventListener('visibilitychange', back);
@@ -66,7 +67,7 @@ export async function load() {
   Object.assign(mine, { data, loading: false, stale: false, pause: 0 });
   draw();
   later(wait(data));
-  await tellShell(mine, data);
+  if (A.st === mine) await tellShell(mine, data);
 }
 
 const wait = (data) => (data?.processing.length ? BUSY_MS : IDLE_MS);
@@ -138,6 +139,7 @@ function keepPictures(shown, fresh) {
 }
 
 function draw() {
+  if (A.st.mail) { letter(); return; }
   const { ctx, data, root, stale } = A.st;
   const needs = keyed(needsLook(), 'needs');
   const coming = keyed(arriving(), 'arriving', data.processing);

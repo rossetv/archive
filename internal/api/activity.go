@@ -17,6 +17,14 @@ type HeldMail struct {
 	Filed int `json:"filed,omitempty"`
 }
 
+// HeldTextResponse answers GET /api/held/{id}/text (perm manage_settings): the
+// words of a held message as plain text, from a stranger. Cut is set when not
+// all of them are given.
+type HeldTextResponse struct {
+	Text string `json:"text"`
+	Cut  bool   `json:"cut,omitempty"`
+}
+
 // HeldFilesResponse answers GET /api/held/{id}/files (perm manage_settings).
 // GET /api/held/{id}/files/{n}/preview, n counting from 0, answers the first
 // page of that file as image/jpeg.

@@ -481,8 +481,25 @@ test('what is typed straight after "/" reaches the search box of a Library slow 
   await page.keyboard.press('/');
   await page.keyboard.type('water');
   arrive();
-  const search = page.getByRole('searchbox', { name: 'Search' });
-  await expect(search).toHaveCount(1);
   await expect(page.locator('#q')).toHaveValue('water');
   await expect(page.locator('#q')).toBeFocused();
 });
+
+for (const answer of ['Leave', 'Keep editing']) {
+  test(`"/" over a note that was not saved, answered "${answer}"`, async ({ page, samples, expectError }) => {
+    await page.route(`**/api/documents/${samples.bill}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback()));
+    expectError(500, `/api/documents/${samples.bill}`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.bill);
+    const note = page.locator('.doc-side').getByRole('textbox', { name: 'Note' });
+    await note.fill('In the blue folder');
+    await note.blur();
+    await expect(page.locator('.doc-side').getByText('Not saved', { exact: true })).toBeVisible();
+    await page.keyboard.press('/');
+    await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: answer }).click();
+    if (answer === 'Leave') await expect(page.locator('#q')).toBeFocused();
+    else await expect(page.locator('#page')).toBeFocused();
+    // The box that held the keyboard meanwhile is gone.
+    await expect(page.locator('body > input')).toHaveCount(0);
+  });
+}

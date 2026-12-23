@@ -194,7 +194,7 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	ctx := context.Background()
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":993,"login":"archive@example.net","password":"mail-pass","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"Archive/Processed","require_authenticated_sender":true,"trusted_authserv_id":"mail.example.net","senders":[{"address":"alex@example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
-	e.ok(t, 200, "PUT", "/api/rules", `{"builtin":[],"own":["Write in British English."]}`)
+	e.putRules(t, 200, newRules("Write in British English.")...)
 	e.mail.status = mail.Status{State: "ok", CheckedAt: time.Date(2026, 12, 21, 9, 44, 0, 0, time.UTC), MessagesToday: 3,
 		RecentSkipped: []mail.Skipped{{At: time.Date(2026, 12, 21, 8, 10, 0, 0, time.UTC), From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}, SkippedMore: 3}
 	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000, LastUsed: 1700001000}}
@@ -213,7 +213,7 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 		{"users.json", "/api/users", []string{".users[].last_seen_at"}},
 		{"groups.json", "/api/groups", []string{".collections", ".collections[].id", ".collections[].name"}},
 		{"ai_settings.json", "/api/settings/ai", nil},
-		{"rules.json", "/api/rules", []string{".builtin[].detail"}},
+		{"rules.json", "/api/rules", nil},
 		{"collections.json", "/api/collections", nil},
 		{"collection_rules.json", "/api/collection-rules", []string{".rules[].user_removed"}},
 		{"mail_settings.json", "/api/settings/mail", []string{".status.checked_at"}},
@@ -505,33 +505,9 @@ func TestMailTestReportsTheOutcome(t *testing.T) {
 	}
 }
 
-func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
+func TestCollectionRulesAreReplacedInOrder(t *testing.T) {
 	e := newSettingsEnv(t)
 	e.seeAll(t)
-	var rules struct {
-		Builtin []struct {
-			ID      string
-			Enabled bool
-		}
-		Own []string
-		Max int
-	}
-	first := e.ok(t, 200, "GET", "/api/rules", "")
-	if err := json.Unmarshal([]byte(first), &rules); err != nil || len(rules.Builtin) == 0 || !rules.Builtin[0].Enabled {
-		t.Fatalf("rules: %s %v", first, err)
-	}
-	id := rules.Builtin[0].ID
-	e.ok(t, 200, "PUT", "/api/rules", `{"builtin":[{"id":"`+id+`","enabled":false}],"own":[" B rule ","","A rule"]}`)
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/rules", "")), &rules); err != nil || rules.Builtin[0].Enabled || strings.Join(rules.Own, "|") != "B rule|A rule" {
-		t.Errorf("saved rules: %+v %v", rules, err)
-	}
-	if e.do(e.f.Alex, "PUT", "/api/rules", `{"builtin":[{"id":"no-such","enabled":false}],"own":[]}`).Code != 400 {
-		t.Error("toggled an unknown built-in")
-	}
-	many := strings.TrimSuffix(strings.Repeat(`"x",`, rules.Max+1), ",")
-	if e.do(e.f.Alex, "PUT", "/api/rules", `{"own":[`+many+`]}`).Code != 400 {
-		t.Error("more than the maximum own rules were accepted")
-	}
 
 	body := `{"rules":[{"kind":"uploader","user_id":` + itoa(e.f.Sam) + `,"collection_id":` + itoa(e.f.SamCol) + `},{"kind":"ai","value":"Payslips are private","collection_id":` + itoa(e.f.AlexCol) + `}]}`
 	var cr struct {

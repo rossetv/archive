@@ -123,23 +123,49 @@ func TestASaveFromAnEarlierReadOfAGroupTakesAwayNoCollectionGivenSince(t *testin
 	patch(200, groupVersionNow(t, e, g), "Aides", alex)
 }
 
-func TestASaveFromAnEarlierReadDropsNoFilingRuleAddedSince(t *testing.T) {
-	e := newSettingsEnv(t)
-	version := func() string { return readAs[struct{ Version string }](t, e, "/api/rules").Version }
-	body := func(version, own string) string {
-		return `{"version":"` + version + `","builtin":[],"own":[` + own + `]}`
-	}
-	opened := version()
-	e.ok(t, 200, "PUT", "/api/rules", body(opened, `"First"`))
+// rules reads the filing rules.
+func (e *settingsEnv) rules(t *testing.T) api.RulesResponse {
+	t.Helper()
+	return readAs[api.RulesResponse](t, e, "/api/rules")
+}
 
-	e.ok(t, 409, "PUT", "/api/rules", body(opened, `"Mine"`))
-	e.ok(t, 409, "PUT", "/api/rules", body("", `"Mine"`))
-	if own := readAs[api.RulesResponse](t, e, "/api/rules").Own; !slices.Equal(own, []string{"First"}) {
-		t.Fatalf("rules = %q", own)
+// putRules saves list as the filing rules, from a read made just now.
+func (e *settingsEnv) putRules(t *testing.T, want int, list ...api.FilingRule) {
+	t.Helper()
+	body, err := json.Marshal(api.RulesRequest{Version: e.rules(t).Version, Rules: append([]api.FilingRule{}, list...)})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Without a version a client may still add, and with the current one remove.
-	e.ok(t, 200, "PUT", "/api/rules", body("", `"First","Second"`))
-	e.ok(t, 200, "PUT", "/api/rules", body(version(), `"Second"`))
+	e.ok(t, want, "PUT", "/api/rules", string(body))
+}
+
+func newRules(texts ...string) []api.FilingRule {
+	var out []api.FilingRule
+	for _, text := range texts {
+		out = append(out, api.FilingRule{Text: text})
+	}
+	return out
+}
+
+func TestASaveFromAnEarlierReadChangesNoFilingRule(t *testing.T) {
+	e := newSettingsEnv(t)
+	opened := e.rules(t)
+	e.putRules(t, 200, newRules("First")...)
+	saved := e.rules(t).Rules
+
+	for _, body := range []string{
+		`{"version":"` + opened.Version + `","rules":[{"text":"Mine"}]}`,
+		`{"rules":[{"text":"Mine"}]}`,
+		// What a page left open across the update sends.
+		`{"version":"` + opened.Version + `","builtin":[],"own":[]}`,
+		`{"builtin":[],"own":["First","Mine"]}`,
+	} {
+		e.ok(t, 409, "PUT", "/api/rules", body)
+	}
+	e.ok(t, 400, "PUT", "/api/rules", `{"version":"`+e.rules(t).Version+`"}`)
+	if got := e.rules(t).Rules; !slices.Equal(got, saved) {
+		t.Fatalf("rules = %v, want %v", got, saved)
+	}
 }
 
 func TestASaveFromAnEarlierReadDropsNoSenderAddedSince(t *testing.T) {

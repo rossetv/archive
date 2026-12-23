@@ -69,7 +69,7 @@ type Input struct {
 	Filename    string
 	Pages       []Page
 	Taxonomy    Taxonomy
-	Rules       RuleSet
+	Rules       []string
 	SetByPerson Field
 	Candidates  []collections.Candidate
 }
@@ -111,7 +111,11 @@ type Result struct {
 	Usage        ai.Usage
 }
 
-const instructions = `You file scanned and digital documents in a household archive. Read the document text and answer with its details. Follow the rules below. Leave a value empty when the document does not show it; never invent one.`
+const (
+	instructions = `You file scanned and digital documents in a household archive. Read the document text and answer with its details. `
+	followRules  = `Follow the rules below. `
+	neverInvent  = `Leave a value empty when the document does not show it; never invent one.`
+)
 
 var schema = json.RawMessage(`{
  "type":"object","additionalProperties":false,
@@ -141,22 +145,16 @@ var schema = json.RawMessage(`{
 
 // StaticPrompt is the instructions and rules: the same for every document, so
 // the provider can cache it.
-func StaticPrompt(rs RuleSet) (system, rules string) {
+func StaticPrompt(list []string) (system, rules string) {
+	if len(list) == 0 {
+		return instructions + neverInvent, ""
+	}
 	var b strings.Builder
-	b.WriteString("Rules:\n")
-	n := 0
-	for _, r := range rs.Builtin {
-		n++
-		fmt.Fprintf(&b, "\n%d. %s: %s\n", n, r.Title, r.Text)
+	b.WriteString("Rules (where two disagree, the later one in the list wins):\n")
+	for i, r := range list {
+		fmt.Fprintf(&b, "\n%d. %s\n", i+1, r)
 	}
-	if len(rs.User) > 0 {
-		b.WriteString("\nThe household's own rules; they win over the ones above:\n")
-		for _, r := range rs.User {
-			n++
-			fmt.Fprintf(&b, "\n%d. %s\n", n, r.Text)
-		}
-	}
-	return instructions, b.String()
+	return instructions + followRules + neverInvent, b.String()
 }
 
 // pickPages returns the first head and last tail pages, once each.

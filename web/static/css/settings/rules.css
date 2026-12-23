@@ -1,5 +1,4 @@
 /* Rule rows and what explains them, on the rules and collections pages. */
-.more-rule summary { width: fit-content; min-height: var(--size-icon-large); cursor: pointer; color: var(--colour-accent); }
 .gone { margin: 0; padding-left: var(--space-20); list-style: disc; overflow-wrap: anywhere; }
 .rule .body { overflow-wrap: anywhere; }
 .seen-by { display: none; margin-top: var(--space-4); overflow-wrap: anywhere; }
@@ -18,13 +17,63 @@
 /* The dash, the word and the choice share one line's height. */
 .rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
 .rule.otherwise select { vertical-align: middle; }
-textarea.own-rule { min-height: var(--size-control); overflow: hidden; resize: none; }
 @media (pointer: coarse) {
-  .more-rule summary { min-height: var(--size-touch); line-height: var(--size-touch); padding-right: var(--space-16); }
   .spage .rule .acts .icon-btn.small, .spage .tbl .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
 }
 /* Four finger-sized buttons beside the text would leave it no room on a phone. */
 @media (width < 700px) and (pointer: coarse) {
   .spage .rule { flex-wrap: wrap; }
   .spage .rule .acts { width: 100%; justify-content: flex-end; }
+}
+
+/* The list of classification rules. */
+.rules-list .put-and-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+.rules-list .rule .num { padding-top: 9px; }
+.rules-list .rule .body { padding-top: 7px; }
+.rules-list .rule.open .num { padding-top: 11px; }
+.rules-list .rule.open .body { padding-top: 0; }
+.rules-list .rule .grip { width: 20px; margin-right: calc(-1 * var(--space-4)); padding-top: 8px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rules-list .rule .grip .i { stroke-width: 2.4; }
+.rules-list .rule.open .grip { padding-top: 11px; }
+.rules-list .rule-say { display: block; width: 100%; padding: 0; text-align: left; line-height: var(--line-height-snug); cursor: text; }
+.rules-list .rule-say.named { color: var(--colour-text-secondary); }
+.rules-list .rule-say b { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }
+.rules-list textarea { min-height: var(--size-control); overflow: hidden; resize: none; }
+.rules-list .updown { display: flex; flex-direction: column; }
+.rules-list .rule :is(.updown, .acts > button, .rule-say) { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
+.rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
+/* A target grows only half the gap towards the button beside it, and the rest of its size the other way. */
+.rules-list .rule .acts { gap: var(--space-8); --near: max(calc(-1 * var(--space-4)), min(0%, calc((100% - var(--size-touch)) / 2))); --far: min(0%, calc(100% - var(--size-touch) + var(--space-4))); }
+/* Stacked, so an arrow grows sideways only: upwards it would take the other arrow's clicks. */
+.rules-list .updown .icon-btn::after { inset: 0 var(--near) 0 var(--far); }
+.rules-list .acts > .icon-btn::after { inset: min(0%, calc((100% - var(--size-touch)) / 2)) var(--far) min(0%, calc((100% - var(--size-touch)) / 2)) var(--near); }
+@media (hover: hover) {
+  .rules-list .card:not(.sorting) .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
+  .rules-list .rule .grip:hover { color: var(--colour-text-primary); }
+}
+.rules-list .sorting { user-select: none; -webkit-user-select: none; }
+.rules-list .sorting .rule:not(.dragged) { background-color: transparent; }
+.rules-list .rule.dragged { position: relative; z-index: 2; border-radius: var(--radius-item); background-color: var(--glass-tint-solid); box-shadow: var(--elevation-lifted); }
+.rules-list .rule.dragged .grip { color: var(--colour-accent); cursor: grabbing; }
+.rules-list .sorting, .rules-list .sorting * { cursor: grabbing; }
+/* Warm, to look lifted on a dark page, and laid over the solid colour so that no row shows through. */
+:root:not([data-theme='light']) .rules-list .rule.dragged { --lift: color-mix(in srgb, var(--colour-accent) 10%, transparent); background-image: linear-gradient(var(--lift), var(--lift)); }
+@media (prefers-reduced-motion: no-preference) {
+  .rules-list .sorting .rule:not(.dragged) { transition: translate var(--duration-standard) var(--easing-spring); }
+}
+@media (width >= 700px) and (pointer: coarse) {
+  .spage .rules-list .rule .updown .icon-btn.small { width: var(--size-touch); height: 32px; }
+  .rules-list .rule .grip { position: relative; }
+  .rules-list .rule .grip::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2); }
+}
+/* On a phone a closed row is its words and the handle; the open rule has its buttons on a line beneath. */
+@media (width < 700px) {
+  .rules-list .rule .num { width: 18px; }
+  .rules-list .rule .grip { order: 1; display: grid; place-items: center; width: var(--size-touch); height: var(--size-touch); margin: 0 calc(-1 * var(--space-12)) 0 0; padding: 0; }
+  .rules-list .rule.open .grip, .rules-list .rule:not(.open) .acts { display: none; }
+  .rules-list .rule.open { flex-wrap: wrap; }
+  .rules-list .rule.open .body { flex-basis: 0; }
+  .rules-list .rule.open .acts { width: 100%; justify-content: flex-end; }
+  .rules-list .updown { flex-direction: row; }
+  .spage .rules-list .rule .acts .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
 }

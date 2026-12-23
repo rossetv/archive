@@ -135,7 +135,8 @@ export function leaveRows(page) {
 /* ---------- the keyboard's place ---------- */
 
 const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
-const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled'));
+// One that is not shown, such as a phone's closed rule's arrows, cannot take the focus.
+const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled') && x.getClientRects().length);
 const nameOf = (el) => el.getAttribute('aria-label') || el.textContent;
 const ROWS = 'tr,.rule,.srow';
 // What tells a row from the others after it has been drawn anew.
@@ -338,11 +339,14 @@ export function savebar(ctx, onSave, onDiscard, state) {
   // doubt: a save got no answer, so the server may hold it.
   const visit = { ctx, dirty: () => now() !== before, sending: false, doubt: false, question: null, leave: null, words: null };
   // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
+  const clear = (el) => {
+    if (!bar) return;
+    const under = el.getBoundingClientRect().bottom + 8 - bar.offsetTop;
+    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+  };
   const uncover = () => {
     const at = document.activeElement;
-    if (!bar || !at?.matches('.spage :is(input, textarea, select)')) return;
-    const under = at.getBoundingClientRect().bottom + 8 - bar.offsetTop;
-    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+    if (at?.matches('.spage :is(input, textarea, select)')) clear(at);
   };
   const watch = (method) => {
     document[method]('focusin', uncover);
@@ -365,6 +369,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
     stale.before(h('p', { class: 'hint', role: 'status' }, 'Your earlier changes are still being saved.'));
   }
   return {
+    // For a button, asked for after its press: done on focus, it would slide out from under the pointer.
+    clear,
     mark() {
       changed = placeOf(document.activeElement) || changed;
       if (bar) {

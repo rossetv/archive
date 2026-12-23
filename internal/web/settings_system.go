@@ -17,7 +17,6 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
-	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
@@ -915,9 +914,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if n := s.count(ctx, ruleCount); n > 0 {
 		collections += ", " + plural(n, "rule", "rules")
 	}
-	rules := strconv.Itoa(len(classify.Builtins())) + " built-in"
+	rules := "No rules"
 	if n := s.count(ctx, `SELECT count(*) FROM classification_rules`); n > 0 {
-		rules += ", " + strconv.Itoa(n) + " of your own"
+		rules = plural(n, "rule", "rules")
 	}
 	var lists []string
 	for _, kind := range []string{"sender", "tag"} {

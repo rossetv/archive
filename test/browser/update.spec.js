@@ -45,7 +45,7 @@ test('after an update, moving to another page loads the new version, once', asyn
 test('after an update, what is typed and not saved stays until it is saved or given up', async ({ page }) => {
   await open(page, '/#/settings/rules');
   await page.getByRole('button', { name: 'Add rule' }).click();
-  const rule = page.getByRole('textbox', { name: 'Rule 1' });
+  const rule = page.getByRole('textbox', { name: 'Rule 9' });
   await rule.fill('Not saved yet');
   await mark(page);
   await update(page);

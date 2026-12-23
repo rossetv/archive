@@ -264,10 +264,12 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, c entry) error 
 // stands is true of a change that has something left to undo.
 const stands = `(c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))`
 
-// nameTaker returns the first standing rename since c that gave the name c would
-// bring back to another value, or nil. Names are matched as db.Named does.
+// nameTaker returns the first standing change since c that gave the name c would
+// bring back to another value, or nil: a rename, and for a delete or merge also a
+// merge into a value made under that name. Names are matched as db.Named does.
 func nameTaker(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
-	rows, err := tx.QueryContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action = 'rename' AND `+stands+` ORDER BY c.id`, c.Kind, c.id)
+	rows, err := tx.QueryContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND (c.action = 'rename' OR ? AND c.action = 'merge')
+		AND `+stands+` ORDER BY c.id`, c.Kind, c.id, c.Action != ActionRename)
 	if err != nil {
 		return nil, err
 	}

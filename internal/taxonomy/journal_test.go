@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -665,7 +666,8 @@ func standing(t *testing.T, s *taxonomy.Service) ([]string, map[string]taxonomy.
 // startLists fills the lists and the documents afresh.
 func startLists(t *testing.T, d *db.DB) {
 	t.Helper()
-	run(t, d, `DELETE FROM value_changes; DELETE FROM history; DELETE FROM document_tags; DELETE FROM senders; DELETE FROM tags;
+	run(t, d, `DELETE FROM value_changes; DELETE FROM history; DELETE FROM document_tags; DELETE FROM documents WHERE id > 4;
+		DELETE FROM senders; DELETE FROM tags;
 		UPDATE documents SET sender_id = NULL;
 		INSERT INTO senders (id, name) VALUES (1, 'Acme'), (2, 'Zed'), (3, 'Unused');
 		INSERT INTO tags (id, name) VALUES (1, 'bills'), (2, 'tax'), (3, 'paid');
@@ -698,21 +700,81 @@ func TestUndoingEveryChangeInAnyOrderEndsWhereItStarted(t *testing.T) {
 	}
 }
 
+// fileNew files a new document under a sender or tag name that nothing holds,
+// some in other capitals, if there is such a name.
+func fileNew(t *testing.T, d *db.DB, r *rand.Rand) {
+	t.Helper()
+	kind, table := taxonomy.Sender, "senders"
+	if r.IntN(2) == 0 {
+		kind, table = taxonomy.Tag, "tags"
+	}
+	names := []string{"Acme", "Zed", "bills", "tax", "paid"}
+	name := names[r.IntN(len(names))]
+	if r.IntN(3) == 0 {
+		name = strings.ToUpper(name)
+	}
+	if err := d.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := db.Named(ctx, tx, table, name, 0); !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		value, err := taxonomy.Upsert(ctx, tx, kind, name)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, sha256, source, created_at, updated_at)
+			VALUES (1, 1, 'New', ?, 'upload', 1, 1)`, strings.Repeat("0", 64))
+		if err != nil {
+			return err
+		}
+		doc, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		query := "UPDATE documents SET sender_id = ?1 WHERE id = ?2"
+		if kind == taxonomy.Tag {
+			query = "INSERT INTO document_tags (tag_id, document_id) VALUES (?1, ?2)"
+		}
+		_, err = tx.ExecContext(ctx, query, value, doc)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A name a change freed may be in use again by the time it is undone.
 func TestAPersonCanAlwaysGetEveryChangeUndone(t *testing.T) {
 	s, d := setup(t)
 	for seed := range uint64(150) {
 		startLists(t, d)
+		byHand := map[string]string{} // the name each value renamed by hand had
+		// The documents there before. A value made again may be in other capitals,
+		// and one renamed by hand stands for the name it had.
+		first := func() string {
+			var lines []string
+			for _, line := range strings.Split(docs(t, d), " ")[:4] {
+				part := strings.Split(line, ":")
+				tags := strings.Split(part[2], ",")
+				for i, name := range append(tags, part[1]) {
+					for byHand[name] != "" {
+						name = byHand[name]
+					}
+					if i < len(tags) {
+						tags[i] = strings.ToLower(name)
+					} else {
+						part[1] = strings.ToLower(name)
+					}
+				}
+				slices.Sort(tags)
+				lines = append(lines, part[0]+":"+part[1]+":"+strings.Join(tags, ","))
+			}
+			return strings.Join(lines, " ")
+		}
+		before := first()
 		r := rand.New(rand.NewPCG(seed, 2))
 		var made []string
 		for range 2 + r.IntN(4) {
 			made = append(made, randomChange(t, s, r))
-			// A newly filed document makes a value under a name that may have just been freed.
-			kind := []string{taxonomy.Sender, taxonomy.Tag}[r.IntN(2)]
-			name := []string{"Acme", "Zed", "bills", "tax"}[r.IntN(4)]
-			if err := d.Write(ctx, func(tx *sql.Tx) error { _, err := taxonomy.Upsert(ctx, tx, kind, name); return err }); err != nil {
-				t.Fatal(err)
-			}
+			fileNew(t, d, r)
 		}
 		// The changes to get undone; what is renamed by hand on the way may stay.
 		wanted, _ := standing(t, s)
@@ -738,10 +800,44 @@ func TestAPersonCanAlwaysGetEveryChangeUndone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := s.Rename(ctx, admin, kind, id, fmt.Sprintf("by hand %d", step)); err != nil {
+			name := fmt.Sprintf("hand-%d", step)
+			byHand[name] = held[0][1]
+			if _, _, err := s.Rename(ctx, admin, kind, id, name); err != nil {
 				t.Fatal(err)
 			}
 		}
+		if got := first(); got != before {
+			t.Fatalf("seed %d, %v:\n got %s\nwant %s", seed, made, got, before)
+		}
+	}
+}
+
+func TestUndoingADeleteOrAMergeWaitsForALaterMergeIntoTheNameMadeAgain(t *testing.T) {
+	for name, gone := range map[string]func(*testing.T, *taxonomy.Service) string{
+		"delete": func(t *testing.T, s *taxonomy.Service) string { return remove(t, s, taxonomy.Tag, 1) },
+		"merge":  func(t *testing.T, s *taxonomy.Service) string { return merge(t, s, taxonomy.Tag, 1, 3) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d := setup(t)
+			run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'paid')`)
+			before := docs(t, d)
+			first := gone(t, s)
+			var made int64
+			if err := d.Write(ctx, func(tx *sql.Tx) (err error) {
+				made, err = taxonomy.Upsert(ctx, tx, taxonomy.Tag, "bills")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			second := merge(t, s, taxonomy.Tag, 2, made)
+			var blocked *taxonomy.LaterChangeError
+			if _, err := s.Undo(ctx, admin, first); !errors.As(err, &blocked) || blocked.Later.Batch != second {
+				t.Fatalf("err = %v %+v", err, blocked)
+			}
+			undo(t, s, admin, second)
+			undo(t, s, admin, first)
+			want(t, d, before)
+		})
 	}
 }
 

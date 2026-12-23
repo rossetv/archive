@@ -27,6 +27,8 @@ export function pageStore(doc) {
   let seeking = 0;
   let common = A4;
   let over = false;
+  // Whether the shapes are to be asked for once more, as no answer came.
+  let unread = false;
 
   const tell = (n) => ears.forEach((fn) => fn(n));
 
@@ -83,6 +85,8 @@ export function pageStore(doc) {
         if (smalls.length > SMALL_KEPT) smalls.shift().small = null;
       } else Object.assign(p, { state: 'ok', image, width, src: image.getAttribute('src') });
       shape(p, image.naturalHeight / image.naturalWidth);
+      // The server answers again.
+      if (unread) readSizes();
     }));
     image.onerror = () => ended(() => {
       if (small) p.noSmall = true;
@@ -128,17 +132,21 @@ export function pageStore(doc) {
     }
   }
 
-  api.get(`/api/documents/${doc.id}/sizes`).then((sizes) => {
-    if (over) return;
-    sizes.pages.slice(0, pages.length).forEach(({ w, h, text }, i) => {
-      const p = pages[i];
-      p.text = text;
-      // A picture that has come knows its own shape.
-      if (w && h) p.ratio ??= h / w;
-    });
-    vote();
-    tell(0);
-  }, () => {}); // the shapes seen do instead
+  function readSizes(first = false) {
+    unread = false;
+    api.get(`/api/documents/${doc.id}/sizes`).then((sizes) => {
+      if (over) return;
+      sizes.pages.slice(0, pages.length).forEach(({ w, h, text }, i) => {
+        const p = pages[i];
+        p.text = text;
+        // A picture that has come knows its own shape.
+        if (w && h) p.ratio ??= h / w;
+      });
+      vote();
+      tell(0);
+    }, (e) => { unread = first && !(e.status >= 400 && e.status < 500); }); // the shapes seen do instead
+  }
+  readSizes(true);
 
   return {
     // {state: 'idle' | 'waiting' | 'ok' | 'failed', ratio, text, src, width} of page n, ratio being height over

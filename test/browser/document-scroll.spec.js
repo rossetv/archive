@@ -1150,3 +1150,24 @@ for (const [what, answer] of [['still to come', null], ['that failed', 422]]) {
     expect(r.bottom).toBeLessThanOrEqual(bottom);
   });
 }
+
+test('shapes that could not be read are asked for once more when a picture comes, and move nothing', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.agreement}/sizes`;
+  let times = 0;
+  const release = await holdBack(page, `**${path}`);
+  await page.route(`**${path}`, (route) => {
+    times += 1;
+    return times === 1 ? route.fulfill({ status: 503 }) : route.fallback();
+  });
+  expectError(503, path);
+  await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollBy(page, 150);
+  expect(await shape(page, 17)).toBeGreaterThan(1);
+  const spot = await onTheLine(page);
+  release();
+  await expect.poll(() => shape(page, 17)).toBeLessThan(1);
+  expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+  expect(times).toBe(2);
+});

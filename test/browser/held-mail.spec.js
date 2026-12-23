@@ -194,3 +194,25 @@ test('held mail is offered only to people who may add files, and a refusal says 
   expect(refused.status()).toBe(403);
   expect((await refused.json()).error).toContain('may not add documents');
 });
+
+test('a list of people that is slow shows as being fetched, and one that fails is said rather than read as nobody', async ({ page, expectError }) => {
+  await holds(page, () => [{ subject: 'Waiting', can_allow: true }]);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/users', async (route) => {
+    await gate;
+    await route.fulfill({ status: 500, json: { error: 'Something went wrong' } });
+  });
+  // Both buttons ask.
+  expectError(500, '/api/users');
+  expectError(500, '/api/users');
+  await page.goto('/#/activity');
+  for (const name of ['File once', 'Allow sender…']) {
+    const choose = button(row(page, 'Waiting'), name);
+    await choose.click();
+    await expect(choose).toHaveAttribute('aria-busy', 'true');
+  }
+  release();
+  await expect(page.locator('.toast.bad')).toContainText('could not be loaded');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

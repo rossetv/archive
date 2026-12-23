@@ -1,4 +1,5 @@
 // Mail held back from filing, and what an admin does with it.
+import { busy as whileBusy } from '../api.js';
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
@@ -41,8 +42,8 @@ function row(m) {
     h('div', { class: 'acts' },
       // Only a server that can say whether a sender may be allowed also serves the attachments.
       typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
-      mayAllow(m) && button('allow', 'Allow sender…', () => holdSheet(m, true)),
-      button('file', 'File once', () => holdSheet(m, false)),
+      mayAllow(m) && button('allow', 'Allow sender…', (e) => whileBusy(e.currentTarget, () => holdSheet(m, true))),
+      button('file', 'File once', (e) => whileBusy(e.currentTarget, () => holdSheet(m, false))),
       button('drop', 'Discard', () => drop(m), 'ghost')));
 }
 
@@ -135,7 +136,8 @@ async function people() {
   const { ctx } = A.st;
   try {
     return (await ctx.api.get('/api/users')).users.filter((u) => u.may_upload && !u.invited);
-  } catch {
+  } catch (e) {
+    if (e.status !== 403) throw e;
     const { id, name } = ctx.me().user;
     return ctx.can('upload') ? [{ id, name }] : [];
   }
@@ -164,7 +166,13 @@ function allowed(m, r) {
 // allow: add the sender to the allow-list as well as filing the message; otherwise file it just this once.
 async function holdSheet(m, allow) {
   const { ctx } = A.st;
-  const users = await people();
+  let users;
+  try {
+    users = await people();
+  } catch (e) {
+    if (A.st) ctx.toast(`The list of people could not be loaded. ${e.message}`, { kind: 'bad' });
+    return;
+  }
   if (!A.st) return;
   const select = h('select', { class: 'field', 'aria-label': 'File as' }, users.map((u) => h('option', { value: u.id }, u.name)));
   const mail = m.from ? `Mail from ${m.from}` : 'This mail';

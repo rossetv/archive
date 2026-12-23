@@ -95,7 +95,7 @@ func (a answer) err() error {
 // check refuses an answer to q that no sound child gives: its caller relies on
 // the counts.
 func (a answer) check(q request) error {
-	ok := true
+	ok, most := true, imaging.MaxPictureBytes
 	switch q.Op {
 	case opCount:
 		ok = a.Pages >= 1 && a.Pages <= limits.MaxPages
@@ -107,8 +107,13 @@ func (a answer) check(q request) error {
 		for _, v := range a.Box {
 			ok = ok && !math.IsNaN(v) && !math.IsInf(v, 0)
 		}
-	case opRender, opRead, opView, opLarge, opThumb:
-		ok = len(a.images) >= 1
+	case opThumb:
+		most = imaging.MaxThumbBytes
+		fallthrough
+	case opRender, opRead, opView, opLarge:
+		if err := imaging.CheckPictures(a.images, most); err != nil {
+			return fmt.Errorf("%w: %v", ErrFailed, err)
+		}
 	}
 	if !ok {
 		return fmt.Errorf("%w: %v", ErrFailed, imaging.ErrAnswer)
@@ -247,6 +252,7 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 		case r := <-got:
 			switch {
 			case r.err == nil:
+				r.Err = imaging.ErrText(r.Err)
 				if r.err = r.answer.err(); r.err == nil {
 					r.err = r.check(q)
 				}

@@ -139,8 +139,13 @@ func ask(ctx context.Context, f *os.File, kind Kind, j job) (answer, error) {
 	}
 	var a answer
 	a.images, err = ReadAnswer(out, &a)
-	if err == nil && a.err() == nil && j != jobSize && len(a.images) == 0 {
-		err = fmt.Errorf("%w: no picture", ErrAnswer)
+	a.Err = ErrText(a.Err)
+	if err == nil && a.err() == nil && j != jobSize {
+		most := MaxPictureBytes
+		if j == jobThumb {
+			most = MaxThumbBytes
+		}
+		err = CheckPictures(a.images, most)
 	}
 	answered := err == nil || errors.Is(err, ErrAnswer)
 	if answered {

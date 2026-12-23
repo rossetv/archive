@@ -16,7 +16,7 @@ async function changed(page, id, fields) {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true });
 
-  test('the bar is one row, with the view and the download under More', async ({ page }) => {
+  test('the bar is one row, with the view in it and the download under More', async ({ page }) => {
     const { id } = await paged(page);
     await page.goto('/#/library');
     await expect(page.locator('.entry[data-id]').first()).toBeVisible();
@@ -32,14 +32,13 @@ test.describe('on a phone', () => {
     }
     const more = bar(page).getByRole('button', { name: 'More actions' });
     await more.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'Show text' })).toBeFocused();
     const download = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'Download' }).press('Enter');
     await download;
-    await more.press('Enter');
-    await page.getByRole('menuitem', { name: 'Show text' }).press('Enter');
-    await expect(page.getByRole('article', { name: 'Text of the document' })).toBeVisible();
-    await expect(more).toBeFocused();
+    const text = bar(page).getByRole('button', { name: 'Text', exact: true });
+    await text.press('Enter');
+    await expect(page.locator('.reading-words')).toBeVisible();
+    await expect(text).toBeFocused();
   });
 
   test('the strip shows each page, fetching what is near, and follows the page being read', async ({ page }) => {
@@ -68,11 +67,11 @@ test.describe('on a phone', () => {
   test.describe('for someone who may only view', () => {
     test.use({ user: 'robin' });
 
-    test('More holds the view, and nothing they may not do', async ({ page }) => {
+    test('the bar holds the view, and nothing they may not do', async ({ page }) => {
       const { id } = (await seeded(page))[0];
       await page.goto(`/#/doc/${id}`);
-      await bar(page).getByRole('button', { name: 'More actions' }).click();
-      await expect(page.getByRole('menuitem')).toHaveText(['Show text']);
+      await expect(bar(page).getByRole('button', { name: 'Text', exact: true })).toBeVisible();
+      await expect(bar(page).getByRole('button', { name: 'More actions' })).toHaveCount(0);
     });
   });
 });
@@ -147,13 +146,17 @@ for (const [name, viewport] of [['wide', { width: 844, height: 390 }], ['narrow'
   test.describe(`a ${name} phone on its side`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
-    test('the document has the screen, and the Library stays in the bar', async ({ page }) => {
+    test('the document takes the screen once read down, and the Library stays at hand', async ({ page }) => {
       const { id } = await paged(page);
       await page.goto(`/#/doc/${id}`);
       await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
-      await expect(page.locator('.top:visible')).toHaveCount(0);
-      await expect(page.getByRole('navigation').first()).toBeHidden();
-      await expect.poll(() => page.locator('.reader').evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(20);
+      const header = page.locator('.top:not(.static)');
+      const tabs = page.getByRole('navigation').first();
+      await expect(header).toHaveCSS('opacity', '1');
+      await expect(tabs).toBeVisible();
+      await page.evaluate(() => scrollBy({ top: 600, behavior: 'instant' }));
+      await expect(header).toHaveCSS('opacity', '0');
+      await expect(tabs).toHaveCSS('opacity', '0');
     });
   });
 }

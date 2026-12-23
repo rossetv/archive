@@ -83,7 +83,7 @@ test('a turned page is said, and the button pressed keeps the keyboard at the la
   const next = bar(page).getByRole('button', { name: 'Next page' });
   for (let n = 2; n <= doc.pages; n++) {
     await next.press('Enter');
-    await expect(bar(page).getByRole('status')).toHaveText(`p. ${n} of ${doc.pages}`);
+    await expect(bar(page).getByRole('status')).toHaveText(`Page ${n} of ${doc.pages}`);
   }
   await expect(next).toBeFocused();
   await expect(next).toBeDisabled();

@@ -726,8 +726,6 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
   .fade-bottom { height: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-16) + var(--space-10) + var(--size-bar-phone) / 2); background: linear-gradient(transparent, var(--colour-bg) calc(100% - var(--safe-bottom) - var(--space-10) - var(--size-bar-phone) / 2)); }
   .bar .tool .lbl { display: none; }
   .bar .tool { padding: 0 var(--space-12); }
-  .bar.doc { bottom: calc(var(--safe-bottom) + var(--space-10)); justify-content: space-between; width: calc(100% - var(--space-24)); max-width: none; }
-  .bar.doc .sep, .bar.doc .stepper-tools { display: none !important; }
   .savebar { bottom: calc(var(--safe-bottom) + 86px); }
   .title-1 { font-size: var(--font-size-title-1-phone); }
   .on-doc .nav { opacity: 0; visibility: hidden; transform: translateY(10px); }

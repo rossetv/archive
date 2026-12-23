@@ -39,7 +39,7 @@ export async function render(root, params, ctx) {
   // Asked before a session that has ended is left.
   addEventListener('archive:unsaved', beforeUnload);
   addEventListener('archive:uploaded', reread);
-  await Promise.all(['document', 'scroll', 'doc-side', 'words', 'line', 'closeup', 'marks'].map(loadStyles));
+  await Promise.all(['document', 'scroll', 'doc-side', 'words', 'line', 'closeup', 'marks', 'bar'].map(loadStyles));
   if (st === mine) await (mine.reading = load());
 }
 

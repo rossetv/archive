@@ -4,9 +4,12 @@ import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
 import { uncovered } from '../steps.js';
+import { openCloseup } from './closeup.js';
+import { layer } from './keys.js';
 import { beingRead, pageless, setMode } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { matches } from './words.js';
 
 // The step button last pressed, for the next document's bar to give the focus back to.
 let pressed = null;
@@ -31,6 +34,10 @@ function actions() {
   return items;
 }
 
+// Whether there is anything to read: pages, or the words of a file that has none.
+const readable = () => !beingRead(st.doc) && st.doc.pages > 0;
+const paged = () => st.doc.pages > 1 && !st.doc.photo && !beingRead(st.doc);
+
 // The pages or their text, at the page being read.
 function view(mode) {
   setMode(mode);
@@ -39,14 +46,8 @@ function view(mode) {
 
 // What a phone's bar has no room for, which its menu holds instead.
 function barItems() {
-  const d = st.doc;
-  const items = [];
-  if (!beingRead(d) && d.pages > 0) {
-    const text = st.mode === 'text';
-    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => view(text ? 'page' : 'text') });
-  }
-  if (can('download')) items.push({ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() });
-  return items;
+  if (!can('download')) return [];
+  return [{ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() }];
 }
 
 function menuItems() {
@@ -89,7 +90,7 @@ async function walk(by, button) {
   const here = place();
   if (!here || mine.walking) return;
   mine.walking = true;
-  mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
+  if (button) mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
   const { api } = mine.ctx;
   let { list } = here;
   let to = here.at + by;
@@ -126,7 +127,7 @@ async function stepTo(id, button) {
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
   // A step that waited for a save and then went by itself leaves the button alone, or a stray Enter takes another.
-  if (!mine.wentAlone) pressed = { id, button };
+  if (button && !mine.wentAlone) pressed = { id, button };
   // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
   history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
@@ -136,14 +137,19 @@ function documents({ list, at }) {
   // A list fetched to its end is as long as it is; before that, the count the server gave.
   const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
   return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
-    step('Previous document', 'chevron-left', -1, at <= 0),
+    step('Previous document', 'P', 'chevron-left', -1, at <= 0),
     h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
-    step('Next document', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
+    step('Next document', 'N', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
 }
 
 // Not `disabled` at an end of the list: that would take the focus from the button just pressed.
-function step(label, glyph, by, end) {
-  return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
+function step(label, key, glyph, by, end) {
+  return tool(label, key, glyph, () => walk(by, label), { 'aria-disabled': String(end) });
+}
+
+// A button of the bar, its tooltip naming the key that does the same.
+function tool(label, key, glyph, onclick, more) {
+  return h('button', { type: 'button', class: 'tool', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick, ...more }, icon(glyph, 's'));
 }
 
 async function restoreHere() {
@@ -152,30 +158,90 @@ async function restoreHere() {
   if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
 }
 
+const numbered = () => [h('b', null, String(st.page)), ` of ${st.doc.pages}`];
+
+// The page being read; pressed, it takes a number to go to.
+function counter() {
+  return h('form', { class: 'at row-flex', novalidate: true, onsubmit: goTyped, onfocusout: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) typingPage(e.currentTarget, false); } },
+    tool('Previous page', '←', 'chevron-left', () => st.scroll?.pages.next(-1), { class: 'tool turn', 'aria-disabled': String(st.page <= 1) }),
+    h('button', { type: 'button', class: 'tool count', 'aria-label': 'Go to a page', 'aria-describedby': 'doc-page', title: 'Go to a page', onclick: (e) => askPage(e.currentTarget.form) }, numbered()),
+    h('input', { class: 'field goto', type: 'text', inputmode: 'numeric', enterkeyhint: 'go', autocomplete: 'off', 'aria-label': 'Page number', hidden: true, onkeydown: leaveTyping }),
+    // A number pad on a phone has no Enter. The press must not take the focus from the box first.
+    h('button', { type: 'submit', class: 'tool go', hidden: true, onmousedown: (e) => e.preventDefault() }, 'Go'),
+    tool('Next page', '→', 'chevron-right', () => st.scroll?.pages.next(1), { class: 'tool turn', 'aria-disabled': String(st.page >= st.doc.pages) }),
+    h('span', { class: 'vh', role: 'status', id: 'doc-page' }, `Page ${st.said} of ${st.doc.pages}`));
+}
+
+function typingPage(form, on) {
+  form.querySelector('.count').hidden = on;
+  form.querySelector('.goto').hidden = !on;
+  form.querySelector('.go').hidden = !on;
+}
+
+function askPage(form) {
+  typingPage(form, true);
+  const box = form.querySelector('.goto');
+  box.value = st.page;
+  box.focus();
+  box.select();
+}
+
+// Back to the counter, which takes the keyboard again.
+function typed(form) {
+  form.querySelector('.count').hidden = false;
+  form.querySelector('.count').focus({ preventScroll: true });
+  typingPage(form, false);
+}
+
+function goTyped(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const text = form.querySelector('.goto').value.trim();
+  typed(form);
+  const n = /^\d+$/.test(text) ? Number(text) : 0;
+  if (n) st.scroll?.pages.go(n);
+}
+
+function leaveTyping(e) {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  typed(e.currentTarget.form);
+}
+
+// Matches can be stepped to in the text alone.
+function toMatch(by) {
+  if (st.mode !== 'text') view('text');
+  if (by > 0) matches.next();
+  else matches.prev();
+}
+
+const found = () => h('span', { class: 'found row-flex', role: 'group', 'aria-label': 'Matches' },
+  h('span', { class: 'words-sought', title: st.q }, st.q),
+  tool('Previous match', '', 'chevron-up', () => toMatch(-1)),
+  tool('Next match', '', 'chevron-down', () => toMatch(1)));
+
 export function drawBar() {
   const { ctx, doc: d } = st;
   st.said ??= st.page;
-  const paged = d.pages > 1 && !d.photo && !beingRead(d);
   const here = place();
   const acts = actions().length > 0;
   const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
-    (here || paged) && h('span', { class: 'walk' },
-      here && documents(here), here && h('span', { class: 'sep' }),
-      paged && h('span', { class: 'at row-flex' },
-        h('span', { class: 'count', 'aria-hidden': 'true' }, `${st.page} of ${d.pages}`),
-        h('span', { class: 'vh', role: 'status' }, `Page ${st.said} of ${d.pages}`)),
-      paged && h('span', { class: 'sep' })),
-    // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
-    d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
-    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
-      st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
-    !beingRead(d) && d.pages > 0 && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
-      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
-        m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
-    h('span', { class: 'sep' }),
-    can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
-    (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
+    h('span', { class: 'way row-flex' },
+      h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')),
+      here && documents(here),
+      // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
+      d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
+      d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
+        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
+      can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
+      (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')),
+      h('span', { class: 'sep' })),
+    readable() && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
+        m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'))),
+    paged() && counter(),
+    st.scroll?.find && found(),
+    readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup()));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');
   if (bar) {
@@ -183,7 +249,10 @@ export function drawBar() {
     update(bar, next);
     // What the bar holds can shift along it, which replaces the control the keyboard was on.
     if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
-  } else ctx.barHost.replaceChildren(next);
+  } else {
+    ctx.barHost.replaceChildren(next);
+    attend(next);
+  }
   placeBar();
   nextBelow();
   giveBack();
@@ -191,14 +260,75 @@ export function drawBar() {
 
 // The counter follows the scroll; what is read out waits until the reader stands still.
 export function showPage() {
-  const count = st.ctx.barHost.querySelector('.at .count');
-  if (count) count.textContent = `${st.page} of ${st.doc.pages}`;
+  const at = st.ctx.barHost.querySelector('.at');
+  if (!at) return;
+  at.querySelector('.count').replaceChildren(...numbered());
+  const [before, after] = at.querySelectorAll('.turn');
+  before.setAttribute('aria-disabled', String(st.page <= 1));
+  after.setAttribute('aria-disabled', String(st.page >= st.doc.pages));
 }
 export function sayPage() {
   const status = st.ctx.barHost.querySelector('.at [role="status"]');
   if (!status || st.said === st.page) return;
   st.said = st.page;
   status.textContent = `Page ${st.page} of ${st.doc.pages}`;
+}
+
+// What the page does at a key, apart from moving through the pages, which belongs to the scroll.
+const KEYS = {
+  t: () => {
+    if (!readable()) return false;
+    view(st.mode === 'text' ? 'page' : 'text');
+  },
+  n: () => (place() ? void walk(1) : false),
+  p: () => (place() ? void walk(-1) : false),
+  '+': () => {
+    if (!st.scroll || st.mode === 'text') return false;
+    openCloseup();
+  },
+};
+
+// While the bar is on screen: the keys, and on a phone the bars giving their room to the paper as it is read down.
+let leave;
+function attend(bar) {
+  leave?.();
+  // A phone, upright or on its side. The style sheet says the same.
+  const tight = matchMedia('(width < 700px), (height < 500px)');
+  const events = new AbortController();
+  const keys = layer({ ...KEYS, '=': KEYS['+'] });
+  const away = (on) => document.body.classList.toggle('bars-away', on);
+  let was = scrollY;
+  let turns = st.scroll?.pages.turns;
+  let frame = 0;
+  // A frame later, when the scroll has told whether it was the reader's doing.
+  const look = () => {
+    frame = 0;
+    const y = scrollY;
+    const scroll = st?.scroll?.pages;
+    const own = !scroll || scroll.turns !== turns;
+    turns = scroll?.turns;
+    if (y <= 80 || y + innerHeight >= document.scrollingElement.scrollHeight - 2) {
+      was = y;
+      away(false);
+    } else if (Math.abs(y - was) >= 6) {
+      if (own) away(tight.matches && y > was);
+      was = y;
+    }
+  };
+  const listen = (on, type, fn) => on.addEventListener(type, fn, { passive: true, signal: events.signal });
+  listen(window, 'scroll', () => { frame ||= requestAnimationFrame(look); });
+  listen(document, 'focusin', (e) => { if (e.target.closest?.('.top, .nav, .bar')) away(false); });
+  listen(tight, 'change', () => away(false));
+  const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });
+  gone.observe(st.ctx.barHost, { childList: true });
+  leave = () => {
+    leave = null;
+    cancelAnimationFrame(frame);
+    events.abort();
+    gone.disconnect();
+    keys();
+    away(false);
+  };
 }
 
 // Below the last page, the way on to the next document of the list.
@@ -245,7 +375,7 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
+      for (const name of ['href', 'title', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }

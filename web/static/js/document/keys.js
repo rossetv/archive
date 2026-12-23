@@ -1,4 +1,5 @@
-// What a key does on this page. A layer over it, such as the pages close up, has the keys to itself while it is there.
+// What a key does on this page. A dialog's layer, such as the pages close up, has the keys to itself while it is there;
+// the others share them, the one added last first.
 const layers = [];
 
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
@@ -22,8 +23,9 @@ function press(e) {
   const letter = /^\p{L}$/u.test(e.key);
   // A sign may need Shift to be typed at all.
   if (e.shiftKey && (letter || e.key.length > 1)) return;
-  const { table, over } = layers.at(-1);
-  const fn = table[letter ? e.key.toLowerCase() : e.key];
+  const key = letter ? e.key.toLowerCase() : e.key;
+  const { table, over } = layers.findLast((one) => one.table[key] || one.over) ?? layers.at(-1);
+  const fn = table[key];
   if (!fn || e.target.closest?.(TYPING)) return;
   if ([...document.querySelectorAll('.menu, .overlay')].some((el) => el !== over)) return;
   if (fn(e) !== false) e.preventDefault();

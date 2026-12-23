@@ -2,12 +2,8 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { looksRightButton } from '../document/callout.js';
+import { answerButtons, ASK, labelOf } from './answers.js';
 import { current, LABEL, plural, shown } from './step.js';
-
-const ASK = {
-  type: 'What kind of paper is it?', date: 'What date should it be filed under?', sender: 'Who is it from?',
-  title: 'What should it be called?', person: 'Who is it about?',
-};
 
 // Why nothing could be asked about one field.
 const HEADLINE = {
@@ -15,7 +11,7 @@ const HEADLINE = {
   ai_down: 'The AI didn’t answer', ai_refused: 'The AI wouldn’t read it', no_credit: 'The AI account has no credit', failed: 'Filing it failed',
 };
 
-const chip = (text, onclick, more) => h('button', { type: 'button', class: ['chip', more?.outline && 'outline', more?.now && 'on'], onclick, 'aria-label': more?.label, 'aria-current': more?.now && 'true', 'data-value': more?.value },
+const chip = (text, onclick, more) => h('button', { type: 'button', class: ['chip', more?.outline && 'outline', more?.now && 'on'], onclick, 'aria-current': more?.now && 'true', 'data-value': more?.value },
   h('span', { class: 't' }, text));
 const button = (text, onclick, kind, more) => h('button', { type: 'button', class: ['btn', kind], onclick, ...more }, text);
 const primary = (text, onclick) => button(text, onclick, 'primary', { 'data-main': true });
@@ -66,8 +62,8 @@ function answers({ step, data, edit, previous, on, me }) {
     return {
       why: why('AI key', refused ? 'The provider refused the one saved' : 'There isn’t one, so nothing can read them'),
       value: `${plural(n, 'document')} ${n === 1 ? 'is' : 'are'} waiting`,
-      chips: [],
-      actions: [back, skip, primary(refused ? 'Replace the key' : 'Add the key', on.key)],
+      chips: [primary(refused ? 'Replace the key' : 'Add the key', on.key)],
+      actions: [back, skip],
     };
   }
   const { doc, review } = data;
@@ -77,18 +73,18 @@ function answers({ step, data, edit, previous, on, me }) {
   if (field === 'none' && review.cause === 'doubt' && step.accepts) {
     const look = looksRightButton(on.asIs, { small: false });
     look.dataset.main = 'true';
-    return { why: q.why, value: shown('title', doc.title), chips: [], actions: [back, skip, look] };
+    return { why: q.why, value: shown('title', doc.title), chips: [look, chip('Change something…', on.open, { outline: true })], actions: [back, skip] };
   }
   if (field === 'read' || field === 'none') {
     const accept = step.accepts;
     const retry = review.can_retry;
-    const asIs = () => chip('File it as it is', on.asIs);
     return {
       why: q.why,
       value: field === 'read' ? `Page ${q.page} can’t be read` : HEADLINE[review.cause] || 'It needs a look',
-      chips: retry && accept ? [asIs()] : [],
-      actions: [back, skip,
-        retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open)],
+      chips: [
+        retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open),
+        retry && accept && chip('File it as it is', on.asIs)],
+      actions: [back, skip],
     };
   }
   if (edit) {
@@ -110,27 +106,10 @@ function answers({ step, data, edit, previous, on, me }) {
       actions: [button('Cancel', on.cancel, 'ghost'), field !== 'type' && primary('File it', on.save)],
     };
   }
-  if (field === 'collection') {
-    const all = me.collections || [];
-    const mine = all.find((c) => c.id === doc.collection.id);
-    return {
-      why: why(LABEL[field], q.why),
-      value: mine ? mine.name : 'Choose a collection',
-      chips: all.filter((c) => c !== mine).map((c) => chip(c.name, (e) => on.pick(c.id, e))),
-      actions: [back, skip, mine && primary(`Keep in ${mine.name}`, (e) => on.pick(mine.id, e))],
-    };
-  }
-  const value = current(doc, field);
-  const look = looksRightButton((e) => on.pick(value, e), { small: false });
-  look.dataset.main = 'true';
   return {
-    why: why(LABEL[field], q.why),
-    value: shown(field, value),
-    chips: [
-      ...others(q, on.pick),
-      chip(field === 'date' && !value ? 'Add a date…' : 'Another…', on.edit, { outline: true, label: `Another ${LABEL[field].toLowerCase()}` }),
-      field === 'date' && value && chip('No date', (e) => on.pick(null, e), { outline: true }),
-    ],
-    actions: [back, skip, look],
+    why: why(labelOf(q, step.at, data.doubts.length), q.why),
+    value: ASK[field],
+    chips: answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit }),
+    actions: [back, skip],
   };
 }

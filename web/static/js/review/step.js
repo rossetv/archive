@@ -30,7 +30,15 @@ export async function read(id) {
   const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));
   if (!doubts.length) doubts.push({ field: 'none', why: reasonText(review.reason) });
-  return { doc, review, doubts };
+  return { doc, review, doubts, known: await usual(doubts) };
+}
+
+// The names in use, most used first, for the doubts that come with no other answer and have few values to choose from.
+async function usual(doubts) {
+  const bare = doubts.filter((q) => (q.field === 'type' || q.field === 'person') && !q.others.length);
+  // Without them the answer can still be typed.
+  const names = await Promise.all(bare.map((q) => api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => [])));
+  return Object.fromEntries(bare.map((q, i) => [q.field, names[i]]));
 }
 
 // The value a document has now, in the shape an answer takes.

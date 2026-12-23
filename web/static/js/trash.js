@@ -1,7 +1,7 @@
 // Documents moved to the Trash: find and restore them, delete one for good, or empty the lot (both deletes need a passkey).
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, fmtDate, fold, thumb } from './common.js';
+import { addStylesheet, fmtDate, fold, showFirstPage, thumb } from './common.js';
 import { confirmStepUp } from './stepup.js';
 import { navigate } from './router.js';
 
@@ -20,11 +20,14 @@ export const deletePending = () => deleting;
 // One not answered in this time is given up on, so that it cannot hold up every other.
 const DELETE_TIMEOUT = 60_000;
 const UNSURE = 'No answer came back, so it may or may not have been deleted.';
-export const ALREADY = 'Already deleted: the first try went through.';
+const ALREADY = 'Already deleted: the first try went through.';
+// A hidden document answers as a deleted one does, and these words are true of both.
+const NOT_HERE = 'This document is no longer here';
 // What a gateway answers when it lost Archive's own answer, or gave up waiting for it.
 const GATEWAY = [502, 503, 504];
-// Asked after a lost answer and a "not found": a document restored meanwhile is refused like that too.
-export const isGone = (api, id) => api.get(`/api/documents/${id}`).then(() => false, (e) => e.status === 404);
+// Whether a delete was refused for want of a document. One restored meanwhile is "not found" too, and is still here.
+export const isGone = async (api, id, e) => e.status === 404 && api.get(`/api/documents/${id}`).then(() => false, (now) => now.status === 404);
+export const deletedWords = (gone, lost) => (!gone ? 'Deleted for good' : lost ? ALREADY : NOT_HERE);
 
 // Sends one delete, once. send(opts) hands opts to its request.
 export async function sendDelete(token, send) {
@@ -158,7 +161,7 @@ async function deleteForever(row) {
   if (mine.asking || busy.has(row.id)) return;
   mine.asking = true;
   let lost = false;
-  let already = false;
+  let gone = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + row.id,
     title: 'Delete 1 document for good?',
@@ -168,8 +171,8 @@ async function deleteForever(row) {
       try {
         await sendDelete(token, (opts) => ctx.api.del(`/api/documents/${row.id}`, undefined, opts));
       } catch (e) {
-        already = lost && e.status === 404 && await isGone(ctx.api, row.id);
-        if (already) return;
+        gone = await isGone(ctx.api, row.id, e);
+        if (gone) return;
         lost ||= e.lost;
         // The list may no longer be as it shows.
         if (st) load();
@@ -179,7 +182,7 @@ async function deleteForever(row) {
   });
   mine.asking = false;
   if (!done) return;
-  ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+  ctx.toast(deletedWords(gone, lost), { kind: 'ok' });
   if (st === mine) await leave([row.id]);
   // Another visit to the Trash may still list it.
   else if (st) await load();
@@ -363,7 +366,8 @@ function draw() {
       h('div', { class: 'empty' }, icon('trash', 'xl'), h('h2', null, 'Trash is empty'), h('p', null, 'Documents you move to Trash wait here for 30 days.'))));
     return;
   }
-  st.els = new Map(rows.map((r) => [r.id, row(r)]));
+  // A row drawn again keeps the picture it has.
+  st.els = new Map(rows.map((r) => [r.id, row(r, st.els.get(r.id)?.querySelector('.thumb:has(img)'))]));
   for (const id of busy) working(st.els.get(id)?.querySelector('.restore'), true);
   const label = h('span');
   const ui = st.ui = {
@@ -389,7 +393,7 @@ function draw() {
   update();
 }
 
-function row(r) {
+function row(r, picture) {
   const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean)
     .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   const who = r.days_left == null
@@ -397,7 +401,7 @@ function row(r) {
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' },
     st.ctx.can('restore') && h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),
-    h('a', { class: 'open', href: `#/doc/${r.id}` }, thumb({ photo: r.photo, type: r.type }),
+    h('a', { class: 'open', href: `#/doc/${r.id}` }, picture || showFirstPage(thumb({ photo: r.photo, type: r.type }), r, 240),
       h('span', { class: 'grow' }, h('div', { class: 't' }, r.title), meta.length > 0 && h('div', { class: 's' }, meta), h('div', { class: 's moved' }, h('span', { class: 'who' }, who), h('span', { class: 'going' }, 'Restoring…')))),
     h('div', { class: 'acts' },
       st.ctx.can('restore') && h('button', { type: 'button', class: 'btn small restore', onclick: () => restore([r]) }, icon('restore', 's'), 'Restore'),

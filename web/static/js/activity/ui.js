@@ -28,8 +28,9 @@ export function focusNear(shown, at) {
 // Brings what is shown up to date in place: an unchanged element stays, and so does one in use, though it
 // goes once the server no longer has it and nothing is being typed in it.
 export function patch(shown, fresh) {
-  // What the button that had the keyboard does, before its card was built anew. Its label may have changed since.
+  // What stands for the thing that had the keyboard, where that was built anew.
   let refocus = null;
+  let rowGone = false;
   const was = new Map([...shown.children].map((el) => [key(el), el]));
   const next = [...fresh.children].map((el) => {
     const old = was.get(key(el));
@@ -42,7 +43,9 @@ export function patch(shown, fresh) {
     // A card that says what it was built from is replaced when that changes, in use or not.
     if (el.dataset.as) {
       if (old.dataset.as === el.dataset.as) return old;
-      if (old.contains(document.activeElement)) refocus = [el, document.activeElement.dataset.act];
+      // A button is known by what it does, since its label may have changed; a row is itself what had it.
+      if (old === document.activeElement) refocus = el;
+      else if (old.contains(document.activeElement)) refocus = el.querySelector(`[data-act="${document.activeElement.dataset.act}"]`);
       return el;
     }
     return old.isEqualNode(el) || inUse(old) ? old : el;
@@ -51,7 +54,8 @@ export function patch(shown, fresh) {
   let lost = -1;
   [...shown.children].forEach((el, i) => {
     if (kept.has(el) || typing(el)) return;
-    if (el.contains(document.activeElement)) lost = i;
+    if (el.matches('a.entry') && el === document.activeElement) rowGone = true;
+    else if (el.contains(document.activeElement)) lost = i;
     el.remove();
   });
   next.forEach((el, i) => {
@@ -59,7 +63,13 @@ export function patch(shown, fresh) {
     while (shown.children[i] !== el && el.parentNode === shown && el.contains(document.activeElement)) shown.insertBefore(shown.children[i], el.nextSibling);
     if (shown.children[i] !== el) shown.insertBefore(el, shown.children[i] || null);
   });
-  if (refocus) refocus[0].querySelector(`[data-act="${refocus[1]}"]`)?.focus({ preventScroll: true });
+  refocus?.focus({ preventScroll: true });
+  // The row beside one that has gone is another document, which Enter would open unawares.
+  const heading = !refocus && rowGone && shown.parentElement.querySelector(':scope > h2');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
   if (lost >= 0 && !shown.contains(document.activeElement)) focusNear(shown, lost);
 }
 

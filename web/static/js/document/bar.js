@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
 import { uncovered } from '../steps.js';
-import { turn, beingRead } from './reader.js';
+import { turn, beingRead, pageless } from './reader.js';
 import { st, url, can, fail } from './state.js';
 import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
 
@@ -18,11 +18,12 @@ function actions() {
   const d = st.doc;
   const items = [];
   if (!d.in_trash) {
-    if (can('rerun')) {
+    // Where no page came of it, there is nothing to read again, whatever its status now says.
+    if (can('rerun') && !pageless(d)) {
       items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
         { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
     }
-    if (can('trash')) items.push({ sep: true }, { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
+    if (can('trash')) items.push(...(items.length ? [{ sep: true }] : []), { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
   } else {
     if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
     if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });

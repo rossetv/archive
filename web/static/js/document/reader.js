@@ -11,14 +11,17 @@ import { can, st, url } from './state.js';
 // A trashed document is not being read any further: its pages are shown as they are.
 export const beingRead = (d) => d.status === 'processing' && !d.in_trash;
 
+// Read as far as it can be, and no page came of it: a locked or damaged file.
+export const pageless = (d) => !beingRead(d) && !d.pages;
+
 export function reader() {
   const d = st.doc;
   if (beingRead(d)) {
     return h('div', { class: 'paper waiting' }, h('div', { class: 'passkey-wait' }, h('span', { class: 'spinner big' }), h('p', { class: 't2' }, stepLabel(d) + '…')));
   }
   // Such as a locked PDF: there is no page to ask for. It may still have text, which is then all there is to show.
-  if (!d.pages) askForText();
-  if (!d.pages && !st.textOnly) {
+  if (pageless(d)) askForText();
+  if (pageless(d) && !st.textOnly) {
     return h('div', { class: 'paper waiting none' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
       can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
   }

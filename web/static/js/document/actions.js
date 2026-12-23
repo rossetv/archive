@@ -1,7 +1,7 @@
 // What can be done to the open document.
 import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
-import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
+import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt } from './state.js';
 import { DOUBT, late, ran } from '../review/pile.js';
 
@@ -110,7 +110,7 @@ export async function deleteForever() {
   if (deletePending()) return ctx.toast(DELETING);
   let failed = false;
   let lost = false;
-  let already = false;
+  let gone = false;
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: 'Delete 1 document for good?',
@@ -120,8 +120,8 @@ export async function deleteForever() {
       try {
         await sendDelete(token, (opts) => ctx.api.del(path, undefined, opts));
       } catch (e) {
-        already = lost && e.status === 404 && await isGone(ctx.api, d.id);
-        if (already) return;
+        gone = await isGone(ctx.api, d.id, e);
+        if (gone) return;
         lost ||= e.lost;
         failed = true;
         throw e;
@@ -131,7 +131,7 @@ export async function deleteForever() {
   if (done) {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
-    ctx.toast(already ? ALREADY : 'Deleted for good', { kind: 'ok' });
+    ctx.toast(deletedWords(gone, lost), { kind: 'ok' });
   } else if (failed && st === mine) await load();
 }
 

@@ -483,6 +483,103 @@ async function swipe(page, from, to) {
   await send('touchEnd');
 }
 
+// Several fingers at once, as a phone reports them; only Chromium can be told to make them.
+async function fingers(page) {
+  const touch = await page.context().newCDPSession(page);
+  const send = (type, ...at) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([id, x, y = 400]) => ({ id, x, y })) });
+  return {
+    down: (...at) => send('touchStart', ...at),
+    move: (...at) => send('touchMove', ...at),
+    // The fingers named are the ones lifted; none named lifts them all.
+    up: (...at) => send('touchEnd', ...at),
+  };
+}
+
+test.describe('under two fingers', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium can be sent two touches');
+  const zoom = (page) => page.evaluate(() => visualViewport.scale);
+
+  async function piled(page, standin) {
+    await answerFirstPages(page);
+    const [id, other] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${id}`);
+    await loaded(page, 1);
+    return { id, other };
+  }
+
+  test('a pinch zooms the page, and a finger then pans it', async ({ page, standin }) => {
+    const { id } = await piled(page, standin);
+    const barFoot = () => bar(page).evaluate((el) => getComputedStyle(el).bottom);
+    const foot = await barFoot();
+    const hand = await fingers(page);
+    await hand.down([1, 155], [2, 235]);
+    for (let x = 1; x <= 5; x++) await hand.move([1, 155 - 22 * x], [2, 235 + 22 * x]);
+    await hand.up();
+    await expect.poll(() => zoom(page)).toBeGreaterThan(1.5);
+    // The zoomed screen is not taken for one a keyboard has shortened.
+    await expect.poll(barFoot).toBe(foot);
+    const left = () => page.evaluate(() => visualViewport.offsetLeft);
+    const was = await left();
+    await hand.down([1, 300]);
+    for (let x = 1; x <= 5; x++) await hand.move([1, 300 - 50 * x]);
+    await hand.up();
+    await expect.poll(left).toBeGreaterThan(was);
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  });
+
+  test('a second finger on something over Review ends the swipe too', async ({ page, standin }) => {
+    const { id } = await piled(page, standin);
+    // Stands for a message, which lies outside the view.
+    await page.evaluate(() => {
+      const over = document.body.appendChild(document.createElement('div'));
+      over.style.cssText = 'position: fixed; left: 0; top: 600px; width: 100%; height: 80px; z-index: 999';
+    });
+    const hand = await fingers(page);
+    await hand.down([1, 300]);
+    await hand.move([1, 240]);
+    await hand.down([1, 240], [2, 100, 640]);
+    await hand.move([1, 30], [2, 100, 640]);
+    await hand.up();
+    await expect(sheet(page)).toHaveAttribute('style', /^$/);
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+  });
+
+  test('a second finger ends the swipe, also once the first has lifted', async ({ page, standin }) => {
+    const { id, other } = await piled(page, standin);
+    const hand = await fingers(page);
+    await hand.down([1, 300]);
+    await hand.move([1, 240]);
+    await hand.down([1, 240], [2, 100, 600]);
+    await hand.move([1, 60], [2, 100, 600]);
+    await hand.up([1, 60]);
+    await hand.move([2, 360, 600]);
+    await hand.up();
+    await expect(sheet(page)).toHaveAttribute('style', /^$/);
+    await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
+    // One finger again turns as before.
+    await swipe(page, 300, 30);
+    await expect(page).toHaveURL(new RegExp(`#/review/${other}$`));
+  });
+});
+
+test('the bar rises above the keyboard, on a zoomed page too, and not for the zoom alone', async ({ page, standin }) => {
+  await answerFirstPages(page);
+  const [id] = await waiting(page, standin, 1);
+  await page.goto(`/#/review/${id}`);
+  await loaded(page, 1);
+  // What a browser reports, by the scale of the zoom and the height a keyboard takes.
+  const screen = (scale, keys, offsetTop = 0) => page.evaluate(([scale, keys, offsetTop]) => {
+    const report = { scale, height: (innerHeight - keys) / scale, offsetTop };
+    for (const [name, value] of Object.entries(report)) Object.defineProperty(visualViewport, name, { configurable: true, get: () => value });
+    visualViewport.dispatchEvent(new Event('resize'));
+    return getComputedStyle(document.querySelector('.rv-bar')).getPropertyValue('--rv-kb');
+  }, [scale, keys, offsetTop]);
+  expect(await screen(1, 300)).toBe('300px');
+  expect(await screen(2.7, 0, 200)).toBe('0px');
+  expect(await screen(2.7, 300, 200)).toBe('300px');
+});
+
 test.describe('with something typed and not sent', () => {
   test.use({ hasTouch: true });
   const scrolled = (page) => sheet(page).evaluate((el) => el.scrollTop);

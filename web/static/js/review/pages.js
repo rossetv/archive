@@ -231,17 +231,27 @@ export function swap(stage, content, how) {
   return sheet;
 }
 
+// On a page the browser has zoomed, one finger pans it.
+const zoomed = () => (window.visualViewport?.scale ?? 1) >= 1.05;
+const letPan = (stage) => stage?.classList.toggle('zoomed', zoomed());
+globalThis.visualViewport?.addEventListener('resize', () => letPan(document.querySelector('.rv-stage')));
+
 // A finger moving sideways turns to another document; a tap asks to see closer or the whole page.
 export function gestures(stage, { active, canBack, next, back, tap }) {
   let g = null;
+  // Already zoomed, when Review was come to from a page that was.
+  letPan(stage);
+  // A second finger anywhere makes it a pinch, not a swipe or a tap.
+  const second = (e) => { if (e.pointerType === 'touch' && !e.isPrimary) end({ type: 'pointercancel' }); };
   stage.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !e.isPrimary || !active()) return;
     g = { x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, on: false, el: stage.querySelector('.rv-sheet:not(.leaving)') };
+    addEventListener('pointerdown', second, true);
   });
   stage.addEventListener('pointermove', (e) => {
     if (!g || !e.isPrimary) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (!g.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
+    if (!g.on && !zoomed() && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
     if (!g.on) return;
     g.dx = dx;
     g.el.style.transform = `translateX(${dx > 0 && !canBack() ? dx * 0.2 : dx}px)`;
@@ -250,6 +260,7 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
     if (!g) return;
     const { on, dx, el, t, x, y } = g;
     g = null;
+    removeEventListener('pointerdown', second, true);
     if (on) {
       const fast = Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45 && Math.abs(dx) > 24;
       const go = e.type === 'pointerup' && (Math.abs(dx) > 84 || fast);

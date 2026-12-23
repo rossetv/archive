@@ -982,5 +982,7 @@ function onResize() {
 // The on-screen keyboard covers the foot of the page, so the bar rides on top of it.
 function onKeyboard() {
   const v = window.visualViewport;
-  document.body.style.setProperty('--rv-kb', Math.max(0, innerHeight - v.height - v.offsetTop) + 'px');
+  // A zoom shortens what is seen too, and pans it, neither of which is a keyboard.
+  const panned = v.scale < 1.01 ? v.offsetTop : 0;
+  document.body.style.setProperty('--rv-kb', Math.max(0, Math.round(innerHeight - v.height * v.scale - panned)) + 'px');
 }

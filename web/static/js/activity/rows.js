@@ -13,7 +13,7 @@ export function arriving() {
 }
 
 export function recentRow(d) {
-  return h('a', { class: 'entry', href: '#/doc/' + d.id },
+  const row = h('a', { class: 'entry', href: '#/doc/' + d.id },
     h('span', { class: 'thumbwrap' }, thumb(d)),
     h('span', { class: 'text' },
       h('span', { class: ['ttl', !d.title && 'untitled'] }, d.title || d.file),
@@ -21,4 +21,7 @@ export function recentRow(d) {
     h('span', { class: 'side' },
       h('span', { class: 'date' }, when(d.added_at)),
       h('span', { class: 'kind' }, (d.type && d.type.name) || '')));
+  // What a refresh compares, so that the picture laid over the drawn thumbnail later does not make the row look changed.
+  row.dataset.as = JSON.stringify([d.title, d.file, viaText(d.via), when(d.added_at), d.type?.name, thumb(d).className]);
+  return row;
 }

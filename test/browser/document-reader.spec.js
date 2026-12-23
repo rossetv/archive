@@ -514,6 +514,22 @@ test.describe('a file with no pages', () => {
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
     await expect(page.locator('.doc-side .file small')).not.toContainText('page');
 
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
+    // Nothing to divide from leaves no dividing line.
+    await expect(page.getByRole('menu').locator('.m-sep:first-child, .m-sep + .m-sep')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Saying it looks right takes its cause away, not the lock.
+    expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+    await page.reload();
+    await expect(sheet).toContainText('This file has no pages to show');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
     // While it is being read the count is not known, which is not the same as none.
     await page.route(`**/api/documents/${id}`, async (route) => {
       const response = await route.fetch();
@@ -522,6 +538,9 @@ test.describe('a file with no pages', () => {
     await page.reload();
     await expect(sheet.locator('.spinner')).toBeVisible();
     await expect(sheet).not.toContainText('no pages');
+    // Nor is it known that there is nothing to read again.
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Read the text again' })).toBeVisible();
   });
 
   test('shows the text where it has some, though it has no page', async ({ page }) => {

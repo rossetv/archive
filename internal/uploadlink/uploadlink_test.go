@@ -796,6 +796,7 @@ func TestOnlyArchivesOwnFailuresLeaveTheTriesAlone(t *testing.T) {
 
 func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	e := setup(t)
+	e.s.Log = seclog.New(e.d)
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, err := form.CreateFormFile("file", "bill.pdf")
@@ -810,5 +811,9 @@ func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	e.mux.ServeHTTP(rec, req)
 	if rec.Code != 415 || !strings.Contains(rec.Body.String(), "request body") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	want := `upload_refused 1 {"reason":"the file was sent as a form"}`
+	if got := e.logged(t); len(got) != 1 || got[0] != want {
+		t.Fatalf("log: %q", got)
 	}
 }

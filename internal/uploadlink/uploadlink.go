@@ -340,7 +340,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 			problem, reason = lostColl, noCollection
 		}
 		if reason == wrongType && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-			problem, again = asForm, sendAsBody
+			problem, again, reason = asForm, sendAsBody, asForm
 		}
 		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
 		ours := reason == noRoom || reason == uploadFailed || reason == stoppedMid

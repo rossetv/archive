@@ -103,6 +103,8 @@ type editor struct {
 	now   int64
 	batch string
 	bulk  bool // one change applied to many documents
+	// recorded is set once an undo wrote an entry of its own.
+	recorded bool
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {

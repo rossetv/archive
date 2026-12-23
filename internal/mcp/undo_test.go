@@ -96,22 +96,138 @@ func TestClaudeUndoesItsOwnChangesWithoutAQuestion(t *testing.T) {
 	f := newFixture(t)
 	home := f.shared(t)
 	ids := f.docs(t, 40, home)
-	live := func() int {
-		return f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home)
-	}
+	private := f.insert(t, `INSERT INTO collections (name) VALUES ('Mine')`)
+	f.Alex.Collections = append(f.Alex.Collections, private)
+	f.Deps.Verifier.(tokenVerifier).by["alex-token"] = f.Alex
 	cs := dial(t, f.serve(t), "alex-token", nil)
-	for _, args := range []m{{"ids": ids, "op": "trash"}, {"ids": ids, "op": "set_collection", "value": m{"id": f.AlexCol}}} {
+	f.claudeDid(t, moveCap-40, "collection", 0)
+	did := func(args m) {
+		t.Helper()
 		text, isErr := call(t, cs, "bulk_edit", args)
-		if isErr || live() != 0 {
+		if isErr {
 			t.Fatal(text)
 		}
-		if text, isErr = call(t, cs, "undo", m{"batch": batchOf(t, text)}); isErr || live() != 40 {
-			t.Fatalf("%v: %d back: %s", args["op"], live(), text)
+		undone := batchOf(t, text)
+		if text, isErr = call(t, cs, "undo", m{"batch": undone}); isErr || f.count(t, `SELECT COUNT(*) FROM history WHERE batch = ? AND undone_at IS NOT NULL`, undone) != 40 {
+			t.Fatalf("%v: %s", args["op"], text)
+		}
+		if n := f.count(t, `SELECT COUNT(*) FROM history WHERE field <> 'settled' AND id > (SELECT MAX(id) FROM history WHERE batch = ?)`, undone); n != 0 {
+			t.Errorf("%v: %d entries for the undo", args["op"], n)
 		}
 	}
-	// It takes nothing from what may still be moved where others read.
-	if text, isErr := call(t, cs, "bulk_edit", m{"ids": f.docs(t, 10, f.AlexCol), "op": "set_collection", "value": m{"id": home}}); isErr {
+	did(m{"ids": ids, "op": "trash"})
+	f.insert(t, `UPDATE documents SET collection_id = ? WHERE title = 'Payslip'`, f.AlexCol)
+	did(m{"ids": ids, "op": "set_collection", "value": m{"id": private}})
+}
+
+func TestClaudesUndoThatSharesFollowsTheRulesOfAMove(t *testing.T) {
+	old := func(t *testing.T, f *fixture, batch string) {
+		f.insert(t, `UPDATE history SET at = at - 90000 WHERE batch = ?`, batch)
+		f.insert(t, `UPDATE documents SET trashed_at = trashed_at - 90000 WHERE trashed_at IS NOT NULL`)
+	}
+	for name, c := range map[string]struct {
+		op    string
+		since func(t *testing.T, f *fixture, batch string)
+	}{
+		"moved back at once":          {"set_collection", func(*testing.T, *fixture, string) {}},
+		"trashed more than a day ago": {"trash", old},
+		"trashed before access was changed": {"trash", func(t *testing.T, f *fixture, _ string) {
+			f.insert(t, `INSERT INTO security_log (at, kind) SELECT MAX(at), 'user_changed' FROM history`)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			home := f.shared(t)
+			ids := f.docs(t, 14, home)
+			cs := dial(t, f.serve(t), "alex-token", nil)
+			do := func(ids []int64) string {
+				t.Helper()
+				args := m{"ids": ids, "op": c.op}
+				if c.op != "trash" {
+					args["value"] = m{"id": f.AlexCol}
+				}
+				text, isErr := call(t, cs, "bulk_edit", args)
+				if isErr {
+					t.Fatal(text)
+				}
+				return batchOf(t, text)
+			}
+			live := func() int {
+				return f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home)
+			}
+			few, many := do(ids[:3]), do(ids[3:])
+			c.since(t, f, few)
+			c.since(t, f, many)
+			if text, isErr := call(t, cs, "undo", m{"batch": many}); !isErr || !strings.Contains(text, "in Archive now") || live() != 0 {
+				t.Fatalf("eleven went back: %s", text)
+			}
+			text, isErr := call(t, cs, "undo", m{"batch": few})
+			if isErr || live() != 3 {
+				t.Fatal(text)
+			}
+			if n := f.count(t, `SELECT COUNT(*) FROM history WHERE batch = ? AND via_claude = 1 AND user_id = ? AND undone_at IS NULL`, batchOf(t, text), f.Alex.UserID); n != 3 {
+				t.Errorf("%d entries for the undo", n)
+			}
+			move := m{"ids": f.docs(t, 8, f.AlexCol), "op": "set_collection", "value": m{"id": home}}
+			if text, isErr := call(t, cs, "bulk_edit", move); !isErr {
+				t.Errorf("the undo did not count: %s", text)
+			}
+			last := do(ids[:1])
+			c.since(t, f, last)
+			f.claudeDid(t, moveCap, "restored", 0)
+			if text, isErr := call(t, cs, "undo", m{"batch": last}); !isErr || !strings.Contains(text, "no such cap") {
+				t.Errorf("over the cap: %s", text)
+			}
+		})
+	}
+}
+
+func TestClaudesUndoIntoACollectionSharedSinceFollowsTheRulesOfAMove(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	cs := dial(t, f.serve(t), "alex-token", nil)
+	private := f.insert(t, `INSERT INTO collections (name) VALUES ('Mine')`)
+	f.Alex.Collections = append(f.Alex.Collections, private)
+	f.Deps.Verifier.(tokenVerifier).by["alex-token"] = f.Alex
+	text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "set_collection", "value": m{"id": private}})
+	if isErr {
+		t.Fatal(text)
+	}
+	f.insert(t, `INSERT INTO group_collections (group_id, collection_id) SELECT group_id, ? FROM group_collections WHERE collection_id = ?`, f.AlexCol, f.SamCol)
+	if text, isErr := call(t, cs, "undo", m{"batch": batchOf(t, text)}); !isErr || f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, private) != 11 {
 		t.Error(text)
+	}
+}
+
+func TestTakingBackTheChoiceOfAWaitingDocumentsCollectionSharesNothing(t *testing.T) {
+	f := newFixture(t)
+	home := f.shared(t)
+	ids := f.docs(t, 10, home)
+	f.insert(t, `UPDATE documents SET awaiting_rules = 1 WHERE title = 'Payslip'`)
+	cs := dial(t, f.serve(t), "alex-token", nil)
+	text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "set_collection", "value": m{"id": home}})
+	if isErr {
+		t.Fatal(text)
+	}
+	if text, isErr := call(t, cs, "undo", m{"batch": batchOf(t, text)}); isErr {
+		t.Error(text)
+	}
+}
+
+func TestClaudeCanTakeBackItsUndoOfABatch(t *testing.T) {
+	f := newFixture(t)
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	tagged := func() int {
+		return f.count(t, `SELECT COUNT(*) FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = 'x'`)
+	}
+	text, isErr := call(t, cs, "undo", m{"batch": f.byHand(t, "add_tag", f.docs(t, 3, f.AlexCol), &api.SetRef{Name: "x"})})
+	if isErr || tagged() != 0 {
+		t.Fatal(text)
+	}
+	if text, isErr = call(t, cs, "undo", m{"batch": batchOf(t, text)}); isErr || tagged() != 3 || len(who.asked) != 1 {
+		t.Errorf("%d tagged, asked %q: %s", tagged(), who.asked, text)
 	}
 }
 

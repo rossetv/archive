@@ -32,25 +32,27 @@ type undone struct {
 	old     sql.NullString
 }
 
-// undoing is the moves of undoing a batch or one history entry. Taking back what
-// Claude did for this person is none: it only puts things where they were.
+// undoing is the moves of undoing a batch or one history entry. Of what Claude
+// did for this person, only what the undo brings where others read counts.
 func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves, err error) {
-	rows, err := t.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, h.field, h.old, COALESCE(h.user_id, 0), h.via_claude, COALESCE(NULLIF(u.name, ''), u.email, '')
+	rows, err := t.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, h.field, h.old, COALESCE(h.user_id, 0), h.via_claude, COALESCE(NULLIF(u.name, ''), u.email, ''), h.via_claude = 1 AND h.user_id IS ?
 		FROM history h LEFT JOIN users u ON u.id = h.user_id
-		WHERE (h.batch = ? OR h.id = ?) AND h.undone_at IS NULL AND NOT (h.via_claude = 1 AND h.user_id IS ?) ORDER BY h.id`,
-		sql.NullString{String: batch, Valid: batch != ""}, entry, t.p.UserID)
+		WHERE (h.batch = ? OR h.id = ?) AND h.undone_at IS NULL ORDER BY h.id`,
+		t.p.UserID, sql.NullString{String: batch, Valid: batch != ""}, entry)
 	if err != nil {
 		return m, err
 	}
 	defer rows.Close() //nolint:errcheck // read-only
 	var all []undone
-	var by string // a batch is one person's
+	// A batch is one person's.
+	var by string
+	var own bool
 	for rows.Next() {
 		var h undone
 		var user int64
 		var via bool
 		var name string
-		if err := rows.Scan(&h.id, &h.doc, &h.field, &h.old, &user, &via, &name); err != nil {
+		if err := rows.Scan(&h.id, &h.doc, &h.field, &h.old, &user, &via, &name, &own); err != nil {
 			return m, err
 		}
 		all, by = append(all, h), t.madeBy(user, via, name)
@@ -62,6 +64,9 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 	open, err := t.undoable(ctx, all)
 	if err != nil || len(open) == 0 {
 		return m, err
+	}
+	if own {
+		return t.sharingAgain(ctx, open)
 	}
 	var docs, trashed []int64
 	back := map[int64][]int64{} // documents by the collection they would return to
@@ -104,6 +109,36 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 		}
 		m.undoes += " Other people will be able to read " + what + "."
 	}
+	return m, nil
+}
+
+// sharingAgain is the moves of Claude undoing its own entries.
+func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err error) {
+	m.how = "bring back"
+	to := map[string]bool{}
+	for _, h := range own {
+		shares, err := t.Store.SharesAgain(ctx, t.p, h.id)
+		if err != nil {
+			return m, err
+		}
+		if !shares {
+			continue
+		}
+		m.shared = append(m.shared, h.doc)
+		m.into = "" // the Trash does not say where a document returns to
+		if h.field == "collection" {
+			m.into, err = t.collectionName(ctx, oldValue(h.old).ID)
+			if err != nil {
+				return m, err
+			}
+		}
+		to[m.into] = true
+	}
+	if len(to) > 1 {
+		m.into = ""
+	}
+	slices.Sort(m.shared)
+	m.moved = m.shared
 	return m, nil
 }
 

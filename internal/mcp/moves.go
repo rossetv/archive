@@ -25,7 +25,7 @@ type moves struct {
 	moved, shared []int64
 	// lost have a value cleared or replaced.
 	lost []int64
-	// how reads "move" or "restore"; into is the one collection moved into,
+	// how reads "move", "restore" or "bring back"; into is the one collection moved into,
 	// where there is one.
 	how, into string
 	// lose is what a question says before and after the documents of lost.
@@ -135,17 +135,6 @@ func (t *tools) naming(ctx context.Context, ids []int64) (them, list string, err
 	return counted(len(ids)), few(titles), nil
 }
 
-// readByOthers reports whether someone else can view the collection's documents.
-func (t *tools) readByOthers(ctx context.Context, collection int64) (bool, error) {
-	var yes bool
-	err := t.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id <> ? AND u.disabled = 0
-		AND EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.perms & ? <> 0)
-		AND EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = u.id
-			AND (g.all_collections OR EXISTS (SELECT 1 FROM group_collections c WHERE c.group_id = g.id AND c.collection_id = ?))))`,
-		t.p.UserID, int64(authz.View), collection).Scan(&yes)
-	return yes, err
-}
-
 // placed is a document and where it is.
 type placed struct {
 	id, collection int64
@@ -212,7 +201,7 @@ func (t *tools) refiling(ctx context.Context, ids []int64, to int64) (m moves, e
 		return m, err
 	}
 	m.moved = idsOf(docs)
-	shared, err := t.readByOthers(ctx, to)
+	shared, err := t.Store.ReadByOthers(ctx, t.p, to)
 	if err != nil || !shared {
 		return m, err
 	}
@@ -241,7 +230,7 @@ func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error)
 	for _, d := range docs {
 		yes, known := read[d.collection]
 		if !known {
-			if yes, err = t.readByOthers(ctx, d.collection); err != nil {
+			if yes, err = t.Store.ReadByOthers(ctx, t.p, d.collection); err != nil {
 				return m, err
 			}
 			read[d.collection] = yes

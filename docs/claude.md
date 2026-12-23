@@ -36,7 +36,7 @@ In Claude's app you are asked first:
 
 Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone. Undoing what it did not do for you, and moves and restores past those 10, you do in Archive.
 
-**Activity** lists what Claude changed, restores from the Trash included, with Undo. Edits of one document’s details have a list of their own, so that they never push a merge, a move, a trashing or a bulk edit out of sight. Claude also undoes its own changes when you ask. If a renamed, merged or deleted value was changed again later, undo the later change first. The undo of a rename, merge or delete cannot be undone, and neither can reading a document again.
+**Activity** lists what Claude changed, with Undo except on restores from the Trash. Accepting a document as right and reading it again are not listed. Edits of one document’s details have their own list. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless trashed within the last day. If a list value was changed again later, undo that change first. The undo of a rename, merge or delete is final, like reading a document again.
 
 In an hour, for each person, Claude can make 60 renames, merges, deletes and undos of them, trash 200 documents, move or restore 200 and have 300 read again. Archive itself has no such limits.
 

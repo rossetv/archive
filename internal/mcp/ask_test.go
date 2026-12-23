@@ -253,26 +253,31 @@ func TestMovesIntoWhatOthersReadStopAtTenWhereThePersonCannotBeAsked(t *testing.
 	}
 }
 
-func TestMovingAndRestoringIntoWhatOthersReadAreAskedAbout(t *testing.T) {
+func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) {
 	f := newFixture(t)
 	home := f.shared(t)
 	ids := f.docs(t, 11, f.AlexCol)
 	who := &person{action: "accept"}
 	cs := dial(t, f.serve(t), "alex-token", who.options())
-	move := func(to int64) {
+	move := func(to int64) string {
 		t.Helper()
 		text, isErr := call(t, cs, "bulk_edit", m{"ids": ids, "op": "set_collection", "value": m{"id": to}})
 		if isErr {
 			t.Fatal(text)
 		}
+		return batchOf(t, text)
 	}
 	move(home)
 	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move 11 documents into ‘Home’") {
 		t.Fatalf("move: asked %q", who.asked)
 	}
-	move(f.AlexCol)
+	out := move(f.AlexCol)
 	if len(who.asked) != 1 {
 		t.Fatalf("moving out: asked %q", who.asked)
+	}
+	who.action = "decline"
+	if _, isErr := call(t, cs, "undo", m{"batch": out}); !isErr || len(who.asked) != 2 || !strings.Contains(who.asked[1], "bring back 11 documents into ‘Home’") || f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, home) != 0 {
+		t.Fatalf("undo: asked %q", who.asked)
 	}
 	// Restoring one at a time counts up.
 	f.insert(t, `UPDATE documents SET collection_id = ?, trashed_at = 1 WHERE owner_id = ? AND title = 'Payslip'`, home, f.Alex.UserID)
@@ -280,8 +285,8 @@ func TestMovingAndRestoringIntoWhatOthersReadAreAskedAbout(t *testing.T) {
 	for _, id := range ids {
 		call(t, cs, "restore_from_trash", m{"id": id})
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 2 || n != 10 {
-		t.Errorf("restore: %d restored, asked %q", n, who.asked[1:])
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 {
+		t.Errorf("restore: %d restored, asked %q", n, who.asked[2:])
 	}
 }
 

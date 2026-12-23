@@ -143,7 +143,8 @@ func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) 
 
 // UndoBatchSkips is UndoBatch that also lists the documents it left, by id. One
 // p cannot see is listed, as not found, only when p made the change. A trashed
-// document someone has since restored is listed too.
+// document someone has since restored is listed too. The batch it answers with is
+// the undo's own where Claude's undo is recorded, so that it can be undone.
 func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, []Skipped, error) {
 	if !p.Has(authz.View) {
 		return api.BulkResponse{}, nil, ErrNotFound
@@ -151,7 +152,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 	out := api.BulkResponse{Batch: batch}
 	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		out.Count, left = 0, nil
+		out.Batch, out.Count, left = batch, 0, nil
 		put := map[int64]bool{} // a document has one entry for each detail changed
 		// A change to a list is undone as a whole, with the right to manage settings.
 		var list bool
@@ -184,6 +185,11 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			return err
 		}
 		e := s.newEditor(ctx, tx, p, NewBatch())
+		defer func() {
+			if e.recorded {
+				out.Batch = e.batch
+			}
+		}()
 		for _, h := range entries {
 			var why string
 			// Restoring a document uses up the entry of its trashing.

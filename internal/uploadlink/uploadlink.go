@@ -213,14 +213,19 @@ func (s *Service) held(ctx context.Context, token string, c claim) error {
 	return err
 }
 
-// release makes a claimed link usable again after a failed upload.
-func (s *Service) release(token string) {
+// release makes a claimed link usable again after a failed upload. ours gives
+// the try back as well, where Archive is why it failed.
+func (s *Service) release(token string, ours bool) {
+	back := 0
+	if ours {
+		back = 1
+	}
 	// Not the request's context, which may be cancelled already. Once the link has
 	// expired, giving it back changes nothing.
 	ctx, cancel := context.WithTimeout(context.Background(), limits.UploadLinkTTL)
 	defer cancel()
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL WHERE token_hash = ?`, hash(token))
+		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL, tries = tries - ? WHERE token_hash = ?`, back, hash(token))
 		return e
 	})
 	if err != nil {
@@ -291,7 +296,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > max {
-		s.release(token)
+		s.release(token, false)
 		s.logRefused(r, c.userID, overSize)
 		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent()))
 		return
@@ -321,15 +326,17 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		if reason == noRight && c.collectionID != 0 && p.Has(authz.Upload) {
 			problem, reason = lostColl, noCollection
 		}
+		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
+		ours := reason == noRoom || reason == uploadFailed
 		if !stored {
 			// A refused file does not burn the link, so Claude can send the right one.
-			s.release(token)
+			s.release(token, ours)
 		}
 		if reason == uploadFailed {
 			slog.Error("upload link ingest failed", "err", err)
 		}
 		s.logRefused(r, c.userID, reason)
-		fail(w, status, say(problem, again, stored || c.spent()))
+		fail(w, status, say(problem, again, stored || c.spent() && !ours))
 		return
 	}
 	s.logUsed(r, c.userID, res)

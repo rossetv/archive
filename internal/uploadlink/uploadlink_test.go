@@ -756,3 +756,39 @@ func TestASenderThatHangsUpIsLoggedAsSuch(t *testing.T) {
 		t.Fatalf("log: %v\n%s", got, &buf)
 	}
 }
+
+func TestOnlyArchivesOwnFailuresLeaveTheTriesAlone(t *testing.T) {
+	for _, c := range []struct {
+		err   error
+		spent bool
+	}{
+		{ingest.ErrNoSpace, false},
+		{io.ErrClosedPipe, true},
+		{&net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, true},
+	} {
+		e := setup(t)
+		token := e.link(t)
+		for range limits.UploadLinkTries {
+			e.post(token, failing(c.err))
+		}
+		if code := e.post(token, pdf("a")).Code; (code == 404) != c.spent {
+			t.Errorf("%v: then %d", c.err, code)
+		}
+	}
+
+	e := setup(t)
+	allow := e.s.PrincipalFor
+	e.s.PrincipalFor = func(context.Context, int64) (authz.Principal, error) { return authz.Principal{}, errors.New("broken") }
+	token := e.link(t)
+	var last *httptest.ResponseRecorder
+	for range limits.UploadLinkTries + 1 {
+		last = e.post(token, pdf("a"))
+	}
+	if last.Code != 500 || !strings.Contains(last.Body.String(), "same link") {
+		t.Fatalf("own failure: %d %s", last.Code, last.Body)
+	}
+	e.s.PrincipalFor = allow
+	if code := e.post(token, pdf("a")).Code; code != 200 {
+		t.Fatalf("once mended: %d", code)
+	}
+}

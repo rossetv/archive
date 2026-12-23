@@ -5,6 +5,26 @@ const { startStandin } = require('./standin');
 
 const start = (flags) => startStandin(['-docs', '12', ...flags]);
 
+// A browser's first document can take longer than a test waits for it, on a cold machine. This draws a first page
+// and a thumbnail, by looking only, so that no test is the one that pays.
+async function drawOne(browser, standin) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const { info, url } = standin;
+    if (info.mode === 'access') await context.setExtraHTTPHeaders({ 'Cf-Access-Jwt-Assertion': info.alex.access_jwt });
+    else await context.addCookies([{ name: '__Host-archive', value: info.alex.session, domain: new URL(url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    const page = await context.newPage();
+    const drawn = (selector) => page.waitForFunction((s) => [...document.querySelectorAll(s)].some((img) => img.naturalWidth > 0), selector, { timeout: 60_000 });
+    await page.goto(`${url}/#/library`);
+    await drawn('.thumb img');
+    const { documents } = await (await page.request.get(`${url}/api/documents`)).json();
+    await page.goto(`${url}/#/doc/${documents[0].id}`);
+    await drawn('.reader img');
+  } finally {
+    await context.close();
+  }
+}
+
 // WebKit logs a module still loading as its page is left in the same words as a broken one. It is let off only
 // where the main frame went to another document then, and no script of that page went wrong in any other way.
 const UNIMPORTED = 'TypeError: Importing a module script failed.';
@@ -51,6 +71,12 @@ const test = base.test.extend({
     await use(() => (shared ??= start(standinFlags)));
     if (shared) await (await shared).stop();
   }, { scope: 'worker' }],
+
+  // Once in each worker's browser, before its first test. An empty Archive has nothing to draw.
+  warmed: [async ({ browser, standinFlags, sharedStandin }, use) => {
+    if (!standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
+    await use();
+  }, { scope: 'worker', auto: true, timeout: 60_000 }],
 
   standin: [async ({ ownStandin, standinFlags, sharedStandin }, use) => {
     const standin = await (ownStandin ? start(standinFlags) : sharedStandin());

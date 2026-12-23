@@ -241,7 +241,7 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, c entry) error 
 			continue
 		}
 		if !seesEverything(p) && later.UserID != p.UserID {
-			later.Who, later.OldName, later.NewName = "", "", ""
+			return &LaterChangeError{}
 		}
 		return &LaterChangeError{later.Change}
 	}

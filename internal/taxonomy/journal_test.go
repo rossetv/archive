@@ -434,3 +434,16 @@ func TestUndoingAMergeOfNamesThatDifferByAnApostropheMakesTheOldOneAgain(t *test
 	counted(t, undo(t, s, admin, merge(t, s, taxonomy.Sender, 8, 9)), 1, 0, 0)
 	want(t, d, before)
 }
+
+// homeAdmin may change the lists but sees only what is in Home.
+var homeAdmin = authz.Principal{UserID: 7, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
+
+func TestALaterChangeSaysNothingAboutItselfToSomeoneWithPartialSight(t *testing.T) {
+	s, _ := setup(t)
+	first := merge(t, s, taxonomy.Sender, 1, 2)
+	rename(t, s, taxonomy.Sender, 2, "Zed Ltd")
+	var blocked *taxonomy.LaterChangeError
+	if _, err := s.Undo(ctx, homeAdmin, first); !errors.As(err, &blocked) || blocked.Later != (taxonomy.Change{}) {
+		t.Errorf("err = %v %+v", err, blocked)
+	}
+}

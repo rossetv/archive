@@ -22,6 +22,7 @@ import (
 
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/limits"
 )
 
 var errTrap = errors.New("wasm error: unreachable\nwasm stack trace:\n\tsomewhere()")
@@ -313,6 +314,46 @@ func TestEachFileHasItsOwnProcessAndEachCallerItsOwnPage(t *testing.T) {
 	if ended.Load() < 2 {
 		t.Error("the processes of the files before were not ended")
 	}
+}
+
+func TestADocumentCountsTheWorkOnItsOwnPagesAndNoWaiting(t *testing.T) {
+	path, other := write(t, textPDF("hello")), write(t, textPDF("there"))
+	synctest.Test(t, func(t *testing.T) {
+		e := New()
+		defer func() { _ = e.Close() }()
+		e.start = func(string) (*child, error) {
+			time.Sleep(time.Minute)
+			return fakeChild(func(q request) (answer, bool) {
+				if q.Op == opText {
+					time.Sleep(3 * time.Second)
+				}
+				return answer{Pages: 9}, q.Op != opRead
+			}), nil
+		}
+		d, err := e.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := e.Open(t.Context(), other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var both sync.WaitGroup
+		for _, doc := range []*Doc{o, d, o} {
+			both.Go(func() {
+				if _, err := doc.PageText(t.Context(), 1); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		both.Wait()
+		if _, err := d.PageJPEGs(t.Context(), 2); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("%v, want ErrTooSlow", err)
+		}
+		if got, want := d.Worked(), 3*time.Second+limits.PdfiumCallTime; got != want {
+			t.Errorf("counted %v, want %v: a page read and one that took too long", got, want)
+		}
+	})
 }
 
 func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {

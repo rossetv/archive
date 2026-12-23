@@ -50,6 +50,7 @@ type Engine struct {
 	// Fields below are guarded by holding sem.
 	child  *child
 	file   string                // the one file child is given
+	worked time.Duration         // on requests so far, waiting and starting left out
 	rests  map[task]imaging.Rest // of work that ran too long
 	closed int                   // times Close has run; a document from before the last is closed
 	timer  *time.Timer
@@ -169,10 +170,12 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 		}
 		c, began := e.child, time.Now()
 		a, err := c.ask(ctx, q)
+		took := time.Since(began)
+		e.worked += took
 		if c.broken {
 			e.stop()
 		}
-		long := time.Since(began) > limits.PdfiumCallTime/2
+		long := took > limits.PdfiumCallTime/2
 		if c.broken && long {
 			e.rests[w] = e.rests[w].After(1)
 			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
@@ -214,8 +217,13 @@ type Doc struct {
 	path   string
 	closed int // the engine's count when the document was opened
 	shut   atomic.Bool
+	worked atomic.Int64 // nanoseconds
 	Pages  int
 }
+
+// Worked is how long the engine has worked on the document since it was opened,
+// without the time its calls waited for others.
+func (d *Doc) Worked() time.Duration { return time.Duration(d.worked.Load()) }
 
 // Open opens the PDF at path. It returns ErrEncrypted, ErrTooManyPages or
 // ErrInvalid for the files that are no use, ErrUnread for one that cannot be
@@ -229,11 +237,14 @@ func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
 		return nil, err
 	}
 	defer e.release()
+	before := e.worked
 	a, err := e.ask(ctx, request{Op: opCount, Path: path})
 	if err != nil {
 		return nil, err
 	}
-	return &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}, nil
+	d := &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}
+	d.worked.Store(int64(e.worked - before))
+	return d, nil
 }
 
 // use has the engine do q, on a page of the document.
@@ -249,6 +260,8 @@ func (d *Doc) use(ctx context.Context, q request) (answer, error) {
 		return answer{}, ErrClosed
 	}
 	q.Path = d.path
+	before := d.e.worked
+	defer func() { d.worked.Add(int64(d.e.worked - before)) }()
 	return d.e.ask(ctx, q)
 }
 

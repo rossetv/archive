@@ -261,6 +261,13 @@ function attend(bar) {
   listen(window, 'scroll', () => { frame ||= requestAnimationFrame(look); });
   listen(document, 'focusin', (e) => { if (e.target.closest?.('.top, .nav, .bar')) away(false); });
   listen(tight, 'change', () => away(false));
+  // The details keep an overrun of a wheel or a finger from the paper only while they scroll: set on a panel with
+  // nothing to scroll, it would hold the paper still under it.
+  const contain = (e) => {
+    const side = e.target.closest?.('.doc-side');
+    if (side) side.style.overscrollBehavior = side.scrollHeight > side.clientHeight ? 'contain' : '';
+  };
+  for (const type of ['pointerover', 'touchstart', 'wheel']) listen(document, type, contain);
   const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });
   gone.observe(st.ctx.barHost, { childList: true });
   leave = () => {

@@ -400,3 +400,30 @@ test('what stands below the last page takes its styles to no other screen', asyn
   await page.goto('/#/settings/collections');
   await expect(page.locator('.hint.after')).toHaveCSS('display', 'block');
 });
+
+test('a wheel past the end of the details leaves the paper where it is, and over details that do not scroll moves it', async ({ page, hasTouch, samples }) => {
+  test.skip(hasTouch, 'no wheel');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const side = page.locator('.doc-side');
+  const wheel = async () => {
+    const r = await side.boundingBox();
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+    await page.mouse.wheel(0, 4000);
+  };
+  const down = () => page.evaluate(() => scrollY);
+
+  await open(page, samples.certificate);
+  await expect(page.locator('.callout.questions')).toBeVisible();
+  await wheel();
+  await expect.poll(() => side.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+  const at = await down();
+  await wheel();
+  await page.waitForTimeout(300);
+  expect(await down()).toBe(at);
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await open(page, samples.agreement);
+  expect(await side.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await wheel();
+  await expect.poll(down).toBeGreaterThan(500);
+});

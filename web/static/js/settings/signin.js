@@ -34,7 +34,7 @@ export async function signin(c, ctx) {
       // Asked before anything is saved, so that a refusal leaves the proxies as they were too.
       if (s.mode !== was || proxyDirty || moved) {
         const check = await api.post('/api/settings/signin/test', body(), { timeout: SAVE_LIMIT })
-          .catch((e) => { throw e.timedOut ? new Error('The check got no answer, so nothing was saved.') : e; });
+          .catch((e) => { throw e.unanswered ? new Error('The check got no answer, so nothing was saved.') : e; });
         if (!check.ok) throw new Error(check.message);
       }
       if (s.mode !== was) {

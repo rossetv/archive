@@ -324,3 +324,21 @@ test('an invite made as the page is left says its link was not shown, and is lis
   await expect(page.locator('.toasts .msg')).toHaveText('The link for Robin Late wasn’t shown. Use Renew link under Users and groups.');
   await expect(page.getByRole('button', { name: 'Renew the invite for Robin Late' })).toBeVisible();
 });
+
+test('an invite whose answer was lost says its link may be waiting to be renewed, and lists it', async ({ page, expectError }) => {
+  expectError(0, '/api/invites');
+  await page.route('**/api/invites', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fetch();
+    return route.abort();
+  });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('Robin Lost');
+  await dialog.getByLabel('Email', { exact: true }).fill('lost@example.com');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
+  await expect(dialog.getByRole('alert')).toContainText('use Renew link');
+  await expect(page.getByRole('button', { name: 'Renew the invite for Robin Lost' })).toBeAttached();
+});

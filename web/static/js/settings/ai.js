@@ -90,7 +90,7 @@ export async function ai(c, ctx) {
         s = await api.put('/api/settings/ai', { [provider + '_key']: key.value.trim() });
       } catch (e) {
         // It may have landed: the row behind shows what is held now.
-        if (e.timedOut) {
+        if (e.unanswered) {
           api.get('/api/settings/ai').then((now) => {
             s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key };
             redrawKeys();

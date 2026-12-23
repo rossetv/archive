@@ -126,14 +126,16 @@ async function failure(res) {
   let message = res.statusText || 'Something went wrong';
   let stale = false;
   let newSignIn = false;
+  let ours = false;
   try {
     const body = await res.json();
-    if (body && typeof body.error === 'string') message = asSentence(body.error);
+    ours = typeof body?.error === 'string';
+    if (ours) message = asSentence(body.error);
     stale = body?.stale === true;
     newSignIn = body?.new_sign_in === true;
   } catch { /* not JSON: keep the status text */ }
   // Set on a save refused because what it was made from has changed.
-  return Object.assign(new ApiError(res.status, message), { stale, newSignIn });
+  return Object.assign(new ApiError(res.status, message), { stale, newSignIn, ours });
 }
 
 async function request(method, path, body, opts, again) {
@@ -151,21 +153,26 @@ async function request(method, path, body, opts, again) {
   if (opts?.timeout) init.signal = AbortSignal.timeout(opts.timeout);
   let res;
   const change = method === 'GET' ? 0 : 1;
+  // With no network at all, nothing was sent.
+  const offline = !navigator.onLine;
   changing += change;
   try {
     res = await fetch(path, init);
   } catch {
     if (method === 'GET') losses++;
-    throw Object.assign(new ApiError(0, UNREACHABLE), { timedOut: Boolean(init.signal?.aborted) });
+    // A change that was sent may have been made, however its answer was lost.
+    throw Object.assign(new ApiError(0, UNREACHABLE), { unanswered: Boolean(init.signal?.aborted) || (Boolean(change) && !offline) });
   } finally {
     changing -= change;
   }
   heard(res.headers.get('Archive-Version'));
   if (!res.ok) {
     const err = await failure(res);
-    if (DOWN.has(res.status)) {
+    // In Archive's own words it is Archive's refusal, not a proxy that has lost it.
+    if (DOWN.has(res.status) && !err.ours) {
       if (method === 'GET') losses++;
       err.message = UNREACHABLE;
+      err.unanswered = Boolean(change);
     }
     if (res.status === 401 && !OWN_401.test(path)) {
       // A 401 means nothing was done, so sending it again is safe.

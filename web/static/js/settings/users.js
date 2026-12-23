@@ -157,7 +157,11 @@ function inviteDialog(ctx, { groups, collections, draw }) {
       try {
         link = await api.post('/api/invites', { name: name.value.trim(), email: email.value.trim(), group_ids: [...ticked(boxes), ...(own ? [own.id] : [])] });
       } catch (e) {
-        if (own) await api.del('/api/groups/' + own.id).catch(() => {});
+        // An invite that may exist keeps the group made for it.
+        if (e.unanswered) {
+          e.advice = 'If the invite was made, its link wasn’t shown: use Renew link under Users and groups.';
+          redraw();
+        } else if (own) await api.del('/api/groups/' + own.id).catch(() => {});
         throw e;
       }
       close();

@@ -72,7 +72,8 @@ test('a failed save keeps the typed text, to retry or discard; Escape sends noth
   broken = false;
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Not saved', { exact: true })).toBeHidden();
-  expect((await saved(page, id)).note).toBe('Keep me');
+  // The message goes as Retry is pressed, ahead of the save.
+  await expect.poll(async () => (await saved(page, id)).note).toBe('Keep me');
 });
 
 test('a typed date is saved on Enter, and only with a full year', async ({ page, standin }) => {

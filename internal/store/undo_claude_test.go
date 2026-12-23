@@ -226,24 +226,38 @@ func TestPuttingBackWhatClaudeUndidSettlesTheLookItAskedFor(t *testing.T) {
 }
 
 func TestPuttingBackAfterANewReadingKeepsItsJudgement(t *testing.T) {
-	ctx := context.Background()
-	s := doubted(t)
-	claude := boss
-	claude.ViaClaude = true
-	doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{Title: str("Mine")})
-	if err != nil {
-		t.Fatal(err)
+	read := func(t *testing.T, s *Store) {
+		exec(t, s, "INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reclassify')")
+		exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'The sender is a guess' WHERE id = 1")
+		exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 1")
 	}
-	_, batch, err := s.UndoAsOne(ctx, claude, doc.History[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(t, s, "INSERT INTO history (document_id, at, field) VALUES (1, 2000, 'reclassify')")
-	if _, err := s.UndoBatch(ctx, boss, batch); err != nil {
-		t.Fatal(err)
-	}
-	if got := state(t, s); got != doubtedState {
-		t.Errorf("put back: %s", got)
+	for name, beforeTheUndo := range map[string]bool{"read before the undo": true, "read after it": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := doubted(t)
+			claude := boss
+			claude.ViaClaude = true
+			doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{Title: str("Mine")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if beforeTheUndo {
+				read(t, s)
+			}
+			_, batch, err := s.UndoAsOne(ctx, claude, doc.History[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !beforeTheUndo {
+				read(t, s)
+			}
+			if _, err := s.UndoBatch(ctx, boss, batch); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(t, s); got != doubtedState {
+				t.Errorf("put back: %s", got)
+			}
+		})
 	}
 }
 

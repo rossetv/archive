@@ -27,15 +27,41 @@ const (
 
 // rulesets are the strictest one of each kernel version, newest first. None
 // has an exception.
-var rulesets = []unix.LandlockRulesetAttr{
-	{Handled_access_fs: files5, Handled_access_net: tcp},
-	{Handled_access_fs: files3, Handled_access_net: tcp}, // 6.7
-	{Handled_access_fs: files3},
-	{Handled_access_fs: files2},
-	{Handled_access_fs: files},
+func rulesets() []unix.LandlockRulesetAttr {
+	return []unix.LandlockRulesetAttr{
+		{Handled_access_fs: files5, Handled_access_net: tcp, Scoped: scopes()}, // 6.12
+		{Handled_access_fs: files5, Handled_access_net: tcp},
+		{Handled_access_fs: files3, Handled_access_net: tcp}, // 6.7
+		{Handled_access_fs: files3},
+		{Handled_access_fs: files2},
+		{Handled_access_fs: files},
+	}
 }
 
-// Available reports why Enter would do nothing here, nil if it closes in.
+// scopes is what Landlock can fence off here beside files and TCP.
+func scopes() uint64 {
+	if ruleset(unix.LANDLOCK_CREATE_RULESET_VERSION) < 6 {
+		return 0
+	}
+	// Each thread gets a domain of its own. Without the kernel's second erratum
+	// fixed, scoping signals stops Go's threads from signalling each other.
+	if ruleset(unix.LANDLOCK_CREATE_RULESET_ERRATA)&(1<<1) == 0 {
+		return unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
+	}
+	return unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
+}
+
+// ruleset asks Landlock about itself; 0 if it does not answer.
+func ruleset(flag uintptr) uintptr {
+	v, _, e := syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, flag)
+	if e != 0 {
+		return 0
+	}
+	return v
+}
+
+// Available reports why Enter would not keep the process from files, nil if it
+// would.
 func Available() error {
 	// On all threads, as Enter's calls are: a program with cgo cannot do that.
 	_, _, e := syscall.AllThreadsSyscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
@@ -45,25 +71,35 @@ func Available() error {
 // Status says in a sentence each which protections do not work here, nil when
 // all do. It asks the kernel and closes nothing in.
 func Status() []string {
-	if err := Available(); err != nil {
-		return []string{"Landlock is not available, so the process that opens PDFs and photos can reach files and the network."}
+	var missing []string
+	if Available() != nil {
+		missing = append(missing, "Landlock is not available, so the process that opens PDFs and photos is not kept from files.")
+	} else if scopes()&unix.LANDLOCK_SCOPE_SIGNAL == 0 {
+		missing = append(missing, "Landlock here cannot fence off signals for the process that opens PDFs and photos; a newer Linux kernel can.")
 	}
-	return nil
+	if filterAvailable() != nil {
+		missing = append(missing, "A system call filter is not available for the process that opens PDFs and photos.")
+	}
+	return missing
 }
 
-// Enter refuses this process, for good, every file it does not have open yet
-// and, where the kernel can, every new TCP connection. Where that fails the
-// process goes on as it was, and the log says so unless Available does.
+// Enter refuses this process, for good, every file it does not have open yet,
+// and, where the kernel can, the network, new programs and processes, and other
+// processes. What cannot be refused stays as it was, and the log says so unless
+// Status does.
 func Enter() {
-	if err := enter(); err != nil && Available() == nil {
-		slog.Warn("PDFs and photos are opened without a sandbox: closing the process in failed", "err", err)
+	if err := enterLandlock(); err != nil && Available() == nil {
+		slog.Warn("PDFs and photos are opened with less of a sandbox: Landlock failed", "err", err)
+	}
+	if err := enterFilter(); err != nil && filterAvailable() == nil {
+		slog.Warn("PDFs and photos are opened with less of a sandbox: the system call filter failed", "err", err)
 	}
 }
 
-func enter() error {
+func enterLandlock() error {
 	var fd uintptr
 	var e syscall.Errno
-	for _, r := range rulesets {
+	for _, r := range rulesets() {
 		fd, _, e = syscall.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&r)), unsafe.Sizeof(r), 0) // #nosec G103 -- the call takes a pointer
 		// An older kernel's answers to what it does not know.
 		if e != syscall.EINVAL && e != syscall.E2BIG {

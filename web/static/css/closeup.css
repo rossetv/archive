@@ -6,6 +6,8 @@
 .sheet-layer.leaving:has(.closeup-panel) { visibility: hidden; }
 .closeup { position: relative; height: 100%; touch-action: pan-x pan-y; }
 .closeup-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; outline: none; }
+/* Drawn over the paper, which would cover the scroller's own outline. */
+.closeup:has(.closeup-scroll:focus-visible:not(.quiet))::after { content: ''; position: absolute; inset: 0; outline: var(--focus-ring); outline-offset: -3px; pointer-events: none; }
 .closeup-pad { box-sizing: border-box; width: max-content; min-width: 100%; padding: calc(var(--safe-top) + 20px) max(var(--safe-right), 20px) calc(var(--safe-bottom) + 90px) max(var(--safe-left), 20px); }
 .closeup .leaf[data-state='ok'] { cursor: zoom-out; }
 .closeup-scroll.pans .leaf[data-state='ok'] { cursor: grab; }

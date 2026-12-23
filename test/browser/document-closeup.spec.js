@@ -408,3 +408,16 @@ test('J and K go to the next and previous page of the enlarged view', async ({ p
   await page.keyboard.press('k');
   await expect(count).toHaveText('1 of 3');
 });
+
+test('the keyboard on the enlarged pages is shown by a ring', async ({ page, samples }) => {
+  const ring = () => view(page).locator('.closeup').evaluate((el) => getComputedStyle(el, '::after').outlineStyle);
+  await bill(page, samples, 1);
+  await press(page, leaf(page, 1, 3));
+  await expect(scroller(page)).toBeFocused();
+  expect(await ring(), 'no ring for a mouse').toBe('none');
+  // Away and back, as Tab goes.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(scroller(page)).toBeFocused();
+  expect(await ring()).toBe('solid');
+});

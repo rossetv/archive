@@ -377,6 +377,18 @@ test('tabbing from the paper into the details leaves the reader on their page', 
   expect(await page.evaluate(() => scrollY)).toBe(at);
 });
 
+test('at the end of a document the details still stand clear of the header', async ({ page, samples }) => {
+  test.skip(page.viewportSize().width < 1060, 'the details stand beside the paper on a wide window');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, samples.certificate);
+  await expect(page.locator('.callout.questions')).toBeVisible();
+  const side = page.locator('.doc-side');
+  const top = (await side.boundingBox()).y;
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => atEnd(page)).toBe(true);
+  expect((await side.boundingBox()).y).toBeGreaterThanOrEqual(top - 13);
+});
+
 test('what stands below the last page takes its styles to no other screen', async ({ page }) => {
   await page.goto('/#/settings/collections');
   await expect(page.locator('.hint.after')).toHaveCSS('display', 'block');

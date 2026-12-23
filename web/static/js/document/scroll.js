@@ -391,7 +391,12 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   /* ---------- presses ---------- */
 
+  // Where the first click of a double one landed.
+  let begun = null;
+
   function onClick(e) {
+    // What was pressed may have gone, and the paper moved under the pointer, between the two.
+    if (e.detail > 1 && !column.el.contains(begun)) return;
     const leaf = e.target.closest('.leaf');
     const s = slots.find((one) => one.leaf === leaf);
     if (!s || e.target.closest('button, a') || !provider.taps?.(s.n)) return;
@@ -401,6 +406,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   const listen = (on, type, fn) => on.addEventListener(type, fn, { passive: true, signal: events.signal });
   listen(target, 'scroll', onScroll);
+  document.addEventListener('click', (e) => { if (e.detail <= 1) begun = e.target; }, { capture: true, signal: events.signal });
   listen(target, 'scrollend', rested);
   listen(paper, 'change', printed);
   // The note on a print may go only after that.

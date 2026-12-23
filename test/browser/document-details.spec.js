@@ -382,3 +382,32 @@ test('someone who asked for less motion sees the history open without a turning 
   await open(page, samples.bill, WIDE);
   await expect(side(page).locator('.history-h > .i')).toHaveCSS('transition-duration', '0s');
 });
+
+test.describe('filing again', () => {
+  test.use({ ownStandin: true });
+
+  test('filing again with an answer picked and not saved asks before it is run', async ({ page, samples }) => {
+    let runs = 0;
+    page.on('request', (r) => { if (r.url().endsWith(`/api/documents/${samples.certificate}/rerun`)) runs++; });
+    await open(page, samples.certificate, WIDE);
+    const picked = side(page).locator('.callout [data-q="0"] .ask-c > button:not(.ask-see)').first();
+    // A press just after a question appears is not taken.
+    await expect(async () => {
+      await picked.click();
+      await expect(picked).toHaveAttribute('aria-pressed', 'true', { timeout: 100 });
+    }).toPass();
+    const again = async () => {
+      await side(page).getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: /File again with AI/ }).click();
+    };
+    const ask = page.getByRole('dialog', { name: 'File again with AI?' });
+    await again();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(picked).toHaveAttribute('aria-pressed', 'true');
+    expect(runs).toBe(0);
+    await again();
+    await ask.getByRole('button', { name: 'File again' }).click();
+    await expect.poll(() => runs).toBe(1);
+  });
+});

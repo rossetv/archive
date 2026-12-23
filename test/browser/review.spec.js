@@ -1115,3 +1115,16 @@ test('an Undo that answers after the person has gone on leaves them where they a
   expect(page.url()).toBe(at);
   await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
 });
+
+test('Undo while the next document is still loading asks nothing about the answer just saved', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  const release = await hold(page, `**/api/documents/${second}`, 'GET');
+  await page.goto(`/#/review/${first}`);
+  await read_it(page);
+  await (await typeTitle(page, 'First filed')).press('Enter');
+  await button(toast(page), 'Undo').click();
+  await expect(question(page)).toHaveCount(0);
+  await expect.poll(async () => (await read(page, first)).status).toBe('needs');
+  release();
+});

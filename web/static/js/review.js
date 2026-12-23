@@ -386,7 +386,8 @@ function toastFiled(step, ctx, text) {
     // One answer or Undo of this sitting is on its way: this one waits for it.
     if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
-    if (R?.steps.includes(step) && !R.ended && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
+    // While another loads, the bar still holds what was typed for the answer just saved.
+    if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
       if (!await askLeave(R.ctx, LOSE).answer) return toastFiled(step, ctx, text);
       // Going back rewrites the address.
       await uncovered();

@@ -232,7 +232,7 @@ const (
 // not answer a read; next answers everything else.
 func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Time) http.Handler {
 	var mu sync.Mutex
-	answered := now()
+	var silent time.Time // the first check that got no answer, zero since one that did
 	var logged time.Time
 	check := func(ctx context.Context) error {
 		if _, err := os.Stat(dbFile); err != nil {
@@ -246,13 +246,19 @@ func healthz(next http.Handler, read *sql.DB, dbFile string, now func() time.Tim
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
-		case err == nil:
-			answered = now()
-		case restartWouldNotHelp(err), ctx.Err() != nil && now().Sub(answered) < healthSilence:
-		default:
+		case err == nil, restartWouldNotHelp(err):
+			silent = time.Time{}
+			return nil
+		case ctx.Err() == nil:
 			return err
 		}
-		return nil
+		if silent.IsZero() {
+			silent = now()
+		}
+		if now().Sub(silent) < healthSilence {
+			return nil
+		}
+		return err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {

@@ -363,13 +363,18 @@ func TestASlowReadIsUnhealthyOnlyAfterALongSilence(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = c.Close() })
 	}
+	// Nobody asked for an hour: the silence starts with the first check that gets no answer.
+	*now = now.Add(time.Hour)
+	if got := ask().Code; got != http.StatusNotFound {
+		t.Fatalf("the first check with no answer: %d", got)
+	}
 	*now = now.Add(healthSilence - time.Second)
 	if got := ask().Code; got != http.StatusNotFound {
-		t.Fatalf("soon after the last answer: %d", got)
+		t.Fatalf("soon after it: %d", got)
 	}
 	*now = now.Add(2 * time.Second)
 	if got := ask().Code; got != http.StatusServiceUnavailable {
-		t.Fatalf("long after the last answer: %d", got)
+		t.Fatalf("long after it: %d", got)
 	}
 }
 

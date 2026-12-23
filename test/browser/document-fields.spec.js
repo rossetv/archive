@@ -754,7 +754,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   await page.getByRole('button', { name: 'Sender: not set. Add' }).click();
   await type('sender', page.locator('[data-field="sender"]'), "O'Hara");
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0].sender).toEqual({ id: expect.any(Number) });
+  expect(sent[0].sender).toEqual({ name: "O'Hara" });
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -809,4 +809,24 @@ test('a switch between two names an apostrophe apart that never arrived is not c
   await page.getByRole('button', { name: 'Add tag' }).click();
   await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Sam's");
   await expect(unsaved("Sam's")).toBeVisible();
+});
+
+test('a name that is offered only with another apostrophe is sent as typed, for the server to match', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  // Its twin is one this person is not offered: on documents they do not see, or past the end of the list.
+  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [{ id: 9001, name: 'Jo’s' }] } }));
+  let sent;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: await (await page.request.get(`/api/documents/${id}`)).json() });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await page.locator('.doc-side [data-key="sender"], .doc-side .drow').filter({ hasText: 'Sender' }).getByRole('button').first().click();
+  const box = page.locator('[data-field="sender"]');
+  const offered = page.waitForResponse((r) => r.url().includes('/api/values/sender') && new URL(r.url()).searchParams.get('q') === "Jo's");
+  await box.fill("Jo's");
+  await offered;
+  await box.press('Enter');
+  await expect.poll(() => sent).toEqual({ sender: { name: "Jo's" } });
 });

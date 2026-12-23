@@ -41,7 +41,7 @@ function view(mode) {
 function barItems() {
   const d = st.doc;
   const items = [];
-  if (!beingRead(d)) {
+  if (!beingRead(d) && d.pages > 0) {
     const text = st.mode === 'text';
     items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => view(text ? 'page' : 'text') });
   }
@@ -170,7 +170,7 @@ export function drawBar() {
     d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
     d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
       st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
-    !beingRead(d) && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+    !beingRead(d) && d.pages > 0 && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
     h('span', { class: 'sep' }),

@@ -1181,3 +1181,181 @@ test('an answer is known to have arrived though the name was stored with another
     return [made(doc, { sender: "o'brien" }, new Set()), made(doc, { sender: 'O Brien' }, new Set())];
   })).toEqual([true, false]);
 });
+
+for (const [how, settle] of Object.entries({
+  filed: (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) }),
+  trashed: (page, standin, id) => page.request.post(`/api/documents/${id}/trash`, { headers: headers(standin) }),
+})) {
+  test(`"Try again" on a document ${how} elsewhere sends nothing and moves on`, async ({ page, standin }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    for (const id of [first, second]) await doubts(page, id, [], { cause: 'failed', can_retry: true });
+    let sent = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/rerun')) sent++; });
+    await page.goto(`/#/review/${first}`);
+    await expect(button(bar(page), 'Try again')).toBeVisible();
+    expect((await settle(page, standin, first)).ok()).toBe(true);
+    await read_it(page);
+    await button(bar(page), 'Try again').click();
+    await expect(toast(page)).toContainText('was already sorted out');
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    expect(sent).toBe(0);
+  });
+}
+
+const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
+const typeAndEnter = async (page) => (await typeTitle(page, 'Mine')).press('Enter');
+// The field is still open with what was typed.
+const enterAgain = async (page) => { await read_it(page); await bar(page).getByRole('textbox').press('Enter'); };
+for (const [how, { when = 'before', asked = ONE_FIELD, answer, again = answer }] of Object.entries({
+  'a typed title': { answer: typeAndEnter, again: enterAgain },
+  'a typed title, filed as it was being saved': { when: 'during', answer: typeAndEnter, again: enterAgain },
+  'a chosen value': {
+    asked: [doubt('title', 'Two titles fit it', null, 'Mine')],
+    answer: async (page) => { await read_it(page); await button(bar(page), 'Mine').click(); },
+  },
+})) {
+  test(`${how} for a document settled meanwhile is said not to have been sent, and the screen holds`, async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    for (const id of [first, second]) await doubts(page, id, asked);
+    if (when === 'during') {
+      expectError(409, `/api/documents/${first}`);
+      await beforeSave(page, first, () => fileElsewhere(page, standin, first));
+    }
+    await page.goto(`/#/review/${first}`);
+    await expect(bar(page)).toBeVisible();
+    if (when === 'before') await fileElsewhere(page, standin, first);
+    await answer(page);
+    await expect(toast(page)).toContainText('was sorted out meanwhile. What you changed was not sent.');
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+    // What they do next moves on.
+    await again(page);
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    expect((await read(page, first)).title).not.toBe('Mine');
+  });
+}
+
+test('someone who leaves before a settled document is found out is still told', async ({ page, standin }) => {
+  const [first] = await waiting(page, standin, 2);
+  await doubts(page, first, [doubt('title', 'Two titles fit it', null, 'Mine')]);
+  await page.goto(`/#/review/${first}`);
+  await expect(bar(page)).toBeVisible();
+  await fileElsewhere(page, standin, first);
+  const release = await hold(page, `**/api/documents/${first}`, 'GET');
+  await read_it(page);
+  await button(bar(page), 'Mine').click();
+  await page.getByRole('button', { name: 'Leave review' }).click();
+  await expect(page).toHaveURL(/#\/activity$/);
+  release();
+  await expect(toast(page)).toContainText('What you changed was not sent.');
+});
+
+test.describe('leaving while the last answer is being saved', () => {
+  // Types a title, sends it and leaves before the server has answered; end answers it.
+  async function left(page, standin) {
+    const [id] = await waiting(page, standin, 1);
+    await doubts(page, id, ONE_FIELD);
+    await page.goto('/#/activity');
+    await page.goto(`/#/review/${id}`);
+    let end;
+    const ended = new Promise((resolve) => { end = resolve; });
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await (await ended)(route);
+    });
+    await (await typeTitle(page, 'Mine')).press('Enter');
+    await page.getByRole('button', { name: 'Leave review' }).click();
+    await expect(question(page)).toContainText('still being saved', { timeout: 10_000 });
+    return { id, end };
+  }
+
+  test('the question goes, and Review with it, once the save ends well', async ({ page, standin }) => {
+    const { id, end } = await left(page, standin);
+    end((route) => route.continue());
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/activity$/);
+    expect((await read(page, id)).title).toBe('Mine');
+  });
+
+  test('the question says the answer is not saved once the save fails', async ({ page, standin, expectError }) => {
+    const { id, end } = await left(page, standin);
+    expectError(500, `/api/documents/${id}`);
+    end((route) => route.fulfill({ status: 500, json: { error: 'something went wrong' } }));
+    await expect(question(page)).toContainText('What you typed is not saved');
+    await button(question(page), 'Keep editing').click();
+    await expect(bar(page).getByRole('textbox')).toHaveValue('Mine');
+  });
+
+  test('the question says the answer may not have been saved once its reply is lost', async ({ page, standin, expectError }) => {
+    const { end } = await left(page, standin);
+    for (let i = 0; i < 5; i++) expectError(0, standin.url);
+    await page.route('**/api/documents/*', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+    end((route) => route.abort());
+    await expect(question(page)).toContainText('may not have been saved');
+  });
+});
+
+test('an answer typed for a document since moved out of sight is said not to have been sent, without naming it', async ({ page, standin, expectError }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
+  const { file } = await read(page, first);
+  await page.goto(`/#/review/${first}`);
+  const field = await typeTitle(page, 'Mine');
+  expectError(404, `/api/documents/${first}`);
+  await page.route(`**/api/documents/${first}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await field.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+  await expect(toast(page)).toContainText('That one is no longer here. What you changed was not sent.');
+  await expect(toast(page)).not.toContainText(file);
+});
+
+for (const [how, { settle, said, refused = 0 }] of Object.entries({
+  filed: { settle: 'confirm', said: 'was sorted out meanwhile. What you changed was not sent.' },
+  trashed: { settle: 'trash', said: 'That one is no longer here. What you changed was not sent.', refused: 404 },
+})) {
+  test(`an answer kept for a later question of a document since ${how} is said not to have been sent`, async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    for (const id of [first, second]) await doubts(page, id, [doubt('title', 'Two titles fit it', null, 'Mine'), doubt('date', 'No date stands out', null)]);
+    // Changed as it is saved: the date typed for the second question is kept for it.
+    expectError(409, `/api/documents/${first}`);
+    await beforeSave(page, first, () => page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { title: 'Theirs' } }));
+    await page.goto(`/#/review/${first}`);
+    await read_it(page);
+    await button(bar(page), 'Mine').click();
+    await read_it(page);
+    await button(bar(page), 'Another date').click();
+    await bar(page).getByLabel('Date', { exact: true }).fill('2025-06-12');
+    // Not Enter: on a phone the calendar opens with the field and takes it, choosing today.
+    await button(bar(page), 'File it').click();
+    await expect(toast(page)).toContainText('changed meanwhile');
+    await read_it(page);
+    await button(bar(page), 'Skip').click();
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    expect((await page.request.post(`/api/documents/${first}/${settle}`, { headers: headers(standin) })).ok()).toBe(true);
+    // The server's own word on its doubts from here on: a trashed document has none to give.
+    await page.unroute(`**/api/documents/${first}/review`);
+    if (refused) expectError(refused, `/api/documents/${first}/review`);
+    await page.keyboard.press('ArrowLeft');
+    await expect(toast(page)).toContainText(said);
+  });
+}
+
+test('a "Try again" the server turns down says the document was not read again', async ({ page, standin, expectError }) => {
+  const [id] = await waiting(page, standin, 1);
+  await doubts(page, id, [], { cause: 'failed', can_retry: true });
+  expectError(500, `/api/documents/${id}/rerun`);
+  await page.route(`**/api/documents/${id}/rerun`, (route) => route.fulfill({ status: 500, json: { error: 'something went wrong' } }));
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await button(bar(page), 'Try again').click();
+  await expect(toast(page)).toContainText('Not read again');
+});
+
+test('a locked file is said to have no pages, with no offer to read it again', async ({ page, standin }) => {
+  const buffer = fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf'));
+  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'locked.pdf', mimeType: 'application/pdf', buffer } } });
+  const [{ document_id: id }] = (await added.json()).results;
+  await filed(page, id);
+  await page.goto(`/#/review/${id}`);
+  await expect(page.locator('.rv-sheet:not(.leaving)')).toHaveText('This file has no pages to show');
+  await expect(button(bar(page), 'Try again')).toHaveCount(0);
+});

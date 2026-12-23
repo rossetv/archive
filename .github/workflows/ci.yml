@@ -48,7 +48,7 @@ jobs:
   browser:
     name: browser (${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     # Browsers and their system packages come with the image, so no leg waits on an Ubuntu mirror.
     # Its version must be the one test/browser/package-lock.json has for @playwright/test.
     container:
@@ -64,18 +64,21 @@ jobs:
           - { project: chromium-laptop, shard: 1/3 }
           - { project: chromium-laptop, shard: 2/3 }
           - { project: chromium-laptop, shard: 3/3 }
-          - { project: chromium-phone, shard: 1/3 }
-          - { project: chromium-phone, shard: 2/3 }
-          - { project: chromium-phone, shard: 3/3 }
+          - { project: chromium-phone, shard: 1/5 }
+          - { project: chromium-phone, shard: 2/5 }
+          - { project: chromium-phone, shard: 3/5 }
+          - { project: chromium-phone, shard: 4/5 }
+          - { project: chromium-phone, shard: 5/5 }
           - { project: webkit-laptop, shard: 1/5 }
           - { project: webkit-laptop, shard: 2/5 }
           - { project: webkit-laptop, shard: 3/5 }
           - { project: webkit-laptop, shard: 4/5 }
           - { project: webkit-laptop, shard: 5/5 }
-          - { project: webkit-phone, shard: 1/4 }
-          - { project: webkit-phone, shard: 2/4 }
-          - { project: webkit-phone, shard: 3/4 }
-          - { project: webkit-phone, shard: 4/4 }
+          - { project: webkit-phone, shard: 1/5 }
+          - { project: webkit-phone, shard: 2/5 }
+          - { project: webkit-phone, shard: 3/5 }
+          - { project: webkit-phone, shard: 4/5 }
+          - { project: webkit-phone, shard: 5/5 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -266,6 +266,36 @@ func (t *tools) valueID(ctx context.Context, kind string, ref api.SetRef) (int64
 	return id, err
 }
 
+// picked is valueID with the value's name. It refuses, as the store would, a
+// value the person may not choose, so that no question names it.
+func (t *tools) picked(ctx context.Context, kind string, ref api.SetRef) (id int64, name string, err error) {
+	if ref.ID == 0 {
+		id, err = t.valueID(ctx, kind, ref)
+		return id, strings.TrimSpace(ref.Name), err
+	}
+	ok := t.p.AllCollections
+	if !ok {
+		if ok, err = t.Taxonomy.OnSeen(ctx, t.p, kind, ref.ID); err != nil {
+			return 0, "", err
+		}
+	}
+	if ok {
+		name = t.valueName(ctx, kind, ref.ID)
+	}
+	if name == "" {
+		return 0, "", fmt.Errorf("%w: unknown value", store.ErrInvalid)
+	}
+	return ref.ID, name, nil
+}
+
+// becomes says what a detail is changed to.
+func becomes(detail, value string) string {
+	if value == "" {
+		return detail + " cleared"
+	}
+	return detail + " to " + shown(value)
+}
+
 // editing is the moves of an edit of one document.
 func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	if !t.p.Has(authz.Edit) {
@@ -285,11 +315,15 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	}
 	var details []string
 	if len(m.moved) > len(m.shared) {
-		details = append(details, "collection")
+		to, err := t.collectionName(ctx, *in.Collection)
+		if err != nil {
+			return m, err
+		}
+		details = append(details, becomes("collection", to))
 	}
-	changes := func(name string, differs, loses bool) {
+	changes := func(what string, differs, loses bool) {
 		if differs {
-			details = append(details, name)
+			details = append(details, what)
 		}
 		if differs && loses {
 			m.lost = []int64{in.ID}
@@ -300,9 +334,13 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		to   *string
 		was  string
 	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
+		if f.to == nil {
+			continue
+		}
+		to := strings.TrimSpace(*f.to)
 		// A new document's title is its file's name, which nobody gave it.
 		given := f.was != "" && (f.name != "title" || f.was != d.File.Name)
-		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, given)
+		changes(becomes(f.name, to), to != f.was, given)
 	}
 	for _, f := range []struct {
 		name string
@@ -312,27 +350,34 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if f.to == nil {
 			continue
 		}
-		to, err := t.valueID(ctx, f.name, *f.to)
+		to, name, err := t.picked(ctx, f.name, *f.to)
 		if err != nil {
 			return m, err
 		}
-		changes(f.name, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+		changes(becomes(f.name, name), to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
-	off := slices.DeleteFunc(slices.Clone(in.RemoveTags), func(id int64) bool { return !has(id) })
-	added := false
+	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
+	var on []string
 	for _, ref := range in.AddTags {
-		tag, err := t.valueID(ctx, "tag", ref)
+		tag, name, err := t.picked(ctx, "tag", ref)
 		if err != nil {
 			return m, err
 		}
-		added = added || !has(tag)
-		off = slices.DeleteFunc(off, func(id int64) bool { return id == tag })
+		if !has(tag) {
+			on = append(on, shown(name))
+		}
+		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
 	}
-	changes("tags", added || len(off) > 0, len(off) > 0)
+	var gone []string
+	for _, r := range off {
+		gone = append(gone, shown(r.Name))
+	}
+	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", len(on) > 0, false)
+	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", len(gone) > 0, true)
 	if len(details) > 0 {
 		m.changed = []int64{in.ID}
-		m.lose = [2]string{"change the " + every(details) + " of ", ""}
+		m.lose = [2]string{"change ", ": " + strings.Join(details, ", ")}
 	}
 	return m, nil
 }

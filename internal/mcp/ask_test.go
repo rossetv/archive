@@ -316,16 +316,19 @@ func TestAQuestionAboutAMoveNamesTheOtherDetailsThatChange(t *testing.T) {
 	home := f.shared(t)
 	ids := f.docs(t, 11, f.AlexCol)
 	f.insert(t, `INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`, ids[10], f.AlexTag)
+	bill := f.insert(t, `INSERT INTO types (name) VALUES ('Bill')`)
+	f.insert(t, `UPDATE documents SET type_id = ? WHERE id = ?`, bill, f.AlexDoc)
 	who := &person{action: "decline"}
 	cs := dial(t, f.serve(t), "alex-token", who.options())
 	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
 	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "title": "New", "date": "2024-01-02", "sender": m{"name": "Acme"},
 		"note": "", "type": m{}, "add_tags": []m{{"name": alexTag}}})
-	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move ‘Payslip’ into ‘Home’") || !strings.Contains(who.asked[0], "change the title, date and sender of ‘Payslip’") {
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "move ‘Payslip’ into ‘Home’") || !strings.Contains(who.asked[0], "change ‘Payslip’: title to ‘New’, date to ‘2024-01-02’, sender to ‘Acme’.") {
 		t.Errorf("asked %q", who.asked)
 	}
-	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "note": "n", "remove_tag_ids": []int64{f.AlexTag}})
-	if len(who.asked) != 2 || !strings.Contains(who.asked[1], "change the note and tags of ‘Payslip’") {
+	call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "note": strings.Repeat("n", 90) + "’", "type": m{"id": bill},
+		"add_tags": []m{{"name": "a"}, {"name": "b"}}, "remove_tag_ids": []int64{f.AlexTag}})
+	if len(who.asked) != 2 || !strings.Contains(who.asked[1], "change ‘Payslip’: note to ‘"+strings.Repeat("n", 60)+"...’, type to ‘Bill’, tags ‘a’ and ‘b’ added, tag ‘"+alexTag+"’ taken off.") {
 		t.Errorf("asked %q", who.asked)
 	}
 }
@@ -358,7 +361,7 @@ func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testi
 	}
 	for i, args := range losing {
 		args["id"] = ids[10]
-		if _, isErr := call(t, cs, "edit_document", args); !isErr || len(who.asked) != i+1 || !strings.Contains(who.asked[i], "of ‘Payslip’. In the last day it has already cleared or replaced details of 10 ") {
+		if _, isErr := call(t, cs, "edit_document", args); !isErr || len(who.asked) != i+1 || !strings.Contains(who.asked[i], "change ‘Payslip’: ") || !strings.Contains(who.asked[i], "already cleared or replaced details of 10 ") {
 			t.Fatalf("%v: asked %q", args, who.asked)
 		}
 	}
@@ -368,6 +371,27 @@ func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testi
 	edit(ids[11], m{"title": "New"})
 	if len(who.asked) != len(losing)+1 {
 		t.Errorf("after the yes: asked %q", who.asked)
+	}
+}
+
+func TestAQuestionAboutAnEditSaysWhatIsClearedAndNamesNoHiddenValue(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	hidden := f.insert(t, `INSERT INTO senders (name) VALUES ('Hidden Ltd')`)
+	f.insert(t, `UPDATE documents SET sender_id = ? WHERE id = ?`, hidden, f.SamDoc)
+	f.insert(t, `UPDATE documents SET sender_id = ?, note = 'n', doc_date = '2024-01-02' WHERE title = 'Payslip'`, f.AlexSender)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	for _, id := range ids {
+		call(t, cs, "edit_document", m{"id": id, "note": "", "date": "", "sender": m{}})
+	}
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "change ‘Payslip’: note cleared, date cleared, sender cleared.") {
+		t.Fatalf("asked %q", who.asked)
+	}
+	unseen, _ := call(t, cs, "edit_document", m{"id": ids[10], "sender": m{"id": hidden}})
+	missing, isErr := call(t, cs, "edit_document", m{"id": ids[10], "sender": m{"id": 987654}})
+	if !isErr || unseen != missing || len(who.asked) != 1 {
+		t.Errorf("%q, %q, asked %q", unseen, missing, who.asked)
 	}
 }
 

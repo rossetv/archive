@@ -266,7 +266,8 @@ const stands = `(c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.
 
 // nameTaker returns the first standing change since c that gave the name c would
 // bring back to another value, or nil: a rename, and for a delete or merge also a
-// merge into a value made under that name. Names are matched as db.Named does.
+// merge into a value made under that name. Names are matched as db.Named does,
+// so a merge into c's own target, spelt as the old name may be, takes nothing.
 func nameTaker(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
 	rows, err := tx.QueryContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND (c.action = 'rename' OR ? AND c.action = 'merge')
 		AND `+stands+` ORDER BY c.id`, c.Kind, c.id, c.Action != ActionRename)
@@ -280,7 +281,8 @@ func nameTaker(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if reads(e.NewName) && !reads(e.OldName) {
+		intoTarget := e.Action == ActionMerge && e.newID == c.newID && e.NewName == c.NewName
+		if reads(e.NewName) && !reads(e.OldName) && !intoTarget {
 			return &e, nil
 		}
 	}

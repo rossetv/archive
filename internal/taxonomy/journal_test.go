@@ -942,3 +942,15 @@ func TestUndoingAListChangeFromADocumentsHistoryReusesANonASCIINameInOtherCapita
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestUndoingAMergeIsNotHeldUpByALaterMergeIntoTheSameTarget(t *testing.T) {
+	s, d := setup(t)
+	run(t, d, `INSERT INTO senders (id, name) VALUES (8, 'O’Brien'), (9, 'O''Brien');
+		UPDATE documents SET sender_id = 8 WHERE id = 1; UPDATE documents SET sender_id = 9 WHERE id = 2`)
+	first := merge(t, s, taxonomy.Sender, 8, 9)
+	later := merge(t, s, taxonomy.Sender, 2, 9)
+	counted(t, undo(t, s, admin, first), 1, 0, 0)
+	want(t, d, "1:O’Brien:bills 2:O'Brien:bills,tax 3:Acme: 4:O'Brien:bills")
+	counted(t, undo(t, s, admin, later), 1, 0, 0)
+	want(t, d, "1:O’Brien:bills 2:O'Brien:bills,tax 3:Acme: 4:Zed:bills")
+}

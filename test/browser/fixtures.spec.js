@@ -14,14 +14,17 @@ async function openTrash(page, handler) {
 }
 
 test('a script still loading as its page is left is no failure', async ({ page }) => {
-  // The real script, only late.
+  // The real script, held until the page that asked for it has been left.
+  let release;
+  const left = new Promise((resolve) => { release = resolve; });
   await openTrash(page, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await left;
     await route.continue().catch(() => {});
   });
   const logged = page.waitForEvent('console', (m) => m.text().includes('Importing a module script failed'));
   await page.reload();
   await logged;
+  release();
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
 });
 

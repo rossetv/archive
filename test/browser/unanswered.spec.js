@@ -237,6 +237,21 @@ test.describe('in Review', () => {
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   });
 
+  test('an Undo that fails while the next document loads leaves the old field locked', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${second}`, async (route) => { await held; await route.fallback(); });
+    await page.goto(`/#/review/${first}`);
+    await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+    expectError(0, `${standin.url}/api/history/`);
+    const field = await answer(page, 'First filed');
+    await button(toast(page), 'Undo').click();
+    await expect(toast(page)).toContainText('Not undone');
+    await expect(field).not.toBeEditable();
+    release();
+  });
+
   test('a key save whose answer was lost says so', async ({ page, standin, expectError }) => {
     const [id] = await waiting(page, standin, 1);
     await page.route('**/api/documents?status=needs*', async (route) => {

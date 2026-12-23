@@ -321,7 +321,8 @@ async function sending(send, failed = 'Not saved', about, again) {
   } catch (e) {
     done();
     if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true);
-    if (input) input.readOnly = false;
+    // While another document loads, the field still shows what is already saved.
+    if (input && !mine.loading) input.readOnly = false;
     mine.ctx.toast(e.unanswered ? DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
   }
   done();

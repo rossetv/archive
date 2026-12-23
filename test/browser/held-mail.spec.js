@@ -134,6 +134,19 @@ test('a held email with no words says so, and discarding it goes back to the lis
   await expect(page.getByRole('heading', { name: 'That message is no longer held' })).toBeVisible();
 });
 
+test('an email handled by someone else while its page is open is said to be gone', async ({ page }) => {
+  let gone = false;
+  await holds(page, () => (gone ? [] : [{ subject: 'Taken', files: 0 }]));
+  await page.route('**/api/held/9000/files', (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/held/9000/text', (route) => route.fulfill({ json: { text: 'Hello' } }));
+  await page.goto('/#/activity/9000');
+  await expect(page.getByRole('heading', { name: 'Taken' })).toBeVisible();
+  gone = true;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL(/#\/activity$/);
+  await expect(page.locator('.toast')).toContainText('already gone');
+});
+
 test('a link to held mail tells someone who may not see it just that', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

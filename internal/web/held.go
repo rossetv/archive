@@ -93,7 +93,13 @@ func (d *Docs) heldText(w http.ResponseWriter, r *http.Request) {
 	if !mayDecideHeld(w, r) {
 		return
 	}
+	// Reading a large message's words takes memory, so it takes the heavy slot.
+	if err := d.Heavy.Acquire(r.Context()); err != nil {
+		docsFail(w, err)
+		return
+	}
 	text, cut, err := d.Mail.HeldText(r.Context(), id)
+	d.Heavy.Release()
 	if errors.Is(err, mail.ErrUnreadable) {
 		Error(w, http.StatusUnprocessableEntity, "the words of this email cannot be read")
 		return

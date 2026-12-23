@@ -3,7 +3,7 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { load } from '../activity.js';
-import { decisions, whyHeld } from './held.js';
+import { deciding, decisions, whyHeld } from './held.js';
 import { A } from './ui.js';
 
 const back = () => h('a', { class: 'btn ghost small letter-back', href: '#/activity' }, icon('chevron-left', 's'), 'Activity');
@@ -18,8 +18,12 @@ export function letter() {
   // As in the list: held mail is in no collection yet, so only someone who sees them all is shown it.
   const may = ctx.isAdmin() && ctx.me().all_collections !== false;
   const m = may && data.held.find((x) => String(x.id) === mail.id);
-  // Decided here: the list is where the next one waits.
-  if (!m && mail.seen) { location.replace('#/activity'); return; }
+  // The list is where the next one waits. A decision made here says for itself what happened.
+  if (!m && mail.seen) {
+    if (!deciding(Number(mail.id))) ctx.toast('That message is already gone');
+    location.replace('#/activity');
+    return;
+  }
   mail.seen = !!m;
   const shown = JSON.stringify(m || may);
   if (mail.shown === shown) { outOfDate(); return; }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,22 +31,31 @@ func TestHeldTextIsThePlainPartOrElseTheMarkupsWords(t *testing.T) {
 	mixed, withFiles := parts("mixed", "Content-Type: text/plain\r\n\r\nAbove",
 		"Content-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nIn a file",
 		"Content-Type: message/rfc822\r\n\r\nContent-Type: text/plain\r\n\r\nSomeone else's words")
+	footedType, footed := parts("mixed", "Content-Type: text/html\r\n\r\n<p>The body</p>", "Content-Type: text/plain\r\n\r\nList footer")
 	for name, c := range map[string]struct{ contentType, body, want string }{
-		"plain before markup":      {alternative, both, "Plain words"},
-		"files and forwarded mail": {mixed, withFiles, "Above"},
-		"no type":                  {"X-Mailer: none", "One\r\n\r\n\r\n\r\nTwo", "One\n\nTwo"},
-		"charset and encoding":     {"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable", "Caf=E9 =96 10=80", "Café – 10€"},
-		"an unknown charset":       {"Content-Type: text/plain; charset=x-nobody", "Caf\xe9 ok", "Caf\uFFFD ok"},
-		"control characters":       {"Content-Type: text/plain; charset=utf-8", "a\x00b\x1b[31m \u202egpj.exe\u2069", "ab[31m gpj.exe"},
+		"plain before markup":        {alternative, both, "Plain words"},
+		"files and forwarded mail":   {mixed, withFiles, "Above\n\nSomeone else's words"},
+		"markup with a plain footer": {footedType, footed, "The body\n\nList footer"},
+		"no type":                    {"X-Mailer: none", "One\r\n\r\n\r\n\r\nTwo", "One\n\nTwo"},
+		"charset and encoding":       {"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable", "Caf=E9 =96 10=80", "Café – 10€"},
+		"an unknown charset":         {"Content-Type: text/plain; charset=x-nobody", "Caf\xe9 ok", "Caf\uFFFD ok"},
+		"control characters":         {"Content-Type: text/plain; charset=utf-8", "a\x00b\x1b[31m \u202egpj.exe\u2069", "ab[31m gpj.exe"},
 		"markup only": {"Content-Type: text/html", `<html><head><meta charset=utf-8><title>Title</title><style>p{color:red}</style></head>
 			<body><!-- <p>comment</p> --><div style="display : none ; max-height:0">Preheader <div>nested</div></div><p hidden>Secret
 			<h1>Your&nbsp;bill</h1><script>alert("</p>")</script><template><p>spare</p></template>
 			<p>Pay   <a href="https://evil.example/x" title="a > b">here</a> by <b>Friday</b>.<br>Thanks<img src=x onerror=alert(1) alt=pic></p>
 			<table><tr><td>Total</td><td>&lt;12&gt; &amp; 1 < 2</td></tr></table>
 			<span style="visibility:hidden">unseen</span></body></html>`, "Your\u00a0bill\n\nPay here by Friday.\nThanks\n\nTotal <12> & 1 < 2"},
-		"markup that stays text": {"Content-Type: text/html", "&lt;script&gt;alert(1)&lt;/script&gt;", "<script>alert(1)</script>"},
-		"nothing to read":        {"Content-Type: text/html", "<div><img src=x></div><script>unclosed", ""},
-		"a file and no words":    {"Content-Type: application/pdf", "%PDF-1.4", ""},
+		"markup that stays text":      {"Content-Type: text/html", "&lt;script&gt;alert(1)&lt;/script&gt;", "<script>alert(1)</script>"},
+		"a head never closed":         {"Content-Type: text/html", "<html><head><meta charset=utf-8><p>Real body</p>", "Real body"},
+		"hidden until its cell ends":  {"Content-Type: text/html", `<table><tr><td><div style="display:none">Pre</td></tr></table><p>Real body</p>`, "Real body"},
+		"hidden but never closed":     {"Content-Type: text/html", "<div hidden>Still here", "Still here"},
+		"a slash on a script":         {"Content-Type: text/html", "<script src=a.js/>alert(1)</script><style />p{}</style>Body", "Body"},
+		"an empty comment":            {"Content-Type: text/html", "One<!--> two<!---> three", "One two three"},
+		"for readers without scripts": {"Content-Type: text/html", "<noscript>Seen</noscript>", "Seen"},
+		"no height but overflowing":   {"Content-Type: text/html", `<div style="max-height:0">Seen</div><div style="max-height:0;overflow:hidden">Unseen</div>`, "Seen"},
+		"nothing to read":             {"Content-Type: text/html", "<div><img src=x></div><script>unclosed", ""},
+		"a file and no words":         {"Content-Type: application/pdf", "%PDF-1.4", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, cut := wordsOf(t, c.contentType, c.body); got != c.want || cut {
@@ -63,6 +73,17 @@ func TestLongHeldTextIsCutAndSaysSo(t *testing.T) {
 	// Words past what is read of the markup are not known to be there, so it says it was cut.
 	if got, cut := wordsOf(t, "Content-Type: text/html", "<p>Start</p><!--"+strings.Repeat("x\r\n", maxTextSource/3)+"--><p>End</p>"); got != "Start" || !cut {
 		t.Errorf("%q, cut %v", got, cut)
+	}
+}
+
+func TestAVastTagDoesNotCostManyTimesItsSize(t *testing.T) {
+	src := "<div " + strings.Repeat("a ", maxTextSource/2) + ">Body"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := htmlText(src)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; got != "Body" || used > maxTextSource {
+		t.Errorf("%q, %d bytes allocated", got, used)
 	}
 }
 

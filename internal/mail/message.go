@@ -279,8 +279,6 @@ type walked struct {
 	files  int  // parts handed to the caller
 	unread int  // parts that could not be opened
 	broken bool // the message ends early or is malformed: some of it may be missing
-	// text, when set, is given each part that holds the message's own words.
-	text func(mediaType string, r io.Reader)
 }
 
 // eachAttachment calls fn for every document-like part of the message: not
@@ -343,10 +341,6 @@ func (w *walked) walk(e *message.Entity, depth, nesting int, fn func(a attachmen
 			return nil
 		}
 		return w.walk(inner, depth+1, nesting, fn)
-	}
-	// A message that names no type is plain text. A forwarded message's words are its own.
-	if w.text != nil && depth == 0 && disp != "attachment" && (mt == "text/plain" || mt == "text/html" || mt == "" && disp == "") {
-		w.text(mt, body)
 	}
 	if strings.HasPrefix(mt, "message/") || (strings.HasPrefix(mt, "text/") && disp != "attachment") {
 		return nil

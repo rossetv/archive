@@ -17,6 +17,7 @@ const WHY = {
 
 // Messages with a request on its way, so a row drawn again meanwhile stays busy.
 const busy = new Set();
+export const deciding = (id) => busy.has(id);
 
 const attachments = (n) => `${n} ${n === 1 ? 'attachment' : 'attachments'}`;
 

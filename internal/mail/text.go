@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/emersion/go-message"
 )
 
 const (
@@ -17,10 +18,15 @@ const (
 	maxHeldText = 20_000
 	// maxTextSource is how much of each kind of text part is read to find them.
 	maxTextSource = 2 << 20
+	// A tag may be as long as the part: only this much of its attributes is looked at.
+	maxAttributes = 8 << 10
+	// maxOpen is how many elements one inside another are followed.
+	maxOpen = 256
 )
 
-// HeldText returns the words of a held message as plain text, from its plain
-// text parts or else its HTML without the markup. They are a stranger's: show
+// HeldText returns the words of a held message as plain text: its text parts
+// and those of a message forwarded with it, HTML without its markup, and the
+// plain one where a message gives both. They are a stranger's: show
 // them only as text. cut is set when not all of them are returned.
 func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool, err error) {
 	var sha string
@@ -36,44 +42,88 @@ func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool
 		return "", false, err
 	}
 	defer done()
-	var plain, markup textSource
-	w := walked{text: func(mediaType string, r io.Reader) {
-		if mediaType == "text/html" {
-			markup.add(r)
-		} else {
-			plain.add(r)
-		}
-	}}
-	if err := w.walk(e, 0, 0, func(attachment, io.Reader) error { return nil }); err != nil {
-		return "", false, err
-	}
+	words := &wordReader{plainRoom: maxTextSource, markupRoom: maxTextSource}
+	text, _, cut = words.of(e, 0, 0)
 	if read.err != nil {
 		return "", false, read.err
 	}
-	text, cut = tidy(plain.buf.String())
-	if text != "" {
-		return text, cut || plain.cut, nil
-	}
-	text, cut = tidy(htmlText(markup.buf.String()))
-	return text, cut || markup.cut, nil
+	return text, cut, nil
 }
 
-// textSource gathers the parts of one kind, up to maxTextSource.
-type textSource struct {
-	buf bytes.Buffer
-	cut bool
+// wordReader gathers a message's words, reading no more than its room.
+type wordReader struct{ plainRoom, markupRoom int }
+
+// of returns the words of e, and whether all of them came from plain text.
+func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string, plain, cut bool) {
+	mediaType, _, err := e.Header.ContentType()
+	if err != nil {
+		mediaType = firstWord(mediaType)
+	}
+	disp, _, err := e.Header.ContentDisposition()
+	if err != nil {
+		disp = firstWord(disp)
+	}
+	if mr := e.MultipartReader(); mr != nil {
+		if nesting >= maxNesting {
+			return "", true, false
+		}
+		var all []string
+		var chosen string
+		var chosenPlain, chosenCut bool
+		plain = true
+		for {
+			p, err := mr.NextPart()
+			if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+				break // the end, or a message that breaks off
+			}
+			t, isPlain, isCut := w.of(p, nesting+1, forwarded)
+			cut = cut || isCut
+			if t == "" {
+				continue
+			}
+			all = append(all, t)
+			plain = plain && isPlain
+			if chosen == "" || isPlain && !chosenPlain {
+				chosen, chosenPlain, chosenCut = t, isPlain, isCut
+			}
+		}
+		// The alternatives say the same thing, so one of them is enough.
+		if mediaType == "multipart/alternative" && chosen != "" {
+			return chosen, chosenPlain, chosenCut
+		}
+		text, long := tidy(strings.Join(all, "\n\n"))
+		return text, plain, cut || long
+	}
+	switch {
+	case mediaType == "message/rfc822" && forwarded < maxForwardDepth:
+		inner, err := message.Read(e.Body)
+		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+			return "", true, false
+		}
+		return w.of(inner, nesting, forwarded+1)
+	case disp == "attachment":
+		return "", true, false
+	case mediaType == "text/html":
+		src, partCut := readPart(e.Body, &w.markupRoom)
+		text, long := tidy(htmlText(src))
+		return text, false, partCut || long
+	// A message that names no type is plain text.
+	case mediaType == "text/plain" || mediaType == "" && disp == "":
+		src, partCut := readPart(e.Body, &w.plainRoom)
+		text, long := tidy(src)
+		return text, true, partCut || long
+	}
+	return "", true, false
 }
 
-func (t *textSource) add(r io.Reader) {
-	if t.buf.Len() > 0 {
-		t.buf.WriteString("\n\n")
-	}
-	room := int64(max(maxTextSource-t.buf.Len(), 0))
-	// A part that breaks off is shown as far as it goes.
-	_, _ = io.Copy(&t.buf, io.LimitReader(r, room))
-	if n, _ := r.Read(make([]byte, 1)); n > 0 {
-		t.cut = true
-	}
+// readPart reads a part as far as room allows, and as far as it goes if it
+// breaks off. cut is set when there was more.
+func readPart(r io.Reader, room *int) (s string, cut bool) {
+	var b strings.Builder
+	n, _ := io.Copy(&b, io.LimitReader(r, int64(*room)))
+	*room -= int(n)
+	more, _ := r.Read(make([]byte, 1))
+	return b.String(), more > 0
 }
 
 var (
@@ -110,11 +160,14 @@ func tidy(s string) (text string, cut bool) {
 
 var (
 	tagAttribute = regexp.MustCompile(`([^\s=/"'>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?`)
-	hidingStyle  = regexp.MustCompile(`(?:^|;)(?:display:none|visibility:hidden|(?:max-height|opacity):0(?:px|%)?)(?:!important)?(?:;|$)`)
+	hidingStyle  = regexp.MustCompile(`(?:^|;)(?:display:none|visibility:hidden|opacity:0)(?:!important)?(?:;|$)`)
+	// No height hides only what may not spill over.
+	noHeight = regexp.MustCompile(`(?:^|;)max-height:0(?:px|%)?(?:!important)?(?:;|$)`)
+	noSpill  = regexp.MustCompile(`(?:^|;)overflow:hidden(?:!important)?(?:;|$)`)
 )
 
 // Elements whose content is not text to read, and may hold "<".
-var rawElements = map[string]bool{"script": true, "style": true, "title": true, "iframe": true, "noscript": true, "noembed": true, "noframes": true, "xmp": true}
+var rawElements = map[string]bool{"script": true, "style": true, "title": true, "iframe": true, "noembed": true, "noframes": true}
 
 var voidElements = map[string]bool{"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true,
 	"img": true, "input": true, "link": true, "meta": true, "source": true, "track": true, "wbr": true}
@@ -127,14 +180,21 @@ var blockElements = map[string]bool{"p": true, "h1": true, "h2": true, "h3": tru
 
 // htmlText is what an HTML document says, without tags, scripts, styles or what
 // its own markup hides. It is not a sanitiser: the result is text, never HTML.
+// Where the markup leaves it unsure whether something shows, it is shown.
 func htmlText(src string) string {
-	var b strings.Builder
-	var hidden string // the element whose content is being left out
-	depth, pre := 0, 0
-	say := func(s string) {
-		if hidden != "" {
-			return
+	var shown, aside strings.Builder
+	b := &shown
+	var open []string
+	hidden := -1 // where in open the element being left out is
+	pre := 0
+	// popTo closes open[i] and all inside it.
+	popTo := func(i int) {
+		open = open[:i]
+		if hidden >= i {
+			hidden, b = -1, &shown
 		}
+	}
+	say := func(s string) {
 		s = html.UnescapeString(s)
 		if pre > 0 {
 			b.WriteString(s)
@@ -159,7 +219,12 @@ func htmlText(src string) string {
 		say(src[:i])
 		src = src[i:]
 		if rest, ok := strings.CutPrefix(src, "<!--"); ok {
-			_, src, _ = strings.Cut(rest, "-->")
+			// "<!-->" and "<!--->" are whole comments.
+			if after, ok := strings.CutPrefix(strings.TrimPrefix(rest, "-"), ">"); ok {
+				src = after
+			} else {
+				_, src, _ = strings.Cut(rest, "-->")
+			}
 			continue
 		}
 		start, closing := 1, strings.HasPrefix(src, "</")
@@ -184,32 +249,31 @@ func htmlText(src string) string {
 		}
 		name, attrs := strings.ToLower(src[start:nameEnd]), src[nameEnd:end-1]
 		src = src[end:]
-		opens := !closing && !voidElements[name] && !strings.HasSuffix(attrs, "/")
-		if opens && rawElements[name] {
+		// A slash does not close one of these, whatever it says.
+		if !closing && rawElements[name] {
 			src = src[closer(src, name):]
 			continue
 		}
-		if hidden != "" {
-			switch {
-			case endsUnclosed(hidden, name, closing):
-				hidden = ""
-			case name != hidden:
-				continue
-			case closing:
-				if depth--; depth == 0 {
-					hidden = ""
+		switch {
+		case closing:
+			// What follows </body> still shows, so it closes nothing.
+			for i := len(open) - 1; i >= 0 && name != "body" && name != "html"; i-- {
+				if open[i] == name {
+					popTo(i)
+					break
 				}
-				continue
-			default:
-				if opens {
-					depth++
-				}
-				continue
 			}
-		}
-		if opens && hides(name, attrs) {
-			hidden, depth = name, 1
-			continue
+		case !voidElements[name] && !strings.HasSuffix(attrs, "/"):
+			for len(open) > 0 && endsUnclosed(open[len(open)-1], name) {
+				popTo(len(open) - 1)
+			}
+			if len(open) < maxOpen {
+				open = append(open, name)
+				if hidden < 0 && hides(name, attrs[:min(len(attrs), maxAttributes)]) {
+					hidden, b = len(open)-1, &aside
+					aside.Reset()
+				}
+			}
 		}
 		if name == "pre" {
 			if closing {
@@ -234,7 +298,12 @@ func htmlText(src string) string {
 			}
 		}
 	}
-	return b.String()
+	// Hidden and never closed: more likely a slip in the markup than a whole email meant to be unseen.
+	if hidden >= 0 {
+		shown.WriteByte('\n')
+		shown.WriteString(aside.String())
+	}
+	return shown.String()
 }
 
 func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
@@ -275,7 +344,7 @@ func closer(src, name string) int {
 }
 
 func hides(name, attrs string) bool {
-	if name == "head" || name == "template" || name == "svg" {
+	if name == "template" {
 		return true
 	}
 	for _, a := range tagAttribute.FindAllStringSubmatch(attrs, -1) {
@@ -284,7 +353,7 @@ func hides(name, attrs string) bool {
 			return true
 		case "style":
 			style := strings.ToLower(strings.Join(strings.Fields(html.UnescapeString(strings.Trim(a[2], `"'`))), ""))
-			if hidingStyle.MatchString(style) {
+			if hidingStyle.MatchString(style) || noHeight.MatchString(style) && noSpill.MatchString(style) {
 				return true
 			}
 		}
@@ -292,23 +361,16 @@ func hides(name, attrs string) bool {
 	return false
 }
 
-// endsUnclosed reports whether a tag ends a hidden element that need not be closed.
-func endsUnclosed(hidden, name string, closing bool) bool {
-	_, block := blockElements[name]
-	switch hidden {
-	case "head":
-		return !closing && name == "body"
+// endsUnclosed reports whether an opening tag ends an element that need not be closed.
+func endsUnclosed(element, name string) bool {
+	switch element {
 	case "p":
-		if closing {
-			return name != "p" && block
-		}
+		_, block := blockElements[name]
 		return block
-	case "li":
-		return !closing && name == "li" || closing && (name == "ul" || name == "ol")
-	case "tr":
-		return !closing && name == "tr" || closing && name == "table"
+	case "li", "tr":
+		return name == element
 	case "td", "th":
-		return !closing && (name == "td" || name == "th" || name == "tr") || closing && (name == "tr" || name == "table")
+		return name == "td" || name == "th" || name == "tr"
 	}
 	return false
 }

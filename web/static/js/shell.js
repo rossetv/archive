@@ -1,7 +1,7 @@
 // The frame every screen sits in: glass top bar and navigation, theme, keyboard.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { api, setMode } from './api.js';
+import { api, emptyCache, setMode } from './api.js';
 import { navigate, canLeave } from './router.js';
 import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
@@ -103,6 +103,7 @@ export async function signOut(then = '#/login') {
       return;
     }
   }
+  emptyCache();
   // The next person to sign in here does not carry on someone else's setup.
   try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
   const gateway = state.me?.mode === 'sso';

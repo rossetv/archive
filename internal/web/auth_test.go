@@ -488,15 +488,17 @@ func TestSignOutEndsTheSessionAndClearsTheCookie(t *testing.T) {
 	if got := authCookie(rec, SessionCookie); got == nil || got.MaxAge >= 0 {
 		t.Fatalf("cookie not cleared: %+v", got)
 	}
-	// The browser keeps page pictures on disk, where the next person at this computer could look.
-	if got := rec.Header().Get("Clear-Site-Data"); got != `"cache"` {
-		t.Fatalf("Clear-Site-Data = %q", got)
+	// Chrome holds an answer with this header back, for minutes if its cache is large.
+	if got := rec.Header().Get("Clear-Site-Data"); got != "" {
+		t.Fatalf("sign-out waits for the cache: Clear-Site-Data = %q", got)
 	}
 	authWantStatus(t, e.do("GET", "/api/me", "", c), http.StatusUnauthorized)
-	again := e.do("POST", "/api/logout", "", c)
-	authWantStatus(t, again, http.StatusUnauthorized)
-	if got := again.Header().Get("Clear-Site-Data"); got != `"cache"` {
-		t.Fatalf("Clear-Site-Data without a session = %q", got)
+	authWantStatus(t, e.do("POST", "/api/logout", "", c), http.StatusUnauthorized)
+	// The browser keeps page pictures on disk, where the next person at this computer could look.
+	cleared := e.do("POST", "/api/logout/cache", "")
+	authWantStatus(t, cleared, http.StatusNoContent)
+	if got := cleared.Header().Get("Clear-Site-Data"); got != `"cache"` {
+		t.Fatalf("Clear-Site-Data = %q", got)
 	}
 }
 

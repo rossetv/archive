@@ -192,6 +192,11 @@ async function request(method, path, body, opts, again) {
   return type.includes('json') ? res.json() : res.text();
 }
 
+// Has the browser empty its cache of what this person saw. Never waited for: Chrome can take minutes over it.
+export function emptyCache() {
+  fetch('/api/logout/cache', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-Archive': '1', [MARK[0]]: MARK[1] } }).catch(() => {});
+}
+
 export const api = {
   // The last argument may carry {headers}, e.g. the step-up token, {timeout} in ms, or {ask: false} to leave a 401 alone.
   get: (path, opts) => request('GET', path, undefined, opts),

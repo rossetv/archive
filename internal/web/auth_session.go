@@ -32,6 +32,7 @@ func SessionArea(d SessionDeps) Area {
 	return func(r *Registry) {
 		r.HandleRecovery("GET", "/api/me", authz.Perm(0), d.me)
 		r.HandleRecovery("POST", "/api/logout", authz.Perm(0), d.logout)
+		r.HandlePublic("POST", "/api/logout/cache", d.clearCache)
 		r.HandleRecovery("GET", "/api/sessions", authz.Perm(0), d.sessions)
 		r.HandleRecovery("DELETE", "/api/sessions/{id}", authz.Perm(0), d.endSession)
 		r.HandleRecovery("POST", "/api/sessions/revoke-others", authz.Perm(0), d.revokeOtherSessions)
@@ -252,15 +253,19 @@ func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setAuthCookie(w, SessionCookie, "", -1)
-	clearKept(w)
 	if id.SessionID != 0 {
 		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": true})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Page pictures stay on disk for revalidating; a browser shared with others should not keep them.
-func clearKept(w http.ResponseWriter) { w.Header().Set("Clear-Site-Data", `"cache"`) }
+// clearCache empties the browser's cache: page pictures stay on disk for revalidating, and a browser shared
+// with others should not keep them. Apart from sign-out, because Chrome holds the answer back until its whole
+// cache has been searched, which can take minutes. Public, because the session has ended by then.
+func (d *SessionDeps) clearCache(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Clear-Site-Data", `"cache"`)
+	w.WriteHeader(http.StatusNoContent)
+}
 
 // device names a browser and system from its User-Agent, as far as it can tell.
 func deviceName(ua string) string {

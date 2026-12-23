@@ -279,6 +279,19 @@ test('signing out behind a gateway ends the gateway’s session too', async ({ p
   expect(ended).toBe(true);
 });
 
+test('signing out does not wait for the browser to empty its cache', async ({ page }) => {
+  await behindAGateway(page);
+  await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
+  let asked = false;
+  // Never answered, as Chrome holds the answer back while it searches a large cache.
+  await page.route('**/api/logout/cache', () => { asked = true; });
+  await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
+  await page.goto('/#/library');
+  await signOutFromMenu(page);
+  await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
+  expect(asked).toBe(true);
+});
+
 test('the page shown before a gateway sign-out is loaded again if Back brings it back', async ({ page }) => {
   await behindAGateway(page);
   await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));

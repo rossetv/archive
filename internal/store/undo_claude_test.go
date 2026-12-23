@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -242,5 +244,37 @@ func TestPuttingBackAfterANewReadingKeepsItsJudgement(t *testing.T) {
 	}
 	if got := state(t, s); got != doubtedState {
 		t.Errorf("put back: %s", got)
+	}
+}
+
+// logReads counts the readings of the security log.
+type logReads struct {
+	querier
+	n int
+}
+
+func (l *logReads) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "security_log") {
+		l.n++
+	}
+	return l.querier.QueryRowContext(ctx, query, args...)
+}
+
+func TestAnUndoOfManyReadsTheSecurityLogOnce(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	claude := boss
+	claude.ViaClaude = true
+	r, err := s.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "trash"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.queryIDs(ctx, "SELECT id FROM history WHERE batch = ?", []any{r.Batch})
+	if err != nil || len(entries) != 3 {
+		t.Fatalf("%v %v", entries, err)
+	}
+	reads := &logReads{querier: s.db.R}
+	if _, err := sharesAgain(ctx, reads, claude, entries, s.Now()); err != nil || reads.n != 1 {
+		t.Errorf("%d readings, %v", reads.n, err)
 	}
 }

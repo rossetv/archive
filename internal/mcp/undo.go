@@ -115,13 +115,17 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 // sharingAgain is the moves of Claude undoing its own entries.
 func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err error) {
 	m.how = "bring back"
+	var entries []int64
+	for _, h := range own {
+		entries = append(entries, h.id)
+	}
+	shares, err := t.Store.SharesAgain(ctx, t.p, entries)
+	if err != nil {
+		return m, err
+	}
 	to := map[string]bool{}
 	for _, h := range own {
-		shares, err := t.Store.SharesAgain(ctx, t.p, h.id)
-		if err != nil {
-			return m, err
-		}
-		if !shares {
+		if !shares[h.id] {
 			continue
 		}
 		m.shared = append(m.shared, h.doc)

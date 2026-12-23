@@ -41,6 +41,8 @@
 .rules-list textarea { min-height: var(--size-control); overflow: hidden; resize: none; }
 .rules-list .updown { display: flex; flex-direction: column; }
 .rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
+/* Stacked, so a touch-sized target may grow sideways only: upwards it would take the other arrow's clicks. */
+.rules-list .updown .icon-btn::after { inset: 0 min(0%, calc((100% - var(--size-touch)) / 2)); }
 @media (hover: hover) {
   .rules-list .card:not(.sorting) .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
   .rules-list .rule .grip:hover { color: var(--colour-text-primary); }

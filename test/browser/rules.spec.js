@@ -244,6 +244,16 @@ test('the arrows move a rule by keyboard, and the keyboard goes with it', async 
   await expect(arrow(page, last, 'up')).toBeFocused();
 });
 
+test('each arrow is the one a click in its middle reaches', async ({ page }) => {
+  await open(page);
+  const { defaults } = await rulesOf(page);
+  await edit(page, 2).click();
+  await arrow(page, 2, 'down').click();
+  await expect(field(page, 3)).toHaveValue(defaults[1]);
+  await arrow(page, 3, 'up').click();
+  await expect(field(page, 2)).toHaveValue(defaults[1]);
+});
+
 test('a closed rule shows two lines with its name in bold, and the open one the exact text', async ({ page }) => {
   const rest = 'anything about the made-up allotment goes with the garden papers, unless it names a person. '.repeat(4).trim();
   const long = `Allotment: ${rest}`;

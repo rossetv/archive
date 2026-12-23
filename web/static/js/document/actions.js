@@ -54,7 +54,8 @@ export async function restore() {
   if (mine.restoring) return;
   const busy = (on) => {
     mine.restoring = on;
-    if (st === mine) draw();
+    // Not over the page that says the document is gone.
+    if (st === mine && mine.root.querySelector('.docframe')) draw();
   };
   const path = url();
   busy(true);

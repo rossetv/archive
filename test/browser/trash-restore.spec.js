@@ -659,6 +659,27 @@ test('a Restore whose answer was lost is said to be done when it is asked for ag
   await expect(inBar).toHaveCount(0);
 });
 
+test('Restore on a document deleted meanwhile leaves the page saying it is gone', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  const restore = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  await expect(restore).toBeVisible();
+  // As the server answers once it has been deleted for good.
+  await page.route(`**/api/documents/${id}{,/restore}`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  expectError(404, `/api/documents/${id}/restore`);
+  expectError(404, `/api/documents/${id}`);
+  expectError(404, `/api/documents/${id}`);
+  const gone = page.getByRole('heading', { name: 'This document isn’t here' });
+  await restore.click();
+  await expect(gone).toBeVisible();
+  // Busy ends after that was drawn, and must not draw over it.
+  await page.waitForLoadState('networkidle');
+  await expect(gone).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Document' })).toHaveCount(0);
+});
+
 test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);

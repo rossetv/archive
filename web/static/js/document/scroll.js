@@ -5,6 +5,8 @@ import { pageColumn } from './column.js';
 
 // How far down the room between the bars the reading line is.
 const LINE = 0.35;
+// How much of a page shows before it counts as being read.
+const REAL = 80;
 const ASK_MS = 90;
 const STEADY_MS = 250;
 const STILL_MS = 120;
@@ -136,28 +138,28 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   const onLine = () => point(innerWidth / 2, view().line, true);
   // Whether a page shows something of its own, and not only the place it will have.
   const drawn = (s) => filled.has(s) && s.leaf.dataset.state === 'ok';
-  // Where the window, or what scrolls, begins and ends: what is under the bars may still be seen.
-  function ends() {
-    const top = scroller ? scroller.getBoundingClientRect().top : 0;
-    return [top, top + (scroller ? scroller.clientHeight : innerHeight)];
+  // Drawn at the height it will keep, with a real part of it between the bars.
+  function readable(s, v = view(), from = origin()) {
+    const top = from + s.top;
+    return drawn(s) && Math.min(top + s.h, v.bottom) - Math.max(top, v.top) >= Math.min(s.h, REAL) && provider.box(s.n, sizes()).h === s.h;
   }
-  // The place to keep: on the reading line, unless nothing is drawn there. Then a page in the window that is drawn
-  // does not move as the one on the line takes its height; with none, the page named keeps its top.
+  // The place to keep: on the reading line if that page can be read; else on the nearest that can be, above first so
+  // that the top of the one still to come stays; with none, the page named keeps its top.
   function reading() {
     const on = onLine();
-    if (drawn(slots[on.n - 1])) return on;
-    const [top, bottom] = ends();
+    const v = view();
     const from = origin();
-    const shows = (s) => drawn(s) && from + s.top < bottom && from + s.top + s.h > top;
-    const other = slots.slice(on.n).find(shows) ?? slots.slice(0, on.n - 1).findLast(shows);
+    const can = (s) => readable(s, v, from);
+    if (can(slots[on.n - 1])) return on;
+    const other = slots.slice(0, on.n - 1).findLast(can) ?? slots.slice(on.n).find(can);
     if (!other) return { ...on, n: now, fy: 0, over: on.y - from - slots[now - 1].top, pic: false };
-    const start = from + other.top;
-    return { ...point(on.x, clamp(view().line, start, start + other.h), true), spare: true };
+    const top = from + other.top;
+    return { ...point(on.x, clamp(v.line, top, top + other.h), true), spare: true };
   }
-  // Which page holds a noted place changes as pages are drawn. Not the one noted across a change of what fills
-  // them: that is where the reader was, and waits for its page.
+  // Which page holds a noted place changes only once all is still, and not for one noted across a change of what
+  // fills the pages: that is where the reader was, and waits for its page.
   function renote() {
-    if (!kept || kept.firm || (kept.spare && pending) || (!kept.spare && drawn(slots[kept.n - 1])) || Math.abs(gap(kept)) > 1) return;
+    if (!kept || kept.firm || pending || moving || fingers || Math.abs(gap(kept)) > 1) return;
     const better = reading();
     if (better.n !== kept.n) kept = better;
   }
@@ -213,9 +215,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       return;
     }
     const line = view().line - origin();
-    // What is above a drawn page that holds the place would move it, so that waits too.
+    // What is above the page that holds the place would move it, so that waits too.
     const was = run ? null : place();
-    const held = was?.spare ? slots[was.n - 1].top : 0;
+    const held = was ? slots[was.n - 1].top : 0;
     pending = lay((s) => run || s.top <= line || s.top < held) || pending;
   }
 
@@ -566,11 +568,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         return;
       }
       const v = view();
-      const [top, bottom] = kept?.spare ? ends() : [v.top, v.bottom];
       if (kept) {
         // A place pulled into a smaller window goes back to its height once there is room for it again.
         kept.rest ??= kept.y;
-        kept.y = kept.rest < top || kept.rest > bottom ? v.line : kept.rest;
+        kept.y = kept.rest < v.top || kept.rest > v.bottom ? v.line : kept.rest;
       }
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;

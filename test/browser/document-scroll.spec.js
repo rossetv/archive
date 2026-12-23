@@ -561,7 +561,7 @@ test('pictures of pages left far behind are let go', async ({ page, samples }) =
 
 // A landscape page still in a portrait page's box as its picture comes, so that the picture lies in the middle of it
 // with blank above and below.
-for (const [where, at] of [['the picture', 0.4], ['the blank above the picture', 0.1], ['the blank below the picture', 0.9]]) {
+for (const [where, at] of [['the picture', 0.4], ['the blank above the picture', 0.1], ['the blank below the picture', 0.8]]) {
   test(`with ${where} on the reading line, a page taking its picture’s shape leaves the picture where it is`, async ({ page, samples, expectError }) => {
     await noShapes(page, samples.agreement, expectError);
     // With no other page drawn, page 17 is all there is to read as it comes.
@@ -947,3 +947,34 @@ test('a text that comes above a drawn one under a resting finger does not move i
   await expect.poll(() => heightOf(page, 17)).not.toBe(height);
   expect(Math.abs(await topOf(page, 18) - was)).toBeLessThan(1);
 });
+
+for (const how of ['late', 'by Retry']) {
+  test(`a page readable above the one still to come stays put as that one arrives ${how}, though one shows below`, async ({ page, samples, expectError }) => {
+    const path = `/api/documents/${samples.agreement}/text`;
+    const url = new RegExp(`${path}\\?page=23(&|$)`);
+    // Far longer than its count of characters foretells: one word to a line.
+    const long = (route) => route.fulfill({ json: { page: 23, total_pages: 48, text: 'word\n'.repeat(60), ranges: [] } });
+    const release = await holdBack(page, url, long);
+    if (how === 'by Retry') {
+      await page.route(url, (route) => route.fulfill({ status: 500 }), { times: 1 });
+      expectError(500, path);
+    }
+    // Tall enough for the end of the page above and the start of the one below to show round it.
+    await page.setViewportSize({ width: page.viewportSize().width, height: 1600 });
+    await open(page, samples.agreement, 22);
+    await expect(picture(page, 22)).toBeVisible();
+    await show(page, 'Text');
+    await expect(leaf(page, 24).locator('.words')).toBeAttached();
+    await barRisen(page);
+    const { line, bottom } = await between(page);
+    await scrollBy(page, await topOf(page, 23) - line + 150);
+    await barRisen(page);
+    expect(await topOf(page, 24)).toBeLessThan(bottom);
+    const [was, height] = [await topOf(page, 22), await heightOf(page, 23)];
+    release();
+    if (how === 'by Retry') await leaf(page, 23).getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(() => heightOf(page, 23)).toBeGreaterThan(height * 2);
+    await frames(page);
+    expect(Math.abs(await topOf(page, 22) - was)).toBeLessThan(1);
+  });
+}

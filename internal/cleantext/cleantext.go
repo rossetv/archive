@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // The joiners that Persian and Indic spelling and joined emoji are written with.
@@ -24,7 +26,8 @@ var tagFlags = []string{
 
 // Line returns s as one trimmed line of at most max runes, each run of spaces
 // and line breaks written as one space. Control, format and broken characters
-// are left out, except a zero-width joiner or non-joiner directly between two
+// are left out, except a zero-width joiner or non-joiner directly after a virama,
+// which older spellings end a word with, one directly between two
 // visible characters (the first of a run of them) that are not both Latin, Greek
 // or Cyrillic letters, digits or common punctuation, one variation selector
 // (U+FE00 to U+FE0F, U+E0100 to U+E01EF) directly after a visible character and
@@ -34,6 +37,13 @@ func Line(s string, max int) string {
 	return line
 }
 
+var quotes = strings.NewReplacer("‘", "'", "’", "'", "‚", "'", "‛", "'", "ʻ", "'", "ʼ", "'", "❛", "'", "❜", "'", "＇", "'")
+
+// PlainQuotes writes every single quotation mark, and each letter that looks
+// like one, as the plain apostrophe, so that a name shown between ‘ and ’
+// cannot seem to end early.
+func PlainQuotes(s string) string { return quotes.Replace(s) }
+
 // Cut is Line, and also reports whether the limit left out anything that Line
 // would otherwise have kept.
 func Cut(s string, max int) (line string, cut bool) {
@@ -41,6 +51,7 @@ func Cut(s string, max int) (line string, cut bool) {
 	n, space, join := 0, false, rune(0)
 	bare := false  // the last rune written is visible and has no selector yet
 	plain := false // the last letter or other base written has no use for joiners
+	virama, joined := false, false // the last rune written is one, or the joiner after one
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		unit := s[i : i+size]
@@ -53,9 +64,18 @@ func Cut(s string, max int) (line string, cut bool) {
 		switch {
 		case unicode.IsSpace(r):
 			space, join = n > 0, 0
+			virama, joined = false, false
 			continue
 		case r == nonJoiner || r == joiner:
-			if n > 0 && !space && join == 0 {
+			switch {
+			case n == 0 || space || join != 0 || joined:
+			case virama && !plain:
+				if n == max {
+					return b.String(), true
+				}
+				b.WriteRune(r)
+				n, bare, virama, joined = n+1, false, false, true
+			default:
 				join = r
 			}
 			continue
@@ -65,7 +85,7 @@ func Cut(s string, max int) (line string, cut bool) {
 					return b.String(), true
 				}
 				b.WriteRune(r)
-				n, bare = n+1, false
+				n, bare, virama, joined = n+1, false, false, false
 			}
 			continue
 		case r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf):
@@ -90,11 +110,29 @@ func Cut(s string, max int) (line string, cut bool) {
 		}
 		b.WriteString(unit)
 		n, space, join, bare = n+need, false, 0, true
+		last, _ := utf8.DecodeLastRuneInString(unit)
+		virama, joined = isVirama(last), false
 		if !mark {
 			plain = joinless(r)
 		}
 	}
 	return b.String(), false
+}
+
+// isVirama reports whether r is a sign that takes the vowel off a consonant.
+func isVirama(r rune) bool { return norm.NFD.PropertiesString(string(r)).CCC() == 9 }
+
+// WithoutEndJoiners returns s without the joiners that follow a virama at the
+// end of a word, so that both spellings of a name compare as one.
+func WithoutEndJoiners(s string) string {
+	words := strings.Split(s, " ")
+	for i, w := range words {
+		t := strings.TrimRight(w, string([]rune{nonJoiner, joiner}))
+		if last, _ := utf8.DecodeLastRuneInString(t); isVirama(last) {
+			words[i] = t
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // joinless reports whether no spelling puts a joiner between r and another such

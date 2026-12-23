@@ -21,6 +21,7 @@ func TestLineKeepsOneVisibleLineCutToTheLimit(t *testing.T) {
 		{"other selectors go", "\ufe0fa\ufe0f\ufe00\U000E0101 \ufe0fb\u200d\U000E01EFc", 50, "a\ufe0f bc"},
 		{"no joiner between Latin, Greek or Cyrillic, digits and punctuation", "Ac\u200cme e\u0301\u200dt a\u200d\u0301 \u03a9\u200c\u03bc д\u200dа 1\u200c.\u200d2", 50, "Acme e\u0301t a\u0301 \u03a9\u03bc да 1.2"},
 		{"a joiner beside another script or an emoji stays", "PDF\u200cها ها\u200cPDF \U0001F469\u200d\u2695\ufe0f a\u200d\U0001F308 \u0661\u200c\u0662", 50, "PDF\u200cها ها\u200cPDF \U0001F469\u200d\u2695\ufe0f a\u200d\U0001F308 \u0661\u200c\u0662"},
+		{"a joiner after a virama stays at the end of a word", "\u0d30\u0d3e\u0d2e\u0d28\u0d4d\u200d \u0989\u09a4\u09cd\u200d\u200c\u200d \u0d28\u0d4d\u200c", 50, "\u0d30\u0d3e\u0d2e\u0d28\u0d4d\u200d \u0989\u09a4\u09cd\u200d \u0d28\u0d4d\u200c"},
 		{"cut between runes", "ééééé", 3, "ééé"},
 		{"no space left at the cut", "ab cd", 3, "ab"},
 		{"nothing visible", " \u200f\n ", 10, ""},
@@ -38,5 +39,11 @@ func TestCutSaysWhetherTheLimitLeftSomethingOut(t *testing.T) {
 		if _, cut := Cut(in, 2); cut != want {
 			t.Errorf("Cut(%q, 2) = %v, want %v", in, cut, want)
 		}
+	}
+}
+
+func TestPlainQuotesLeavesNothingThatLooksLikeASingleQuote(t *testing.T) {
+	if got := PlainQuotes("‘a’ ‚b‛ ʻc ʼd ❛e❜ ＇f “g”"); got != "'a' 'b' 'c 'd 'e' 'f “g”" {
+		t.Errorf("got %q", got)
 	}
 }

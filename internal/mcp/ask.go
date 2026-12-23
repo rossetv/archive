@@ -38,8 +38,36 @@ type guard struct {
 	since map[int64]tally      // by user
 }
 
-// tally counts what Claude did since the person last said yes.
-type tally struct{ trashed, shared int }
+// countedFor is how long a move counts towards the next question. The stretch
+// starts with the first one counted, so nothing Claude does puts it off.
+const countedFor = 24 * time.Hour
+
+// tally counts what Claude did since the person last said yes, within countedFor of from.
+type tally struct {
+	trashed, shared int
+	from            time.Time
+}
+
+// counted forgets everyone's stretch that has run out and returns the user's.
+func (g *guard) counted(user int64, now time.Time) tally {
+	for id, c := range g.since {
+		if now.Sub(c.from) >= countedFor {
+			delete(g.since, id)
+		}
+	}
+	if c, ok := g.since[user]; ok {
+		return c
+	}
+	return tally{from: now}
+}
+
+func (g *guard) count(user int64, c tally) {
+	if c.trashed == 0 && c.shared == 0 {
+		delete(g.since, user)
+		return
+	}
+	g.since[user] = c
+}
 
 func newGuard() *guard {
 	key := make([]byte, 32)

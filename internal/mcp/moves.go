@@ -32,24 +32,24 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 	if err := t.movesCapped(ctx, m); err != nil {
 		return nil, nil, err
 	}
-	was := t.g.since[t.p.UserID]
+	was := t.g.counted(t.p.UserID, t.now())
 	overTrash := m.trash > 0 && was.trashed+m.trash > askAfter
 	overShared := m.shared > 0 && was.shared+m.shared > askAfter
-	now := tally{was.trashed + m.trash, was.shared + m.shared}
-	done = func() { t.g.since[t.p.UserID] = now }
+	now := tally{was.trashed + m.trash, was.shared + m.shared, was.from}
+	done = func() { t.g.count(t.p.UserID, now) }
 	if !overTrash && !overShared {
 		return nil, done, nil
 	}
 	if !canAsk(ctx) {
 		if overShared {
-			return nil, nil, badInput(fmt.Sprintf("Claude may move or restore at most %d documents into collections other people read without the person's yes, "+
-				"and this app cannot ask them. Nothing was changed: the person can do this in Archive.", askAfter))
+			return nil, nil, badInput(fmt.Sprintf("Claude may move or restore at most %d documents a day into collections other people read without the person's yes, "+
+				"and this app cannot ask them. Nothing was changed: the person can do this in Archive now, or Claude can tomorrow.", askAfter))
 		}
 		return nil, done, nil
 	}
 	var words []string
 	if overTrash {
-		words = append(words, fmt.Sprintf("Claude wants to move %s to the Trash. Since you last said yes it has moved %d there. You can undo this in Activity.",
+		words = append(words, fmt.Sprintf("Claude wants to move %s to the Trash. In the last day, since you last said yes, it has moved %d there. You can undo this in Activity.",
 			counted(m.trash), was.trashed))
 	}
 	if overShared {
@@ -57,7 +57,7 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 		if m.into != "" {
 			where = shown(m.into) + ", which other people read"
 		}
-		words = append(words, fmt.Sprintf("Claude wants to %s %s into %s. Since you last said yes it has put %d where others read. What they read cannot be taken back.",
+		words = append(words, fmt.Sprintf("Claude wants to %s %s into %s. In the last day, since you last said yes, it has put %d where others read. What they read cannot be taken back.",
 			m.how, counted(m.shared), where, was.shared))
 		now.shared = 0
 	}

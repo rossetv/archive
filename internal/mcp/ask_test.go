@@ -10,6 +10,8 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/archive/internal/authz"
 )
 
 // person answers every question the same way and keeps the words asked.
@@ -142,10 +144,23 @@ func TestAnAppThatCannotAskStillChangesTheLists(t *testing.T) {
 
 func TestNoQuestionForWhatTheAccountMayNotDo(t *testing.T) {
 	f := newFixture(t)
+	ids := f.docs(t, 11, f.AlexCol)
+	// Alex's own documents and values, without the right to trash or to manage the lists.
+	reader := f.Alex
+	reader.Perms = authz.View | authz.Edit
+	f.Deps.Verifier.(tokenVerifier).by["reader-token"] = reader
 	who := &person{action: "accept"}
-	text, isErr := call(t, dial(t, f.serve(t), "sam-token", who.options()), "delete_value", m{"kind": "tag", "id": f.AlexTag})
-	if !isErr || text != "not allowed for this account" || len(who.asked) != 0 {
-		t.Errorf("got %v %q, asked %q", isErr, text, who.asked)
+	cs := dial(t, f.serve(t), "reader-token", who.options())
+	for tool, args := range map[string]m{
+		"delete_value": {"kind": "tag", "id": f.AlexTag},
+		"bulk_edit":    {"ids": ids, "op": "trash"},
+	} {
+		if text, isErr := call(t, cs, tool, args); !isErr || text != "not allowed for this account" {
+			t.Errorf("%s: %v %q", tool, isErr, text)
+		}
+	}
+	if len(who.asked) != 0 {
+		t.Errorf("asked %q", who.asked)
 	}
 }
 
@@ -226,7 +241,7 @@ func TestMovesIntoWhatOthersReadStopAtTenWhereThePersonCannotBeAsked(t *testing.
 	in := func(c int64) int { return f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ?`, c) }
 	call(t, cs, "bulk_edit", m{"ids": ids[:10], "op": "set_collection", "value": m{"id": home}})
 	text, isErr := call(t, cs, "edit_document", m{"id": ids[10], "collection_id": home, "title": "moved"})
-	if !isErr || !strings.Contains(text, "in Archive") || in(home) != 10 {
+	if !isErr || !strings.Contains(text, "in Archive now") || in(home) != 10 {
 		t.Fatalf("eleventh: %v %s, %d in Home", isErr, text, in(home))
 	}
 	// Into what only Alex reads, and edits that move nothing, go on.

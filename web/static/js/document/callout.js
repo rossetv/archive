@@ -120,16 +120,20 @@ function renew(mine, ask, data) {
       ask.failed = CHANGED;
     } else lost.push(field === 'collection' ? 'the collection' : `“${shown(field, answer)}”`);
   }
+  for (const field of ask.open) if (!data?.doubts.some((q) => q.field === field)) drop(ask, field);
   ask.data = data;
   if (data) ask.at = Math.min(ask.at, data.doubts.length - 1);
   if (lost.length) mine.ctx.toast(`${CHANGED} Your answer was ${lost.join(', ')}.`, { kind: 'bad' });
 }
 
 // A save of this page's own has brought doc. was holds, for each field it set, the answer held when it was sent:
-// that one is done with, and one given since is still to be sent.
-export function landed(ask, doc, was) {
+// that one is done with, and one given since is still to be sent. open names the boxes open then: one opened since
+// is waiting for its answer.
+export function landed(ask, doc, was, open = ask.open) {
   for (const field of Object.keys(was)) {
+    const since = ask.open.has(field) && !open.has(field);
     if (answers(ask)[field] === was[field]) drop(ask, field);
+    if (since) ask.open.add(field);
     ask.data.doc = { ...ask.data.doc, [field]: doc[field] };
   }
   ask.filed = doc.status !== 'needs';
@@ -138,8 +142,8 @@ export function landed(ask, doc, was) {
 // Takes in the last save of the details, once it has ended.
 export function land({ ask, doc, drafts, writes }) {
   if (!ask?.sent) return;
-  const { key, after, was } = ask.sent;
-  if (writes >= after) landed(ask, doc, was);
+  const { key, after, was, open } = ask.sent;
+  if (writes >= after) landed(ask, doc, was, open);
   else if (!drafts[key]?.failed) return;
   // What someone else changed may be why.
   else ask.about = null;
@@ -164,9 +168,11 @@ export function withPicks(mine, body, key, typed) {
   const { ask, doc } = mine;
   if (!ask?.data) return body;
   const { [key]: own, ...rest } = answers(ask);
+  // Still being typed: its box stays open for the rest of it.
+  delete rest[mine.root.querySelector('.callout .answers input:focus')?.dataset.field.replace('answer-', '')];
   const fields = files(doc, key, typed) ? Object.keys(rest) : [];
   if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
-  ask.sent = { key, after: mine.writes + 1, was: { [key]: own, ...(fields.length && rest) } };
+  ask.sent = { key, after: mine.writes + 1, was: { [key]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
   if (!fields.length) return body;
   return { ...changes(doc, rest), ...body, seen: known(ask, fields), confirm: true };
 }
@@ -186,14 +192,15 @@ export function halfAnswered() {
   return !!(Object.keys(answers(ask)).length || half(st));
 }
 
-// Whether the questions still stand on a document that is filed: as long as an answer to them is not saved.
+// Whether the questions still stand on a document that is filed: as long as an answer to them is not saved, or a box
+// is open for one.
 function unfinished(d) {
   const mine = st;
   const { ask } = mine;
   if (!ask?.data) return false;
   if (mine.confirming) return true;
   const waits = Object.entries(answers(ask)).some(([field, answer]) => !says(d, field, answer));
-  if (!waits && !half(mine)) return false;
+  if (!waits && !ask.open.size) return false;
   if (!ask.filed) {
     // Someone else's doing: nothing is written over it unless the person says so.
     ask.filed = true;

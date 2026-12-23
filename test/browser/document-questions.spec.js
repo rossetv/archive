@@ -356,6 +356,28 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
   });
 
+  test('an answer still being typed does not go out with a save of the title that waited its turn', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    const release = await holdSave(page, samples.certificate);
+    const note = page.getByRole('textbox', { name: 'Note' });
+    await note.fill('In the hall drawer');
+    await note.blur();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+    await button(page, 'Someone else…').click();
+    const input = card(page).locator('[data-q="0"] input');
+    await input.pressSequentially('Somebo');
+    release();
+    await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+    await expect(page.locator('#savepill')).toContainText('Saved');
+    await input.pressSequentially('dy New');
+    await button(page, 'File it').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(sent.map((body) => body.sender?.name).filter(Boolean)).toEqual(['Somebody New']);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Somebody New' } });
+  });
+
   for (const [where, size] of [['a narrow window', { width: 390, height: 844 }], ['a wide window', { width: 1280, height: 800 }]]) {
     test.describe(`on ${where}`, () => {
       const next = async (page) => {
@@ -420,6 +442,21 @@ test.describe('answering', () => {
         await title.press('Enter');
         await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
         expect(sent).toEqual([expect.objectContaining({ title: loud, sender: { name: SECOND } })]);
+      });
+
+      test('a box opened out of the title’s box is still there to type in once the title has filed the document', async ({ page, samples }) => {
+        await settle(page, samples.certificate);
+        const release = await holdSave(page, samples.certificate);
+        await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+        await button(page, 'Someone else…').click();
+        release();
+        await expect(page.locator('#savepill')).toContainText('Saved');
+        const input = card(page).locator('[data-q="0"] input');
+        await input.pressSequentially('Somebody New');
+        await expect(input).toHaveValue('Somebody New');
+        await button(page, 'File it').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', title: 'Boiler papers', sender: { name: 'Somebody New' } });
       });
 
       test('leaving with an answer picked asks first', async ({ page, samples }) => {

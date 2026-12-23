@@ -314,3 +314,15 @@ test('no text waiting its turn is asked for once the pages are covered', async (
   await expect(said(page, 3, 500)).toBeVisible();
   expect(seen.length).toBe(3);
 });
+
+test('matches that cannot be fetched are said to have failed when the next one is asked for', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.bill}/matches`;
+  await page.route(`**${path}?*`, (route) => route.fulfill({ status: 500 }));
+  // Asked for as the document opens, and again at the press.
+  expectError(500, path);
+  expectError(500, path);
+  await open(page, samples.bill, search(2));
+  await expect(stood(page)).toBeVisible();
+  await page.locator('.bar.doc').getByRole('button', { name: 'Next match' }).click();
+  await expect(page.locator('.toasts')).toContainText('Internal Server Error');
+});

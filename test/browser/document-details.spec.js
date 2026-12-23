@@ -281,3 +281,19 @@ test.describe('someone who may only read', () => {
     });
   }
 });
+
+test.describe('the sheet of a phone on its side', () => {
+  test.use({ ownStandin: true });
+
+  test('the sheet says that a save is done however far down it is read', async ({ page, samples }) => {
+    await open(page, samples.bill, { width: 844, height: 390 });
+    await summary(page).click();
+    await sheet(page).getByRole('button', { name: 'History' }).click();
+    const note = sheet(page).getByRole('textbox', { name: 'Note' });
+    await note.fill('Paid');
+    await sheet(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await note.evaluate((el) => el.blur());
+    await expect(sheet(page).getByRole('status')).toHaveText('Saved');
+    await expect(sheet(page).getByRole('status')).toBeInViewport({ ratio: 1 });
+  });
+});

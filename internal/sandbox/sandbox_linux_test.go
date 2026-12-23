@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -291,6 +292,20 @@ func TestAskingWhatWorksClosesNothingIn(t *testing.T) {
 		t.Fatal("a socket after asking:", err)
 	}
 	_ = unix.Close(s)
+}
+
+// Not parallel: it stands in for the program that is asked.
+func TestWhatIsSaidToWorkIsWhatTheClosedInProcessReported(t *testing.T) {
+	child := filepath.Join(t.TempDir(), "child")
+	if err := os.WriteFile(child, []byte("#!/bin/sh\necho 'this did not hold'\n"), 0o700); err != nil { //nolint:gosec // run by the test
+		t.Fatal(err)
+	}
+	was := program
+	t.Cleanup(func() { program, said, asked = was, nil, false })
+	program, said, asked = func() (string, error) { return child, nil }, nil, false
+	if got := Status(); !slices.Equal(got, []string{"this did not hold"}) {
+		t.Errorf("Status() = %q", got)
+	}
 }
 
 func TestSignalsAreWarnedAboutOnlyWhenNothingKeepsThemIn(t *testing.T) {

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { filed } = require('./support/documents');
+const { openDetails, closeDetails } = require('./support/helpers');
 
 // The seeded document with twelve pages.
 async function longDocument(page) {
@@ -12,6 +13,7 @@ async function longDocument(page) {
 const pageImage = (page, n) => page.getByRole('img', { name: `Page ${n} of 12` });
 const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
 const count = (page) => bar(page).locator('.at .count');
+const along = (page) => page.locator('.along');
 
 test('a page that cannot be loaded says so and can be tried again', async ({ page, expectError }) => {
   const { id } = await longDocument(page);
@@ -32,31 +34,34 @@ test('keys go from page to page, though not while typing, and a reload comes bac
   await page.keyboard.press('j');
   await page.keyboard.press('k');
   await expect(count(page)).toHaveText('2 of 12');
-  await page.getByRole('textbox', { name: 'Note' }).focus();
-  await page.keyboard.press('j');
-  await page.keyboard.press('Home');
+  // The box in the bar is at hand however far down the pages are read.
+  await count(page).click();
+  const box = bar(page).getByRole('textbox', { name: 'Page number' });
+  await box.press('j');
+  await box.press('ArrowRight');
   await expect(count(page)).toHaveText('2 of 12');
+  await box.press('Escape');
   await expect(page).toHaveURL(/page=2$/);
   await page.reload();
   await expect(count(page)).toHaveText('2 of 12');
   await expect(pageImage(page, 2)).toBeInViewport();
 });
 
-test('the bar stays in place as the page read changes, with every control named and on screen', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'a phone’s bar does not hold Download');
+test('the bar stays in place as the page read changes, with every control named and on screen', async ({ page }) => {
   const { id } = await longDocument(page);
   await page.goto(`/#/doc/${id}`);
-  await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
-  await expect(bar(page).getByRole('link', { name: 'Download' })).toBeVisible();
+  await expect(page.locator('.along').getByRole('link', { name: 'Library' })).toBeVisible();
   await bar(page).evaluate((el) => { el.dataset.first = 'yes'; });
-  const more = bar(page).getByRole('button', { name: 'More actions' });
-  await more.focus();
+  const enlarge = bar(page).getByRole('button', { name: 'Enlarge' });
+  await enlarge.focus();
   await page.keyboard.press('ArrowRight');
   await expect(count(page)).toHaveText('2 of 12');
   await expect(bar(page)).toHaveAttribute('data-first', 'yes');
-  await expect(more).toBeFocused();
+  await expect(enlarge).toBeFocused();
   const { width } = page.viewportSize();
-  for (const control of await bar(page).locator('a, button').all()) {
+  // "Go" waits, out of sight, for a page number to be typed.
+  for (const control of await bar(page).locator('a, button').filter({ visible: true }).all()) {
+    await expect(control).toHaveAccessibleName(/./);
     const box = await control.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -82,10 +87,10 @@ test('previous and next follow the list the document was opened from', async ({ 
   const ids = await page.evaluate(async () => (await window.appModule('library/context.js')).getList().ids);
   const at = ids.indexOf(id);
   await page.goto(`/#/doc/${id}`);
-  await expect(bar(page)).toContainText(`${at + 1} of `);
-  await bar(page).getByRole('button', { name: 'Next document' }).click();
+  await expect(along(page)).toContainText(`${at + 1} of `);
+  await along(page).getByRole('button', { name: 'Next document' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${ids[at + 1]}$`));
-  await bar(page).getByRole('button', { name: 'Previous document' }).click();
+  await along(page).getByRole('button', { name: 'Previous document' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
@@ -95,11 +100,11 @@ test('next fetches more of the list at its end, and there are no arrows without 
   const then = await api(`limit=2&cursor=${encodeURIComponent(first.next_cursor)}`);
   await page.goto(`/#/doc/${first.documents[1].id}`);
   await expect(bar(page)).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: 'Next document' })).toHaveCount(0);
+  await expect(along(page).getByRole('button', { name: 'Next document' })).toHaveCount(0);
   await page.evaluate(async (list) => (await window.appModule('library/context.js')).setList(list),
     { ids: first.documents.map((d) => d.id), query: 'limit=2', cursor: first.next_cursor, total: first.total });
   await page.reload();
-  await bar(page).getByRole('button', { name: 'Next document' }).click();
+  await along(page).getByRole('button', { name: 'Next document' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${then.documents[0].id}$`));
 });
 
@@ -128,11 +133,12 @@ test('a refused Back after going to another page asks only once', async ({ page,
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, doc.id);
+  const panel = await openDetails(page);
   const note = page.getByRole('textbox', { name: 'Note' });
   await note.fill('Keep me');
   await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
-  // On a phone the note is below the last page.
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
+  await closeDetails(page);
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');
   await expect(page).toHaveURL(/\?page=2$/);
@@ -232,6 +238,7 @@ test.describe('a phone on its side', () => {
     const shown = view(page).getByRole('img', { name: 'Page 1 of 12' });
     await expect(shown).toBeVisible();
     const width = () => shown.evaluate((img) => img.offsetWidth);
+    await expect.poll(width).toBeGreaterThan(0);
     const wide = await width();
     // How far down the page the top of the screen is.
     const place = () => scroller.evaluate((el) => el.scrollTop / el.querySelector('img').offsetHeight);
@@ -361,7 +368,8 @@ test.describe('a file with no pages', () => {
     await expect(bar(page).getByRole('group', { name: 'Show' })).toHaveCount(0);
     // Once on screen: in the bar where it has the room, else under the words.
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
-    await expect(page.locator('.doc-side .file small')).not.toContainText('page');
+    await openDetails(page);
+    await expect(page.locator(':is(.doc-side, .doc-sheet) .file small')).not.toContainText('page');
 
     await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
     // With nothing to read again there is no menu at all.
@@ -371,6 +379,7 @@ test.describe('a file with no pages', () => {
     expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
     await page.reload();
     await expect(sheet).toContainText('This file has no pages to show');
+    await openDetails(page);
     await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
 
@@ -383,6 +392,7 @@ test.describe('a file with no pages', () => {
     await expect(sheet.locator('.spinner')).toBeVisible();
     await expect(sheet).not.toContainText('no pages');
     // Nor is it known that there is nothing to read again.
+    await openDetails(page);
     await page.getByRole('button', { name: 'More actions' }).click();
     await expect(page.getByRole('menuitem', { name: 'Read the text again' })).toBeVisible();
   });

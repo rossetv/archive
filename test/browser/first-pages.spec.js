@@ -6,12 +6,13 @@ const { filed } = require('./support/documents');
 // It adds documents, which other tests must not see.
 test.use({ ownStandin: true });
 
-// A till receipt: one page, seven times as tall as it is wide.
-function receipt() {
+// A till receipt: every page seven times as tall as it is wide.
+function receipt(pages = 1) {
   const text = Array.from({ length: 60 }, (_, i) => `BT /F1 9 Tf 18 ${1470 - i * 20} Td (Item ${i + 1}   oat milk   1.20) Tj ET`).join('\n');
-  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
-    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 1500]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>',
-    `<</Length ${text.length}>>stream\n${text}\nendstream\n`];
+  const sheet = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 1500]/Contents 3 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>';
+  const kids = Array.from({ length: pages }, (_, i) => `${4 + i} 0 R`).join(' ');
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Kids[${kids}]/Count ${pages}>>`,
+    `<</Length ${text.length}>>stream\n${text}\nendstream\n`, ...Array(pages).fill(sheet)];
   return Buffer.from(`%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj${o}endobj\n`).join('')}trailer<</Root 1 0 R>>\n%%EOF\n`);
 }
 
@@ -54,9 +55,9 @@ test('a tall receipt is read by width and scrolled, on its page and close up', a
   const id = await add(page, standin, 'receipt.pdf', receipt());
   await page.goto(`/#/doc/${id}`);
   const sheet = page.getByRole('img', { name: 'Page 1 of 1' });
-  // No softer than the screen it is on, and no larger than the next width the server draws.
-  const covering = (img) => img.naturalWidth === [480, 800, 1200, 1600, 2400].find((w) => w >= Math.round(img.clientWidth * devicePixelRatio));
-  await expect.poll(() => sheet.evaluate(covering)).toBe(true);
+  const needed = (img) => Math.round(img.clientWidth * devicePixelRatio);
+  await expect.poll(() => sheet.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(await sheet.evaluate((img) => img.naturalWidth)).toBeGreaterThanOrEqual(await sheet.evaluate(needed));
   const normal = await sheet.evaluate((img) => img.clientWidth);
   await sheet.click();
   const view = page.getByRole('dialog', { name: 'Close up' });
@@ -65,4 +66,30 @@ test('a tall receipt is read by width and scrolled, on its page and close up', a
   // Wider than it was, it is as sharp as the server draws it.
   await expect.poll(() => near.evaluate((img) => img.naturalWidth)).toBeGreaterThan(1000);
   expect(await view.locator('.closeup-scroll').evaluate((el) => el.scrollHeight > 3 * el.clientHeight)).toBe(true);
+});
+
+test('the first picture does not wait for the shapes of the pages, and later ones are asked for at the width shown', async ({ page, standin }) => {
+  const id = await add(page, standin, 'receipts.pdf', receipt(6));
+  const asked = [];
+  page.on('request', (r) => {
+    const at = r.url().match(/\/pages\/(\d+)\?w=(\d+)$/);
+    if (at) asked.push({ n: Number(at[1]), w: Number(at[2]) });
+  });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${id}/sizes`, async (route) => { await gate; await route.continue(); });
+  await page.goto(`/#/doc/${id}`);
+  const first = page.getByRole('img', { name: 'Page 1 of 6' });
+  await expect.poll(() => first.evaluate((img) => img.naturalWidth).catch(() => 0)).toBeGreaterThan(0);
+  release();
+  // The last page takes its own shape only once the shapes are in.
+  const last = page.getByRole('group', { name: 'Page 6 of 6' });
+  await expect.poll(() => last.evaluate((el) => el.offsetHeight / el.offsetWidth)).toBeGreaterThan(6);
+  expect(await first.evaluate((img) => img.naturalWidth >= Math.round(img.clientWidth * devicePixelRatio))).toBe(true);
+  expect(asked.some((one) => one.n === 6)).toBe(false);
+  await page.keyboard.press('End');
+  await expect.poll(() => asked.filter((one) => one.n === 6).length).toBeGreaterThan(0);
+  const up = await last.evaluate((el) => [480, 800, 1200, 1600, 2400].find((w) => w >= Math.round(el.clientWidth * devicePixelRatio)));
+  expect(asked.filter((one) => one.n === 6).map((one) => one.w)).toEqual([up]);
+  expect(asked.filter((one) => one.n === 1)).toHaveLength(1);
 });

@@ -64,7 +64,8 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 	return r, nil
 }
 
-func newBatch() string {
+// NewBatch returns the id under which the history entries of one action are kept.
+func NewBatch() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
@@ -91,7 +92,7 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 		return api.BulkResponse{}, invalid("between 1 and %d ids", limit)
 	}
 	ids := slices.Compact(slices.Sorted(slices.Values(req.IDs)))
-	out := api.BulkResponse{Batch: newBatch()}
+	out := api.BulkResponse{Batch: NewBatch()}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		out.Count = 0
 		e := s.newEditor(ctx, tx, p, out.Batch)
@@ -150,6 +151,14 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		out.Count, left = 0, nil
+		// A change to a list is undone as a whole, with the right to manage settings.
+		var list bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?)", batch).Scan(&list); err != nil {
+			return err
+		}
+		if list {
+			return invalid("this is a change to a list, not to documents")
+		}
 		rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
 			WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
 		if err != nil {

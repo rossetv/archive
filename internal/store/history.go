@@ -473,69 +473,122 @@ func (e *editor) followTags(doc int64, list []nameRef) ([]nameRef, error) {
 	return out, nil
 }
 
+// notedRef is a nameRef as the functions below rewrite it: each note also says
+// which change made it.
+type notedRef struct {
+	ID      int64     `json:"id"`
+	Name    string    `json:"name"`
+	Waiting bool      `json:"waiting,omitempty"`
+	Now     *notedRef `json:"now,omitempty"`
+	ByList  bool      `json:"by_list,omitempty"`
+	Batch   string    `json:"batch,omitempty"`
+}
+
 // Renamed notes on the history entries of field that the value one id and name
 // held is now another, leaving what they recorded as it was. It matches on both,
-// since ids are reused.
-func Renamed(ctx context.Context, tx *sql.Tx, field string, fromID int64, from string, toID int64, to string) error {
-	key, err := json.Marshal(nameRef{ID: fromID, Name: from})
+// since ids are reused. The note carries batch, so that Unrenamed can take back
+// exactly these.
+func Renamed(ctx context.Context, tx *sql.Tx, field, batch string, fromID int64, from string, toID int64, to string) error {
+	key, err := refKey(fromID, from)
 	if err != nil {
 		return err
 	}
-	rs, err := tx.QueryContext(ctx, "SELECT id, old FROM history WHERE field = ? AND instr(old, ?) > 0",
-		field, strings.TrimSuffix(string(key), "}"))
+	return rewriteRefs(ctx, tx, field, key, func(v *notedRef) {
+		cur := *v
+		if v.Now != nil {
+			cur = *v.Now
+		}
+		if cur.ID == fromID && cur.Name == from {
+			// The note it replaces stays inside it.
+			v.Now = &notedRef{ID: toID, Name: to, Batch: batch, Now: v.Now}
+		}
+	})
+}
+
+// Unrenamed removes the notes Renamed made under batch.
+func Unrenamed(ctx context.Context, tx *sql.Tx, field, batch string) error {
+	key, err := json.Marshal(batch)
+	if err != nil {
+		return err
+	}
+	return rewriteRefs(ctx, tx, field, `"batch":`+string(key), func(v *notedRef) {
+		if v.Now != nil && v.Now.Batch == batch {
+			v.Now = v.Now.Now
+		}
+	})
+}
+
+// Revived points the notes on a value that was made again at its new id.
+func Revived(ctx context.Context, tx *sql.Tx, field string, wasID int64, name string, id int64) error {
+	key, err := refKey(wasID, name)
+	if err != nil {
+		return err
+	}
+	return rewriteRefs(ctx, tx, field, key, func(v *notedRef) {
+		for now := v.Now; now != nil; now = now.Now {
+			if now.ID == wasID && now.Name == name {
+				now.ID = id
+			}
+		}
+	})
+}
+
+// refKey is how a reference to the value begins in a history entry.
+func refKey(id int64, name string) (string, error) {
+	b, err := json.Marshal(notedRef{ID: id, Name: name})
+	return strings.TrimSuffix(string(b), "}"), err
+}
+
+// rewriteRefs applies change to every value recorded in the old side of the
+// entries of field that contain key.
+func rewriteRefs(ctx context.Context, tx *sql.Tx, field, key string, change func(*notedRef)) error {
+	rs, err := tx.QueryContext(ctx, "SELECT id, old FROM history WHERE field = ? AND instr(old, ?) > 0", field, key)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rs.Close() }()
-	olds := map[int64]string{}
+	var changed [][2]any
 	for rs.Next() {
 		var id int64
 		var old string
 		if err := rs.Scan(&id, &old); err != nil {
 			return err
 		}
-		olds[id] = old
-	}
-	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
-		return err
-	}
-	point := func(v *nameRef) {
-		cur := *v
-		if v.Now != nil {
-			cur = *v.Now
-		}
-		if cur.ID != fromID || cur.Name != from {
-			return
-		}
-		v.Now = nil
-		if v.ID != toID || v.Name != to {
-			v.Now = &nameRef{ID: toID, Name: to}
-		}
-	}
-	for id, old := range olds {
-		var out any
+		var v any
+		var list []notedRef
+		var one notedRef
 		if field == "tags" {
-			var list []nameRef
 			if err := json.Unmarshal([]byte(old), &list); err != nil {
 				continue // an unreadable entry cannot be undone anyway
 			}
 			for i := range list {
-				point(&list[i])
+				change(&list[i])
 			}
-			out = tagsJSON(list)
+			v = list
 		} else {
-			var v nameRef
-			if err := json.Unmarshal([]byte(old), &v); err != nil {
+			if err := json.Unmarshal([]byte(old), &one); err != nil {
 				continue
 			}
-			point(&v)
-			out = v.json()
+			change(&one)
+			v = one
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE history SET old = ? WHERE id = ?", out, id); err != nil {
+		out, err := json.Marshal(v)
+		if err != nil {
 			return err
 		}
+		if string(out) != old {
+			changed = append(changed, [2]any{id, string(out)})
+		}
 	}
-	return nil
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil || len(changed) == 0 {
+		return err
+	}
+	rows, err := json.Marshal(changed)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE history SET old = j.value ->> 1 FROM json_each(?) j WHERE history.id = j.value ->> 0`, string(rows))
+	return err
 }
 
 // again finds a value by its stored id when that id still carries the recorded

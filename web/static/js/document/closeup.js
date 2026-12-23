@@ -51,12 +51,14 @@ function view(from, gesture) {
   const inn = tool('Larger', icon('plus'), () => step(1));
   const percent = h('span', { class: 'percent', role: 'status' });
   const count = h('span', { class: 'count' });
+  // The counter follows the scroll; what is read out waits until the paper rests.
+  const said = h('span', { class: 'vh', 'aria-live': 'polite' });
   const pad = h('div', { class: 'closeup-pad' });
   const scroller = h('div', { class: 'closeup-scroll', tabindex: '0', role: 'group', 'aria-label': 'Pages, enlarged' }, pad);
   const bar = h('div', { class: 'bar glass dense fit' }, out, percent, inn,
     h('button', { type: 'button', class: 'tool whole', onclick: () => whole() }, 'Whole page'),
     doc.pages > 1 && count, h('span', { class: 'sep' }), tool('Close', icon('close'), () => shut()));
-  const content = h('div', { class: 'closeup' }, scroller, bar);
+  const content = h('div', { class: 'closeup' }, scroller, bar, doc.pages > 1 && said);
 
   main.pause();
   const was = main.rects();
@@ -166,6 +168,7 @@ function view(from, gesture) {
   scroller.classList.add('quiet');
   scroller.addEventListener('blur', () => scroller.classList.remove('quiet'), { once: true });
   scroll.on('move', () => say(pinch ? scroll.z * pinch.k : scroll.z));
+  scroll.on('still', () => write(said, `Page ${scroll.now} of ${doc.pages}`));
   scroll.on('tap', (p) => {
     pressed = p;
     pressedShut = performance.now();

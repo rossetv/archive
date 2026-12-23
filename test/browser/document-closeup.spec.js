@@ -423,3 +423,16 @@ test('the keyboard on the enlarged pages is shown by a ring', async ({ page, sam
   await expect(scroller(page)).toBeFocused();
   expect(await ring()).toBe('solid');
 });
+
+test('a screen reader is told the page the enlarged view comes to rest on', async ({ page, samples }) => {
+  await bill(page, samples, 1);
+  await page.keyboard.press('+');
+  await expect(view(page)).toBeVisible();
+  const said = view(page).locator('[aria-live]');
+  await page.keyboard.press('Home');
+  await expect(said).toHaveText('Page 1 of 3');
+  await page.keyboard.press('j');
+  await expect(said).toHaveText('Page 2 of 3');
+  await page.keyboard.press('End');
+  await expect(said).toHaveText('Page 3 of 3');
+});

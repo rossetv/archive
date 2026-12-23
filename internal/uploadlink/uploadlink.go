@@ -110,6 +110,7 @@ type claim struct {
 	userID       int64
 	filename     string
 	collectionID int64
+	tries        int
 }
 
 var errNoLink = errors.New("uploadlink: no such link")
@@ -157,7 +158,7 @@ func (s *Service) claimLink(ctx context.Context, token string) (c claim, err err
 		var coll sql.NullInt64
 		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?, tries = tries + 1
 			WHERE token_hash = ? AND `+liveLink+`
-			RETURNING user_id, filename, collection_id`, now, hash(token), now, limits.UploadLinkTries).Scan(&c.userID, &c.filename, &coll)
+			RETURNING user_id, filename, collection_id, tries`, now, hash(token), now, limits.UploadLinkTries).Scan(&c.userID, &c.filename, &coll, &c.tries)
 		c.collectionID = coll.Int64
 		return e
 	})
@@ -165,6 +166,17 @@ func (s *Service) claimLink(ctx context.Context, token string) (c claim, err err
 		err = errNoLink
 	}
 	return c, err
+}
+
+// held answers errNoLink once the link claimed as c has been removed.
+func (s *Service) held(ctx context.Context, token string, c claim) error {
+	var one int
+	err := s.DB.R.QueryRowContext(ctx, `SELECT 1 FROM upload_links WHERE token_hash = ? AND used_at IS NOT NULL AND tries = ?`,
+		hash(token), c.tries).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNoLink
+	}
+	return err
 }
 
 // release makes a claimed link usable again after a failed upload.
@@ -248,10 +260,15 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("upload link: set read deadline", "err", err)
 	}
 
-	res, p, err := s.ingest(w, r, c, max)
+	res, p, err := s.ingest(w, r, token, c, max)
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
 		s.logRefused(r, c.userID, accountGone)
+		fail(w, http.StatusNotFound, deadLink)
+		return
+	}
+	if errors.Is(err, errNoLink) {
+		s.logRefused(r, c.userID, noLink)
 		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
@@ -346,7 +363,7 @@ func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title
 	return title, status, err
 }
 
-func (s *Service) ingest(w http.ResponseWriter, r *http.Request, c claim, max int64) (ingest.Result, authz.Principal, error) {
+func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c claim, max int64) (ingest.Result, authz.Principal, error) {
 	principal := func(ctx context.Context) (authz.Principal, error) {
 		p, err := s.PrincipalFor(ctx, c.userID)
 		p.ViaClaude = true
@@ -376,6 +393,7 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, c claim, max in
 				gone = err
 			} else if err == nil {
 				p = now
+				err = s.held(ctx, token, c)
 			}
 			return now, err
 		},

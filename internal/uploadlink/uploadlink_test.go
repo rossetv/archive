@@ -622,3 +622,34 @@ func TestTheSecurityLogRecordsUploadsAndRefusals(t *testing.T) {
 		t.Fatalf("log:\n%s", strings.Join(got, "\n"))
 	}
 }
+
+// onEOF runs fn once the whole body has been read.
+type onEOF struct {
+	r  io.Reader
+	fn func()
+}
+
+func (o *onEOF) Read(p []byte) (int, error) {
+	n, err := o.r.Read(p)
+	if errors.Is(err, io.EOF) && o.fn != nil {
+		o.fn()
+		o.fn = nil
+	}
+	return n, err
+}
+
+func TestAnUploadWhoseLinkIsRemovedWhileItIsSentFilesNothing(t *testing.T) {
+	e := setup(t)
+	unknown := e.post("unknown", pdf("a"))
+	rec := e.post(e.link(t), &onEOF{r: pdf("a"), fn: func() {
+		if _, err := e.d.W.Exec(`DELETE FROM upload_links`); err != nil {
+			t.Error(err)
+		}
+	}})
+	if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() || !maps.EqualFunc(rec.Header(), unknown.Header(), slices.Equal) {
+		t.Errorf("code=%d header=%v body=%s", rec.Code, rec.Header(), rec.Body)
+	}
+	if n := e.documents(t); n != 0 {
+		t.Fatalf("%d documents", n)
+	}
+}

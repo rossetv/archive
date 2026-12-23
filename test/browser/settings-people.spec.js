@@ -342,3 +342,41 @@ test('an invite whose answer was lost says its link may be waiting to be renewed
   await expect(dialog.getByRole('alert')).toContainText('use Renew link');
   await expect(page.getByRole('button', { name: 'Renew the invite for Robin Lost' })).toBeAttached();
 });
+
+// Presses Create for one collection only, losing the answer to the first POST at url, then presses again.
+async function inviteTwice(page, url, name, lose) {
+  let lost = false;
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'POST' || lost) return route.fallback();
+    lost = true;
+    return lose(route);
+  });
+  await page.goto('/#/settings/users');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  await dialog.getByLabel('Email', { exact: true }).fill(`${name.replace(' ', '.').toLowerCase()}@example.com`);
+  await dialog.locator('.perm-grid').getByRole('checkbox').first().click();
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+}
+
+for (const { what, url, name, lose } of [
+  { what: 'the invite never arrived', url: '**/api/invites', name: 'Sam Again', lose: (route) => route.abort() },
+  { what: 'the group made for it got no answer', url: '**/api/groups', name: 'Kim Again', lose: async (route) => { await route.fetch(); await route.abort(); } },
+]) {
+  test(`an invite for some collections can be made again when ${what}`, async ({ page, expectError }) => {
+    expectError(0, url.slice(2));
+    await inviteTwice(page, url, name, lose);
+    await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
+  });
+}
+
+test('pressing again after an invite whose answer was lost uses the same group', async ({ page, expectError }) => {
+  expectError(0, '/api/invites');
+  await inviteTwice(page, '**/api/invites', 'Lee Again', async (route) => { await route.fetch(); await route.abort(); });
+  await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
+  const { groups } = await (await page.request.get('/api/groups')).json();
+  expect(groups.filter((g) => g.name.startsWith('Shared with Lee Again')).map((g) => g.name)).toEqual(['Shared with Lee Again']);
+});

@@ -7,12 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/cleantext"
@@ -139,7 +142,7 @@ var schema = json.RawMessage(`{
   "note":{"type":"string","description":"One short line worth remembering, or empty"},
   "matched_collection_rules":{"type":"array","items":{"type":"integer"},"description":"Ids of the collection rules this document matches"},
   "confidence":{"type":"string","enum":["high","medium","low"]},
-  "reason":{"type":"string","description":"What is unclear when confidence is low, else empty"},
+  "reason":{"type":"string","description":"When confidence is low, one short sentence saying what is unclear, else empty"},
   "doubts":{"type":"array","description":"When confidence is low, each detail you are unsure of, the least sure first; else empty","items":{"type":"object","additionalProperties":false,
    "required":["field","why","printed","others"],
    "properties":{
@@ -185,6 +188,50 @@ func truncate(s string, n int) string {
 // clean trims s and cuts it to n runes.
 func clean(s string, n int) string {
 	return strings.TrimSpace(truncate(strings.TrimSpace(s), n))
+}
+
+// sentence is s as one line of at most maxReasonRunes, which a person reads: a
+// longer one is cut between words and ends with "…".
+func sentence(s string) string {
+	line := []rune(cleantext.Line(s, math.MaxInt))
+	if len(line) <= maxReasonRunes {
+		return string(line)
+	}
+	const room = maxReasonRunes - 1
+	// A space too far back would lose most of a text written mostly without them.
+	for n := room; n > room/2; n-- {
+		if line[n] == ' ' {
+			return string(line[:n]) + "…"
+		}
+	}
+	n := room
+	for n > 0 && sameCharacter(line, n) {
+		n--
+	}
+	return string(line[:n]) + "…"
+}
+
+// sameCharacter reports whether line[n] is seen as part of the character that
+// ends at line[n-1].
+func sameCharacter(line []rune, n int) bool {
+	const joiners = "\u200c\u200d"
+	before, r := line[n-1], line[n]
+	switch {
+	case unicode.In(r, unicode.M, unicode.Other_Grapheme_Extend) || strings.ContainsRune(joiners, r):
+		return true
+	case r >= 0x1F3FB && r <= 0x1F3FF || r >= 0xE0020 && r <= 0xE007F: // skin tones and flag tags
+		return true
+	case strings.ContainsRune(joiners, before) || norm.NFD.PropertiesString(string(before)).CCC() == 9:
+		return true
+	case !unicode.Is(unicode.Regional_Indicator, r):
+		return false
+	}
+	// Flags are pairs, so an odd run before r leaves r as a second half.
+	i := n
+	for i > 0 && unicode.Is(unicode.Regional_Indicator, line[i-1]) {
+		i--
+	}
+	return (n-i)%2 == 1
 }
 
 // offer is a stored name and the clean form of it the model is shown.
@@ -377,7 +424,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 			}
 		}
 	}
-	r.Reason = cleantext.Line(a.Reason, maxReasonRunes)
+	r.Reason = sentence(a.Reason)
 	r.NeedsLook = a.Confidence == "low"
 	if r.NeedsLook {
 		r.Doubts = cleanDoubts(a.Doubts, in.SetByPerson, map[Field][]offer{FieldSender: senders, FieldType: types, FieldPerson: people})
@@ -412,7 +459,7 @@ func cleanDoubts(in []Doubt, byPerson Field, offered map[Field][]offer) []Doubt 
 			continue
 		}
 		delete(fields, d.Field)
-		clipped := Doubt{Field: d.Field, Why: cleantext.Line(d.Why, maxReasonRunes), Printed: clean(d.Printed, maxNameRunes)}
+		clipped := Doubt{Field: d.Field, Why: sentence(d.Why), Printed: clean(d.Printed, maxNameRunes)}
 		for _, o := range d.Others {
 			var v string
 			switch f {

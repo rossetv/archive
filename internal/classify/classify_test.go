@@ -301,3 +301,34 @@ func TestANameCutAtASpaceIsDropped(t *testing.T) {
 		t.Errorf("sender %q", r.Sender)
 	}
 }
+
+func TestALongReasonIsCutBetweenWordsAndSaysSo(t *testing.T) {
+	long := strings.Repeat("smudged ", 40)
+	r := build(answer{Reason: long, Confidence: "low", Doubts: []Doubt{{Field: "date", Why: long}}}, Input{}, ai.Usage{})
+	want := strings.Repeat("smudged ", 24) + "smudged…"
+	if r.Reason != want || r.Doubts[0].Why != want {
+		t.Errorf("reason = %q, why = %q", r.Reason, r.Doubts[0].Why)
+	}
+}
+
+func TestAReasonWithoutSpacesIsCutBetweenWholeCharacters(t *testing.T) {
+	for name, unit := range map[string]string{
+		"a flag":             "\U0001F1F5\U0001F1F9",
+		"an accented letter": "e\u0301\u0323",
+		"a joined conjunct":  "\u0915\u094d\u200d\u0937",
+		"a joined emoji":     "\U0001F469\u200d\u2695\ufe0f",
+		"a skin tone":        "\U0001F44D\U0001F3FD",
+	} {
+		// The leading letters move the limit to each place inside the unit.
+		for lead := range utf8.RuneCountInString(unit) {
+			head := strings.Repeat("a", lead)
+			got := build(answer{Reason: head + strings.Repeat(unit, 200)}, Input{}, ai.Usage{}).Reason
+			body, marked := strings.CutSuffix(got, "…")
+			units := strings.TrimPrefix(body, head)
+			if !marked || utf8.RuneCountInString(got) > 200 || utf8.RuneCountInString(got) < 190 ||
+				units != strings.Repeat(unit, strings.Count(units, unit)) {
+				t.Errorf("%s after %d letters: %q", name, lead, got)
+			}
+		}
+	}
+}

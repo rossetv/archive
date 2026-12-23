@@ -199,6 +199,8 @@ for (const [where, size] of SIZES) {
     // The headless WebKit ignores typing in a date field.
     if (browserName === 'webkit') return;
     await panel.getByRole('button', { name: /^Date:/ }).click();
+    // Where there is no fine pointer the calendar opens by itself and takes the keys until it is closed.
+    if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.keyboard.press('Escape');
     // A day taken out leaves half a date.
     await page.keyboard.press('Backspace');
     await leave();

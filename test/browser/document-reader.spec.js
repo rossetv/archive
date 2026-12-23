@@ -290,15 +290,17 @@ for (const [name, viewport, deviceScaleFactor, width] of [
     test('asks for one picture of a page, at the width it is shown, full screen too', async ({ page }) => {
       const { id } = await longDocument(page);
       const asked = widthsAsked(page);
+      // A slow machine’s WebKit can take over 5 s to show a page 1600 px wide.
+      const painted = { timeout: 15_000 };
       await page.goto(`/#/doc/${id}`);
-      await expect(pageImage(page, 1)).toBeVisible();
+      await expect(pageImage(page, 1)).toBeVisible(painted);
       expect(asked).toEqual([`1:${width}`]);
       await page.getByRole('button', { name: 'Full screen' }).click();
-      await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
+      await expect(viewer(page).getByRole('img', { name: 'Page 1 of 12' })).toBeVisible(painted);
       await viewer(page).getByRole('button', { name: 'Next page' }).click();
-      await expect(viewer(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      await expect(viewer(page).getByRole('img', { name: 'Page 2 of 12' })).toBeVisible(painted);
       await page.keyboard.press('Escape');
-      await expect(page.locator('.reader').getByRole('img', { name: 'Page 2 of 12' })).toBeVisible();
+      await expect(page.locator('.reader').getByRole('img', { name: 'Page 2 of 12' })).toBeVisible(painted);
       // Asked again, if at all, at the same address.
       expect([...new Set(asked)]).toEqual([`1:${width}`, `2:${width}`]);
     });

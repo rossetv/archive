@@ -332,3 +332,11 @@ func TestAReasonWithoutSpacesIsCutBetweenWholeCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSystemMessageSaysACollectionsRuleIsToBeApplied(t *testing.T) {
+	system, _ := StaticPrompt(nil)
+	if !strings.Contains(system, "household's own rule") || !strings.Contains(system, "apply it") ||
+		!strings.Contains(system, "file name, the page text and the names already in use") {
+		t.Errorf("system = %q", system)
+	}
+}

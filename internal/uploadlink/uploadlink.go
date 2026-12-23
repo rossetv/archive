@@ -226,8 +226,9 @@ func (s *Service) held(ctx context.Context, token string, c claim) error {
 }
 
 // release makes a claimed link usable again after a failed upload. ours gives
-// the try back as well, where Archive is why it failed.
-func (s *Service) release(token string, ours bool) {
+// the try back as well, where Archive is why it failed. It reports whether the
+// link was freed.
+func (s *Service) release(token string, ours bool) bool {
 	back := 0
 	if ours {
 		back = 1
@@ -242,6 +243,7 @@ func (s *Service) release(token string, ours bool) {
 	if err != nil {
 		slog.Error("upload link release failed", "err", err)
 	}
+	return err == nil
 }
 
 // Handler serves POST /drop/{token}. Mount it at that pattern.
@@ -307,9 +309,9 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > max {
-		s.release(token, false)
+		freed := s.release(token, false)
 		s.logRefused(r, c.userID, overSize)
-		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent()))
+		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent() || !freed))
 		return
 	}
 	readWithin(w, limits.UploadDeadline)
@@ -347,15 +349,16 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
 		ours := reason == noRoom || reason == uploadFailed || reason == stoppedMid
-		if !stored {
-			// A refused file does not burn the link, so Claude can send the right one.
-			s.release(token, ours)
+		// A refused file does not burn the link, so Claude can send the right one.
+		held := !stored && !s.release(token, ours)
+		if held && again == "" {
+			again = sameLink
 		}
 		if reason == uploadFailed {
 			slog.Error("upload link ingest failed", "err", err)
 		}
 		s.logRefused(r, c.userID, reason)
-		fail(w, status, say(problem, again, stored || c.spent() && !ours))
+		fail(w, status, say(problem, again, stored || held || c.spent() && !ours))
 		return
 	}
 	s.logUsed(r, c.userID, res)
@@ -404,7 +407,7 @@ func (s *Service) logSampled(r *http.Request, reason string) {
 	if s.Log == nil {
 		return
 	}
-	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil))
+	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil), seclog.UploadRefused, nil)
 }
 
 func (s *Service) logRefused(r *http.Request, userID int64, reason string) {
@@ -421,12 +424,13 @@ func (s *Service) log(r *http.Request, kind string, userID int64, detail map[str
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), endWait)
 	defer cancel()
-	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail))
+	warnLog(s.Log.Write(ctx, kind, &userID, web.ClientIP(ctx), detail), kind, detail["document_id"])
 }
 
-func warnLog(err error) {
+// warnLog names the line that was dropped; documentID is nil where it is about none.
+func warnLog(err error, kind string, documentID any) {
 	if err != nil {
-		slog.Error("upload link: write security log", "err", err)
+		slog.Error("upload link: write security log", "kind", kind, "document_id", documentID, "err", err)
 	}
 }
 

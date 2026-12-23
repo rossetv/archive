@@ -132,7 +132,7 @@ func sharesAgain(ctx context.Context, q querier, p authz.Principal, entries []in
 		if err != nil {
 			return nil, err
 		}
-		free := field == fieldTrash && !(changed.Valid && changed.Int64 >= at) && now.Sub(time.Unix(at, 0)) < takenBackFree
+		free := field == fieldTrash && changed.Int64 < at && now.Sub(time.Unix(at, 0)) < takenBackFree
 		if private || free {
 			continue
 		}

@@ -55,10 +55,10 @@ var refusedWords = map[string]string{
 
 // countedWords words a line that counts several refusals for one reason.
 var countedWords = map[string]string{
-	"unknown, used or expired link": "Refused %d uploads with an unknown, used or expired link",
-	"rate limit":                    "Refused %d requests from addresses that tried too often",
-	"too many uploads at once":      "Refused %d uploads while too many were running",
-	"link could not be checked":     "Refused %d uploads whose link could not be checked",
+	"unknown, used or expired link": "%d uploads with an unknown, used or expired link were refused",
+	"rate limit":                    "%d requests from addresses that tried too often were refused",
+	"too many uploads at once":      "%d uploads were refused while too many were running",
+	"link could not be checked":     "%d uploads whose link could not be checked were refused",
 }
 
 // logWords gives the screen's group and wording for a stored entry: the
@@ -87,7 +87,7 @@ func logWords(e seclog.Entry) (group, what string) {
 		if n, _ := e.Detail["count"].(float64); n > 1 {
 			w, ok := countedWords[str("reason")]
 			if !ok {
-				w = "Refused %d uploads"
+				w = "%d uploads were refused"
 			}
 			what = fmt.Sprintf(w, int(n))
 		}

@@ -161,9 +161,9 @@ func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T)
 	write(seclog.UploadRefused, nil, map[string]any{"reason": "unknown, used or expired link", "count": 120, "last": 1767270660, "many_addresses": true})
 	got := e.latest(t, 4)
 	want := []logLine{
-		{Who: "Unknown", What: "Refused 120 uploads with an unknown, used or expired link", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
-		{Who: "Unknown", What: "Refused an upload", Subject: "it could not be accepted"},
-		{Who: "Unknown", What: "Refused an upload", Subject: "too many tries from one address"},
+		{Who: "Unknown", What: "120 uploads with an unknown, used or expired link were refused", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
+		{Who: "Unknown", What: "An upload was refused", Subject: "it could not be accepted"},
+		{Who: "Unknown", What: "An upload was refused", Subject: "too many tries from one address"},
 		{Who: "Alex", What: "Used an upload link", Subject: "document 12"},
 	}
 	for i := range want {
@@ -197,7 +197,7 @@ func TestAFilteredSecurityLogShowsItsRowsHoweverManyOthersAreNewer(t *testing.T)
 		INSERT INTO security_log (at, kind) SELECT 0, ? FROM n`, seclog.UploadRefused); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.latest(t, 1); got[0].What != "Refused an upload" {
+	if got := e.latest(t, 1); got[0].What != "An upload was refused" {
 		t.Fatalf("unfiltered: %+v", got)
 	}
 	body := e.ok(t, 200, "GET", "/api/security-log?kind=signin", "")

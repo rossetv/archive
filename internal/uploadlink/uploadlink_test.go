@@ -723,3 +723,12 @@ func (e *env) exec(t *testing.T, query string) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnUploadSucceedsWhenTheSecurityLogCannotBeWritten(t *testing.T) {
+	e := setup(t)
+	e.s.Log = seclog.New(e.d)
+	e.exec(t, `CREATE TRIGGER refuse BEFORE INSERT ON security_log BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	if rec := e.post(e.link(t), pdf("a")); rec.Code != 200 || e.documents(t) != 1 {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body)
+	}
+}

@@ -49,16 +49,15 @@ async function holdBack(page, url, answer = (route) => route.continue()) {
 
 // The pages asked for, in order, and the most that were on their way at once.
 function asked(page) {
-  const seen = { pages: [], most: 0 };
-  const open_ = new Set();
+  const seen = { pages: [], most: 0, open: new Set() };
   const number = (r) => Number(/\/pages\/(\d+)\?/.exec(r.url())?.[1]);
   page.on('request', (r) => {
     if (!number(r)) return;
     seen.pages.push(number(r));
-    open_.add(r);
-    seen.most = Math.max(seen.most, open_.size);
+    seen.open.add(r);
+    seen.most = Math.max(seen.most, seen.open.size);
   });
-  for (const type of ['requestfinished', 'requestfailed']) page.on(type, (r) => open_.delete(r));
+  for (const type of ['requestfinished', 'requestfailed']) page.on(type, (r) => seen.open.delete(r));
   return seen;
 }
 
@@ -166,6 +165,8 @@ test('pages flown past are not asked for, and no more than two are on their way 
   const seen = asked(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
+  // The pages after it too, since one given up on is told of only after the next has been asked for.
+  await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
   // One flight, a stretch in every frame.
   await page.evaluate(() => new Promise((done) => {
     const to = document.querySelectorAll('.slot')[399].getBoundingClientRect().top + scrollY;

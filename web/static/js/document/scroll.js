@@ -51,6 +51,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   let frame = 0;
   let resting = 0;
   let asking = 0;
+  let settling = 0;
   let sample = { t: 0, y: 0 };
   let high = innerHeight;
   let across = innerWidth;
@@ -325,7 +326,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // Pages flown past are not asked for: only those where the reader stops, or that go by slowly.
   function schedule(v) {
     clearTimeout(asking);
-    asking = setTimeout(ask, ASK_MS);
+    cancelAnimationFrame(settling);
+    // A frame later: on a busy machine the time may be up with the next stretch of the scroll not yet told of.
+    asking = setTimeout(() => { settling = requestAnimationFrame(ask); }, ASK_MS);
     const t = performance.now();
     if (!moving || t - sample.t < STEADY_MS) return;
     const y = port.scrollTop;
@@ -457,6 +460,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       unlisten?.();
       provider?.end();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(settling);
       clearTimeout(resting);
       clearTimeout(asking);
     },

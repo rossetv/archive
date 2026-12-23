@@ -155,6 +155,7 @@ export function addStylesheet(href) {
 // Some stored reasons tell the reader to open the document they are already reading.
 export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');
 
+export const straight = (s) => s.replace(/[‘’ʼ‛＇]/g, "'");
 // What a search compares, so that neither case, accents nor the shape of an apostrophe has to be typed.
 const PLAIN = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', đ: 'd', œ: 'oe', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };
-export const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ]/g, "'").toLowerCase().replace(/[øłßæđœðþħı]/g, (c) => PLAIN[c]);
+export const fold = (s) => straight(s.normalize('NFD').replace(/\p{M}/gu, '')).toLowerCase().replace(/[øłßæđœðþħı]/g, (c) => PLAIN[c]);

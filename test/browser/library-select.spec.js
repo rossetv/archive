@@ -343,3 +343,24 @@ test('ticks made under Best match are still counted once the search is cleared',
   await page.getByRole('button', { name: 'Clear search' }).click();
   expect((await asked).status()).toBe(200);
 });
+
+test('a new sender is not offered beside the stored name written with another apostrophe', async ({ page, hasTouch }) => {
+  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'O’Brien José', count: 1 }] } }));
+  await open(page);
+  await selectFirst(page, hasTouch);
+  await rows.first().getByRole('checkbox').click();
+  await bar(page).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: 'Sender…' }).click();
+  const finder = page.getByRole('dialog');
+  const asked = (q) => page.waitForResponse((r) => new URL(r.url()).searchParams.get('q') === q);
+  let answer = asked("o'brien josé");
+  await finder.getByRole('searchbox').fill("o'brien josé");
+  await answer;
+  await expect(finder.getByRole('button', { name: /O’Brien José/ })).toBeVisible();
+  await expect(finder.getByRole('button', { name: /New sender/ })).toHaveCount(0);
+  // An accent is part of the name, as the server has it.
+  answer = asked("O'Brien Jose");
+  await finder.getByRole('searchbox').fill("O'Brien Jose");
+  await answer;
+  await expect(finder.getByRole('button', { name: /New sender/ })).toBeVisible();
+});

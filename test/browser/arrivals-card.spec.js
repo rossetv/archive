@@ -113,6 +113,18 @@ for (const needs of [8, 0]) {
   });
 }
 
+test('nor do they on the narrowest phone, whatever the card comes to say', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const { now, look, arriving, card, stillThere } = await changingArrivals(page, 8);
+  for (const [processing, words] of [[arriving, '2 arriving · 8 need a look'], [[], '8 need a look']]) {
+    now.processing = processing;
+    await look();
+    await expect(card).toContainText(words);
+    await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+    await stillThere();
+  }
+});
+
 test('a card that has settled holds its place, and takes what arrives next without moving a row', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const arriving = documents.slice(-2).map((d) => ({ ...d, status: 'processing' }));

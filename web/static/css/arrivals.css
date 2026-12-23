@@ -9,8 +9,10 @@
 .arrivals.settled { display: grid; place-content: center; }
 .arrivals.settled .arrivals-head { color: var(--colour-text-secondary); }
 .arrivals.settled .i { color: var(--colour-ok); }
-/* The narrowest phones have no room for the words beside both buttons. */
-@media (width < 360px) {
-  .arrivals-head:has(.btn.ghost):has(.btn.primary) { flex-wrap: wrap; row-gap: var(--space-16); }
-  .arrivals-head:has(.btn.ghost):has(.btn.primary) > .dot + span { flex: 1 0 calc(100% - var(--space-24)); }
+/* A narrow card gives the words a row of their own, whatever they say: a line that wrapped only for some counts
+   would move the rows under it. */
+.arrivals { container-type: inline-size; }
+@container (width < 440px) {
+  .arrivals-head { flex-wrap: wrap; row-gap: var(--space-16); }
+  .arrivals-head > .dot + span { flex: 1 0 calc(100% - var(--space-24)); }
 }

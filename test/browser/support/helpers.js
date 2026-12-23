@@ -58,4 +58,11 @@ async function closeDetails(page) {
   await gone(page);
 }
 
-module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails };
+// A save is said by the sheet of the details while it is open, and by the page otherwise.
+async function saveSaid(page, word) {
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  const where = await sheet.isVisible() ? sheet.getByRole('status') : page.locator('#savepill');
+  return where.getByText(word, { exact: true });
+}
+
+module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, besidePaper, openDetails, closeDetails } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid } = require('./support/helpers');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -39,7 +39,7 @@ test('typing carries on while an earlier field is still being saved', async ({ p
   await page.keyboard.type('the quick ');
   release();
   await expect(page.locator('.history button', { hasText: 'Undo' }).first()).toBeAttached();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await page.keyboard.type('brown fox');
   await expect(note).toBeFocused();
   await expect(note).toHaveValue('the quick brown fox');
@@ -330,7 +330,7 @@ test('a press on the Library link held while the save it began lands still leave
   // The icon is what a phone's link shows, and what the press lands on.
   await page.locator('.along a[href="#/library"] svg').hover();
   await page.mouse.down();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await page.mouse.up();
   await expect(page).toHaveURL(/#\/library/);
 });
@@ -399,7 +399,7 @@ test('a reload is questioned only while something typed or picked is not saved',
   await note.fill('half a note');
   expect(await asks(page)).toBe(true);
   await note.blur();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   expect(await asks(page)).toBe(false);
 
   await page.getByRole('button', { name: /^Sender:/ }).click();
@@ -445,7 +445,7 @@ test('a save that never answers neither traps the reader nor loses the text', as
   const panel = await openDetails(page);
   await note.fill('Stuck');
   await note.blur();
-  await expect(page.getByText('Saving', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saving')).toBeVisible();
 
   await closeDetails(page);
   await page.locator('.along a[href="#/library"]').click();
@@ -713,7 +713,7 @@ test('a reload is not questioned after a save that finished with the cursor back
     await box.blur();
     await box.focus();
     release();
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(await saveSaid(page, 'Saved')).toBeVisible();
     await expect(box).toBeFocused();
     expect(await asks(page)).toBe(false);
     await box.blur();
@@ -826,7 +826,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   await type('sender', page.locator('[data-field="sender"]'), "O'Hara");
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].sender).toEqual({ name: "O'Hara" });
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   expectError(0, `/api/documents/${id}`);
@@ -834,7 +834,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   await expect.poll(() => sent.length).toBe(2);
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   // The document has it already, so there is nothing to send.

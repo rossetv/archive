@@ -1,7 +1,7 @@
 // A change whose answer was lost, on a document's page and in Review.
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
-const { openDetails } = require('./support/helpers');
+const { openDetails, saveSaid } = require('./support/helpers');
 
 // Every test changes documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -182,7 +182,7 @@ test.describe('on the document page', () => {
     await page.getByRole('button', { name: 'History' }).click();
     await page.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
     await expect(page.getByRole('textbox', { name: 'Title' })).not.toHaveValue(title);
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(await saveSaid(page, 'Saved')).toBeVisible();
     await expect(toast(page)).not.toContainText(/reach the archive|changed elsewhere/);
   });
 

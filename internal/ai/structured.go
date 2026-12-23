@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 )
 
 // Classify runs one structured call: the answer is JSON matching schema.
@@ -89,17 +90,23 @@ func (c *Client) anthropicCall(ctx context.Context, model string, system, conten
 }
 
 func (c *Client) openAIStructured(ctx context.Context, model, instructions string, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
+	limit, id := maxOpenAIOutput, c.base+" "+model
+	if takesShortOnly(id) {
+		limit = smallerOpenAIOutput
+	}
 	req := map[string]any{
 		"model":             model,
 		"instructions":      instructions,
-		"max_output_tokens": maxOpenAIOutput,
+		"max_output_tokens": limit,
 		"input":             []any{map[string]any{"role": "user", "content": content}},
 		"text": map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "answer", "schema": schema, "strict": true}},
 	}
 	body, err := c.do(ctx, "POST", "/v1/responses", req)
 	var refusal *Error
-	if errors.As(err, &refusal) && refusal.overCap && mayAskAgain(ctx) {
+	// Refused for its length, a request made no answer: the resend is not asked about.
+	if limit == maxOpenAIOutput && errors.As(err, &refusal) && refusal.overCap {
+		rememberShort(id)
 		req["max_output_tokens"] = smallerOpenAIOutput
 		body, err = c.do(ctx, "POST", "/v1/responses", req)
 	}
@@ -152,8 +159,9 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 
 type askAgainKey struct{}
 
-// WithAskAgain has ask say, before a request is sent a second time, whether it
-// may be: a caller that counts what it sends must hear of that one too.
+// WithAskAgain has ask say, before a request that may have made an answer is
+// sent again, whether it may be: a caller that counts what it sends must hear of
+// that one too.
 func WithAskAgain(ctx context.Context, ask func() bool) context.Context {
 	return context.WithValue(ctx, askAgainKey{}, ask)
 }
@@ -168,3 +176,28 @@ const maxOpenAIOutput = 32000
 
 // smallerOpenAIOutput is for models that refuse the bound above: some take 16,384 at most.
 const smallerOpenAIOutput = 16000
+
+// maxShortModels bounds what is remembered: a person types a model's name.
+const maxShortModels = 64
+
+// shortModels are those that refused maxOpenAIOutput since the start. Clients
+// are made for each job, so it is kept here.
+var shortModels = struct {
+	sync.Mutex
+	m map[string]bool
+}{m: map[string]bool{}}
+
+func takesShortOnly(model string) bool {
+	shortModels.Lock()
+	defer shortModels.Unlock()
+	return shortModels.m[model]
+}
+
+func rememberShort(model string) {
+	shortModels.Lock()
+	defer shortModels.Unlock()
+	if len(shortModels.m) >= maxShortModels {
+		clear(shortModels.m)
+	}
+	shortModels.m[model] = true
+}

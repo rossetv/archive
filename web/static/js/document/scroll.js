@@ -128,7 +128,33 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
 
   /* ---------- keeping the place ---------- */
 
-  const reading = () => point(innerWidth / 2, view().line, true);
+  const onLine = () => point(innerWidth / 2, view().line, true);
+  // Whether a page shows something of its own, and not only the place it will have.
+  const drawn = (s) => filled.has(s) && s.leaf.dataset.state === 'ok';
+  // Where the window, or what scrolls, begins and ends: what is under the bars may still be seen.
+  function ends() {
+    const top = scroller ? scroller.getBoundingClientRect().top : 0;
+    return [top, top + (scroller ? scroller.clientHeight : innerHeight)];
+  }
+  // The place to keep: on the reading line, unless nothing is drawn there and a page in the window is. Then on that
+  // page, so that it does not move as the one on the line takes its height.
+  function reading() {
+    const on = onLine();
+    if (drawn(slots[on.n - 1])) return on;
+    const [top, bottom] = ends();
+    const from = origin();
+    const shows = (s) => drawn(s) && from + s.top < bottom && from + s.top + s.h > top;
+    const other = slots.slice(on.n).find(shows) ?? slots.slice(0, on.n - 1).findLast(shows);
+    if (!other) return on;
+    const start = from + other.top;
+    return { ...point(on.x, clamp(view().line, start, start + other.h), true), spare: true };
+  }
+  // Which page holds a noted place changes as pages are drawn.
+  function renote() {
+    if (!kept || (!kept.spare && drawn(slots[kept.n - 1])) || Math.abs(gap(kept)) > 1) return;
+    const better = reading();
+    if (better.n !== kept.n) kept = better;
+  }
   function place() {
     if (run) return reading();
     // At the very top, what appears there is there to be seen.
@@ -175,7 +201,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       return;
     }
     const line = view().line - origin();
-    pending = lay((s) => run || s.top <= line) || pending;
+    // What is above a drawn page that holds the place would move it, so that waits too.
+    const was = run ? null : place();
+    const held = was?.spare ? slots[was.n - 1].top : 0;
+    pending = lay((s) => run || s.top <= line || s.top < held) || pending;
   }
 
   /* ---------- the reader's own movement ---------- */
@@ -338,7 +367,10 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     first ??= most;
     last ??= most;
     const into = ({ s, top }, y) => s.n - 1 + (s.h ? clamp((y - top) / s.h, 0, 1) : 0);
-    if (!run) place();
+    if (!run) {
+      renote();
+      place();
+    }
     seen = { first: first.s.n, last: last.s.n, from: into(first, v.top), to: into(last, v.bottom) };
     tell('move');
     schedule(v);
@@ -437,9 +469,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     },
     point,
     // What is on the reading line, as a point().
-    get place() { return reading(); },
+    get place() { return onLine(); },
     hold,
-    setZoom(z, at = reading()) {
+    setZoom(z, at = onLine()) {
       if (over) return zoom;
       stopRun();
       // The gaps between pages do not grow, so this errs on the low side.
@@ -454,6 +486,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
       if (over) return next.end();
       // What was gone to leaves with what drew it: the reader is kept on the spot they see.
       if (aim?.el) aim = kept = null;
+      // All is drawn anew, so the page on the line is the one to keep.
+      else if (kept?.spare) kept = onLine();
       hold(() => {
         [...filled].forEach(empty);
         unlisten?.();
@@ -463,6 +497,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
           if (over) return;
           const s = slots[n - 1];
           notice();
+          // Noted before the page is drawn: what shows something now is what stays.
+          if (!run && column.el.isConnected && !paper.matches) place();
           if (s && (filled.has(s) || provider.keeps?.(n))) fill(s);
           // A place noted before its page had a picture is noted again, on the picture.
           if (kept?.n === n && !kept.el && !kept.pic && pictured(s) && Math.abs(gap(kept)) <= 1) kept = point(kept.x, kept.y, true);
@@ -508,7 +544,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
         return;
       }
       const v = view();
-      if (kept && (kept.y < v.top || kept.y > v.bottom)) kept.y = v.line;
+      const [top, bottom] = kept?.spare ? ends() : [v.top, v.bottom];
+      if (kept && (kept.y < top || kept.y > bottom)) kept.y = v.line;
       // Where they were sent may be below the window now, too.
       if (aim?.y > v.bottom) aim.y = v.line;
       hold();

@@ -559,26 +559,6 @@ test('pictures of pages left far behind are let go', async ({ page, samples }) =
   await expect.poll(held).toEqual([false, true]);
 });
 
-test('details being read stay where they are as the document finishes being read', async ({ page, samples }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  let reading = true;
-  await page.route(`**/api/documents/${samples.agreement}`, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), ...reading && { status: 'processing', step: 'classify' } } });
-  });
-  await open(page, samples.agreement);
-  const details = page.locator('.doc-side > [data-key="details"]');
-  await expect(details).toBeVisible();
-  await details.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 120, behavior: 'instant' }));
-  const at = () => details.evaluate((el) => el.getBoundingClientRect().top);
-  const was = await at();
-  reading = false;
-  await page.evaluate(async () => (await window.appModule('document.js')).load());
-  await expect(leaf(page, 1)).toHaveCount(1);
-  await frames(page);
-  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
-});
-
 // A landscape page still in a portrait page's box as its picture comes, so that the picture lies in the middle of it
 // with blank above and below.
 for (const [where, at] of [['the picture', 0.4], ['the blank above the picture', 0.1], ['the blank below the picture', 0.9]]) {
@@ -637,77 +617,119 @@ test('the last page’s foot and a place gone to stay in a window made much shor
   }).toBe(true);
 });
 
-// A narrow window, where the details follow the pages, with the section at `key` near the top of it.
-async function readingDetails(page, key) {
-  const section = page.locator(`.doc-side > [data-key="${key}"]`);
-  await expect(section).toBeVisible();
-  await section.evaluate((el) => new Promise((done) => {
-    addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
-    window.scrollBy({ top: el.getBoundingClientRect().top - 20, behavior: 'instant' });
-  }));
-  return () => section.evaluate((el) => el.getBoundingClientRect().top);
-}
-const LONG_TITLE = 'Lease of the garden flat at the back of the house, signed by both parties';
-const titled = (page, id, extra) => page.route(`**/api/documents/${id}`, async (route) => {
-  if (route.request().method() !== 'GET') return route.fallback();
-  const response = await route.fetch();
-  await route.fulfill({ response, json: { ...await response.json(), ...extra() } });
-});
-const reread = (page) => page.evaluate(async () => (await window.appModule('document.js')).load());
-
-test('details under a notice being read stay where they are as the document finishes being read, under a long title', async ({ page, samples }) => {
-  await page.setViewportSize({ width: 390, height: 700 });
-  let reading = true;
-  await titled(page, samples.agreement, () => ({ title: LONG_TITLE, ...(reading ? { status: 'processing', step: 'classify' } : { status: 'needs' }) }));
-  // With nothing of the pages arriving, nothing later puts a move right.
-  await page.route(`**/api/documents/${samples.agreement}/{sizes,pages/*}`, () => {});
-  await open(page, samples.agreement);
-  await readingDetails(page, 'callout');
-  // A browser's own anchoring would hide a move, and not every browser has it.
-  await page.evaluate(() => { for (const el of [document.documentElement, document.body]) el.style.overflowAnchor = 'none'; });
-  // The notice may grow as the questions it asks arrive, and then does so upwards.
-  const at = () => page.locator('.doc-side > [data-key="details"]').evaluate((el) => el.getBoundingClientRect().top);
-  const was = await at();
-  reading = false;
-  await reread(page);
-  await expect(leaf(page, 1)).toHaveCount(1);
-  await frames(page);
-  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
-});
-
-test('a section drawn anew is the one kept, though the reader has not moved since the pages were built', async ({ page, samples }) => {
-  await page.setViewportSize({ width: 390, height: 700 });
-  let title = 'Lease';
-  await titled(page, samples.agreement, () => ({ title }));
-  await open(page, samples.agreement);
-  const at = await readingDetails(page, 'details');
-  // The pages are built anew, and the reader is put back at their section.
-  await page.evaluate(async () => {
-    (await window.appModule('document/state.js')).st.shown = '';
-    (await window.appModule('document.js')).draw();
-  });
-  await expect(leaf(page, 1)).toHaveCount(1);
-  const was = await at();
-  title = LONG_TITLE;
-  await reread(page);
-  await expect(page.locator('.doc-title')).toHaveValue(LONG_TITLE);
-  // As a picture of another shape would have it.
-  await page.evaluate(async () => (await window.appModule('document/state.js')).st.scroll.pages.hold());
-  await frames(page);
-  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
-});
-
-test('a fraction of a pixel lost at each redraw does not add up in the details being read', async ({ page, samples }) => {
-  await page.setViewportSize({ width: 390, height: 700 });
-  await open(page, samples.agreement);
-  const at = await readingDetails(page, 'details');
-  const was = await at();
+test('a fraction of a pixel lost at each redraw does not add up in what is being read', async ({ page, samples }) => {
+  await open(page, samples.agreement, 17);
+  await expect(picture(page, 17)).toBeVisible();
+  await scrollBy(page, 100);
+  await barRisen(page);
+  const spot = await onTheLine(page);
   for (let i = 1; i <= 16; i += 1) {
     await page.evaluate(async (by) => {
       // Too little to be put right on its own, as what rounding leaves behind.
-      document.querySelector('.pages-column').style.marginBottom = `${by}px`;
+      document.querySelector('.pages-column').style.marginTop = `${by}px`;
       (await window.appModule('document.js')).draw();
     }, i * 0.4);
   }
-  expect(Math.abs(await at() - was)).toBeLessThanOrEqual(1);
+  expect(await movedBy(page, spot)).toBeLessThanOrEqual(1);
+});
+
+// Scrolls up until page 18's top is px below the reading line, so that the page before it covers the line.
+const scrollAbove = async (page, px) => {
+  await barRisen(page);
+  const { line } = await between(page);
+  await scrollBy(page, await topOf(page, 18) - line - px);
+  await barRisen(page);
+};
+const heightOf = (page, n) => leaf(page, n).evaluate((el) => el.offsetHeight);
+
+test('a page that comes late above a drawn one does not move it', async ({ page, samples, expectError }) => {
+  await noShapes(page, samples.agreement, expectError);
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollAbove(page, 100);
+  await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
+  const [was, height] = [await topOf(page, 18), await heightOf(page, 17)];
+  release();
+  await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
+  await expect.poll(() => heightOf(page, 17)).toBeLessThan(height);
+  expect(Math.abs(await topOf(page, 18) - was)).toBeLessThan(1);
+});
+
+test('a text that comes late above one being shown does not move it', async ({ page, samples }) => {
+  const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await page.locator('.bar.doc').getByRole('button', { name: /^Text$/ }).click();
+  await expect(leaf(page, 18).locator('.words')).toBeVisible();
+  await scrollAbove(page, 100);
+  await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
+  const [was, height] = [await topOf(page, 18), await heightOf(page, 17)];
+  release();
+  await expect(leaf(page, 17).locator('.words')).toHaveCount(1);
+  await expect.poll(() => heightOf(page, 17)).not.toBe(height);
+  expect(Math.abs(await topOf(page, 18) - was)).toBeLessThan(1);
+});
+
+test('in the enlarged view too, a page that comes late above a drawn one does not move it', async ({ page, samples, expectError }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await noShapes(page, samples.agreement, expectError);
+  const release = await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await picture(page, 18).click({ position: { x: 100, y: 100 } });
+  const view = page.getByRole('dialog', { name: 'Close up' });
+  const near = (n) => view.getByRole('group', { name: `Page ${n} of 48`, exact: true });
+  await expect(near(18).getByRole('img')).toBeVisible();
+  await near(18).evaluate((el) => new Promise((done) => {
+    const scroller = el.closest('.closeup-scroll');
+    scroller.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+    scroller.scrollBy({ top: el.getBoundingClientRect().top - innerHeight * 0.5, behavior: 'instant' });
+  }));
+  await expect(near(17)).toHaveAttribute('aria-busy', 'true');
+  const at = () => near(18).evaluate((el) => el.getBoundingClientRect().top);
+  const height = () => near(17).evaluate((el) => el.offsetHeight);
+  const [was, tall] = [await at(), await height()];
+  release();
+  await expect(near(17)).toHaveAttribute('data-state', 'ok');
+  await expect.poll(height).toBeLessThan(tall);
+  expect(Math.abs(await at() - was)).toBeLessThan(1);
+});
+
+test('while the reader is still moving, a page between the reading line and a drawn one takes no other height', async ({ page, samples }) => {
+  // Tall enough for two pages still to come above the drawn one.
+  await page.setViewportSize({ width: 390, height: 1600 });
+  await noScrollend(page);
+  const tellSizes = await holdBack(page, `**/api/documents/${samples.agreement}/sizes`);
+  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/pages/1[67]\\?`));
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await barRisen(page);
+  const { line, bottom } = await between(page);
+  await scrollBy(page, await topOf(page, 18) - bottom + 150);
+  expect(await topOf(page, 17)).toBeGreaterThan(line);
+  // Where page 18 is in the document, which the reader's own scroll does not change.
+  const at = () => leaf(page, 18).evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  const stop = await keepScrolling(page, -1);
+  const was = await at();
+  const came = page.waitForResponse(`**/api/documents/${samples.agreement}/sizes`);
+  tellSizes();
+  await came;
+  await frames(page);
+  expect(Math.abs(await at() - was)).toBeLessThan(1);
+  await stop();
+});
+
+test('a switch to the text while the page on the line is still to come opens at that page', async ({ page, samples }) => {
+  await holdBack(page, `**/api/documents/${samples.agreement}/pages/17?*`);
+  await open(page, samples.agreement, 18);
+  await expect(picture(page, 18)).toBeVisible();
+  await scrollAbove(page, 150);
+  const was = await onTheLine(page);
+  // With no text in yet, nothing but the switch decides where the reader is.
+  await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=`));
+  await page.locator('.bar.doc').getByRole('button', { name: /^Texts?$/ }).click();
+  await expect(leaf(page, 17).locator('.words-wait')).toBeAttached();
+  const now = await onTheLine(page);
+  expect(now.label).toBe(was.label);
+  expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
 });

@@ -265,7 +265,8 @@ function attend(bar) {
   // nothing to scroll, it would hold the paper still under it.
   const contain = (e) => {
     const side = e.target.closest?.('.doc-side');
-    if (side) side.style.overscrollBehaviorY = side.scrollHeight > side.clientHeight ? 'contain' : '';
+    // Said on the frame: a panel unlike the one drawn next is replaced whole, with whatever is being pressed in it.
+    side?.parentElement.classList.toggle('contain', side.scrollHeight > side.clientHeight);
   };
   for (const type of ['pointerover', 'touchstart', 'wheel']) listen(document, type, contain);
   const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });

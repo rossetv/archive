@@ -234,6 +234,8 @@ test.describe('answering', () => {
 
   for (const when of ['before', 'after']) {
     test(`an answer pressed out of the title’s box is saved where the title files the document ${when} the press ends`, async ({ page, samples }) => {
+      // Low enough that the details beside the paper scroll.
+      if (!phone(page)) await page.setViewportSize({ width: 1280, height: 680 });
       await open(page, samples.certificate);
       const release = await holdSave(page, samples.certificate);
       await button(page, SECOND).click();

@@ -387,6 +387,51 @@ test.describe('in Review', () => {
     await expect.poll(async () => (await read(page, first)).date).toBe('2025-06-03');
   });
 
+  // A sender the archive knows, picked from what is suggested for part of its name.
+  async function pickSender(page, standin, ids) {
+    const [first, other] = ids;
+    expect((await page.request.patch(`/api/documents/${other}`, { headers: headers(standin), data: { sender: { name: 'Robin Example Ltd' } } })).ok()).toBe(true);
+    await page.unroute(`**/api/documents/${first}/review`);
+    await page.route(`**/api/documents/${first}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'sender', why: 'Someone else signed it', others: [] }] },
+    }));
+    await page.goto(`/#/review/${first}`);
+    await settle(page);
+    await button(bar(page), 'Another sender').click();
+    const field = bar(page).getByRole('textbox', { name: 'Sender' });
+    await field.fill('Robin');
+    await expect(button(bar(page), 'Robin Example Ltd')).toBeVisible();
+    return field;
+  }
+
+  test('a suggestion picked is what was sent, and a lost answer to it moves on', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    const field = await pickSender(page, standin, [first, second]);
+    const line = await lostWithLineDown(page, standin, expectError, first);
+    await button(bar(page), 'Robin Example Ltd').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    await expect(field).toHaveValue('Robin Example Ltd');
+    await line.back();
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await expect(toast(page)).toContainText('Filed from Robin Example Ltd');
+    expect((await read(page, first)).sender.name).toBe('Robin Example Ltd');
+    expect(line.sent).toBe(1);
+  });
+
+  test('a suggestion whose save failed stays in the field, to be filed again', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    const field = await pickSender(page, standin, [first, second]);
+    let refused = 0;
+    await page.route(`**/api/documents/${first}`, (route) => (route.request().method() === 'PATCH' && !refused++
+      ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+    expectError(500, `/api/documents/${first}`);
+    await button(bar(page), 'Robin Example Ltd').click();
+    await expect(toast(page)).toContainText('Not saved: The disk is full');
+    await expect(field).toHaveValue('Robin Example Ltd');
+    await button(bar(page), 'File it').click();
+    await expect.poll(async () => (await read(page, first)).sender?.name).toBe('Robin Example Ltd');
+  });
+
   // Documents whose reading failed, which "Try again" reads again.
   async function failed(page, standin, count) {
     const ids = await waiting(page, standin, count);

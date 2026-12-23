@@ -48,6 +48,9 @@ type Service struct {
 	running atomic.Int32 // uploads under way
 }
 
+// claimWait bounds the wait for the database's writer to take a link.
+const claimWait = time.Minute
+
 // ErrTooManyLinks means the person already has as many live links as one may have.
 var ErrTooManyLinks = errors.New("uploadlink: too many live upload links")
 
@@ -176,6 +179,8 @@ func (s *Service) live(ctx context.Context, token string) (bool, error) {
 // several concurrent uses exactly one gets it.
 func (s *Service) claimLink(ctx context.Context, token string) (c claim, err error) {
 	now := s.Now().Unix()
+	ctx, cancel := context.WithTimeout(ctx, claimWait)
+	defer cancel()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		var coll sql.NullInt64
 		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?, tries = tries + 1
@@ -205,8 +210,11 @@ func (s *Service) held(ctx context.Context, token string, c claim) error {
 
 // release makes a claimed link usable again after a failed upload.
 func (s *Service) release(token string) {
-	// The request context may be cancelled already.
-	err := s.DB.Write(context.Background(), func(tx *sql.Tx) error {
+	// Not the request's context, which may be cancelled already. Once the link has
+	// expired, giving it back changes nothing.
+	ctx, cancel := context.WithTimeout(context.Background(), limits.UploadLinkTTL)
+	defer cancel()
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, e := tx.Exec(`UPDATE upload_links SET used_at = NULL WHERE token_hash = ?`, hash(token))
 		return e
 	})

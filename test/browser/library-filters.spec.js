@@ -59,7 +59,8 @@ test('a date chosen without typing is applied at once', async ({ page }) => {
 test('a filter picked from the keyboard keeps the focus and the place', async ({ page, isMobile }) => {
   // Short on a phone, so that the choice is some way down the sheet, with others above it to go.
   if (isMobile) await page.setViewportSize({ width: 390, height: 500 });
-  const filters = await openFilters(page);
+  // Date boxes opened and left empty close once the focus leaves them, moving every choice below.
+  const filters = await openFilters(page, { dates: false });
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.focus();
   // The place is where the choice stands: in the sheet, under its top edge; in the rail, how far that is scrolled.

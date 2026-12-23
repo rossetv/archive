@@ -1,5 +1,6 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
+import { late } from './pile.js';
 import { reasonText } from '../common.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -85,27 +86,42 @@ export function made(doc, picks, had) {
   return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id)));
 }
 
+// The history entries newer than had that can be undone.
+export const entriesSince = (doc, had) => doc.history.filter((e) => !had.has(e.id) && e.can_undo).map((e) => e.id);
+
+// Which try, among those whose answers were lost, has reached the document.
+export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had));
+
 // Saves the answers, all or none. seen holds the values that were on screen: the server refuses with 409
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
 // the history entries that take it all back. null when somebody else settled it first. A save whose answer was
-// lost throws with had, which the next try is given, so that what went through is not sent again.
-export async function file(id, picks, seen, had) {
-  const before = await api.get(url(id)).catch((e) => { throw had ? Object.assign(e, { unanswered: true, had }) : e; });
-  const result = (doc, since) => ({ done: doc.status !== 'needs', doc, undo: doc.history.filter((e) => !since.has(e.id) && e.can_undo).map((e) => e.id) });
-  if (had && made(before, picks, had)) return result(before, had);
-  if (settled(before)) return null;
-  const since = had || ids(before);
+// lost throws with lost, which the next try is given: what went through is not sent again, and a correction
+// of it is sent as one.
+export async function file(id, picks, seen, lost) {
+  const before = await api.get(url(id)).catch((e) => { throw lost ? Object.assign(e, { unanswered: true, lost }) : e; });
+  const since = lost?.had || ids(before);
+  const result = (doc) => ({ done: doc.status !== 'needs', doc, undo: entriesSince(doc, since) });
+  const sent = arrived(before, lost);
+  if (!sent && settled(before)) return null;
   const body = changes(before, picks);
   // Sent even for a document with no date, which says that it has none.
-  if ('date' in picks && !picks.date) body.date = '';
+  if ('date' in picks && !picks.date && !(sent && !before.date)) body.date = '';
+  if (sent) {
+    if (!Object.keys(body).length) return result(before);
+    // A correction is made from what went through.
+    seen = { ...seen, ...Object.fromEntries(Object.entries(sent).map(([field, value]) => [field, value ?? ''])) };
+  }
   try {
-    return result(await api.patch(url(id), { ...body, seen, confirm: true }), since);
+    return result(await api.patch(url(id), { ...body, seen, confirm: before.status === 'needs' }));
   } catch (e) {
     if (!e.unanswered) throw e;
     const now = await api.get(url(id)).catch(() => null);
-    if (now && made(now, picks, since)) return result(now, since);
-    // Read and not there, it was not saved; not read, nobody knows yet.
-    throw Object.assign(e, { unanswered: !now, had: now ? null : since });
+    if (now && made(now, picks, since)) return result(now);
+    // Read and not there, it was not saved, unless a gateway answered before the server had; not read, nobody
+    // knows yet.
+    const open = !now || late(e);
+    const tries = [...(lost?.tries || []), ...(open ? [{ ...picks }] : [])];
+    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, late: late(e) } : null });
   }
 }
 

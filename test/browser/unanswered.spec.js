@@ -40,6 +40,14 @@ async function show(page, id) {
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
 }
 
+// The second click of a double click, as the browser reports it.
+async function secondClick(page, target) {
+  const at = await target.boundingBox();
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+}
+
 async function retitle(page, title) {
   const field = page.getByRole('textbox', { name: 'Title' });
   await field.fill(title);
@@ -105,6 +113,23 @@ test.describe('on the document page', () => {
     await retitle(page, title);
     await expect(page.locator('.unsaved')).toHaveCount(0);
     await expect.poll(async () => (await read(page, id)).title).toBe(title);
+  });
+
+  test('a gateway that gave up before the save landed leaves it in doubt', async ({ page, standin, expectError }) => {
+    const { id } = await addDocument(page, standin);
+    await show(page, id);
+    await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 504, body: 'Gateway Timeout' }) : route.fallback()));
+    expectError(504, `/api/documents/${id}`);
+    await retitle(page, 'Landed late');
+    await expect(page.locator('.unsaved')).toContainText(DOUBT);
+    const read = page.waitForResponse((r) => r.url().endsWith(`/api/documents/${id}`) && r.request().method() === 'GET');
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await read;
+    await expect(page.locator('.unsaved')).toContainText(DOUBT);
+    expect((await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Landed late' } })).ok()).toBe(true);
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await expect(page.locator('.unsaved')).toHaveCount(0);
   });
 
   test('"Looks right" pressed again does not send it twice or blame someone else', async ({ page, standin, expectError }) => {
@@ -235,6 +260,99 @@ test.describe('in Review', () => {
     // A single click answers it, as it should.
     await button(bar(page), 'Looks right').click();
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  });
+
+  test('a correction typed after a lost answer is kept, and sent by Enter', async ({ page, standin, expectError }) => {
+    const [first] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
+    page.on('request', (r) => { if (r.method() === 'PATCH' && !line.sent) line.down = true; });
+    const field = await answer(page, 'First try');
+    await expect(toast(page)).toContainText(DOUBT);
+    await field.fill('Corrected');
+    await line.back();
+    await expect(toast(page)).toContainText('not the change you typed since');
+    await expect(field).toHaveValue('Corrected');
+    await field.press('Enter');
+    await expect.poll(async () => (await read(page, first)).title).toBe('Corrected');
+    await expect(toast(page)).toContainText('Filed as “Corrected”');
+    await expect(toast(page)).not.toContainText('sorted out');
+  });
+
+  test('coming back to one whose answer was lost shows it filed, with its Undo', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
+    page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
+    await settle(page);
+    await button(bar(page), 'Looks right').click();
+    await expect(toast(page)).toContainText(DOUBT);
+    await button(bar(page), 'Skip').click();
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    line.down = false;
+    await settle(page);
+    await button(bar(page), 'Previous document').click();
+    await expect(button(bar(page), 'Undo')).toBeVisible();
+    await expect(toast(page)).not.toContainText('sorted out');
+  });
+
+  // Documents whose reading failed, which "Try again" reads again.
+  async function failed(page, standin, count) {
+    const ids = await waiting(page, standin, count);
+    for (const id of ids) {
+      await page.unroute(`**/api/documents/${id}/review`);
+      await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'failed', can_retry: true, reason: 'Filing it failed', doubts: [] } }));
+    }
+    return ids;
+  }
+
+  for (const down of [false, true]) {
+    test(`a lost "Try again" whose reading has ended is known to have run${down ? ', once the line is back' : ''}`, async ({ page, standin, expectError }) => {
+      const [first, second] = await failed(page, standin, 2);
+      await page.goto(`/#/review/${first}`);
+      const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
+      expectError(0, standin.url);
+      await page.route(`**/api/documents/${first}/rerun`, async (route) => {
+        await route.fetch();
+        await filed(page, first);
+        line.down = down;
+        await route.abort();
+      });
+      await settle(page);
+      await button(bar(page), 'Try again').click();
+      if (down) {
+        await expect(toast(page)).toContainText(DOUBT);
+        await line.back();
+      }
+      await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+      await expect(toast(page)).toContainText('Reading it again');
+    });
+  }
+
+  test('a lost Undo from the next document is read again, and nothing is sent without a press', async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    const left = page.locator('.rv-left');
+    await expect(left).toHaveText(/left$/);
+    const before = await left.textContent();
+    await answer(page, 'First filed');
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await expect(left).not.toHaveText(before);
+    const line = await losing(page, standin, expectError, '**/api/history/*/undo', { method: 'POST' });
+    await page.route(`**/api/documents/${first}`, (route) => (line.down ? route.abort() : route.fallback()));
+    page.on('request', (r) => { if (r.url().endsWith('/undo') && !line.sent) line.down = true; });
+    await settle(page);
+    await button(toast(page), 'Undo').click();
+    await expect(toast(page)).toContainText('“First filed” may or may not have been undone');
+    await line.back();
+    await expect(toast(page)).toContainText('“First filed”: 1 of 2 changes undone, 1 left');
+    await expect(toast(page)).not.toContainText('may or may not');
+    // Waiting again, so counted again.
+    await expect(left).toHaveText(before);
+    await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    expect(line.sent).toBe(1);
+    await button(toast(page), 'Undo').click();
+    await expect.poll(async () => (await read(page, first)).title).not.toBe('First filed');
   });
 
   test('an Undo that fails while the next document loads leaves the old field locked', async ({ page, standin, expectError }) => {

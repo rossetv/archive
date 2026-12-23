@@ -1,7 +1,7 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
 import { draw, load } from '../document.js';
-import { DOUBT, whenBack } from '../review/pile.js';
+import { DOUBT, whenBack, late } from '../review/pile.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -55,12 +55,12 @@ export function settle(mine, doc) {
   mine.lost = null;
   for (const [key, draft] of Object.entries(mine.drafts)) {
     if (!draft.doubt) continue;
-    draft.doubt = false;
-    draft.failed = 'no answer came back';
     if (holds(doc, key, draft.value)) {
       delete mine.drafts[key];
       made = true;
-    }
+    // The server may yet do what a gateway gave up on, so that stays in doubt.
+    } else if (draft.late) mine.unsure = true;
+    else Object.assign(draft, { doubt: false, failed: 'no answer came back' });
   }
   if (!made) return;
   mine.ctx.refreshMe();
@@ -94,9 +94,9 @@ async function sent(mine, path, send, held) {
   } catch (e) {
     if (!e.unanswered) throw e;
     const now = await read();
-    if (!now) throw Object.assign(e, { unsure: true, message: DOUBT });
-    if (held?.(now)) return now;
-    mine.doc = now;
+    if (now && held?.(now)) return now;
+    if (now) mine.doc = now;
+    if (!now || late(e)) throw Object.assign(e, { unsure: true, late: late(e), message: DOUBT });
     throw e;
   }
 }
@@ -124,7 +124,7 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
     } catch (e) {
       mine.pending--;
       const kept = draft && mine.drafts[key] === draft;
-      if (kept) Object.assign(draft, { failed: e.message || 'Something went wrong', doubt: e.unsure });
+      if (kept) Object.assign(draft, { failed: e.message || 'Something went wrong', doubt: e.unsure, late: e.late });
       if (e.unsure) {
         if (!kept) mine.lost = held;
         doubt(mine);

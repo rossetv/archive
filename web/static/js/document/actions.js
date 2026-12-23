@@ -3,7 +3,7 @@ import { confirmStepUp } from '../stepup.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, ALREADY } from '../trash.js';
 import { st, url, save, doubt } from './state.js';
-import { DOUBT } from '../review/pile.js';
+import { DOUBT, late } from '../review/pile.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -28,8 +28,8 @@ export async function moveToTrash() {
     // A lost answer may have been a yes, and an earlier one is why this says there is no such document.
     const now = (e.unanswered || e.status === 404) && await api.get(path).catch(() => null);
     if (!now?.in_trash) {
-      // Read, so it is known not to have moved.
-      if (now) e.unanswered = false;
+      // Read, so it is known not to have moved, unless the server may yet move it.
+      if (now && !late(e)) e.unanswered = false;
       else if (e.unanswered && st === mine) doubt(mine);
       problem(e);
       return reloadRefused(mine, e);
@@ -77,7 +77,7 @@ export async function restore() {
       // A lost answer may have been a yes, and after one the next says there is nothing to restore.
       const now = (e.unanswered || e.status === 404) && await mine.ctx.api.get(path).catch(() => null);
       if (!now || now.in_trash) {
-        if (now) e.unanswered = false;
+        if (now && !late(e)) e.unanswered = false;
         else if (e.unanswered && st === mine) doubt(mine);
         mine.ctx.toast(said(e), { kind: 'bad' });
         return await reloadRefused(mine, e);

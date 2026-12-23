@@ -17,6 +17,9 @@ export function reviewable(causes, total, can) {
 export const DOUBT = 'No answer came back, so it may or may not have been saved.';
 export const LEFT_IN_DOUBT = 'What you changed on this page may not have been saved.';
 
+// A gateway that gave up waiting, which says nothing of what the server goes on to do.
+export const late = (e) => e.status >= 502 && e.status <= 504;
+
 const WAITS = [2000, 5000, 15_000, 30_000, 60_000];
 
 // Runs read once the line may be back: after a few widening waits and when the browser says it is, until read

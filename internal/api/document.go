@@ -50,6 +50,21 @@ type TextResponse struct {
 	Ranges     [][2]int `json:"ranges"`
 }
 
+// SizesResponse answers GET /api/documents/{id}/sizes (perm view): one entry
+// for every page, in order. It carries an ETag, as a page picture does.
+type SizesResponse struct {
+	Pages []PageSize `json:"pages"`
+}
+
+// PageSize is the shape of a page as it is displayed: only the ratio of W to H
+// means anything, and both are 0 when it cannot be told. Text is the number of
+// characters of text held for the page.
+type PageSize struct {
+	W    int `json:"w"`
+	H    int `json:"h"`
+	Text int `json:"text"`
+}
+
 // PatchRequest is the body of PATCH /api/documents/{id} (perm edit). Absent
 // fields are kept. Date "" clears the date. A SetRef with both fields empty
 // clears the sender, type or person; a name not seen before creates it.

@@ -30,6 +30,7 @@ const (
 	jobView  job = "view"  // for the screen
 	jobZoom  job = "zoom"  // for the screen, zoomed
 	jobThumb job = "thumb" // the top, small
+	jobSize  job = "size"  // no picture, only its size
 )
 
 // jobWidth, followed by the width, is for the screen at that width.
@@ -37,14 +38,14 @@ const jobWidth = "width="
 
 type answer struct {
 	Images        [][]byte // JPEGs
-	Width, Height int      // of an image that comes alone
+	Width, Height int      // of an image that comes alone, or of the photo for jobSize
 	Kind          int      // the place in kinds of the error's kind, from 1
 	Err           string
 }
 
 // kinds are the errors that keep their identity on the way out of the child,
 // each after the ones it wraps.
-var kinds = []error{ErrTooLarge, ErrUnsupported, ErrBroken, ErrHEIC}
+var kinds = []error{ErrTooLarge, ErrUnsupported, ErrBroken, ErrHEIC, ErrTooHeavy}
 
 func (a answer) image() []byte {
 	if len(a.Images) == 0 {
@@ -179,6 +180,12 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 	// Only the reading gives a photo up: looking at one must not switch it off.
 	if errors.Is(err, ErrTooSlow) && heavy.rest(key) > 1 && j == jobRead {
 		err = ErrGivenUp
+	}
+	// Ended by a signal that was not ours, most likely for memory: a picture
+	// being looked at rests, or each view of a list would try it again.
+	var exit *exec.ExitError
+	if j != jobRead && errors.As(err, &exit) && !exit.Exited() {
+		heavy.rest(key)
 	}
 	return a, err
 }

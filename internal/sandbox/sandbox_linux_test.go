@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -104,6 +105,10 @@ func child(how, path, socket string) {
 	if err != nil {
 		panic(err)
 	}
+	score, err := os.Open("/proc/self/oom_score_adj")
+	if err != nil {
+		panic(err)
+	}
 	before := filters("/proc/thread-self/status")
 	switch how {
 	case "all":
@@ -118,6 +123,10 @@ func child(how, path, socket string) {
 	}
 	say := func(name string, err error) { fmt.Printf("%s: %v\n", name, refusal(err)) }
 	busy()
+	if how == "all" {
+		n, _ := io.ReadAll(score)
+		fmt.Printf("oom score: %s", n)
+	}
 	_, err = io.ReadAll(f)
 	say("reading what was open", err)
 	say("an ordinary flag change", unix.SetNonblock(int(f.Fd()), true))
@@ -238,6 +247,9 @@ func TestAClosedInProcessIsRefusedWhatItNeverNeeds(t *testing.T) {
 			for name := range probes {
 				want[name] = "EPERM"
 			}
+			if how == "all" {
+				want["oom score"] = "1000"
+			}
 			if how == "filter" {
 				want["listing the threads"], want["threads"], want["threads missed"] = "done", "true", "0"
 			}
@@ -280,6 +292,20 @@ func TestAskingWhatWorksClosesNothingIn(t *testing.T) {
 		t.Fatal("a socket after asking:", err)
 	}
 	_ = unix.Close(s)
+}
+
+// Not parallel: it stands in for the program that is asked.
+func TestWhatIsSaidToWorkIsWhatTheClosedInProcessReported(t *testing.T) {
+	child := filepath.Join(t.TempDir(), "child")
+	if err := os.WriteFile(child, []byte("#!/bin/sh\necho 'this did not hold'\n"), 0o700); err != nil { //nolint:gosec // run by the test
+		t.Fatal(err)
+	}
+	was := program
+	t.Cleanup(func() { program, said, asked = was, nil, false })
+	program, said, asked = func() (string, error) { return child, nil }, nil, false
+	if got := Status(); !slices.Equal(got, []string{"this did not hold"}) {
+		t.Errorf("Status() = %q", got)
+	}
 }
 
 func TestSignalsAreWarnedAboutOnlyWhenNothingKeepsThemIn(t *testing.T) {

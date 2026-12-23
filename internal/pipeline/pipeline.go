@@ -126,6 +126,7 @@ type Pipeline struct {
 	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
 	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
 	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
+	worked     func(doc *pdf.Doc) time.Duration
 }
 
 // New returns a pipeline over d.
@@ -136,7 +137,8 @@ func New(d Deps) *Pipeline {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs}
+	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
+		worked: (*pdf.Doc).Worked}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

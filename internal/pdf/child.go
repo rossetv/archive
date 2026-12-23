@@ -34,6 +34,7 @@ const (
 	opLarge              // a page for the screen, zoomed
 	opThumb              // the top of a page, small
 	opFind               // where a text stands on a page
+	opSizes              // every page's size
 )
 
 type request struct {
@@ -47,6 +48,7 @@ type request struct {
 
 type answer struct {
 	Pages         int
+	Sizes         []Size
 	Text          Text
 	HasImage      bool
 	Images        [][]byte   // JPEGs

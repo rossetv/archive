@@ -234,3 +234,24 @@ test('in the sheet the keyboard goes to what takes the place of what was pressed
   await expect(panel.getByRole('button', { name: last, exact: true })).toBeVisible();
   await expect(panel.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
 });
+
+test('a date still being typed as the sheet closes is saved though the document is left at once', async ({ page, standin, browserName }) => {
+  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await addDocument(page, standin);
+  const { date } = await stored(page, id);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: /^Date:/ }).click();
+  // One part of the date stepped down by hand.
+  await page.keyboard.press('ArrowDown');
+  const typed = await panel.getByLabel('Date', { exact: true }).inputValue();
+  expect(typed).not.toBe(date);
+  // Both in one turn: sooner than a box the keyboard has left hands its value over.
+  await panel.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => {
+    el.click();
+    location.hash = '#/library';
+  });
+  await expect(page).toHaveURL(/#\/library/);
+  await expect.poll(async () => (await stored(page, id)).date).toBe(typed);
+});

@@ -18,8 +18,14 @@ export function mountHead({ st, wide, els, onDraw }) {
   const openDetails = () => {
     const mine = st;
     const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => mine.sheet.close() }, icon('close'));
+    // A box hands over what it holds a moment after it is left, and by then the document may be left too.
+    const handOver = () => {
+      const { panel } = mine.sheet;
+      mine.sheet = null;
+      panel.querySelectorAll('input').forEach((box) => { if (!box.dataset.done) box.commit?.(); });
+    };
     mine.sheet = sheet(h('div', { class: 'doc-sheet' }, h('div', { class: 'panel-head' }, h('h2'), close), h('div', { class: 'panel-body' })),
-      { label: 'Details', wide: true, onClose: () => { mine.sheet = null; } });
+      { label: 'Details', wide: true, onClose: handOver });
     // Escape in a box puts the box back, and leaves the sheet.
     mine.sheet.panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('input, textarea, select')) e.stopPropagation(); });
     fillSheet();

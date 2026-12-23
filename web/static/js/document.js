@@ -170,6 +170,8 @@ function missing(problem) {
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
   const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
+  // Nothing is left to save to, so closing the sheet must not hand a box over.
+  fields(st, 'input').forEach((el) => { el.dataset.done = 'true'; });
   st.sheet?.close();
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),

@@ -42,6 +42,15 @@ func Available() error {
 	return failure(e)
 }
 
+// Status says in a sentence each which protections do not work here, nil when
+// all do. It asks the kernel and closes nothing in.
+func Status() []string {
+	if err := Available(); err != nil {
+		return []string{"Landlock is not available, so the process that opens PDFs and photos can reach files and the network."}
+	}
+	return nil
+}
+
 // Enter refuses this process, for good, every file it does not have open yet
 // and, where the kernel can, every new TCP connection. Where that fails the
 // process goes on as it was, and the log says so unless Available does.

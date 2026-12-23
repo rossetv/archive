@@ -655,7 +655,8 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .rule .body .s { margin-top: 4px; font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .rule .acts { flex: none; display: flex; align-items: center; gap: var(--space-4); }
 .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-12); }
-.overview a.card { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-16); color: inherit; transition: background-color var(--duration-quick) var(--easing-out); }
+.overview .card { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-16); }
+.overview a.card { color: inherit; transition: background-color var(--duration-quick) var(--easing-out); }
 .overview a.card:hover { background-color: var(--colour-fill-hover); text-decoration: none; }
 .overview .card .top-line { display: flex; align-items: center; gap: var(--space-8); color: var(--colour-text-secondary); }
 .overview .card .headline { font-size: var(--font-size-body); }

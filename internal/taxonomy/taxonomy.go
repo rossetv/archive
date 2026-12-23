@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
@@ -94,11 +95,21 @@ func lookup(kind string) (kindInfo, error) {
 }
 
 func cleanName(name string) (string, error) {
-	name = cleantext.Line(name, maxName+1)
-	if name == "" || len(name) > maxName {
+	name, cut := cleantext.Cut(name, maxName)
+	if name == "" || cut || len(name) > maxName {
 		return "", ErrBadName
 	}
 	return name, nil
+}
+
+// asWritten finds the value, other than except, that has name as it was given:
+// one kept before names were cleaned must still be found.
+func asWritten(ctx context.Context, tx *sql.Tx, k kindInfo, name string, except int64) (int64, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > maxName {
+		return 0, sql.ErrNoRows
+	}
+	return db.Named(ctx, tx, k.table, name, except)
 }
 
 // usage returns a SELECT of (value id, document id) for the kind, over every
@@ -118,10 +129,14 @@ func Upsert(ctx context.Context, tx *sql.Tx, kind, name string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	id, err := asWritten(ctx, tx, k, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
 	if name, err = cleanName(name); err != nil {
 		return 0, err
 	}
-	id, err := db.Named(ctx, tx, k.table, name, 0)
+	id, err = db.Named(ctx, tx, k.table, name, 0)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
@@ -337,6 +352,7 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 	if !p.Admin() {
 		return 0, false, ErrForbidden
 	}
+	written := name
 	if name, err = cleanName(name); err != nil {
 		return 0, false, err
 	}
@@ -349,7 +365,14 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
-		other, err := db.Named(ctx, tx, k.table, name, id)
+		// Saved as it stands, a name is not cleaned into one that another value has.
+		if written == old {
+			return nil
+		}
+		other, err := asWritten(ctx, tx, k, written, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			other, err = db.Named(ctx, tx, k.table, name, id)
+		}
 		switch {
 		case err == nil:
 			var used bool

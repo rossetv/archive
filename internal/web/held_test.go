@@ -12,14 +12,20 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/seclog"
 )
+
+const mayNotAdd = 98
 
 // AllowHeld is what the real service does, recorded so the route can be checked.
 func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed, error) {
 	if userID == noSuchUser {
 		return mail.Allowed{}, mail.ErrNoUser
+	}
+	if userID == mayNotAdd {
+		return mail.Allowed{}, ingest.ErrForbidden
 	}
 	f.allowed = append(f.allowed, id)
 	if f.givesNothing {
@@ -99,14 +105,14 @@ func TestHeldPreviewSendsOnlyAPictureToWhoeverMayDecide(t *testing.T) {
 	if err := png.Encode(&photo, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
 		t.Fatal(err)
 	}
-	e.Held.attachments = [][]byte{photo.Bytes(), []byte("<html><script>alert(1)</script></html>"), []byte("%PDF-1.7 broken")}
+	e.Held.attachments = [][]byte{photo.Bytes(), []byte("<html><script>alert(1)</script></html>"), []byte("%PDF-1.7 broken"), []byte("\xef\xbb\xbf\r\n%PDF-1.7 broken")}
 
 	rec := e.call(e.Alex, "GET", "/api/held/7/files/0/preview", nil)
 	h := rec.Header()
 	if rec.Code != 200 || h.Get("Content-Type") != "image/jpeg" || h.Get("Cache-Control") != "private, no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
 		t.Errorf("photo: %d %v", rec.Code, h)
 	}
-	for n, want := range map[string]int{"1": 415, "2": 422, "3": 404, "-1": 404} {
+	for n, want := range map[string]int{"1": 415, "2": 422, "3": 422, "4": 404, "-1": 404} {
 		if rec := e.call(e.Alex, "GET", "/api/held/7/files/"+n+"/preview", nil); rec.Code != want || strings.Contains(rec.Body.String(), "script") {
 			t.Errorf("attachment %s: %d %s", n, rec.Code, rec.Body)
 		}
@@ -167,5 +173,14 @@ func TestFilingHeldMailThatGivesNothingIsNotLoggedAsAccepted(t *testing.T) {
 		if what := said(path); strings.Contains(what, "Accepted") || !strings.Contains(what, "nothing was filed") {
 			t.Errorf("%s logged as %q", path, what)
 		}
+	}
+}
+
+func TestFilingHeldMailAsSomeoneWhoMayNotAddSaysWhy(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: mayNotAdd})
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "may not add documents") {
+		t.Errorf("allow: %d %s", rec.Code, rec.Body)
 	}
 }

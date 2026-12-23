@@ -28,7 +28,11 @@ const GROUPS = [
 // The headline says only what holds for every document counted.
 function words(causes, total) {
   const sum = (names) => names.reduce((n, c) => n + (causes?.[c] || 0), 0);
-  if (sum(UNSURE) === total) return [`The AI wasn’t sure about ${plural(total)}`, total > 1 ? 'Each one takes a few seconds' : 'It takes a few seconds'];
+  if (sum(UNSURE) === total) {
+    const quick = total > 1 ? 'Each one takes a few seconds' : 'It takes a few seconds';
+    const other = `Someone who may edit can settle ${total > 1 ? 'them' : 'it'}`;
+    return [`The AI wasn’t sure about ${plural(total)}`, A.st.ctx.can('edit') ? quick : other];
+  }
   if (keyless(causes) === total) return [`${plural(total)} ${total === 1 ? 'is' : 'are'} waiting for an AI key`, A.st.ctx.can('manage_settings') ? 'One key files them all' : 'An admin can add it in Settings'];
   let rest = total;
   const parts = GROUPS.map(([names, why]) => {

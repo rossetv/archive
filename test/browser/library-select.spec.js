@@ -278,3 +278,18 @@ for (const [motion, left] of [['no-preference', 'fade-out, inert'], ['reduce', '
     await expect(page.locator('.selection')).toHaveCount(0);
   });
 }
+
+test('on a low screen the search bar steps aside while choosing, and the list stays where it was', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await open(page);
+  await page.evaluate(() => scrollTo(0, 500));
+  const search = page.getByRole('search');
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(search).toBeHidden();
+  const at = await page.evaluate(() => scrollY);
+  await page.keyboard.press('Escape');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(search).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(at);
+});

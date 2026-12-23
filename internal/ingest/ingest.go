@@ -99,7 +99,7 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		return Result{}, err
 	}
 	head = head[:n]
-	mime, ok := sniff(head)
+	mime, ok := Sniff(head)
 	if !ok {
 		return Result{}, ErrUnsupported
 	}
@@ -228,8 +228,9 @@ func byKey(ctx context.Context, tx *sql.Tx, owner int64, key string) (id int64, 
 	return id, sha, err
 }
 
-// sniff recognises the format from the first bytes, whatever the file is named.
-func sniff(head []byte) (mime string, ok bool) {
+// Sniff recognises the format from the first bytes, whatever the file is named.
+func Sniff(data []byte) (mime string, ok bool) {
+	head := data[:min(len(data), sniffLen)]
 	switch k, ok := imaging.Detect(head); {
 	case !ok:
 		// Some producers put a byte-order mark, blank lines or NULs before the header. Anything

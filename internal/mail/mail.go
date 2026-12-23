@@ -39,6 +39,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
@@ -75,12 +76,16 @@ type Service struct {
 	Health *health.Registry
 	SecLog *seclog.Log
 	Now    func() time.Time
+	// Heavy, when set, is taken while held mail is filed.
+	Heavy imaging.Heavy
 
 	// limit bounds one poll in place of pollTimeout, when set.
 	limit func(context.Context) (context.Context, context.CancelFunc)
 	// proxy stands in for http.ProxyFromEnvironment and roots for the system's certificates, when set.
 	proxy func(*http.Request) (*url.URL, error)
 	roots *x509.CertPool
+	// stored wraps a stored message as it is read, when set.
+	stored func(io.Reader) io.Reader
 
 	mu sync.Mutex // one poll at a time
 	// lost counts the checks in a row that lost the connection with nothing read.
@@ -700,7 +705,7 @@ func (s *Service) giveUp(ctx context.Context, c *imapclient.Client, cfg settings
 		}
 		return s.handle(ctx, c, cfg, uv, uid)
 	}
-	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e.Header, reasonFailed), box, uv, uid)
+	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e.Header, reasonFailed), cfg, uv, uid)
 	if err != nil {
 		return err
 	}
@@ -921,7 +926,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, raw, cfg, messageRef(mailboxKey(cfg), uv, uid), nil)
+			n, err := s.file(ctx, p, e, cfg, messageRef(mailboxKey(cfg), uv, uid), nil)
 			if err != nil {
 				return "", err
 			}
@@ -930,7 +935,7 @@ func (s *Service) decide(ctx context.Context, c *imapclient.Client, cfg settings
 		// A user who cannot upload does not get documents filed for them.
 		reason = reasonNoUpload
 	}
-	return s.hold(ctx, raw, from, e, reason, mailboxKey(cfg), uv, uid)
+	return s.hold(ctx, raw, from, e, reason, cfg, uv, uid)
 }
 
 func readFolder(cfg settings.Mail) string {
@@ -1027,14 +1032,10 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 	return p, err
 }
 
-// file ingests each attachment of raw as a document filed as p. ref names this
+// file ingests each attachment of e as a document filed as p. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
 // held is set when the message is a held one.
-func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg settings.Mail, ref string, held *heldFiling) (int, error) {
-	e, err := readEntity(raw)
-	if err != nil {
-		return 0, nil
-	}
+func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity, cfg settings.Mail, ref string, held *heldFiling) (int, error) {
 	base := messageID(e.Header)
 	if base == "" {
 		base = ref
@@ -1051,8 +1052,11 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg s
 		tr := &trackReader{r: r}
 		var src io.Reader = tr
 		if held != nil && held.filed > 0 {
-			// Partly filed before: what is in already is not filed again. Held mail is small enough to read whole.
+			// Partly filed before: what is in already is not filed again. One attachment is read whole, never the message.
 			data, err := io.ReadAll(tr)
+			if held.read.err != nil {
+				return held.read.err
+			}
 			if err != nil {
 				unread++
 				return nil
@@ -1074,6 +1078,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg s
 			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
+		case held != nil && held.read.err != nil:
+			return held.read.err
 		case errors.Is(err, ingest.ErrUnsupported):
 			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Unsupported file type: "+shorten(name))
 			return nil
@@ -1092,6 +1098,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, raw []byte, cfg s
 		}
 		return nil
 	})
+	if err == nil && held != nil {
+		err = held.read.err
+	}
 	if err == nil {
 		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
 	}

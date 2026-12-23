@@ -362,6 +362,11 @@ func (d *AuthDeps) stepupBegin(w http.ResponseWriter, r *http.Request) {
 	if d.atOtherAddress(w, r, id) {
 		return
 	}
+	deletes := req.Action == passkey.ActionEmptyTrash || strings.HasPrefix(req.Action, passkey.ActionDeletePrefix)
+	if deletes && id.Principal.Has(authz.EmptyTrash) && !id.Principal.Has(authz.View) {
+		Error(w, http.StatusForbidden, "your groups do not let you view files, so you cannot delete them")
+		return
+	}
 	opts, nonce, err := d.Passkeys.BeginStepUp(r.Context(), id.Principal.UserID, req.Action)
 	if err != nil {
 		passkeyFail(w, err)

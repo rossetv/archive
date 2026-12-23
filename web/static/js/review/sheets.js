@@ -75,7 +75,7 @@ export async function addKey(ctx, docs, onWorks) {
 export function details(ctx, doc, field) {
   const row = (key, label, value) => h('div', { class: 'drow' }, h('span', { class: 'k' }, label), h('span', { class: 'v' },
     value || h('span', { class: 'none t3' }, 'None'),
-    key === field && h('span', { class: 'rv-flag', title: 'Needs a look' }, icon('warning', 's'), h('span', { class: 'vh' }, 'Needs a look'))));
+    key && key === field && h('span', { class: 'rv-flag', title: 'Needs a look' }, icon('warning', 's'), h('span', { class: 'vh' }, 'Needs a look'))));
   const title = doc.title || doc.file;
   // Named only from the collections this person sees.
   const collection = ctx.me().collections.find((c) => c.id === doc.collection.id);

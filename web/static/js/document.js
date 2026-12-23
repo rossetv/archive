@@ -20,8 +20,9 @@ export async function render(root, params, ctx) {
   addEventListener('beforeunload', beforeUnload);
   // Asked before a session that has ended is left.
   addEventListener('archive:unsaved', beforeUnload);
+  addEventListener('archive:uploaded', reread);
   await Promise.all(['document', 'doc-side'].map(loadStyles));
-  if (st === mine) await load();
+  if (st === mine) await (mine.reading = load());
 }
 
 export function destroy() {
@@ -30,6 +31,7 @@ export function destroy() {
   document.removeEventListener('visibilitychange', onVisibility);
   removeEventListener('beforeunload', beforeUnload);
   removeEventListener('archive:unsaved', beforeUnload);
+  removeEventListener('archive:uploaded', reread);
   clearTimeout(st.timer);
   if (st.observer) st.observer.disconnect();
   clear(st.ctx.barHost);
@@ -57,7 +59,23 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed)) await Promise.race([mine.queue, new Promise((done) => setTimeout(done, PATIENCE))]);
   const left = Object.values(mine.drafts);
   if (st !== mine || !left.length) return true;
-  return askLeave(mine.ctx, lossOf(Object.entries(mine.drafts))).answer;
+  const words = h('span', null, lossOf(Object.entries(mine.drafts)));
+  const question = askLeave(mine.ctx, words);
+  let asking = true;
+  // The save may still end while the question is up: with nothing left to lose it goes, else it says what failed.
+  mine.queue.then(() => {
+    if (!asking) return;
+    const still = Object.entries(mine.drafts);
+    if (still.length) {
+      words.textContent = lossOf(still);
+      return;
+    }
+    question.leave();
+    // Closing puts the focus back on what asked to leave, where an Enter meant for Keep editing would step again.
+    mine.wentAlone = true;
+    document.getElementById('page').focus({ preventScroll: true });
+  });
+  return question.answer.finally(() => { asking = false; });
 }
 
 // The question, in words that name what would be lost.
@@ -85,6 +103,14 @@ function beforeUnload(e) {
 function onVisibility() {
   if (document.hidden) clearTimeout(st.timer);
   else if (st.doc) load();
+}
+
+// Something changed elsewhere in the app, such as by an Undo on a message. Read after any save on its way, whose
+// answer would otherwise have this one thrown away.
+function reread() {
+  const mine = st;
+  // A first read on its way may answer with what was there before; one not yet asked for will see it anyway.
+  mine.queue.then(() => mine.reading).then(() => { if (st === mine && mine.reading) load(); });
 }
 
 export async function load() {

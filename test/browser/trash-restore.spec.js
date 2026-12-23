@@ -544,20 +544,6 @@ test('the message about one restored document opens it, and about several offers
   await expect(said.getByRole('button')).toHaveCount(0);
 });
 
-test('someone who may restore but not view is not offered to open it', async ({ page, standin }) => {
-  const [{ title }] = await addTrashed(page, standin, 1);
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    const me = await response.json();
-    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
-  });
-  await page.goto('/#/trash');
-  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Restore' }).click();
-  const said = page.locator('.toast', { hasText: 'Restored' });
-  await expect(said).toBeVisible();
-  await expect(said.getByRole('button')).toHaveCount(0);
-});
-
 test('a long name with no spaces wraps inside the question about deleting it for good', async ({ page, standin }) => {
   await addTrashed(page, standin, 1);
   const name = 'scan_'.repeat(8) + 'abcdefghij'.repeat(12);
@@ -574,4 +560,125 @@ test('a long name with no spaces wraps inside the question about deleting it for
     expect(await said.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right
       && el.scrollWidth <= el.clientWidth), `${width}x${height}`).toBe(true);
   }
+});
+
+// One row: nothing wraps and nothing runs off the side.
+const oneRow = (bar) => bar.evaluate((el) => {
+  const middles = [...el.querySelectorAll('a, button, .in-trash')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+  const box = el.getBoundingClientRect();
+  return el.scrollWidth <= el.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth && Math.max(...middles) - Math.min(...middles) < 2;
+});
+
+for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
+  test(`a trashed document says so in its bar and is restored from there, ${width} wide`, async ({ page, standin, expectError }) => {
+    const [{ id }] = await addTrashed(page, standin, 1);
+    expectError(404, `/api/documents/${id}/pages/1`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`/#/doc/${id}`);
+    const bar = page.getByRole('toolbar', { name: 'Document' });
+    await expect(bar.getByText('In Trash')).toBeInViewport();
+    expect(await oneRow(bar)).toBe(true);
+    // Other machines draw text wider: there is room for that too.
+    await bar.evaluate((el) => el.querySelectorAll('*').forEach((n) => { n.style.letterSpacing = '1px'; }));
+    expect(await oneRow(bar), 'in wider text').toBe(true);
+    await bar.getByRole('button', { name: 'Restore' }).click();
+    await expect(bar.getByText('In Trash')).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+    expect(await inTrash(page, id)).toBe(false);
+  });
+}
+
+test('a trashed document reached from the list keeps its bar on one row at 700 wide', async ({ page, standin, expectError }) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto('/#/library');
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const { id } = documents.find((d) => d.pages === 12 && !d.photo);
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [id, documents.find((d) => d.id !== id).id]);
+  await page.evaluate((wanted) => { location.hash = `#/doc/${wanted}`; }, id);
+  const bar = page.getByRole('toolbar', { name: 'Document' });
+  await expect(bar.getByRole('group', { name: 'Documents' })).toBeVisible();
+  expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/`);
+  const moved = await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(bar.getByText('In Trash')).toBeVisible();
+  expect(await oneRow(bar)).toBe(true);
+  await expect(bar.getByRole('status')).toHaveText('p. 1 of 12');
+  // The pages can still be turned from the bar.
+  await bar.getByRole('button', { name: 'Next page' }).click();
+  await expect(bar.getByRole('status')).toHaveText('p. 2 of 12');
+});
+
+test('a slow Restore shows that it is working, and neither button sends it again', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  const release = await holdRestores(page);
+  let sent = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/restore')) sent++; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  const inNotice = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Restore' });
+  await inBar.click();
+  await expect(inBar).toHaveAttribute('aria-busy', 'true');
+  await expect(inNotice).toHaveAttribute('aria-busy', 'true');
+  await inNotice.click({ force: true });
+  release();
+  await expect(inBar).toHaveCount(0);
+  expect(sent).toBe(1);
+});
+
+test('a Restore whose answer was lost is said to be done when it is asked for again', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.route(`**/api/documents/${id}/restore`, async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/restore`);
+  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  await inBar.click();
+  await expect(inBar).not.toHaveAttribute('aria-busy', 'true');
+  expectError(404, `/api/documents/${id}/restore`);
+  await inBar.click();
+  await expect(page.locator('.toasts')).toContainText('Restored');
+  await expect(inBar).toHaveCount(0);
+});
+
+test('Restore on a document deleted meanwhile leaves the page saying it is gone', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${id}`);
+  const restore = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  await expect(restore).toBeVisible();
+  // As the server answers once it has been deleted for good.
+  await page.route(`**/api/documents/${id}{,/restore}`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  expectError(404, `/api/documents/${id}/restore`);
+  expectError(404, `/api/documents/${id}`);
+  expectError(404, `/api/documents/${id}`);
+  const gone = page.getByRole('heading', { name: 'This document isn’t here' });
+  await restore.click();
+  await expect(gone).toBeVisible();
+  // Busy ends after that was drawn, and must not draw over it.
+  await page.waitForLoadState('networkidle');
+  await expect(gone).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Document' })).toHaveCount(0);
+});
+
+test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), actions: ['view'] } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const bar = page.getByRole('toolbar', { name: 'Document' });
+  await expect(bar.getByText('In Trash')).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
 });

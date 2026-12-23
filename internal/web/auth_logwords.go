@@ -85,18 +85,18 @@ func byClaude(e seclog.Entry) bool { return e.Detail["actor"] == "Claude" }
 // logSubject says who or what an entry's action was done to and what it
 // changed, as p may read it, or "".
 func logSubject(e seclog.Entry, p authz.Principal) string {
-	subject, changes := logTarget(e, p.AllCollections), logChanges(e, p)
+	subject, changes := logTarget(e, seesEverything(p)), logChanges(e, p)
 	if subject != "" && changes != "" {
 		return subject + ": " + changes
 	}
 	return subject + changes
 }
 
-func logTarget(e seclog.Entry, allCollections bool) string {
+func logTarget(e seclog.Entry, seesAll bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
 	// Counts, ids and list value names may come from documents the reader cannot see.
-	if !allCollections && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Detail["setting"] == "taxonomy") {
+	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Detail["setting"] == "taxonomy") {
 		return ""
 	}
 	switch e.Kind {

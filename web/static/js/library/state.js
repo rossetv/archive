@@ -1,6 +1,7 @@
 // What the Library holds, shared by its modules.
 import { clear } from '../dom.js';
 import { ENTRY } from '../api.js';
+import { getSort } from './context.js';
 
 export const PAGE = 60;
 export const BULK_CAP = 500;
@@ -40,8 +41,13 @@ export function resetFilters() {
   for (const k of FACETS) S.f[k].clear();
 }
 
+// An entry gone back to has a state; one a link has just made has none yet.
+addEventListener('popstate', () => { M.back = history.state !== null; });
+
 // Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 addEventListener('hashchange', () => {
+  // An address's own order lasts until the person goes to another section; a document is part of the visit.
+  if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
   Object.assign(S, { sort: null, view: 'list', senderFind: '', moreSenders: false, moreTags: false });

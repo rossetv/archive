@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -39,7 +39,7 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := d.Mail.AllowHeld(r.Context(), id, req.UserID)
 	if err != nil {
-		docsFail(w, err)
+		heldFail(w, err)
 		return
 	}
 	// The chosen message is logged even when it stays held: its sender is allowed.
@@ -52,6 +52,16 @@ func (d *Docs) heldAllow(w http.ResponseWriter, r *http.Request) {
 			"kept": !slices.Contains(allowed.Released, held)})
 	}
 	JSON(w, http.StatusOK, api.AllowHeldResponse{MailsFiled: allowed.Mails, DocumentsFiled: allowed.Documents, HeldUnverified: allowed.Unverified, HeldKept: allowed.Kept})
+}
+
+// heldFail answers for filing held mail, where a refusal to add is about the
+// chosen person and not the caller.
+func heldFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, ingest.ErrForbidden) {
+		Error(w, http.StatusForbidden, "this person may not add documents, so choose someone else")
+		return
+	}
+	docsFail(w, err)
 }
 
 // heldUndrop brings a dropped message back to the held list.
@@ -133,8 +143,8 @@ func (d *Docs) heldPreview(w http.ResponseWriter, r *http.Request) {
 var errNoPreview = errors.New("not a file that can be drawn")
 
 // heldToDisk writes attachment n to a temporary file and names its type, which
-// comes from its first bytes and never from the message. The whole message is
-// in memory meanwhile, so it takes the heavy slot.
+// comes from its first bytes and never from the message. The attachment is in
+// memory meanwhile, so it takes the heavy slot.
 func (d *Docs) heldToDisk(ctx context.Context, id int64, n int) (path, mime string, err error) {
 	if err := d.Heavy.Acquire(ctx); err != nil {
 		return "", "", err
@@ -144,12 +154,8 @@ func (d *Docs) heldToDisk(ctx context.Context, id int64, n int) (path, mime stri
 	if err != nil {
 		return "", "", err
 	}
-	if bytes.HasPrefix(data, []byte("%PDF-")) {
-		mime = "application/pdf"
-	} else if kind, ok := imaging.Detect(data); ok {
-		mime = "image/" + string(kind)
-	}
-	if mime == "" {
+	mime, ok := ingest.Sniff(data)
+	if !ok {
 		return "", "", errNoPreview
 	}
 	// Beside the stored files, whose clean-up removes one left by a crash.

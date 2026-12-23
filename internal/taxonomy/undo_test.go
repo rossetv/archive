@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -69,6 +70,44 @@ func TestUndoAfterRenameOrMergeKeepsTheNewName(t *testing.T) {
 			}
 			if got := values(t, d); got != c.want {
 				t.Errorf("got %q want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestUndoingAHandEditAfterAListChangeLeavesNoPersonMark(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*taxonomy.Service) error
+		edit   api.PatchRequest
+		bit    classify.Field
+	}{
+		"sender deleted": {func(s *taxonomy.Service) error {
+			return s.Delete(ctx, editor, taxonomy.Sender, 1)
+		}, api.PatchRequest{Sender: &api.SetRef{ID: 2}}, classify.FieldSender},
+		"tag deleted, another of its entry merged": {func(s *taxonomy.Service) error {
+			if err := s.Delete(ctx, editor, taxonomy.Tag, 1); err != nil {
+				return err
+			}
+			return s.Merge(ctx, editor, taxonomy.Tag, 2, 3)
+		}, api.PatchRequest{AddTags: []api.SetRef{{Name: "new"}}}, classify.FieldTags},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d := setup(t)
+			if _, err := d.W.Exec(`INSERT INTO tags (id, name) VALUES (3, 'paid'); INSERT INTO document_tags VALUES (1, 2)`); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.change(s); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(d).Undo(ctx, editor, edit(t, d, c.edit)); err != nil {
+				t.Fatal(err)
+			}
+			var bits int64
+			if err := d.R.QueryRow(`SELECT set_by_person FROM documents WHERE id = 1`).Scan(&bits); err != nil {
+				t.Fatal(err)
+			}
+			if classify.Field(bits)&c.bit != 0 {
+				t.Errorf("still marked as set by a person")
 			}
 		})
 	}

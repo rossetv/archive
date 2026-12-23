@@ -1,4 +1,5 @@
 // Mail held back from filing, and what an admin does with it.
+import { busy as whileBusy } from '../api.js';
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
@@ -41,8 +42,8 @@ function row(m) {
     h('div', { class: 'acts' },
       // Only a server that can say whether a sender may be allowed also serves the attachments.
       typeof m.can_allow === 'boolean' && m.files > 0 && button('preview', 'Preview', () => previewSheet(m)),
-      mayAllow(m) && button('allow', 'Allow sender…', () => holdSheet(m, true)),
-      button('file', 'File once', () => holdSheet(m, false)),
+      mayAllow(m) && button('allow', 'Allow sender…', (e) => whileBusy(e.currentTarget, () => holdSheet(m, true))),
+      button('file', 'File once', (e) => whileBusy(e.currentTarget, () => holdSheet(m, false))),
       button('drop', 'Discard', () => drop(m), 'ghost')));
 }
 
@@ -129,13 +130,16 @@ async function undrop(ctx, ids) {
   }
 }
 
-// The user list needs a permission an admin may lack; then the admin can only file as themselves.
+// The server says who may add files. The user list needs a permission an admin may lack; then the admin can only
+// file as themselves.
 async function people() {
+  const { ctx } = A.st;
   try {
-    return (await A.st.ctx.api.get('/api/users')).users.filter((u) => !u.invited);
-  } catch {
-    const u = A.st.ctx.me().user;
-    return [{ id: u.id, name: u.name }];
+    return (await ctx.api.get('/api/users')).users.filter((u) => u.may_upload && !u.invited);
+  } catch (e) {
+    if (e.status !== 403) throw e;
+    const { id, name } = ctx.me().user;
+    return ctx.can('upload') ? [{ id, name }] : [];
   }
 }
 
@@ -162,12 +166,18 @@ function allowed(m, r) {
 // allow: add the sender to the allow-list as well as filing the message; otherwise file it just this once.
 async function holdSheet(m, allow) {
   const { ctx } = A.st;
-  const users = await people();
+  let users;
+  try {
+    users = await people();
+  } catch (e) {
+    if (A.st) ctx.toast(`The list of people could not be loaded. ${e.message}`, { kind: 'bad' });
+    return;
+  }
   if (!A.st) return;
   const select = h('select', { class: 'field', 'aria-label': 'File as' }, users.map((u) => h('option', { value: u.id }, u.name)));
   const mail = m.from ? `Mail from ${m.from}` : 'This mail';
   let sheet;
-  const go = h('button', { type: 'button', class: 'btn primary', onclick: () => {
+  const go = h('button', { type: 'button', class: 'btn primary', disabled: !users.length, onclick: () => {
     sheet.close();
     const body = { user_id: Number(select.value) };
     run(m, async () => {
@@ -185,7 +195,9 @@ async function holdSheet(m, allow) {
     h('p', { class: 'desc held-text' }, allow
       ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
       : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to Who may send in.' : ''}`),
-    h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'File as'), select)),
+    h('div', { class: 'panel-body' }, users.length
+      ? h('label', null, h('span', { class: 'label' }, 'File as'), select)
+      : h('p', { class: 'hint' }, 'Nobody you can choose may add documents.')),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });
 }

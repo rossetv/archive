@@ -117,21 +117,26 @@ test('leaving the sign-in question from a search forgets it', async ({ page, exp
   expect(await stored(page)).toEqual([]);
 });
 
-for (const [who, q, name] of [
-  ['sam', '', 'someone else signing in gets the Library plain'],
-  ['alex', 'water', 'signing in again after a session expired returns to the search'],
-]) {
-  test(name, async ({ page, standin, expectError }) => {
-    await searched(page);
-    await page.context().clearCookies();
-    expectError(401, '/api/me');
-    await page.reload();
-    await page.getByRole('link', { name: 'Use email and password' }).click();
-    await signIn(page, standin, who);
-    await expect(search(page)).toHaveValue(q);
-    await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
-  });
-}
+// Each signs in: on a stand-in of its own, or together they pass the sign-in limit of one minute.
+test.describe('signing in after a session expired', () => {
+  test.use({ ownStandin: true });
+
+  for (const [who, q, name] of [
+    ['sam', '', 'someone else signing in gets the Library plain'],
+    ['alex', 'water', 'signing in again after a session expired returns to the search'],
+  ]) {
+    test(name, async ({ page, standin, expectError }) => {
+      await searched(page);
+      await page.context().clearCookies();
+      expectError(401, '/api/me');
+      await page.reload();
+      await page.getByRole('link', { name: 'Use email and password' }).click();
+      await signIn(page, standin, who);
+      await expect(search(page)).toHaveValue(q);
+      await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
+    });
+  }
+});
 
 test('a link opened by someone signed out still leads there after signing in', async ({ page, standin, expectError }) => {
   await answerFirstPages(page);
@@ -206,17 +211,54 @@ test('a search that fails says so, and the old rows are not passed off as its an
   const count = await rows(page).count();
   expectError(500, '/api/documents');
   let fail = true;
-  await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'The search broke.' } }) : route.continue()));
+  await page.route(/\/api\/documents\?.*q=/, (route) => (fail ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.continue()));
   const search = page.getByRole('searchbox', { name: 'Search' });
   await expect(search).toHaveAttribute('maxlength', '200');
   await search.fill('water');
   const alert = page.locator('#results').getByRole('alert');
-  await expect(alert).toContainText('The search broke. What’s below is from before.');
+  await expect(alert).toContainText('The search didn’t go through. The list below is from before.');
+  await expect(alert).not.toContainText(/internal error/i);
   await expect(rows(page)).toHaveCount(count);
   fail = false;
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(alert).toHaveCount(0);
   await expect(page.getByText('Best matches')).toBeVisible();
+});
+
+test('a refusal with no full stop does not run into the next sentence', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  expectError(400, '/api/documents');
+  await page.route(/\/api\/documents\?.*q=/, (route) => route.fulfill({ status: 400, json: { error: 'no such filter (year)' } }));
+  await page.getByRole('searchbox', { name: 'Search' }).fill('water');
+  await expect(page.locator('#results').getByRole('alert')).toContainText('No such filter (year). The list below is from before.');
+});
+
+test.describe('someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('finds the chosen order behind a link with none, and behind Activity after a reload', async ({ page }) => {
+    // Nothing to review, so Activity offers the list instead.
+    await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/activity', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });
+    });
+    await page.goto('/#/library');
+    const sorted = (name) => page.getByRole('button', { name: `Sort: ${name}` });
+    await sorted('Newest').click();
+    await page.getByText('Title A–Z').click();
+    await expect(sorted('Title')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/activity'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Show in the Library' }).click();
+    // Nothing this person may see needs a look, so there is no sort button: the address says the order.
+    await expect(page).toHaveURL(/sort=title/);
+    await page.evaluate(() => { location.hash = '#/library?year=2025'; });
+    await expect(sorted('Title')).toBeVisible();
+  });
 });
 
 test('dates the wrong way round are named', async ({ page }) => {
@@ -308,7 +350,7 @@ test('a failed or unfinished search counts nothing for the old rows, and says so
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();
   answer();
   const alert = page.locator('#results').getByRole('alert');
-  await expect(alert).toContainText('The search broke.');
+  await expect(alert).toContainText('The search didn’t go through.');
   await expect(alert).toBeInViewport();
   await expect(page.locator('#results .page-head .sub')).toBeHidden();
   await expect(page.locator('#results .group-h .t3').first()).toBeHidden();

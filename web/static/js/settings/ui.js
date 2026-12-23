@@ -198,6 +198,9 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
   return handle;
 }
 
+// What is said of a save given up on unanswered, which the server may yet have made.
+const DOUBT = 'No answer came back, so it may or may not have been saved.';
+
 // A save button that runs fn, shows its error in the dialog and closes on success. fn resolves with true when it
 // has said so itself.
 export function submitter(label, fn, { danger, reload = () => location.reload() } = {}) {
@@ -213,8 +216,9 @@ export function submitter(label, fn, { danger, reload = () => location.reload() 
       const said = await fn();
       if (!said && dismissed()) tell('ok', 'Done');
     } catch (e) {
-      const why = e.stale ? CHANGED : e.message;
-      if (dismissed()) { tell('bad', 'Not done', why); return; }
+      // advice says what to do about the doubt, where there is something.
+      const why = (e.stale && CHANGED) || (e.unanswered && [DOUBT, e.advice].filter(Boolean).join(' ')) || e.message;
+      if (dismissed()) { tell('bad', e.unanswered ? 'No answer' : 'Not done', why); return; }
       note.append(notice(why));
       if (e.stale) note.append(h('button', { type: 'button', class: 'btn small', onclick: reload }, 'Reload'));
       // Centred, so that buttons pinned to the foot of a sheet do not cover it.
@@ -241,6 +245,9 @@ export function showLink(ctx, title, desc, link) {
 /* ---------- unsaved changes ---------- */
 
 const REFUSED = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
+// The change may be the person's own, from the save that was given up on.
+const REFUSED_AFTER_DOUBT = 'This has changed since you opened it, perhaps by your own save that got no answer. Reloading shows what Archive holds and drops what is typed here.';
+const LEFT_IN_DOUBT = 'What you changed on this page may not have been saved.';
 
 let cleanup = [];
 
@@ -268,8 +275,9 @@ addEventListener('archive:unsaved', warn);
 export function canLeave() {
   const visit = unsaved;
   if (!visit?.dirty()) return true;
-  const desc = visit.sending ? 'Your changes are still being saved. If that fails, they are lost.' : 'What you changed on this page is not saved.';
-  const question = askLeave(visit.ctx, desc, () => { visit.question = visit.leave = null; });
+  const desc = visit.sending ? 'Your changes are still being saved. If that fails, they are lost.' : (visit.doubt && LEFT_IN_DOUBT) || 'What you changed on this page is not saved.';
+  visit.words = h('span', null, desc);
+  const question = askLeave(visit.ctx, visit.words, () => { visit.question = visit.leave = visit.words = null; });
   visit.leave = question.leave;
   visit.question = question.answer;
   return visit.question;
@@ -307,7 +315,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
   let tried = false;
   // Takes back what the bar says of a save that failed.
   let unsay = () => {};
-  const visit = { ctx, dirty: () => now() !== before, sending: false, question: null, leave: null };
+  // doubt: a save got no answer, so the server may hold it.
+  const visit = { ctx, dirty: () => now() !== before, sending: false, doubt: false, question: null, leave: null, words: null };
   // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
   const uncover = () => {
     const at = document.activeElement;
@@ -359,7 +368,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
       const refused = (on) => {
         theirs.hidden = later.hidden = !on;
         save.hidden = discard.hidden = on;
-        tell(on && REFUSED);
+        tell(on && (visit.doubt ? REFUSED_AFTER_DOUBT : REFUSED));
       };
       unsay = () => { if (theirs.hidden) tell(); };
       theirs.addEventListener('click', (e) => {
@@ -417,16 +426,23 @@ export function savebar(ctx, onSave, onDiscard, state) {
         } catch (e) {
           sending(false);
           tried = true;
+          const unanswered = e.unanswered || e.name === 'TimeoutError';
+          if (unanswered) {
+            visit.doubt = true;
+            // An open question no longer has a save on its way.
+            if (visit.words) visit.words.textContent = LEFT_IN_DOUBT;
+          }
           // An open question stays in front: the refusal is told once it is answered.
           const leaving = await visit.question;
           const tellAway = (text) => ctx.toast(text, { kind: 'bad', sticky: true, dismiss: () => {} });
           // A save made of two may have stored the first: saved names that, rest what did not follow.
           const not = (why) => (e.saved ? `${e.saved}, ${e.rest} were not: ${why}` : sentence(why));
-          if (e.timedOut || e.name === 'TimeoutError') {
-            tellAway(`No answer: ${title}. ${e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : 'It may or may not have been saved.'}`);
-            // What the server holds now is not known here: the page is read again.
-            remove();
-            if (!gone && !leaving) reload(ctx);
+          if (unanswered) {
+            const unsent = e.unsent ? ` ${sentence(e.unsent)} were not sent.` : '';
+            const what = e.saved ? `${e.saved}. No answer came back for ${e.rest}, which may or may not have been saved.` : `It may or may not have been saved.${unsent}`;
+            if (gone || leaving) tellAway(`No answer: ${title}. ${what}`);
+            // What was typed stays. Discard shows what the server holds.
+            else tell(`No answer came back. ${what} What you typed is still here; Discard shows what Archive holds.`);
           } else if (gone || leaving) {
             const why = e.stale ? (e.saved ? 'someone else changed them while you were here, so yours were dropped.' : 'someone else changed it while you were here, so yours was dropped.') : e.message;
             tellAway(`${e.saved ? 'Partly saved' : 'Not saved'}: ${title}. ${not(why)}`);

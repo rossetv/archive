@@ -50,14 +50,30 @@ export async function moveToTrash() {
 
 export async function restore() {
   const mine = st;
+  // The bar, its menu and the notice all ask through here: one at a time.
+  if (mine.restoring) return;
+  const busy = (on) => {
+    mine.restoring = on;
+    // Not over the page that says the document is gone.
+    if (st === mine && mine.root.querySelector('.docframe')) draw();
+  };
+  const path = url();
+  busy(true);
   try {
-    await mine.ctx.api.post(url('/restore'));
+    try {
+      await mine.ctx.api.post(url('/restore'));
+    } catch (e) {
+      // After an answer that was lost, the next one says there is nothing to restore.
+      if (e.status !== 404 || !await mine.ctx.api.get(path).then((d) => !d.in_trash, () => false)) {
+        mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
+        return await reloadRefused(mine, e);
+      }
+    }
     mine.ctx.toast('Restored', { kind: 'ok' });
     mine.ctx.refreshMe();
     if (st === mine) await load();
-  } catch (e) {
-    mine.ctx.toast(e.message || 'Something went wrong', { kind: 'bad' });
-    return reloadRefused(mine, e);
+  } finally {
+    busy(false);
   }
 }
 

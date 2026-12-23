@@ -85,13 +85,15 @@ type GroupRequest struct {
 // they signed in, so they wait for a new recovery link) or "none" (invited, or
 // signed in by a gateway).
 type ManagedUser struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Email      string `json:"email"`
-	Initials   string `json:"initials"`
-	Groups     []Ref  `json:"groups"`
-	Signin     string `json:"signin"`
-	Invited    bool   `json:"invited"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Initials string `json:"initials"`
+	Groups   []Ref  `json:"groups"`
+	Signin   string `json:"signin"`
+	Invited  bool   `json:"invited"`
+	// MayUpload is told by the list of people: whether documents can be filed as this one.
+	MayUpload  bool   `json:"may_upload,omitempty"`
 	LastSeenAt string `json:"last_seen_at,omitempty"`
 	// Senders are the addresses whose mail is filed as this person, told to
 	// someone who may also manage settings.

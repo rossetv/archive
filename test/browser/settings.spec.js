@@ -206,13 +206,17 @@ const arrive = async (page, name) => {
 };
 const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 // A save of the rules that waits to be answered.
+const typeARule = async (page) => {
+  await page.goto('/#/settings/rules');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+};
+
 const heldSave = async (page) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route('**/api/rules', async (route) => (route.request().method() === 'PUT' ? route.fulfill(await held) : route.fallback()));
-  await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: 'Add rule' }).click();
-  await page.getByRole('textbox', { name: 'Rule 1' }).fill('File boiler papers under Home');
+  await typeARule(page);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   return release;
 };
@@ -426,16 +430,78 @@ test.describe('a save that is never answered', () => {
         await expect(page.locator('.spage')).toHaveCSS('opacity', '0.5');
       }
       await page.clock.runFor(61_000);
-      await expect(page.locator('.toasts .msg').filter({ hasText: 'Classification rules. It may or may not have been saved.' })).toBeVisible();
-      // Read again from the server, which never had the rule, and free.
-      await expect(page.getByText('No rules of your own yet.')).toBeVisible();
-      await expect(page.locator('.savebar')).toHaveCount(0);
+      await expect(page.locator(leaves ? '.toasts .msg' : '.savebar .msg')).toContainText('It may or may not have been saved.');
       await expect(page.locator('.spage')).toHaveCSS('opacity', '1');
-      await page.getByRole('button', { name: 'Add rule' }).click();
-      await expect(page.getByRole('textbox', { name: 'Rule 1' })).toBeVisible();
+      if (leaves) {
+        // What was typed was left behind: the page is what the server holds, which never had the rule.
+        await expect(page.getByText('No rules of your own yet.')).toBeVisible();
+        await expect(page.locator('.savebar')).toHaveCount(0);
+      } else {
+        await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('File boiler papers under Home');
+        await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
+        await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+      }
       expect(sent).toBe(1);
     });
   }
+});
+
+// The server may have made a save whose answer was lost on the way.
+for (const { how, status, lose } of [
+  { how: 'the connection dropped', status: 0, lose: (route) => route.abort() },
+  { how: 'a proxy answered 502', status: 502, lose: (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }) },
+  { how: 'a proxy answered 504', status: 504, lose: (route) => route.fulfill({ status: 504, body: 'Gateway Timeout' }) },
+]) {
+  test(`a save is in doubt when ${how}, and a refusal of the next does not blame someone else`, async ({ page, expectError }) => {
+    expectError(status, '/api/rules');
+    expectError(409, '/api/rules');
+    let sent = 0;
+    await page.route('**/api/rules', (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      return ++sent > 1 ? route.fulfill({ status: 409, json: { error: 'changed', stale: true } }) : lose(route);
+    });
+    await typeARule(page);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.savebar .msg')).toContainText('may or may not have been saved');
+    await elsewhere(page);
+    await expect(page.getByRole('dialog')).toContainText('may not have been saved');
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.savebar .msg')).toContainText('your own save');
+  });
+}
+
+for (const { how, offline, answer, said } of [
+  { how: 'with no network', offline: true, said: 'Can’t reach the archive' },
+  { how: 'that Archive itself turns down with a 503', answer: { status: 503, json: { error: 'busy just now' } }, said: 'Busy just now' },
+]) {
+  test(`a save ${how} is not said to be in doubt`, async ({ page, context, expectError }) => {
+    expectError(answer?.status || 0, '/api/rules');
+    if (answer) await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill(answer) : route.fallback()));
+    await typeARule(page);
+    await context.setOffline(Boolean(offline));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.savebar .msg')).toContainText(said);
+    await context.setOffline(false);
+  });
+}
+
+test('a question about leaving, open as a save is lost, stops saying it is on its way', async ({ page, expectError }) => {
+  expectError(0, '/api/rules');
+  let lose;
+  const held = new Promise((resolve) => { lose = resolve; });
+  await page.route('**/api/rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await held;
+    return route.abort();
+  });
+  await typeARule(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await elsewhere(page);
+  const question = page.getByRole('dialog');
+  await expect(question).toContainText('still being saved');
+  lose();
+  await expect(question).toContainText('may not have been saved');
 });
 
 test('a save refused while the question is open leaves the keyboard in the question', async ({ page, expectError }) => {

@@ -165,6 +165,29 @@ test('a page opens full screen, pages there by button and swipe, and closing ret
   await expect(page).toHaveURL(/page=3$/);
 });
 
+test('messages cover none of the full screen controls', async ({ page }) => {
+  const { id } = await longDocument(page);
+  await page.goto(`/#/doc/${id}`);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect(viewer(page).getByRole('img')).toBeVisible();
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('Restored', { undo: () => {} });
+    toast('A newer version is ready', { action: { label: 'Reload', fn: () => {} } });
+    toast('Filed');
+  });
+  for (const [width, height] of [[320, 640], [390, 844], [844, 390], [820, 1180]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => {
+      for (const a of document.getAnimations()) a.finish();
+      return [...document.querySelectorAll('.viewer button:not(:disabled)')].filter((b) => {
+        const { x, y, width: w, height: h } = b.getBoundingClientRect();
+        return !b.contains(document.elementFromPoint(x + w / 2, y + h / 2));
+      }).map((b) => b.getAttribute('aria-label') || b.textContent);
+    }), { message: `${width}x${height}` }).toEqual([]);
+  }
+});
+
 test('zooming in by key or pinch asks for the sharper picture, and only then', async ({ page }) => {
   const { id } = await longDocument(page);
   const asked = [];

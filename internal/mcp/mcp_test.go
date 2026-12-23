@@ -183,7 +183,7 @@ func (f *fixture) session(t *testing.T, p authz.Principal) *sdk.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	ct, st := sdk.NewInMemoryTransports()
-	ss, err := newServer(f.Deps, p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
+	ss, err := newServer(f.Deps, newGuard(), p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

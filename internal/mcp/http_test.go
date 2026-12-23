@@ -17,6 +17,8 @@ func (b bearerTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
+func bearerClient(token string) *http.Client { return &http.Client{Transport: bearerTripper(token)} }
+
 // serve mounts the real handler.
 func (f *fixture) serve(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -29,7 +31,7 @@ func (f *fixture) serve(t *testing.T) *httptest.Server {
 func dial(t *testing.T, srv *httptest.Server, token string, opts *sdk.ClientOptions) *sdk.ClientSession {
 	t.Helper()
 	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, opts).Connect(context.Background(),
-		&sdk.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearerTripper(token)}, DisableStandaloneSSE: true}, nil)
+		&sdk.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: bearerClient(token), DisableStandaloneSSE: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

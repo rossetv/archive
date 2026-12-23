@@ -36,3 +36,40 @@ for (const [view, show] of Object.entries(views)) {
     await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(doc.title);
   });
 }
+
+test('a picture flying to its place in the grid takes no press meant for another card', async ({ page }) => {
+  await expect(entry).toBeVisible();
+  await expect(page.locator('#results .entry .thumb.has-image').nth(1)).toBeVisible();
+  // Each flight is stopped as it starts, so that none can land before it is looked at.
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    window.flights = [];
+    Element.prototype.animate = function held(...args) {
+      const flight = animate.apply(this, args);
+      if (this.matches('.cards .thumb')) {
+        flight.pause();
+        window.flights.push(flight);
+      }
+      return flight;
+    };
+  });
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.waitForFunction(() => window.flights.length > 1);
+  const { flying, stolen } = await page.evaluate(() => {
+    const { flights } = window;
+    const seen = new Set();
+    for (let part = 1; part < 100; part++) {
+      for (const a of flights) {
+        a.currentTime = a.effect.getTiming().duration * part / 100;
+      }
+      for (const card of document.querySelectorAll('.cards .entry')) {
+        const box = card.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 3)?.closest('.entry');
+        if (hit && hit !== card) seen.add(card.dataset.id);
+      }
+    }
+    return { flying: flights.length, stolen: seen.size };
+  });
+  expect(flying).toBeGreaterThan(1);
+  expect(stolen).toBe(0);
+});

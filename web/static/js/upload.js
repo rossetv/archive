@@ -209,12 +209,22 @@ const one = (id) => api.get(`/api/documents/${id}`).catch((e) => {
   throw e;
 });
 
+const stateOf = (d) => (d.status === 'processing' ? 'read' : d.status === 'needs' ? 'needs' : 'filed');
+// Answered here or elsewhere: an Undo can put its question back.
+const unsettled = (r) => r.state === 'needs' || r.answered;
+
 let asking = false;
+let askAgain = false;
 
 // Asks once what became of the files being read, and of those that need a look.
-async function ask() {
-  const open = rows.filter((r) => r.state === 'read' || r.state === 'needs');
-  if (asking || !open.length || !can('view')) return;
+async function ask(answered) {
+  const open = rows.filter((r) => r.state === 'read' || unsettled(r));
+  if (!open.length || !can('view')) return;
+  // An answer heard while the server is asked may not be in what it says; other news can wait.
+  if (asking) {
+    askAgain ||= Boolean(answered) && rows.some(unsettled);
+    return;
+  }
   asking = true;
   const mine = era;
   try {
@@ -222,7 +232,7 @@ async function ask() {
     const far = open.filter((r) => !docs.some((d) => d.id === r.id)).slice(0, ALONE);
     docs = docs.concat(await Promise.all(far.map((r) => one(r.id))));
     if (mine !== era) return;
-    const news = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([r, d]) => d && (d.in_trash || d.unseen || d.status !== (r.state === 'read' ? 'processing' : 'needs')));
+    const news = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([r, d]) => d && (d.in_trash || d.unseen || stateOf(d) !== r.state));
     if (!news.length) return;
     // The Library shows them first, so that the tray and the new rows come together.
     const shown = [];
@@ -233,13 +243,17 @@ async function ask() {
     for (const [r, d] of news) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
-      else if (d.unseen) r.state = 'added';
-      else Object.assign(r, { state: d.status === 'processing' ? 'read' : d.status === 'needs' ? 'needs' : 'filed', title: d.title || r.name, cause: d.cause, slow: false });
+      else if (d.unseen) Object.assign(r, { state: 'added', answered: false });
+      else Object.assign(r, { state: stateOf(d), answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, slow: false });
     }
     changed();
     if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();
   } catch { /* asked again later */ } finally {
     asking = false;
+    if (askAgain) {
+      askAgain = false;
+      ask();
+    }
   }
 }
 
@@ -262,9 +276,13 @@ async function follow() {
 }
 
 function hearNews() {
-  addEventListener('archive:me', restore);
+  // An answer given anywhere has the app ask who is signed in again; with nothing held, a reload may have.
+  addEventListener('archive:me', () => {
+    if (!rows.length) restore();
+    else if (rows.some(unsettled)) ask(true);
+  });
   // An answer given in Review, or a page that has just asked the server itself.
-  addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(); });
+  addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(true); });
   // The badge changed, or Activity has just read what is being filed.
   for (const news of ['archive:count', 'archive:looked']) addEventListener(news, () => { if (rows.some((r) => r.slow)) ask(); });
   addEventListener('hashchange', () => { fold(false); ask(); });

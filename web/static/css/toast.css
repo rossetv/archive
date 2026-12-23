@@ -89,6 +89,8 @@ html:has(.tray) .page::after { content: ''; display: block; height: var(--toasts
 html:has(.overlay, .menu) .tray-list, html.typing .tray-list, body:has(.entry-screen:not([hidden])) .tray { display: none; }
 /* A short screen has room for one box. */
 @media (height < 500px) { .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
+/* Review's answers stand tall on a small phone, and two boxes above them would cover its way out. */
+@media (height < 600px) { .on-review .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
 @media (width < 700px) {
   body:has(.bar.finding) .toasts { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-12)); }
 }

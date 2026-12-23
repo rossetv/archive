@@ -49,6 +49,8 @@ test('Show on the filing message lists the new documents first, from a search an
   };
   const ids = await add();
   await expect(page).toHaveURL(/#\/library\?sort=added$/);
+  // The page being left fades out as a copy, search box and all.
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
   await expect(page.locator('#q')).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));
@@ -436,4 +438,36 @@ test('the drop sign fades away, and goes at once where motion is reduced', async
   await expect(page.locator('.drop-veil')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect((await leaving()).display).toBe('none');
+});
+
+test.describe('a document the tray says needs a look', () => {
+  test.use({ ownStandin: true });
+
+  // The sending is answered with a seeded document that waits because of a doubt.
+  async function addDoubted(page) {
+    const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+    const { id, title } = documents.find((d) => d.reason.includes('two different dates'));
+    await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ json: { results: [{ document_id: id }] } }) : route.fallback()));
+    await page.goto('/#/library');
+    await expect(account(page)).toBeVisible();
+    await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'doubted.pdf')]));
+    await expect(tray(page)).toContainText('needs a look', { timeout: 10_000 });
+    return { id, title };
+  }
+
+  for (const where of ['its own page', 'Review']) {
+    test(`is said to be filed once answered in ${where}, and to need a look again after Undo`, async ({ page }) => {
+      const { id, title } = await addDoubted(page);
+      if (where === 'Review') await tray(page).getByRole('link', { name: `Review ${title}` }).click();
+      else await page.evaluate((n) => { location.hash = `#/doc/${n}`; }, id);
+      await expect(page.getByRole('button', { name: 'Looks right' })).toBeVisible();
+      // A press on a question only just shown is ignored.
+      await page.waitForTimeout(400);
+      await page.getByRole('button', { name: 'Looks right' }).click();
+      await expect(tray(page)).toContainText(`Filed: ${title}`);
+      await page.locator('.toast:not(.tray)').getByRole('button', { name: 'Undo' }).click();
+      await expect(tray(page)).toContainText(`${title} needs a look`);
+    });
+  }
 });

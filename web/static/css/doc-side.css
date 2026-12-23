@@ -10,7 +10,7 @@
 .picker { display: contents; }
 .tag-add .field { width: 170px; border-radius: 999px; }
 .doc-title:not(:focus) { max-height: calc(4lh + 2 * var(--space-4)); }
-h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }
 .chip .t { overflow: hidden; text-overflow: ellipsis; line-height: var(--line-height-body); }
 .chip .x { flex: none; }

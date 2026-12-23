@@ -242,7 +242,10 @@ test.describe('in Review', () => {
   }
 
   // Past the moment in which a press counts for the question before.
-  const settle = (page) => page.waitForTimeout(400);
+  const settle = async (page) => {
+    await expect(bar(page)).toBeVisible();
+    await page.waitForTimeout(400);
+  };
 
   async function answer(page, title) {
     await settle(page);

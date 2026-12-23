@@ -268,3 +268,16 @@ test('a list of people that is slow shows as being fetched, and one that fails i
   await expect(page.locator('.toast.bad')).toContainText('could not be loaded');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('a long subject with no spaces is not cut off on the email’s own page', async ({ page }) => {
+  await holds(page, () => [{ subject: `Re:${'abcdefghij'.repeat(12)}` }]);
+  await page.route('**/api/held/9000/files', (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/held/9000/text', (route) => route.fulfill({ json: { text: '' } }));
+  const heading = page.getByRole('heading', { level: 1, name: /^Re:/ });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/#/activity/9000');
+    await expect(heading).toBeVisible();
+    expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});

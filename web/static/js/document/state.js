@@ -1,5 +1,6 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
+import { sameName } from '../common.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 
@@ -41,10 +42,10 @@ const SAVE_TIMEOUT = 30_000;
 // Whether the document holds what was typed for key.
 function holds(doc, key, typed) {
   if (key.startsWith('untag:')) return !doc.tags.some((t) => String(t.id) === key.slice(6));
-  if (key.startsWith('tag:')) return doc.tags.some((t) => t.name.toLowerCase() === typed.toLowerCase());
+  if (key.startsWith('tag:')) return doc.tags.some((t) => sameName(t.name, typed));
   if (key === 'collection') return String(doc.collection.id) === typed;
   if (['title', 'date', 'note'].includes(key)) return (doc[key] || '') === typed.trim();
-  return (doc[key]?.name || '').toLowerCase() === typed.toLowerCase();
+  return sameName(doc[key]?.name || '', typed);
 }
 
 // Sorts what was left in doubt by what the server now holds.

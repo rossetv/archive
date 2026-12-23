@@ -155,7 +155,9 @@ export function addStylesheet(href) {
 // Some stored reasons tell the reader to open the document they are already reading.
 export const reasonText = (reason = '') => reason.replace('; open it to press Retry or fill in its details', '');
 
-export const straight = (s) => s.replace(/[‘’ʼ‛＇]/g, "'");
+const straight = (s) => s.replace(/[‘’ʼ‛＇]/g, "'");
+// Whether two names are one to the server: capitals, the encoding of accents and the shape of an apostrophe aside.
+export const sameName = (a, b) => straight(a.normalize('NFC')).toLowerCase() === straight(b.normalize('NFC')).toLowerCase();
 // What a search compares, so that neither case, accents nor the shape of an apostrophe has to be typed.
 const PLAIN = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', đ: 'd', œ: 'oe', ð: 'd', þ: 'th', ħ: 'h', ı: 'i' };
 export const fold = (s) => straight(s.normalize('NFD').replace(/\p{M}/gu, '')).toLowerCase().replace(/[øłßæđœðþħı]/g, (c) => PLAIN[c]);

@@ -1172,3 +1172,12 @@ test('Undo while the next document is still loading asks nothing about the answe
   await expect.poll(async () => (await read(page, first)).status).toBe('needs');
   release();
 });
+
+test('an answer is known to have arrived though the name was stored with another apostrophe', async ({ page }) => {
+  await page.goto('/#/library');
+  expect(await page.evaluate(async () => {
+    const { made } = await window.appModule('review/step.js');
+    const doc = { status: 'ready', sender: { name: 'O’Brien' }, history: [] };
+    return [made(doc, { sender: "o'brien" }, new Set()), made(doc, { sender: 'O Brien' }, new Set())];
+  })).toEqual([true, false]);
+});

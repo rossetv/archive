@@ -1,7 +1,7 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
 import { late } from './pile.js';
-import { reasonText } from '../common.js';
+import { reasonText, sameName } from '../common.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -77,7 +77,7 @@ function changes(doc, picks) {
   return body;
 }
 
-const alike = (field, a, b) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b : a.toLowerCase() === b.toLowerCase());
+const alike = (field, a, b) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b : sameName(a, b));
 
 // Whether a save of these answers has reached the document. had names the history from before it.
 export function made(doc, picks, had) {

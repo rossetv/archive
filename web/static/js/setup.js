@@ -27,7 +27,18 @@ function redraw(root, n) {
   if (stepper.parentNode !== root) root.prepend(stepper);
 }
 
-const alertBox = (message) => h('p', { class: 'alert', role: 'alert' }, message, message === TOO_LATE && keyRow(recoverCommand()));
+const alertBox = (message, way) => h('p', { class: 'alert', role: 'alert' }, message, way && [' ', way], message === TOO_LATE && keyRow(recoverCommand()));
+
+// Sends what uses up a one-time link. Once an answer is lost, the server's "invalid link" may be about the
+// person's own press, so from then on that refusal says what the lost answer did.
+function linkSpender(said, way) {
+  let doubt = false;
+  return (send) => send().catch((e) => {
+    doubt ||= !!e.unanswered;
+    if (e.unanswered || (doubt && e.status === 404)) Object.assign(e, { message: said, way: way() });
+    throw e;
+  });
+}
 
 function choice(title, sub, checked, onpick, badge) {
   const b = h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(checked) },
@@ -159,7 +170,7 @@ function methodForm({ submitLabel, back, onSubmit, withFields, kept = {}, on = {
       try {
         await onSubmit(method, secret.value, note);
       } catch (err) {
-        note.append(alertBox(err.message));
+        note.append(alertBox(err.message, err.way));
         // The question that was answered to get here is gone, and its button with it: on to the field the
         // refusal names, else back to the button. The hidden email of an invite is not one to mend.
         const field = [['email', /email/i], ['public_url', /address/i], ['password', /password/i]]
@@ -618,21 +629,25 @@ async function invite(root, token, ctx) {
     arrive(root);
   };
   if (on.mode === 'sso') {
+    const spend = linkSpender('No answer came back, so your account may be ready. If Archive won’t let you in, ask an admin.',
+      () => h('a', { href: '/' }, 'Open Archive'));
     const note = h('div', { class: 'form-note' });
     const join = h('button', { type: 'button', class: 'btn primary large wide' }, 'Join');
     join.addEventListener('click', () => busy(join, async () => {
       note.replaceChildren();
       try {
-        await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, {});
+        await spend(() => api.post(`/api/invites/${encodeURIComponent(token)}/accept`, {}));
         // Loading anew goes through the gateway, which says who this is.
         location.assign('/');
       } catch (e) {
-        note.append(alertBox(e.message));
+        note.append(alertBox(e.message, e.way));
       }
     }));
     return greet(`You’ll sign in through your gateway as ${info.email}, so there is no password or passkey to set up here.`, h('div', { class: 'entry-form' }, note, join));
   }
   const done = () => goOn(ctx);
+  const spend = linkSpender('No answer came back, so your account may be ready. Try signing in; if you can’t, ask an admin for a recovery link.',
+    () => h('a', { href: '#/login' }, 'Go to sign-in'));
   const form = methodForm({
     on,
     submitLabel: 'Create passkey',
@@ -641,7 +656,7 @@ async function invite(root, token, ctx) {
     async onSubmit(method, password) {
       const body = { method };
       if (method === 'password') body.password = password;
-      const reply = await api.post(`/api/invites/${encodeURIComponent(token)}/accept`, body);
+      const reply = await spend(() => api.post(`/api/invites/${encodeURIComponent(token)}/accept`, body));
       await ctx.refreshMe().catch(() => {});
       enrol(root, reply, { done, email: info.email, other: () => secureIt(root, ctx, { done }) });
     },
@@ -674,10 +689,20 @@ async function passkeyLink(root, link, ctx) {
   const note = h('div', { class: 'form-note' });
   const name = h('input', { class: 'field', placeholder: 'This device', 'aria-label': 'Name for this passkey (optional)', maxlength: '60' });
   // The link is used up as the session starts, so the session is started once, by whichever choice comes first.
+  const spend = linkSpender('No answer came back, so this link may be used up. Sign in if you can; if not, ask an admin for a new recovery link.',
+    () => h('a', { href: '#/login' }, 'Go to sign-in'));
   const start = async (query = '') => {
-    if (ctx.me()) return;
+    // The tab may not have heard that its session ended. Any failure but that one leaves the link unused.
+    if (ctx.me()) {
+      try {
+        await api.get('/api/me', { ask: false });
+        return;
+      } catch (e) {
+        if (e.status !== 401) throw e;
+      }
+    }
     // Said first, so that the server can refuse a passkey at the wrong address before the link is used up.
-    await api.post('/api/passkey-link/' + encodeURIComponent(link) + query);
+    await spend(() => api.post('/api/passkey-link/' + encodeURIComponent(link) + query));
     await ctx.refreshMe();
   };
   const finished = async () => {
@@ -720,7 +745,7 @@ async function passkeyLink(root, link, ctx) {
       secured();
       await finished();
     } catch (e) {
-      note.append(alertBox(await why(e)));
+      note.append(alertBox(await why(e), e.way));
     }
   }));
   const goCode = h('button', { type: 'button', class: [allowed.passkeys ? 'btn' : 'btn primary', 'large wide'] }, 'Set up a new authenticator code');
@@ -734,7 +759,7 @@ async function passkeyLink(root, link, ctx) {
       const reply = await api.post('/api/totp/begin?link=' + encodeURIComponent(link));
       enrol(root, { totp: reply }, { done: codeSaved, email: ctx.me()?.user.email });
     } catch (e) {
-      at.append(alertBox(await why(e)));
+      at.append(alertBox(await why(e), e.way));
     }
   };
 
@@ -775,7 +800,7 @@ async function passkeyLink(root, link, ctx) {
           if ((await api.get('/api/passkeys')).has_code) saved(r?.claude_connections || 0);
           else await newCode(after);
         } catch (err) {
-          after.append(alertBox(await why(err)));
+          after.append(alertBox(await why(err), err.way));
         }
       });
     });
@@ -802,6 +827,9 @@ async function recover(root, token, ctx) {
   try {
     await api.post('/api/recovery/' + encodeURIComponent(token));
   } catch (e) {
+    if (e.unanswered) {
+      return notice(root, 'No answer came back', ['Your recovery link may be used up. Sign in if you can. If not, reload this page to try the link again; if it says it was used, run this on the server for a new one:', keyRow(recoverCommand())]);
+    }
     const gone = e.status === 404 || e.status === 410;
     return notice(root, gone ? 'This recovery link has expired or was already used' : 'This recovery link isn’t working',
       gone ? ['Recovery links work once. Run this on the server to get a new one:', keyRow(recoverCommand())] : e.message);

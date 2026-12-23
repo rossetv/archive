@@ -224,6 +224,31 @@ test.describe('answering', () => {
     expect(sent.filter((body) => body.sender)).toHaveLength(1);
   });
 
+  test('a save that lands after the questions can no longer be asked is still saved', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    await page.route(`**/api/documents/${samples.certificate}/review`, (route) => route.fulfill({ json: { reason: 'Unreadable', doubts: [] } }));
+    const releases = [];
+    await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+      if (route.request().method() === 'PATCH') await new Promise((resolve) => { releases.push(resolve); });
+      await route.fallback();
+    });
+    await page.getByRole('button', { name: /^Person:/ }).click();
+    const person = page.getByRole('combobox', { name: 'Person' });
+    await person.fill('Robin Sample');
+    await person.press('Enter');
+    const note = page.getByRole('textbox', { name: 'Note' });
+    await note.fill('In the hall drawer');
+    await note.blur();
+    await expect.poll(() => releases.length).toBe(1);
+    releases[0]();
+    await expect(card(page)).toHaveCount(0);
+    await expect.poll(() => releases.length).toBe(2);
+    releases[1]();
+    await expect(page.locator('#savepill')).toContainText('Saved');
+    await expect(toast(page)).not.toContainText('null');
+  });
+
   test('leaving while picked answers are on their way asks first', async ({ page, samples }) => {
     await open(page, samples.certificate);
     let release;

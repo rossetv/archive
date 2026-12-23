@@ -134,6 +134,8 @@ function renew(mine, ask, data) {
 // that one is done with, and one given since is still to be sent. open names the boxes open then: one opened since
 // is waiting for its answer.
 export function landed(ask, doc, was, open = ask.open) {
+  // Read again, there may be nothing left to ask.
+  if (!ask.data) return;
   for (const field of Object.keys(was)) {
     const since = ask.open.has(field) && !open.has(field);
     if (answers(ask)[field] === was[field]) drop(ask, field);

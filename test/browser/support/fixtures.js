@@ -72,14 +72,27 @@ const test = base.test.extend({
     if (shared) await (await shared).stop();
   }, { scope: 'worker' }],
 
+  // Making a stand-in's data takes seconds, so the next test's is started while this one runs.
+  freshStandin: [async ({ standinFlags }, use) => {
+    let next;
+    await use(() => {
+      const mine = next ?? start(standinFlags);
+      next = start(standinFlags);
+      // A failed start fails the test that takes it, not the one running as it fails.
+      next.catch(() => {});
+      return mine;
+    });
+    if (next) await (await next.catch(() => null))?.stop();
+  }, { scope: 'worker' }],
+
   // Once in each worker's browser, before its first test. An empty Archive has nothing to draw.
   warmed: [async ({ browser, standinFlags, sharedStandin }, use) => {
     if (!standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
     await use();
   }, { scope: 'worker', auto: true, timeout: 60_000 }],
 
-  standin: [async ({ ownStandin, standinFlags, sharedStandin }, use) => {
-    const standin = await (ownStandin ? start(standinFlags) : sharedStandin());
+  standin: [async ({ ownStandin, sharedStandin, freshStandin }, use) => {
+    const standin = await (ownStandin ? freshStandin() : sharedStandin());
     await use(standin);
     if (ownStandin) await standin.stop();
   }, { timeout: 60_000 }],

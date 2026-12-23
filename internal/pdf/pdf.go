@@ -1,8 +1,9 @@
 // Package pdf reads PDFs through pdfium, run as WebAssembly in a child process
-// of the same program. The child starts on first use and is ended after an idle
-// period, so an idle server holds none of its memory, and it is killed when a
-// file breaks it or takes too long: wazero can interrupt a running module, but
-// code compiled for that draws a scan more than four times slower.
+// of the same program. A child serves one file: it starts on first use and is
+// ended when another file is asked for or after an idle period, so an idle
+// server holds none of its memory, and it is killed when a file breaks it or
+// takes too long: wazero can interrupt a running module, but code compiled for
+// that draws a scan more than four times slower.
 package pdf
 
 import (
@@ -48,6 +49,7 @@ type Engine struct {
 
 	// Fields below are guarded by holding sem.
 	child  *child
+	file   string                // the one file child is given
 	rests  map[task]imaging.Rest // of work that ran too long
 	closed int                   // times Close has run; a document from before the last is closed
 	timer  *time.Timer
@@ -153,6 +155,9 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	if e.refused(w) {
 		return answer{}, ErrTooSlow
 	}
+	if e.file != q.Path {
+		e.stop()
+	}
 	for {
 		fresh := e.child == nil
 		if fresh {
@@ -160,7 +165,7 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 			if err != nil {
 				return answer{}, fmt.Errorf("pdf: start pdfium: %w", err)
 			}
-			e.child = c
+			e.child, e.file = c, q.Path
 		}
 		c, began := e.child, time.Now()
 		a, err := c.ask(ctx, q)

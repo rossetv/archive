@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -268,15 +270,64 @@ func TestAPhotoIsDecodedWithThePDFEngineUnloaded(t *testing.T) {
 	}
 }
 
+func TestEachFileHasItsOwnProcessAndEachCallerItsOwnPage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := New()
+	t.Cleanup(func() { _ = e.Close() })
+	var mixed, ended atomic.Int32
+	e.start = func(string) (*child, error) {
+		var served atomic.Value
+		c := fakeChild(func(q request) (answer, bool) {
+			if first := served.Swap(q.Path); first != nil && first != q.Path {
+				mixed.Add(1)
+			}
+			return answer{Pages: 9, Text: Text{Kept: fmt.Sprint(q.Path, q.Page)}}, true
+		})
+		end := c.end
+		c.end = func() { ended.Add(1); end() }
+		return c, nil
+	}
+	var callers sync.WaitGroup
+	for range 3 {
+		path := write(t, textPDF("hello"))
+		for range 2 {
+			callers.Go(func() {
+				d, err := e.Open(ctx, path)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for n := 1; n <= 9; n++ {
+					if text, err := d.PageText(ctx, n); err != nil || text.Kept != fmt.Sprint(path, n) {
+						t.Errorf("page %d of %s: %q, %v", n, path, text.Kept, err)
+					}
+				}
+			})
+		}
+	}
+	callers.Wait()
+	if n := mixed.Load(); n > 0 {
+		t.Errorf("a process went on to another file %d times", n)
+	}
+	if ended.Load() < 2 {
+		t.Error("the processes of the files before were not ended")
+	}
+}
+
 func TestAnOrdinaryErrorKeepsTheEngine(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newEngine(t, time.Minute)
-	if _, err := e.Open(ctx, write(t, textPDF("hello"))); err != nil {
+	path := write(t, textPDF("hello"))
+	if _, err := e.Open(ctx, path); err != nil {
 		t.Fatal(err)
 	}
 	first := e.child
-	if _, err := e.Open(ctx, write(t, []byte("not a PDF"))); !errors.Is(err, ErrInvalid) || e.child != first {
+	if err := os.WriteFile(path, []byte("not a PDF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Open(ctx, path); !errors.Is(err, ErrInvalid) || e.child != first {
 		t.Fatalf("broken header: %v, engine kept: %t", err, e.child == first)
 	}
 }

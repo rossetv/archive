@@ -292,6 +292,8 @@ func (w *worker) do(q request) (a answer, err error) {
 		}
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)
+	case opSizes:
+		a.Sizes, err = w.pageSizes(doc)
 	case opFind:
 		a.Box, a.Found, err = find(w.inst, pg, q.Find)
 	default:
@@ -358,6 +360,26 @@ func (w *worker) pageCount(doc references.FPDF_DOCUMENT) (int, error) {
 		return 0, ErrInvalid
 	}
 	return count.PageCount, nil
+}
+
+// pageSizes is what Doc.PageSizes reports.
+func (w *worker) pageSizes(doc references.FPDF_DOCUMENT) ([]Size, error) {
+	count, err := w.pageCount(doc)
+	if err != nil {
+		return nil, err
+	}
+	sizes := make([]Size, count)
+	for i := range sizes {
+		r, err := w.inst.FPDF_GetPageSizeByIndex(&requests.FPDF_GetPageSizeByIndex{Document: doc, Index: i})
+		if err != nil {
+			if broke(err) {
+				return nil, err
+			}
+			continue // one page without a size does not cost the others theirs
+		}
+		sizes[i] = Size{r.Width, r.Height}
+	}
+	return sizes, nil
 }
 
 // minScanShare is the share of the page that images must cover for the page

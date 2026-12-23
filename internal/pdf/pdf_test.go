@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -581,5 +582,41 @@ func TestEveryOneOfManyOpenScansDrawsItsImage(t *testing.T) {
 				t.Errorf("scans drawn blank with no error: %v", blank)
 			}
 		})
+	}
+}
+
+func TestPageSizesHaveTheShapeOfTheDrawnPages(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	boxes := []string{
+		"/MediaBox [0 0 612 792]",
+		"/MediaBox [0 0 612 792] /Rotate 90",
+		"/MediaBox [0 0 200 900] /Rotate 270",
+		"/MediaBox [0 0 612 792] /CropBox [50 50 350 250]",
+		"/MediaBox [0 0 612 792] /UserUnit 2",
+	}
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	kids := ""
+	for i, b := range boxes {
+		kids += fmt.Sprintf("%d 0 R ", 3+i)
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R "+b+" >>")
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids, len(boxes))
+	d, err := newEngine(t, time.Minute).Open(ctx, write(t, build(objs, "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes, err := d.PageSizes(ctx)
+	if err != nil || len(sizes) != len(boxes) {
+		t.Fatalf("%v, %v", sizes, err)
+	}
+	for i, s := range sizes {
+		_, w, h, err := d.RenderPage(ctx, i+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := s.W/s.H, float64(w)/float64(h); math.Abs(got/want-1) > 0.005 {
+			t.Errorf("page %d (%s): %v by %v, drawn %d by %d", i+1, boxes[i], s.W, s.H, w, h)
+		}
 	}
 }

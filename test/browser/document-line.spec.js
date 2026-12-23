@@ -56,6 +56,15 @@ test.describe('on a wide window', () => {
     await expect(peek).toBeHidden();
   });
 
+  test('the small picture of the first page stays below the header', async ({ page, samples }) => {
+    await open(page, samples.agreement);
+    const at = await spot(page, 1, 48);
+    await page.mouse.move(at.x, at.y);
+    await expect(page.locator('.line-peek img')).toBeVisible();
+    const header = await page.locator('.top:visible').first().boundingBox();
+    expect((await page.locator('.line-peek').boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+  });
+
   test('dragging along the line moves through the document under the pointer', async ({ page, samples }) => {
     await open(page, samples.agreement);
     const from = await spot(page, 2, 48);
@@ -145,6 +154,23 @@ test.describe('on a narrow window', () => {
   test.skip(({ viewport }) => viewport.width >= 1060, 'the handle is for a narrow window');
 
   const scrollBy = (page, y) => page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), y);
+
+  test('scrolling within one page writes nothing to the handle but where it stands', async ({ page, samples }) => {
+    await open(page, samples.agreement, '?page=3');
+    const scrolled = () => page.evaluate(() => new Promise((done) => {
+      addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+      window.scrollBy({ top: 12, behavior: 'instant' });
+    }));
+    await scrolled();
+    await expect(handle(page)).toHaveClass(/\bon\b/);
+    await handle(page).evaluate((el) => {
+      window.written = 0;
+      new MutationObserver((list) => { window.written += list.filter((m) => m.attributeName !== 'style').length; })
+        .observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    for (let i = 0; i < 3; i += 1) await scrolled();
+    expect(await page.evaluate(() => window.written)).toBe(0);
+  });
 
   test('a handle with the page number comes as the page scrolls, and goes once it rests', async ({ page, samples }) => {
     await open(page, samples.agreement);

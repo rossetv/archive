@@ -119,7 +119,8 @@ function rail({ scroll, pages, total, box }) {
     label.textContent = `Page ${n}`;
     const top = el.getBoundingClientRect().top;
     const half = peek.offsetHeight / 2;
-    peek.style.top = `${clamp(((n - 0.5) / total) * high, half + 8 - top, innerHeight - half - 8 - top)}px`;
+    const header = parseFloat(getComputedStyle(scroll.el.closest('.reader')).scrollMarginTop) || 0;
+    peek.style.top = `${clamp(((n - 0.5) / total) * high, header + half + 8 - top, innerHeight - half - 8 - top)}px`;
   }
   function away() {
     hovered = 0;
@@ -213,14 +214,15 @@ function handle({ scroll, total, box }) {
 
   // As a scroll bar: at the top with the first page in view, at the foot with the last.
   function follow() {
-    number.textContent = scroll.now;
+    // A write restyles the whole page: not for a number that has not changed.
+    if (number.textContent !== String(scroll.now)) number.textContent = scroll.now;
     if (held) return;
     const { from, to } = scroll.seen;
     const room = total - (to - from);
     put(lane(), room > 0 ? clamp(from / room, 0, 1) : 0);
   }
   function show() {
-    el.classList.add('on');
+    el.classList.toggle('on', true);
     clearTimeout(hiding);
     if (!held) hiding = setTimeout(() => el.classList.remove('on'), LINGER_MS);
   }

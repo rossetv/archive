@@ -256,3 +256,26 @@ func TestActivityCountsEveryDocumentOfAHalfUndoneBulkEdit(t *testing.T) {
 		t.Errorf("rows: %s %+v", whats(rows), rows)
 	}
 }
+
+func TestActivityShowsNothingOfTheTrashToAReaderWithoutTrashRights(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol)
+	bill := e.addDoc(t, e.Alex, e.AlexCol, "Bill", "application/pdf", strings.Repeat("c", 64))
+	if err := e.D.Store.MoveToTrash(ctx, claude, bill); err != nil {
+		t.Fatal(err)
+	}
+	// The move to the Trash of a document since restored, and an edit of one now in it.
+	if rec := e.call(e.Alex, "POST", docPath(bill, "/restore"), nil); rec.Code >= 300 {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "add_tag", Value: &api.SetRef{Name: "tax"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	e.trashDoc(t, e.AlexDoc)
+	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
+	got, err := e.D.claudeChanged(ctx, editor, 0)
+	if err != nil || got != nil {
+		t.Errorf("someone who may only edit: %+v %v", got, err)
+	}
+}

@@ -124,7 +124,12 @@ func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err er
 		return m, err
 	}
 	to := map[string]bool{}
+	var others []undone // the details that go back with it
 	for _, h := range own {
+		if h.field != "collection" && h.field != "trash" {
+			others = append(others, h)
+			m.changed = append(m.changed, h.doc)
+		}
 		if !shares[h.id] {
 			continue
 		}
@@ -143,6 +148,9 @@ func (t *tools) sharingAgain(ctx context.Context, own []undone) (m moves, err er
 	}
 	slices.Sort(m.shared)
 	m.moved = m.shared
+	slices.Sort(m.changed)
+	m.changed = slices.Compact(m.changed)
+	m.lose = [2]string{"change ", ": " + comesBack(others, len(m.changed) == 1)}
 	return m, nil
 }
 

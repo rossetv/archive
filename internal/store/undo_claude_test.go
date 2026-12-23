@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 )
@@ -141,5 +142,36 @@ func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
 				t.Errorf("one that was not marked: %s, want %s", got, want)
 			}
 		})
+	}
+}
+
+func TestPuttingBackClaudesUndoOfItsOwnEditBringsBackAllOfIt(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	s.Now = time.Now
+	exec(t, s, `INSERT INTO groups (id, name, perms, all_collections) VALUES (9, 'Readers', 1, 0)`)
+	exec(t, s, `INSERT INTO group_members (group_id, user_id) VALUES (9, 2)`)
+	exec(t, s, `INSERT INTO group_collections (group_id, collection_id) VALUES (9, 1)`)
+	claude := filer
+	claude.ViaClaude = true
+	state := func() string {
+		t.Helper()
+		return one[string](t, s, `SELECT concat_ws('|', collection_id, title, note, (SELECT group_concat(tag_id) FROM document_tags WHERE document_id = 1)) FROM documents WHERE id = 1`)
+	}
+	before, private := state(), int64(2)
+	_, batch, err := s.EditAsOne(ctx, claude, 1, api.PatchRequest{Collection: &private, Title: str("Moved"), Note: str("n"), RemoveTags: []int64{20}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := state()
+	for _, want := range []string{before, after} {
+		out, err := s.UndoBatch(ctx, claude, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := state(); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+		batch = out.Batch
 	}
 }

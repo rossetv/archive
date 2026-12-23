@@ -65,7 +65,12 @@ func (s *Store) UndoAsOne(ctx context.Context, p authz.Principal, historyID int6
 	var doc int64
 	batch := NewBatch()
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		doc, err = s.newEditor(ctx, tx, p, batch).undoEntry(historyID)
+		e := s.newEditor(ctx, tx, p, batch)
+		record, err := e.records([]int64{historyID})
+		if err != nil {
+			return err
+		}
+		doc, err = e.undoEntry(historyID, record)
 		return err
 	})
 	if err != nil {
@@ -126,28 +131,43 @@ func sharesAgain(ctx context.Context, q querier, p authz.Principal, historyID in
 	return readByOthers(ctx, q, p, to)
 }
 
-// undoEntry is undoRow that records, as a change of Claude's, its undo of what
-// it did not do for this person, or of what then arrives where others read. Any
-// other change of its own just reads as undone.
-func (e *editor) undoEntry(hid int64) (int64, error) {
+// records reports whether the undo of these entries, which are one change, is
+// written down as a change of Claude's: when it did not make them for this
+// person, or when a document then arrives where others read. Any other undo of
+// its own just reads as undone.
+func (e *editor) records(entries []int64) (bool, error) {
+	if !e.p.ViaClaude {
+		return false, nil
+	}
+	for _, hid := range entries {
+		var own bool
+		err := e.tx.QueryRowContext(e.ctx, "SELECT via_claude = 1 AND user_id IS ? FROM history WHERE id = ?", e.p.UserID, hid).Scan(&own)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil || !own {
+			return err == nil, err
+		}
+		if yes, err := sharesAgain(e.ctx, e.tx, e.p, hid, time.Unix(e.now, 0)); err != nil || yes {
+			return yes, err
+		}
+	}
+	return false, nil
+}
+
+// undoEntry is undoRow that also writes the undo down where record is set.
+func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
+	if !record {
+		return e.undoRow(hid)
+	}
 	var doc int64
 	var field string
-	var own bool
-	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field, via_claude = 1 AND user_id IS ? FROM history WHERE id = ?", e.p.UserID, hid).Scan(&doc, &field, &own)
+	err := e.tx.QueryRowContext(e.ctx, "SELECT document_id, field FROM history WHERE id = ?", hid).Scan(&doc, &field)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, err
-	}
-	record := e.p.ViaClaude && !own
-	if e.p.ViaClaude && own {
-		if record, err = sharesAgain(e.ctx, e.tx, e.p, hid, time.Unix(e.now, 0)); err != nil {
-			return 0, err
-		}
-	}
-	if !record {
-		return e.undoRow(hid)
 	}
 	was, err := e.held(doc, field)
 	if err != nil {

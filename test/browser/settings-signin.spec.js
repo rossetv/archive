@@ -5,6 +5,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 test.use({ standinFlags: ['-docs', '2'] });
 
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
+const openProxies = (page) => page.getByRole('button', { name: 'Set up trusted proxies' }).click();
 
 test('gateway values that would lock the saver out are refused and kept on screen', async ({ page }) => {
   await page.goto('/#/settings/signin');
@@ -21,15 +22,23 @@ test('gateway values that would lock the saver out are refused and kept on scree
   await noSidewaysScroll(page);
 });
 
-test('a proxy is filled in from the request and saved', async ({ page, context }) => {
-  await context.setExtraHTTPHeaders({ 'X-Forwarded-For': '203.0.113.9' });
-  await page.goto('/#/settings/signin');
-  await page.getByRole('button', { name: 'Fill in from this request' }).click();
-  await expect(page.getByLabel('Proxy addresses')).toHaveValue('127.0.0.1');
-  await bar(page).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('takes your address to be 203.0.113.9')).toBeVisible();
-  await expect(page.getByLabel('Address header')).toHaveValue('X-Forwarded-For');
-  await noSidewaysScroll(page);
+test.describe('a proxy in front', () => {
+  test.use({ ownStandin: true });
+
+  test('is filled in from the request, and takes one line once it works', async ({ page, context }) => {
+    await context.setExtraHTTPHeaders({ 'X-Forwarded-For': '203.0.113.9' });
+    await page.goto('/#/settings/signin');
+    await page.getByRole('button', { name: 'Fill in from this request' }).click();
+    await expect(page.getByLabel('Proxy addresses')).toHaveValue('127.0.0.1');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Behind a proxy at 127.0.0.1. Your address: 203.0.113.9.')).toBeVisible();
+    await expect(page.getByLabel('Proxy addresses')).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Change the trusted proxies' }).click();
+    await expect(page.getByLabel('Proxy addresses')).toBeFocused();
+    await expect(page.getByLabel('Address header')).toHaveValue('X-Forwarded-For');
+    await noSidewaysScroll(page);
+  });
 });
 
 test('where two proxies named the visitor the nearer one is filled in, written as people write it', async ({ page, context }) => {
@@ -62,6 +71,7 @@ test('a sign-in change that is refused or cancelled leaves the proxies unsaved',
   const saved = [];
   page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/api/settings/')) saved.push(r.url()); });
   await page.goto('/#/settings/signin');
+  await openProxies(page);
   await page.getByLabel('Proxy addresses').fill('192.0.2.7');
   await page.getByLabel('Address header').fill('X-Real-IP');
   await page.getByRole('radio', { name: /gateway in front/ }).click();
@@ -90,6 +100,7 @@ test('a change refused after its page was left says which part was saved', async
     return route.fulfill({ status: 409, json: { error: 'changed', stale: true } });
   });
   await page.goto('/#/settings/signin');
+  await openProxies(page);
   await page.getByLabel('Proxy addresses').fill('192.0.2.7');
   await page.getByLabel('Address header').fill('X-Real-IP');
   // A change that asks no question: the same place, written differently.
@@ -218,6 +229,7 @@ test.describe('a change someone else made since the page was opened', () => {
       path: '/api/settings/proxies',
       theirs: (saved) => ({ ...saved, cidrs: ['192.0.2.11'], header: 'X-Real-IP' }),
       mine: async (page) => {
+        await openProxies(page);
         await page.getByLabel('Proxy addresses').fill('192.0.2.12');
         await page.getByLabel('Address header').fill('X-Forwarded-For');
       },
@@ -272,6 +284,7 @@ test('proxies that got no answer leave both parts typed, and say sign-in was not
   await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true } }));
   await unanswered(page, '**/api/settings/proxies');
   await page.goto('/#/settings/signin');
+  await openProxies(page);
   await page.getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.1');
   await page.getByRole('textbox', { name: 'Public address' }).fill('https://archive.example.com');
   const sent = page.waitForRequest((r) => r.method() === 'PUT');

@@ -20,6 +20,7 @@ export async function signin(c, ctx) {
   const madeAt = host(s.public_url);
   let signinDirty = false;
   let proxyDirty = false;
+  let proxyOpen = !!proxies?.warning;
 
   const body = () => {
     const [web, mcp] = [0, 1].map((i) => (s.gateway.audiences[i] || '').trim());
@@ -89,6 +90,25 @@ export async function signin(c, ctx) {
   };
 
   const proxyGroup = () => {
+    if (proxyOpen) return proxyForm();
+    const open = () => {
+      proxyOpen = true;
+      const form = proxyForm();
+      group.replaceWith(form);
+      form.querySelector('textarea').focus();
+    };
+    const code = (v) => h('code', null, v);
+    const through = proxies.client_ip !== proxies.peer;
+    const group = proxies.cidrs.length
+      ? sgroup('Trusted proxies', '', srow(
+        h('span', { class: 'seen' }, through ? ['Behind a proxy at ', code(proxies.peer), '. Your address: ', code(proxies.client_ip), '.']
+          : ['This request came straight to Archive, not through a proxy. Your address: ', code(proxies.client_ip), '.']),
+        h('button', { type: 'button', class: 'btn small', 'aria-label': 'Change the trusted proxies', onclick: open }, 'Change'), null, 'inline'))
+      : h('section', { class: 'sgroup' }, h('button', { type: 'button', class: 'btn small ghost', onclick: open }, 'Set up trusted proxies'));
+    return group;
+  };
+
+  const proxyForm = () => {
     const dirty = () => { proxyDirty = true; bar.mark(); };
     const forwarded = Object.entries(proxies.forwarded || {});
     const addresses = h('textarea', { class: 'field mono', rows: '2', 'aria-label': 'Proxy addresses', spellcheck: 'false', placeholder: '172.17.0.1' }, proxies.cidrs.join('\n'));

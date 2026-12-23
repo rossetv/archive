@@ -108,12 +108,11 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 			return Result{}, err
 		}
 	}
-	head := make([]byte, sniffLen)
-	n, err := io.ReadFull(in.Reader, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	// Not io.ReadFull: its ErrUnexpectedEOF for a short file is also what a broken-off body says.
+	head, err := io.ReadAll(io.LimitReader(in.Reader, sniffLen))
+	if err != nil {
 		return Result{}, err
 	}
-	head = head[:n]
 	mime, ok := Sniff(head)
 	if !ok {
 		return Result{}, ErrUnsupported

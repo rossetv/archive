@@ -123,6 +123,8 @@ func dropDoor(d Deps, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The link is the whole of the permission: a cookie sent along must not sign anyone in.
+		r.Header.Del("Cookie")
 		// The upload handler gives itself longer once a link is claimed.
 		err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(deadline))
 		if err != nil && !errors.Is(err, http.ErrNotSupported) {

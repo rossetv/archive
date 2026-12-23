@@ -146,3 +146,17 @@ func TestOnlyAPostToALinkAddressReachesTheUpload(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUploadByLinkIgnoresTheCallersCookies(t *testing.T) {
+	f := newSweepFixture(t)
+	reg := Routes(Areas{Library: func(r *Registry) {
+		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, r *http.Request) {
+			_, signedIn := IdentityFrom(r.Context())
+			JSON(w, http.StatusOK, map[string]bool{"signedIn": signedIn, "cookies": len(r.Cookies()) > 0})
+		})
+	}})
+	rec := serve(newSweepServer(f, reg), f.as(f.Alex, "POST", "/drop/tok", nil))
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"cookies":false,"signedIn":false}` {
+		t.Fatalf("the upload saw %s", got)
+	}
+}

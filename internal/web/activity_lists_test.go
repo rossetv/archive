@@ -1,0 +1,143 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/taxonomy"
+)
+
+type claudeAnswer struct {
+	Claude *claudeChanges `json:"claude"`
+	Edits  *claudeChanges `json:"claude_edits"`
+}
+
+func (e *docsEnv) claudeAnswer(t *testing.T, user int64, query string) claudeAnswer {
+	t.Helper()
+	rec := e.call(user, "GET", "/api/activity"+query, nil)
+	var out claudeAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("activity: %d %v %s", rec.Code, err, rec.Body)
+	}
+	return out
+}
+
+func said(c *claudeChanges) []string {
+	if c == nil {
+		return nil
+	}
+	var out []string
+	for _, r := range c.Rows {
+		out = append(out, r.What)
+	}
+	return out
+}
+
+func TestActivitySaysWhatEachDetailWasSetTo(t *testing.T) {
+	e := newDocsEnv(t)
+	claude := claudeFor(e.Alex, e.AlexCol)
+	text := func(s string) *string { return &s }
+	for _, c := range []struct {
+		edit api.PatchRequest
+		want string
+	}{
+		{api.PatchRequest{Title: text("Gas bill")}, "Changed the title of ‘" + alexTitle + "’ to ‘Gas bill’"},
+		{api.PatchRequest{Date: text("2026-02-03")}, "Set date to ‘2026-02-03’ on ‘Gas bill’"},
+		{api.PatchRequest{Date: text("")}, "Cleared the date on ‘Gas bill’"},
+		{api.PatchRequest{Note: text("paid")}, "Set note to ‘paid’ on ‘Gas bill’"},
+		{api.PatchRequest{Note: text("")}, "Cleared the note on ‘Gas bill’"},
+		{api.PatchRequest{Sender: &api.SetRef{Name: "Acme"}}, "Set sender to ‘Acme’ on ‘Gas bill’"},
+		{api.PatchRequest{Sender: &api.SetRef{}}, "Cleared the sender on ‘Gas bill’"},
+		{api.PatchRequest{Type: &api.SetRef{Name: "Invoice"}}, "Set type to ‘Invoice’ on ‘Gas bill’"},
+		{api.PatchRequest{Person: &api.SetRef{Name: "Robin"}}, "Set person to ‘Robin’ on ‘Gas bill’"},
+		{api.PatchRequest{AddTags: []api.SetRef{{Name: "tax"}}}, "Added tag ‘tax’ on ‘Gas bill’"},
+	} {
+		if _, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, c.edit); err != nil {
+			t.Fatal(err)
+		}
+		// Every entry falls within one second, so the newest is first.
+		if got := said(e.claudeAnswer(t, e.Alex, "").Edits); len(got) == 0 || got[0] != c.want {
+			t.Errorf("got %q, want %q first", got, c.want)
+		}
+	}
+}
+
+func TestActivityKeepsWhatMattersApartFromEditsOfOneDocument(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	claude.AllCollections = true
+	sender := e.sender(t, e.AlexDoc, "Acme Ltd")
+	bill := e.addDoc(t, e.Alex, e.AlexCol, "Bill", "application/pdf", strings.Repeat("c", 64))
+	slip := e.addDoc(t, e.Alex, e.AlexCol, "Payslip", "application/pdf", strings.Repeat("d", 64))
+	if err := e.D.Taxonomy.Delete(ctx, claude, taxonomy.Sender, sender); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{bill, slip}, Op: "add_tag", Value: &api.SetRef{Name: "tax"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.D.Store.EditAsOne(ctx, claude, bill, api.PatchRequest{Collection: &e.SamCol}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.D.Store.MoveToTrash(ctx, claude, slip); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 8 {
+		title := fmt.Sprint("Gas bill ", i)
+		if _, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{Title: &title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := e.claudeAnswer(t, e.Alex, "")
+	matter := said(got.Claude)
+	slices.Sort(matter)
+	want := []string{"Added tag ‘tax’", "Deleted sender ‘Acme Ltd’", "Moved ‘Bill’ to another collection", "Moved ‘Payslip’ to Trash"}
+	if !slices.Equal(matter, want) {
+		t.Errorf("what matters: %q, want %q", matter, want)
+	}
+	if edits := said(got.Edits); len(edits) != claudeFirst || edits[0] != "Changed the title of ‘Gas bill 6’ to ‘Gas bill 7’" || !got.Edits.More {
+		t.Errorf("edits: %q", edits)
+	}
+}
+
+func TestActivityCanBeReadToItsEndByPages(t *testing.T) {
+	e := newDocsEnv(t)
+	const changes = 230
+	for i := range changes {
+		e.exec(t, fmt.Sprintf(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
+			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, 1000+i, e.Alex, i, i))
+	}
+	var all []string
+	for page := 0; ; page++ {
+		got := e.claudeAnswer(t, e.Alex, fmt.Sprintf("?edits=%d", page)).Edits
+		all = append(all, said(got)...)
+		if got == nil || !got.More || page > changes {
+			break
+		}
+	}
+	if len(all) != changes || !strings.Contains(all[0], "‘n229’") || !strings.Contains(all[len(all)-1], "‘n0’") {
+		t.Errorf("read %d of %d", len(all), changes)
+	}
+	// Past the end still answers, so that the reader can turn back.
+	if got := e.claudeAnswer(t, e.Alex, "?edits=999999999999").Edits; got == nil || len(got.Rows) != 0 || got.More {
+		t.Errorf("past the end: %+v", got)
+	}
+}
+
+func TestActivityKeepsANameInsideItsOwnQuotes(t *testing.T) {
+	e := newDocsEnv(t)
+	claude := claudeFor(e.Alex, e.AlexCol)
+	if _, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, api.PatchRequest{Sender: &api.SetRef{Name: "Aʼ Bʻ C❛ D❜ E’"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "Set sender to ‘A' B' C' D' E'’ on ‘" + alexTitle + "’"
+	if got := said(e.claudeAnswer(t, e.Alex, "").Edits); len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

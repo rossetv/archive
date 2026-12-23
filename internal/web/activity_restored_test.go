@@ -28,7 +28,7 @@ func TestActivityShowsARestoreOnlyToThoseWhoMayHearOfTheTrash(t *testing.T) {
 		t.Fatalf("rows: %s", whats(rows))
 	}
 	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	if got, err := e.D.claudeChanged(ctx, editor, 0); err != nil || got != nil {
+	if got, err := e.changed(ctx, editor); err != nil || got != nil {
 		t.Errorf("someone who may only edit: %+v %v", got, err)
 	}
 	if rows := e.claudeRows(t, e.Sam); rows != nil {

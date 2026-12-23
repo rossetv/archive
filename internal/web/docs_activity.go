@@ -61,16 +61,18 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 			out.Warnings = ws
 		}
 	}
-	asked, _ := strconv.Atoi(r.URL.Query().Get("claude"))
-	changed, err := d.claudeChanged(ctx, p, asked)
+	page, _ := strconv.Atoi(r.URL.Query().Get("claude"))
+	editsPage, _ := strconv.Atoi(r.URL.Query().Get("edits"))
+	changed, edits, err := d.claudeChanged(ctx, p, page, editsPage)
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
 	JSON(w, http.StatusOK, struct {
 		api.ActivityResponse
-		Claude *claudeChanges `json:"claude,omitempty"`
-	}{out, changed})
+		Claude      *claudeChanges `json:"claude,omitempty"`
+		ClaudeEdits *claudeChanges `json:"claude_edits,omitempty"`
+	}{out, changed, edits})
 }
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.

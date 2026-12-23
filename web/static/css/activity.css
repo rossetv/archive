@@ -27,4 +27,4 @@ a.t { display: block; color: inherit; }
 .quiet .i { flex: none; color: var(--colour-ok); }
 /* A change names what it changed, however long the name. */
 .li.changed .t { white-space: normal; overflow-wrap: anywhere; }
-.changed-more { margin-top: var(--space-12); }
+.changed-pages { display: flex; gap: var(--space-8); margin-top: var(--space-12); }

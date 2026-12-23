@@ -2,7 +2,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { showFirstPage } from './common.js';
-import { changedByClaude } from './activity/claude.js';
+import { changedByClaude, LISTS } from './activity/claude.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
 import { letter } from './activity/letter.js';
@@ -29,7 +29,7 @@ export async function render(root, params, ctx) {
       h('h2', null, 'Activity isn’t available to you'), h('p', null, 'Your groups don’t let you view documents. Ask an admin if you need to.'))));
     return;
   }
-  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, changes: 0, reach: new Set(), mail: params.mail && { id: params.mail } };
+  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, pages: {}, reach: new Set(), mail: params.mail && { id: params.mail } };
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
   document.addEventListener('visibilitychange', back);
@@ -53,7 +53,8 @@ export async function load() {
   mine.loading = true;
   let data;
   try {
-    data = await mine.ctx.api.get(mine.changes ? `/api/activity?claude=${mine.changes}` : '/api/activity');
+    const asks = new URLSearchParams(Object.entries(mine.pages).filter(([, page]) => page)).toString();
+    data = await mine.ctx.api.get(asks ? `/api/activity?${asks}` : '/api/activity');
   } catch (e) {
     if (outdated()) return;
     mine.loading = false;
@@ -148,13 +149,13 @@ function draw() {
   const coming = keyed(arriving(), 'arriving', data.processing);
   // Held mail is in no collection yet, so only someone who sees them all is shown it.
   const mail = ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held);
-  const claude = keyed(changedByClaude(), 'claude', data.claude?.rows);
+  const claude = LISTS.map((list) => keyed(changedByClaude(list), list.answers, data[list.answers]?.rows));
   const broken = health();
   const sections = [
     broken,
     data.processing.length ? [coming, needs] : [needs, coming],
     mail,
-    claude,
+    ...claude,
     // An old answer cannot say that nothing has come up since.
     !stale && !broken && !needs && !coming && !mail && h('div', { class: 'sect card pad quiet', 'data-key': 'quiet' },
       icon('check'), h('span', { class: 't2' }, 'Nothing needs you. New documents file themselves.')),

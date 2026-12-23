@@ -5,21 +5,31 @@ import { when } from '../common.js';
 import { act, load } from '../activity.js';
 import { A } from './ui.js';
 
-const FIRST = 5;
-const STEP = 20;
 const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
-export function changedByClaude() {
-  const changed = A.st.data.claude;
+// The two lists, each read a page at a time: what to ask the server for, what it answers with and the heading.
+export const LISTS = [
+  { asks: 'claude', answers: 'claude', heading: 'Changed by Claude' },
+  { asks: 'edits', answers: 'claude_edits', heading: 'Details edited by Claude' },
+];
+
+export function changedByClaude({ asks, answers, heading }) {
+  const changed = A.st.data[answers];
   if (!changed) return null;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Changed by Claude'),
-    h('div', { class: 'card list-card' }, changed.rows.map(row)),
-    changed.more && h('p', { class: 'changed-more' }, h('button', { type: 'button', class: 'btn small', 'data-act': 'more', onclick: (e) => busy(e.currentTarget, more) }, 'Show more')));
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, heading),
+    changed.rows.length ? h('div', { class: 'card list-card' }, changed.rows.map(row)) : null,
+    pages(asks, changed.more));
 }
 
-function more() {
-  A.st.changes = (A.st.changes || FIRST) + STEP;
-  return load();
+function pages(asks, more) {
+  const page = A.st.pages[asks] || 0;
+  if (!page && !more) return null;
+  const turn = (to, act, label) => h('button', { type: 'button', class: 'btn small', 'data-act': act,
+    onclick: (e) => busy(e.currentTarget, () => { A.st.pages[asks] = to; return load(); }) }, label);
+  const el = h('p', { class: 'changed-pages' }, page > 0 && turn(page - 1, 'newer', 'Newer'), more && turn(page + 1, 'older', 'Older'));
+  el.dataset.key = 'pages';
+  el.dataset.as = JSON.stringify([page, more]);
+  return el;
 }
 
 function row(r) {

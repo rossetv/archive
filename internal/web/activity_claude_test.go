@@ -34,17 +34,26 @@ func (e *docsEnv) sender(t *testing.T, doc int64, name string) int64 {
 
 func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
 	t.Helper()
-	rec := e.call(user, "GET", "/api/activity", nil)
-	var out struct {
-		Claude *claudeChanges `json:"claude"`
+	out := e.claudeAnswer(t, user, "")
+	return bothLists(out.Claude, out.Edits)
+}
+
+// changed is both of p's lists, for what holds whichever a change is in.
+func (e *docsEnv) changed(ctx context.Context, p authz.Principal) (*claudeChanges, error) {
+	matter, edits, err := e.D.claudeChanged(ctx, p, 0, 0)
+	if rows := bothLists(matter, edits); rows != nil {
+		return &claudeChanges{Rows: rows}, err
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("activity: %d %v %s", rec.Code, err, rec.Body)
+	return nil, err
+}
+
+func bothLists(lists ...*claudeChanges) (rows []claudeChange) {
+	for _, l := range lists {
+		if l != nil {
+			rows = append(rows, l.Rows...)
+		}
 	}
-	if out.Claude == nil {
-		return nil
-	}
-	return out.Claude.Rows
+	return rows
 }
 
 func whats(rows []claudeChange) string {
@@ -84,7 +93,7 @@ func TestActivityShowsEachReaderOnlyTheChangesOfClaudeTheyMayHearOf(t *testing.T
 		t.Errorf("Sam, who sees none of it: %s", whats(rows))
 	}
 	viewer := authz.Principal{UserID: e.Robin, Perms: authz.View, Collections: []int64{e.AlexCol}}
-	if got, err := e.D.claudeChanged(ctx, viewer, 0); err != nil || got != nil {
+	if got, err := e.changed(ctx, viewer); err != nil || got != nil {
 		t.Errorf("someone who may only view: %v %v", got, err)
 	}
 }
@@ -96,7 +105,7 @@ func TestActivityOffersNoUndoOfATrashingWithoutTheRightToRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Trash, Collections: []int64{e.AlexCol}}
-	got, err := e.D.claudeChanged(ctx, p, 0)
+	got, err := e.changed(ctx, p)
 	if err != nil || got == nil || got.Rows[0].Undo != "" || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to Trash" {
 		t.Fatalf("without restore: %+v %v", got, err)
 	}
@@ -120,7 +129,7 @@ func TestActivityNamesNoCollectionTheReaderDoesNotSee(t *testing.T) {
 		t.Fatal(err)
 	}
 	sees := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
-	got, err := e.D.claudeChanged(ctx, sees, 0)
+	got, err := e.changed(ctx, sees)
 	if err != nil || got == nil || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to ‘Sam household’" {
 		t.Fatalf("member: %+v %v", got, err)
 	}
@@ -129,7 +138,7 @@ func TestActivityNamesNoCollectionTheReaderDoesNotSee(t *testing.T) {
 		t.Fatal(err)
 	}
 	blind := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	got, err = e.D.claudeChanged(ctx, blind, 0)
+	got, err = e.changed(ctx, blind)
 	if err != nil || got == nil || strings.Contains(whats(got.Rows), "Sam household") {
 		t.Fatalf("outsider: %+v %v", got, err)
 	}
@@ -213,7 +222,7 @@ func TestActivitySaysWhenALaterChangeStandsOverAnEdit(t *testing.T) {
 	}
 }
 
-func TestActivityListsFiveChangesUntilAskedForMore(t *testing.T) {
+func TestActivityListsFiveChangesUntilAskedForOlderOnes(t *testing.T) {
 	e := newDocsEnv(t)
 	ctx := context.Background()
 	for i := range 6 {
@@ -226,9 +235,9 @@ func TestActivityListsFiveChangesUntilAskedForMore(t *testing.T) {
 	if strings.Contains(first, "‘Bill 0’") || !strings.Contains(first, "‘Bill 1’") || !strings.Contains(first, `"more":true`) {
 		t.Errorf("at first: %s", first)
 	}
-	asked := e.call(e.Alex, "GET", "/api/activity?claude=25", nil).Body.String()
-	if !strings.Contains(asked, "‘Bill 0’") || strings.Contains(asked, `"more":true`) {
-		t.Errorf("asked for more: %s", asked)
+	older := e.claudeAnswer(t, e.Alex, "?claude=1").Claude
+	if older == nil || older.More || len(older.Rows) != 1 || !strings.Contains(older.Rows[0].What, "‘Bill 0’") {
+		t.Errorf("older: %+v", older)
 	}
 }
 
@@ -274,7 +283,7 @@ func TestActivityShowsNothingOfTheTrashToAReaderWithoutTrashRights(t *testing.T)
 	}
 	e.trashDoc(t, e.AlexDoc)
 	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	got, err := e.D.claudeChanged(ctx, editor, 0)
+	got, err := e.changed(ctx, editor)
 	if err != nil || got != nil {
 		t.Errorf("someone who may only edit: %+v %v", got, err)
 	}
@@ -292,7 +301,7 @@ func TestActivityOffersUndoOnlyWhereTheDocumentsHistoryWould(t *testing.T) {
 	}
 	offered := func(p authz.Principal) bool {
 		t.Helper()
-		got, err := e.D.claudeChanged(ctx, p, 0)
+		got, err := e.changed(ctx, p)
 		if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].Replaced {
 			t.Fatalf("rows: %+v %v", got, err)
 		}
@@ -328,8 +337,8 @@ func TestActivityNamesEveryFieldOfAnEditCollectionFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
-	got, err := e.D.claudeChanged(context.Background(), p, 0)
-	want := "Moved ‘Gas bill’ to ‘Sam household’, and changed its title, sender, note and tags"
+	got, err := e.changed(context.Background(), p)
+	want := "Moved ‘" + alexTitle + "’, now ‘Gas bill’, to ‘Sam household’, and changed its title, sender, note and tags"
 	if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].What != want {
 		t.Fatalf("%+v %v, want %q", got, err, want)
 	}
@@ -341,7 +350,7 @@ func TestActivityNamesEveryFieldOfAnEditThatMovesNothing(t *testing.T) {
 	if _, _, err := e.D.Store.EditAsOne(context.Background(), claudeFor(e.Alex, e.AlexCol), e.AlexDoc, api.PatchRequest{Title: &title, Note: &note}); err != nil {
 		t.Fatal(err)
 	}
-	if rows := e.claudeRows(t, e.Alex); len(rows) != 1 || rows[0].What != "Changed the title and note of ‘Gas bill’" {
+	if rows := e.claudeRows(t, e.Alex); len(rows) != 1 || rows[0].What != "Changed the title and note of ‘"+alexTitle+"’, now ‘Gas bill’" {
 		t.Errorf("%s", whats(rows))
 	}
 }

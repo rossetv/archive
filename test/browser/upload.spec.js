@@ -49,6 +49,8 @@ test('Show on the filing message lists the new documents first, from a search an
   };
   const ids = await add();
   await expect(page).toHaveURL(/#\/library\?sort=added$/);
+  // The page being left fades out as a copy, search box and all.
+  await expect(page.locator('.leaving-page')).toHaveCount(0);
   await expect(page.locator('#q')).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));

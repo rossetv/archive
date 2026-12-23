@@ -118,8 +118,8 @@ async function recently(action, call, gateway, gone) {
 
 // gone says the page has been left, after which nothing is opened.
 function totpDialog(ctx, redraw, gateway, gone) {
+  const code = codeField();
   return recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway, gone).then((t) => !gone() && dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
-    const code = codeField();
     const { note, btn } = submitter('Confirm', async () => {
       await api.post('/api/totp/confirm', { code: code.value });
       close();
@@ -137,13 +137,14 @@ function totpDialog(ctx, redraw, gateway, gone) {
         h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
       foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
-  })).catch((e) => { if (!gone()) report(ctx, e, gateway); });
+    // The first field is the hidden user name.
+  })).then((shown) => shown && code.focus()).catch((e) => { if (!gone()) report(ctx, e, gateway); });
 }
 
 function passwordDialog(ctx, has, redraw, gateway) {
   const desc = 'At least 12 characters. It goes with your authenticator code. Your other browsers are signed out; a connected Claude stays connected.';
+  const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
   dialog(ctx, { title: has ? 'Change your password' : 'Set your password', desc }, (close) => {
-    const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
     const { note, btn } = submitter('Save', async () => {
       try {
         await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts), gateway, () => btn.closest('[inert]'));
@@ -163,6 +164,8 @@ function passwordDialog(ctx, has, redraw, gateway) {
       foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
     };
   });
+  // The first field is the hidden user name.
+  secret.focus();
 }
 
 // Another passkey needs a check with one that works here; without one it rides on a fresh

@@ -126,6 +126,18 @@ test('a sign-in code pasted with a space keeps all six digits', async ({ page })
   await expect(code).toHaveValue('123456');
 });
 
+test('the code and password dialogs open on the box to type in', async ({ page }) => {
+  await page.route('**/api/totp/begin', (route) => route.fulfill({ json: { secret: 'ABCDABCD', uri: 'otpauth://totp/Archive' } }));
+  await open(page);
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Replace' }).click();
+  await expect(dialog.getByLabel('Code', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: /^(Set|Change) password$/ }).click();
+  await expect(dialog.getByLabel('New password')).toBeFocused();
+});
+
 test('a passkey made for another address says so and needs no check before adding one', async ({ page }) => {
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old laptop', added_at: '2026-01-05T12:00:00Z', other_address: true }] } }));
   const asked = [];

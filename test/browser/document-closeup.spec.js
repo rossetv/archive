@@ -144,6 +144,49 @@ test('Ctrl with the wheel over the paper goes straight into the close up', async
   expect(await size(page)).toBeLessThan(140);
 });
 
+for (const [way, paused] of [['one pinch', false], ['a pinch with a pause in it', true]]) {
+  test(`${way} from the normal page enlarges the spot under the pointer`, async ({ page, samples }) => {
+    await bill(page, samples);
+    const p = await at(leaf(page, 2, 3), 0.7, 0.4);
+    const [fx, fy] = await spot(leaf(page, 2, 3), p.x, p.y);
+    // All at once, so that no gap between them can end the gesture.
+    const pinch = (locator, times) => locator.evaluate((el, [x, y, times]) => {
+      for (let i = 0; i < times; i += 1) el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -30, clientX: x, clientY: y }));
+    }, [p.x, p.y, times]);
+    const laidOut = () => expect.poll(() => near(page, 2, 3).evaluate((el) => el.closest('.pages-column').style.transform)).toBe('');
+    await pinch(leaf(page, 2, 3), paused ? 1 : 5);
+    if (paused) {
+      await laidOut();
+      await pinch(scroller(page), 4);
+    }
+    await laidOut();
+    expect(await size(page)).toBe(400);
+    const now = await at(near(page, 2, 3), fx, fy);
+    expect(Math.abs(now.x - p.x)).toBeLessThanOrEqual(4);
+    expect(Math.abs(now.y - p.y)).toBeLessThanOrEqual(4);
+  });
+}
+
+test('scrolling within one page close up writes nothing to its bar', async ({ page, samples }) => {
+  await bill(page, samples);
+  await press(page, leaf(page, 2, 3));
+  await expect(view(page)).toBeVisible();
+  const written = await view(page).locator('.bar').evaluate(async (bar) => {
+    const scroller = bar.parentElement.querySelector('.closeup-scroll');
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    let count = 0;
+    const seen = new MutationObserver((list) => { count += list.length; });
+    await frame();
+    seen.observe(bar, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (let i = 0; i < 3; i += 1) {
+      scroller.scrollBy({ top: 12, behavior: 'instant' });
+      await frame();
+    }
+    return count;
+  });
+  expect(written).toBe(0);
+});
+
 test('two fingers change the size close up, and on the normal page are left to the browser', async ({ page, samples }) => {
   await bill(page, samples);
   const fingers = (gap) => [[150 - gap, 300], [150 + gap, 300]];

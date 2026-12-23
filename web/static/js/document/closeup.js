@@ -42,6 +42,9 @@ function view(from, gesture) {
   let pinch = null;
   // The spot a press asked to be left at.
   let pressed = null;
+  // The spot the last gesture held, kept while the pointer rests and the view is as that left it: a paper narrower
+  // than the window stands in the middle, so by then something else may be under the pointer.
+  let held = null;
 
   const tool = (label, content, fn) => h('button', { type: 'button', class: 'tool', 'aria-label': label, onclick: fn }, content);
   const out = tool('Smaller', h('span', { class: 'sign', 'aria-hidden': 'true' }, '−'), () => step(-1));
@@ -80,13 +83,15 @@ function view(from, gesture) {
     return Math.min(1, scroll.z * Math.min(room() / leaf.offsetWidth, (scroller.clientHeight - top - bottom) / leaf.offsetHeight));
   }
 
+  // Said on every scroll, and a write restyles the whole page, so only what has changed is written.
+  const write = (el, text) => { if (el.textContent !== text) el.textContent = text; };
   function say(z = scroll.z) {
-    percent.textContent = `${Math.round(z * 100)}%`;
-    count.textContent = `${scroll.now} of ${doc.pages}`;
+    write(percent, `${Math.round(z * 100)}%`);
+    write(count, `${scroll.now} of ${doc.pages}`);
     for (const [button, off] of [[out, z <= least() + 0.001], [inn, z >= MOST - 0.001]]) {
       // A button switched off drops the focus, and the keys with it.
       if (off && document.activeElement === button) scroller.focus({ preventScroll: true });
-      button.disabled = off;
+      if (button.disabled !== off) button.disabled = off;
     }
     scroller.classList.toggle('pans', scroller.scrollHeight > scroller.clientHeight || scroller.scrollWidth > scroller.clientWidth);
   }
@@ -114,27 +119,35 @@ function view(from, gesture) {
 
   /* ---------- gestures: scaled as they go, laid out at their end ---------- */
 
+  const asIs = () => `${scroller.scrollLeft} ${scroller.scrollTop} ${scroll.z}`;
+  const hold = (at, x, y) => { held = { at, x, y, view: asIs() }; };
+
   function begin(x, y) {
     finish();
+    const at = held?.view === asIs() && Math.hypot(x - held.x, y - held.y) <= 4 ? held.at : scroll.point(x, y);
+    // It grows about where that spot is now, and is carried to the pointer.
+    const leaf = scroll.el.children[at.n - 1].firstChild.getBoundingClientRect();
+    const from = [leaf.left + at.fx * leaf.width + at.beside, leaf.top + at.fy * leaf.height + at.over];
     const r = scroll.el.getBoundingClientRect();
-    scroll.el.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
-    pinch = { at: scroll.point(x, y), x, y, k: 1, low: Math.min(least(), scroll.z) / scroll.z, high: MOST / scroll.z };
+    scroll.el.style.transformOrigin = `${from[0] - r.left}px ${from[1] - r.top}px`;
+    pinch = { at, x, y, from, k: 1, low: Math.min(least(), scroll.z) / scroll.z, high: MOST / scroll.z };
   }
   // by: how much larger than at the start; x, y: where the spot held is now.
   function stretch(by, x = pinch.x, y = pinch.y) {
     Object.assign(pinch, { k: clamp(by, pinch.low, pinch.high), to: [x, y] });
-    scroll.el.style.transform = `translate(${x - pinch.x}px, ${y - pinch.y}px) scale(${pinch.k})`;
+    scroll.el.style.transform = `translate(${x - pinch.from[0]}px, ${y - pinch.from[1]}px) scale(${pinch.k})`;
     say(scroll.z * pinch.k);
   }
   function finish() {
     clearTimeout(idle);
     if (!pinch) return;
-    const { at, k, to } = pinch;
+    const { at, x, y, k, to } = pinch;
     pinch = null;
     scroll.el.style.transform = scroll.el.style.transformOrigin = '';
     // Nothing to lay out anew, which would also stop a page on its way.
-    if (!to || (k === 1 && to[0] === at.x && to[1] === at.y)) return;
+    if (!to || (k === 1 && to[0] === x && to[1] === y)) return;
     scroll.setZoom(scroll.z * k, { ...at, x: to[0], y: to[1] });
+    hold(at, ...to);
     say();
   }
 
@@ -143,8 +156,10 @@ function view(from, gesture) {
   scroll.setZoom(clamp(size, least(), MOST), from);
   const started = [scroller.scrollLeft, scroller.scrollTop, scroll.z];
   const moved = () => Math.abs(scroller.scrollLeft - started[0]) > 1 || Math.abs(scroller.scrollTop - started[1]) > 1 || scroll.z !== started[2];
-  // A gesture measures the pages where they stand, not on their way there.
-  if (!gesture) scroll.glide(was);
+  // A gesture measures the pages where they stand, not on their way there, and takes the spot it found under the
+  // pointer before the paper moved to the middle.
+  if (gesture) hold(from, from.x, from.y);
+  else scroll.glide(was);
   say();
   scroller.focus({ preventScroll: true });
   scroll.on('move', () => say(pinch ? scroll.z * pinch.k : scroll.z));

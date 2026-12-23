@@ -64,18 +64,21 @@ jobs:
           - { project: chromium-laptop, shard: 1/3 }
           - { project: chromium-laptop, shard: 2/3 }
           - { project: chromium-laptop, shard: 3/3 }
-          - { project: chromium-phone, shard: 1/3 }
-          - { project: chromium-phone, shard: 2/3 }
-          - { project: chromium-phone, shard: 3/3 }
+          - { project: chromium-phone, shard: 1/5 }
+          - { project: chromium-phone, shard: 2/5 }
+          - { project: chromium-phone, shard: 3/5 }
+          - { project: chromium-phone, shard: 4/5 }
+          - { project: chromium-phone, shard: 5/5 }
           - { project: webkit-laptop, shard: 1/5 }
           - { project: webkit-laptop, shard: 2/5 }
           - { project: webkit-laptop, shard: 3/5 }
           - { project: webkit-laptop, shard: 4/5 }
           - { project: webkit-laptop, shard: 5/5 }
-          - { project: webkit-phone, shard: 1/4 }
-          - { project: webkit-phone, shard: 2/4 }
-          - { project: webkit-phone, shard: 3/4 }
-          - { project: webkit-phone, shard: 4/4 }
+          - { project: webkit-phone, shard: 1/5 }
+          - { project: webkit-phone, shard: 2/5 }
+          - { project: webkit-phone, shard: 3/5 }
+          - { project: webkit-phone, shard: 4/5 }
+          - { project: webkit-phone, shard: 5/5 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

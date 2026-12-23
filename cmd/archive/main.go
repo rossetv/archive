@@ -157,15 +157,15 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	return errors.Join(serr, <-jobsDone, a.Close())
 }
 
-// keepStoredFiles makes the folder of originals only while no document needs
-// it, so that a lost one is not hidden by an empty one, by a start or an upload.
+// keepStoredFiles makes the folder of originals only while no document or held
+// message needs it, so that a lost one is not hidden by an empty one, by a start or an upload.
 func keepStoredFiles(ctx context.Context, a *app.App, data string) error {
-	var documents bool
-	if err := a.DB.R.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents)`).Scan(&documents); err != nil {
+	var stored bool
+	if err := a.DB.R.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents) OR EXISTS(SELECT 1 FROM held_mail)`).Scan(&stored); err != nil {
 		return err
 	}
 	a.Files.FolderMustExist = true
-	if documents {
+	if stored {
 		return nil
 	}
 	return os.MkdirAll(filepath.Join(data, "files", "files"), 0o750)

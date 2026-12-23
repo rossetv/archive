@@ -3,10 +3,16 @@
 package sandbox
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -70,14 +76,61 @@ func Available() error {
 	return failure(e)
 }
 
-// Status says in a sentence each which protections do not work here, nil when
-// all do. It asks the kernel and closes nothing in.
-func Status() []string { return slices.Clone(status()) }
+// checkEnv, when set, makes the program close itself in, say what did not hold
+// and nothing else.
+const checkEnv = "ARCHIVE_SANDBOX_CHECK"
 
-// Asked once: Available stops every thread of the program.
-var status = sync.OnceValue(func() []string {
-	return missing(Available() == nil, scopes()&unix.LANDLOCK_SCOPE_SIGNAL != 0, filterAvailable() == nil)
-})
+// An init, so that every program with this package can be its own child, the
+// test binaries among them.
+func init() {
+	if _, ok := os.LookupEnv(checkEnv); ok {
+		for _, s := range Enter() {
+			fmt.Println(s)
+		}
+		os.Exit(0)
+	}
+}
+
+var (
+	program = os.Executable // a test has a stand-in
+	saidMu  sync.Mutex
+	said    []string // what the child said, once it has
+	asked   bool
+)
+
+// Status says in a sentence each which protections do not work here, nil when
+// all do. It has a copy of this program close itself in, as the ones that open
+// files do, and reports what that one said.
+func Status() []string {
+	saidMu.Lock()
+	defer saidMu.Unlock()
+	if !asked {
+		says, err := ask()
+		if err != nil {
+			slog.Warn("the sandbox could not be checked", "err", err)
+			return []string{"It could not be checked whether PDFs and photos are opened closed off."}
+		}
+		said, asked = says, true
+	}
+	return slices.Clone(said)
+}
+
+func ask() ([]string, error) {
+	exe, err := program()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe) // #nosec G204 -- this program itself
+	cmd.Env = []string{checkEnv + "=1"}
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"), nil
+}
 
 // missing is what Status says of a kernel with these.
 func missing(landlock, signalScope, filter bool) []string {
@@ -97,15 +150,20 @@ func missing(landlock, signalScope, filter bool) []string {
 
 // Enter refuses this process, for good, every file it does not have open yet,
 // and, where the kernel can, the network, new programs and processes, and other
-// processes. What cannot be refused stays as it was, and the log says so unless
-// Status does.
-func Enter() {
-	if err := enterLandlock(); err != nil && Available() == nil {
-		slog.Warn("PDFs and photos are opened with less of a sandbox: Landlock failed", "err", err)
+// processes. It returns what did not hold, as Status says it. It also has the
+// kernel end this process first when memory runs out.
+func Enter() []string {
+	// Before closing in, which leaves no way to open this. Refused, it goes on.
+	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
+	landlockErr := enterLandlock()
+	if landlockErr != nil && Available() == nil {
+		slog.Warn("PDFs and photos are opened with less of a sandbox: Landlock failed", "err", landlockErr)
 	}
-	if err := enterFilter(); err != nil && filterAvailable() == nil {
-		slog.Warn("PDFs and photos are opened with less of a sandbox: the system call filter failed", "err", err)
+	filterErr := enterFilter()
+	if filterErr != nil && filterAvailable() == nil {
+		slog.Warn("PDFs and photos are opened with less of a sandbox: the system call filter failed", "err", filterErr)
 	}
+	return missing(landlockErr == nil, scopes()&unix.LANDLOCK_SCOPE_SIGNAL != 0, filterErr == nil)
 }
 
 func enterLandlock() error {

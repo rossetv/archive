@@ -53,8 +53,9 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
 	}
-	pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime)
+	thumbnail := func() { pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime) }
 	if strings.HasPrefix(d.mime, "image/") {
+		thumbnail()
 		return p.finishExtract(ctx, d.id, 1, nil, nil, false, pl)
 	}
 
@@ -63,6 +64,9 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return fileProblem(err)
 	}
 	doc, err := p.PDF.Open(ctx, path)
+	if err != nil {
+		thumbnail()
+	}
 	switch {
 	case errors.Is(err, pdf.ErrEncrypted):
 		return p.needsLook(ctx, d.id, "Password protected", "")
@@ -78,14 +82,32 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return err // the engine failing to start does not name the file
 	}
 	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
+	if err := p.restartCounts(ctx, d.id); err != nil {
+		return err
+	}
+	engine, err := p.engineTime(ctx, d.id, doc)
+	if err != nil {
+		return err
+	}
+	defer engine.save(ctx)
 
 	texts := make([]string, doc.Pages)
 	// A page whose text cannot be got is read from its picture instead; only a
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
+	var standing map[int]bool
 	last, left := doc.Pages, limits.MaxDocumentTextBytes
 	pageCut := false
 	for n := 1; n <= last; n++ {
+		if engine.spent(ctx) {
+			if standing, err = p.storedLayer(ctx, d.id, n, texts); err != nil {
+				return err
+			}
+			for ; n <= last; n++ {
+				broken[n] = !standing[n]
+			}
+			break
+		}
 		text, err := p.pageText(doc, ctx, n)
 		if err != nil {
 			broken[n] = true
@@ -115,7 +137,10 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			checked--
 		}
 		need = textcheck.NeedsReading(texts[:checked], func(i int) bool {
-			has, err := p.hasImage(doc, ctx, i+1)
+			has, err := false, errSpent
+			if !engine.spent(ctx) {
+				has, err = p.hasImage(doc, ctx, i+1)
+			}
 			if err != nil {
 				if mayPass(err, job) {
 					later = err
@@ -128,11 +153,13 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			return has
 		})
 	}
+	// Here, right after the file's other calls, it is drawn by the same process.
+	thumbnail()
 	if later != nil {
 		return fileProblem(later)
 	}
 	for n := 1; n <= doc.Pages; n++ {
-		if pl.ForceOCR || n <= checked && need[n-1] || broken[n] {
+		if pl.ForceOCR || n <= checked && need[n-1] && !standing[n] || broken[n] {
 			unread = append(unread, n)
 			// Kept in case the reading comes back with nothing.
 			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {
@@ -142,7 +169,31 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			layer[n] = texts[n-1]
 		}
 	}
+	// Before the reading is queued, which goes on from it.
+	engine.save(ctx)
 	return p.finishExtract(ctx, d.id, doc.Pages, layer, unread, pageCut || left < 0, pl)
+}
+
+// storedLayer fills texts, from page first on, with the typed text stored
+// before, and gives the pages that stand as they are: those not still missed.
+func (p *Pipeline) storedLayer(ctx context.Context, id int64, first int, texts []string) (map[int]bool, error) {
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT g.page, g.text, g.page IN (SELECT value FROM json_each(d.missed_pages))
+		FROM pages g JOIN documents d ON d.id = g.document_id WHERE d.id = ? AND g.source = 'layer' AND g.page BETWEEN ? AND ?`, id, first, len(texts))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	standing := map[int]bool{}
+	for rows.Next() {
+		var n int
+		var text string
+		var missed bool
+		if err := rows.Scan(&n, &text, &missed); err != nil {
+			return nil, err
+		}
+		texts[n-1], standing[n] = text, !missed
+	}
+	return standing, rows.Err()
 }
 
 // finishExtract stores the typed layer of pages (all of a good page's text, and

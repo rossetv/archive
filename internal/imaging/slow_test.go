@@ -101,3 +101,22 @@ func TestAHEICsSizeIsReadInAProcessThatCanBeEnded(t *testing.T) {
 		t.Errorf("cancelled: %dx%d %v", w, h, err)
 	}
 }
+
+func TestAThumbnailWhoseProcessIsKilledRestsBeforeItIsTriedAgain(t *testing.T) {
+	killed := filepath.Join(t.TempDir(), "killed")
+	if err := os.WriteFile(killed, []byte("#!/bin/sh\nkill -9 $$\n"), 0o700); err != nil { //nolint:gosec // run by the test
+		t.Fatal(err)
+	}
+	was := program
+	t.Cleanup(func() { program = was })
+	program = func() (string, error) { return killed, nil }
+	photo := filepath.Join("testdata", "tiny.heic")
+
+	heavy := NewHeavy()
+	if _, err := Thumbnail(context.Background(), heavy, photo, HEIC); err == nil || errors.Is(err, ErrTooSlow) {
+		t.Fatalf("killed: %v, want its own failure", err)
+	}
+	if _, err := Thumbnail(context.Background(), heavy, photo, HEIC); !errors.Is(err, ErrTooSlow) {
+		t.Errorf("straight after: %v, want a refusal", err)
+	}
+}

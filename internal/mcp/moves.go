@@ -14,6 +14,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -352,8 +353,13 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 			continue
 		}
 		to := strings.TrimSpace(*f.to)
-		// A new document's title is its file's name, which nobody gave it.
-		given := f.was != "" && (f.name != "title" || f.was != d.File.Name)
+		given := f.was != ""
+		// A new document's title is its file's name, which nobody gave it unless a person kept it.
+		if f.name == "title" && f.was == d.File.Name {
+			if err := t.DB.R.QueryRowContext(ctx, "SELECT set_by_person & ? <> 0 FROM documents WHERE id = ?", int64(classify.FieldTitle), in.ID).Scan(&given); err != nil {
+				return m, err
+			}
+		}
 		changes(becomes(f.name, to), f.was, to != f.was, given)
 	}
 	for _, f := range []struct {
@@ -378,10 +384,13 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		if !has(tag) {
-			on = append(on, shown(name))
+		if !has(tag) && !slices.ContainsFunc(on, func(n string) bool { return db.SameName(n, name) }) {
+			on = append(on, name)
 		}
 		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
+	}
+	for i := range on {
+		on[i] = shown(on[i])
 	}
 	var gone []string
 	for _, r := range off {

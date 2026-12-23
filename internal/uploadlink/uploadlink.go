@@ -233,11 +233,6 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		s.dead(w, r)
 		return
 	}
-	if r.ContentLength > max {
-		s.logSampled(r, overSize)
-		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
-		return
-	}
 	defer s.running.Add(-1)
 	if s.running.Add(1) > limits.MaxUploadsAtOnce {
 		w.Header().Set("Retry-After", "10")
@@ -253,6 +248,12 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("upload link claim failed", "err", err)
 		fail(w, http.StatusInternalServerError, tryAgain)
+		return
+	}
+	if r.ContentLength > max {
+		s.release(token)
+		s.logRefused(r, c.userID, overSize)
+		fail(w, http.StatusRequestEntityTooLarge, tooLarge)
 		return
 	}
 	err = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limits.UploadDeadline))

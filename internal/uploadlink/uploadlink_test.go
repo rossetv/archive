@@ -216,8 +216,13 @@ func TestDeclaredOversizeIsRefusedBeforeReading(t *testing.T) {
 	e := setup(t)
 	e.s.MaxBytes = 10
 	token := e.link(t)
-	if c := e.post(token, strings.NewReader(strings.Repeat("x", 100))).Code; c != 413 {
-		t.Fatalf("code=%d", c)
+	for i := range limits.UploadLinkTries {
+		if c := e.post(token, strings.NewReader(strings.Repeat("x", 100))).Code; c != 413 {
+			t.Fatalf("try %d: %d", i+1, c)
+		}
+	}
+	if c := e.post(token, strings.NewReader("x")).Code; c != 404 {
+		t.Fatalf("after the last try: %d", c)
 	}
 }
 

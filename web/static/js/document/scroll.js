@@ -239,7 +239,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     stir();
   }
   function stir() {
-    if (!moving) sample = { t: performance.now(), y: port.scrollTop };
+    // A slow scroll is told by where it was a frame or more ago: a movement only just begun has no such place.
+    if (!moving) sample = { t: performance.now(), y: -Infinity };
     moving = true;
     rest('onscrollend' in window ? LOST_MS : STILL_MS);
   }
@@ -433,6 +434,9 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   }
   function ask() {
     if (over || paused || paper.matches || !provider) return;
+    // A scroll not yet told of, as a slow machine has when an ask falls due: the pages there may be flying past, and
+    // its own event asks in turn.
+    if (Math.abs(port.scrollTop - known) > 1.5) return;
     const v = view();
     const list = new Set([now]);
     for (const { s, part } of shown(origin() - (run ? gap(aim) : 0), v)) if (part > 0) list.add(s.n);

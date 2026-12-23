@@ -317,7 +317,8 @@ const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimat
 async function keepScrolling(page, by) {
   await page.evaluate((px) => {
     window.moving = true;
-    const step = () => { if (!window.moving) return; window.scrollBy({ top: px, behavior: 'instant' }); requestAnimationFrame(step); };
+    window.scrolled = 0;
+    const step = () => { if (!window.moving) return; window.scrollBy({ top: px, behavior: 'instant' }); window.scrolled += px; requestAnimationFrame(step); };
     step();
   }, by);
   return () => page.evaluate(() => { window.moving = false; });
@@ -388,6 +389,29 @@ test('an ask that is due as the reader flies on is not made', async ({ page, sam
     to(100);
     // The timer that has come due runs before this one, ahead of the frame that tells of the scroll.
     await new Promise((done) => setTimeout(done));
+    // One frame only: on a slow machine a second would be long enough to count as a stop.
+    await frame();
+    to(300);
+  });
+  await expect(picture(page, 300, 500)).toBeVisible();
+  expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);
+});
+
+test('a flick is not taken for a stop when the frame that tells of it is slow', async ({ page, samples }) => {
+  await noScrollend(page);
+  const seen = asked(page);
+  await open(page, samples.book);
+  await expect(picture(page, 1, 500)).toBeVisible();
+  await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
+  await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const to = (n) => window.scrollTo(0, document.querySelectorAll('.slot')[n - 1].offsetTop);
+    // Heard after the pages have heard of it, and before they look: longer than the time slow scrolling is judged by.
+    addEventListener('scroll', () => {
+      const until = performance.now() + 300;
+      while (performance.now() < until);
+    }, { once: true });
+    to(100);
     await frame();
     await frame();
     to(300);
@@ -541,9 +565,18 @@ test('pages that go by slowly are asked for while the scroll goes on', async ({ 
   const seen = asked(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
-  const stop = await keepScrolling(page, 8);
+  // By the clock and not by the frame, so that a slow machine scrolls as far.
+  await page.evaluate(() => {
+    let last = performance.now();
+    const step = (t) => {
+      window.scrollBy({ top: Math.round(Math.max(0, t - last) * 0.6), behavior: 'instant' });
+      last = t;
+      window.moving = requestAnimationFrame(step);
+    };
+    window.moving = requestAnimationFrame(step);
+  });
   await expect.poll(() => Math.max(...seen.pages), { timeout: 15_000 }).toBeGreaterThan(5);
-  await stop();
+  await page.evaluate(() => cancelAnimationFrame(window.moving));
 });
 
 test('pictures of pages left far behind are let go', async ({ page, samples }) => {
@@ -709,8 +742,9 @@ test('while the reader is still moving, a page between the reading line and a dr
   const { line, bottom } = await between(page);
   await scrollBy(page, await topOf(page, 18) - bottom + 150);
   expect(await topOf(page, 17)).toBeGreaterThan(line);
-  // Where page 18 is in the document, which the reader's own scroll does not change.
-  const at = () => leaf(page, 18).evaluate((el) => el.getBoundingClientRect().top + scrollY);
+  // Where page 18 is on screen but for the reader's own scrolling: the same whether or not a slow machine makes the
+  // page think the reader has stopped, and puts the scroll right itself.
+  const at = () => leaf(page, 18).evaluate((el) => el.getBoundingClientRect().top + window.scrolled);
   const stop = await keepScrolling(page, -1);
   const was = await at();
   const came = page.waitForResponse(`**/api/documents/${samples.agreement}/sizes`);

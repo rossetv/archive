@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/rossetv/archive/internal/limits"
 )
 
 // DefaultCacheBudget is the most disk the page-image cache may use.
@@ -49,13 +51,25 @@ type Store struct {
 	sized     bool
 	blobMu    sync.Mutex // serialises Put's check-touch-rename with Quarantine's re-check-rename
 
+	// FreeSpace gives the bytes a new file in dir may still take.
+	FreeSpace func(dir string) (uint64, error)
+
 	rename     func(oldpath, newpath string) error // os.Rename; replaced in tests
 	beforeMove func()                              // called before Quarantine takes blobMu; set in tests
 }
 
 // New returns a Store rooted at root.
 func New(root string) *Store {
-	return &Store{root: root, CacheBudget: DefaultCacheBudget, rename: os.Rename}
+	return &Store{root: root, CacheBudget: DefaultCacheBudget, FreeSpace: diskFree, rename: os.Rename}
+}
+
+func diskFree(dir string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	// Bsize is signed on linux and unsigned on darwin.
+	return st.Bavail * uint64(st.Bsize), nil //nolint:gosec,unconvert // a block size is never negative
 }
 
 func checkSHA(sha string) error {
@@ -75,20 +89,26 @@ func (s *Store) Path(sha string) (string, error) {
 
 // Put streams r to disk, hashing as it copies, and returns the SHA-256 and
 // size. Input over max bytes fails with ErrTooLarge and leaves nothing behind.
+// A disk without room for max bytes, or one that fills while writing, fails with ErrNoSpace.
 // A blob that already exists is kept, and touched so a sweep does not take it before its row exists.
 func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, size int64, err error) {
 	dir := filepath.Join(s.root, "files")
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", 0, err
+		return "", 0, noSpace(err)
+	}
+	// Free space that cannot be read does not stop an upload.
+	if free, ferr := s.FreeSpace(dir); ferr == nil && free < uint64(limits.MinFreeDiskBytes+max) { //nolint:gosec // both are positive
+		return "", 0, ErrNoSpace
 	}
 	tmp, err := os.CreateTemp(dir, tmpPrefix+"*")
 	if err != nil {
-		return "", 0, err
+		return "", 0, noSpace(err)
 	}
 	defer func() {
 		if err != nil {
 			_ = tmp.Close()
 			_ = os.Remove(tmp.Name())
+			err = noSpace(err)
 		}
 	}()
 
@@ -134,6 +154,14 @@ func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, si
 	// Outside the lock: the fresh mtime already protects the blob from a sweep.
 	syncDir(filepath.Dir(dst))
 	return sha, size, nil
+}
+
+// noSpace names a full disk or quota as ErrNoSpace.
+func noSpace(err error) error {
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return fmt.Errorf("%w: %w", ErrNoSpace, err)
+	}
+	return err
 }
 
 type ctxReader struct {

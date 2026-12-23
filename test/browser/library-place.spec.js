@@ -117,21 +117,26 @@ test('leaving the sign-in question from a search forgets it', async ({ page, exp
   expect(await stored(page)).toEqual([]);
 });
 
-for (const [who, q, name] of [
-  ['sam', '', 'someone else signing in gets the Library plain'],
-  ['alex', 'water', 'signing in again after a session expired returns to the search'],
-]) {
-  test(name, async ({ page, standin, expectError }) => {
-    await searched(page);
-    await page.context().clearCookies();
-    expectError(401, '/api/me');
-    await page.reload();
-    await page.getByRole('link', { name: 'Use email and password' }).click();
-    await signIn(page, standin, who);
-    await expect(search(page)).toHaveValue(q);
-    await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
-  });
-}
+// Each signs in: on a stand-in of its own, or together they pass the sign-in limit of one minute.
+test.describe('signing in after a session expired', () => {
+  test.use({ ownStandin: true });
+
+  for (const [who, q, name] of [
+    ['sam', '', 'someone else signing in gets the Library plain'],
+    ['alex', 'water', 'signing in again after a session expired returns to the search'],
+  ]) {
+    test(name, async ({ page, standin, expectError }) => {
+      await searched(page);
+      await page.context().clearCookies();
+      expectError(401, '/api/me');
+      await page.reload();
+      await page.getByRole('link', { name: 'Use email and password' }).click();
+      await signIn(page, standin, who);
+      await expect(search(page)).toHaveValue(q);
+      await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
+    });
+  }
+});
 
 test('a link opened by someone signed out still leads there after signing in', async ({ page, standin, expectError }) => {
   await answerFirstPages(page);

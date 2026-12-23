@@ -265,7 +265,7 @@ function attend(bar) {
   // nothing to scroll, it would hold the paper still under it.
   const contain = (e) => {
     const side = e.target.closest?.('.doc-side');
-    if (side) side.style.overscrollBehavior = side.scrollHeight > side.clientHeight ? 'contain' : '';
+    if (side) side.style.overscrollBehaviorY = side.scrollHeight > side.clientHeight ? 'contain' : '';
   };
   for (const type of ['pointerover', 'touchstart', 'wheel']) listen(document, type, contain);
   const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });

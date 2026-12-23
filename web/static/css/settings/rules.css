@@ -40,9 +40,13 @@
 .rules-list .rule-say b { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }
 .rules-list textarea { min-height: var(--size-control); overflow: hidden; resize: none; }
 .rules-list .updown { display: flex; flex-direction: column; }
+.rules-list .rule :is(.updown, .acts > button, .rule-say) { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
 .rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
-/* Stacked, so a touch-sized target may grow sideways only: upwards it would take the other arrow's clicks. */
-.rules-list .updown .icon-btn::after { inset: 0 min(0%, calc((100% - var(--size-touch)) / 2)); }
+/* A target grows only half the gap towards the button beside it, and the rest of its size the other way. */
+.rules-list .rule .acts { gap: var(--space-8); --near: max(calc(-1 * var(--space-4)), min(0%, calc((100% - var(--size-touch)) / 2))); --far: min(0%, calc(100% - var(--size-touch) + var(--space-4))); }
+/* Stacked, so an arrow grows sideways only: upwards it would take the other arrow's clicks. */
+.rules-list .updown .icon-btn::after { inset: 0 var(--near) 0 var(--far); }
+.rules-list .acts > .icon-btn::after { inset: min(0%, calc((100% - var(--size-touch)) / 2)) var(--far) min(0%, calc((100% - var(--size-touch)) / 2)) var(--near); }
 @media (hover: hover) {
   .rules-list .card:not(.sorting) .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
   .rules-list .rule .grip:hover { color: var(--colour-text-primary); }
@@ -52,11 +56,15 @@
 .rules-list .rule.dragged { position: relative; z-index: 2; border-radius: var(--radius-item); background-color: var(--glass-tint-solid); box-shadow: var(--elevation-lifted); }
 .rules-list .rule.dragged .grip { color: var(--colour-accent); cursor: grabbing; }
 .rules-list .sorting, .rules-list .sorting * { cursor: grabbing; }
+/* Warm, to look lifted on a dark page, and laid over the solid colour so that no row shows through. */
+:root:not([data-theme='light']) .rules-list .rule.dragged { --lift: color-mix(in srgb, var(--colour-accent) 10%, transparent); background-image: linear-gradient(var(--lift), var(--lift)); }
 @media (prefers-reduced-motion: no-preference) {
   .rules-list .sorting .rule:not(.dragged) { transition: translate var(--duration-standard) var(--easing-spring); }
 }
 @media (width >= 700px) and (pointer: coarse) {
   .spage .rules-list .rule .updown .icon-btn.small { width: var(--size-touch); height: 32px; }
+  .rules-list .rule .grip { position: relative; }
+  .rules-list .rule .grip::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2); }
 }
 /* On a phone a closed row is its words and the handle; the open rule has its buttons on a line beneath. */
 @media (width < 700px) {

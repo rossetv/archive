@@ -126,24 +126,31 @@ test.describe('a saved change', () => {
   });
 });
 
-test('a rule dragged by a finger moves while the page stays still', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'chromium-phone', 'only Chromium can be sent touches, and only a phone has a finger');
-  await open(page);
-  const names = (await rulesOf(page)).defaults.map(nameOf);
-  // Room to scroll, or a page that followed the finger could not show it.
-  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(100);
-  const rows = page.locator('.rules-list .rule');
-  const grip = await middle(rows.nth(3).locator('.grip'));
-  const by = (await middle(rows.nth(1))).top - (await middle(rows.nth(3))).top;
-  const cdp = await page.context().newCDPSession(page);
-  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: grip.x, y, id: 1 }] });
-  // Upwards, which is the way a finger scrolls a page that is at its top.
-  await touch('touchStart', grip.y);
-  for (let i = 1; i <= 8; i += 1) await touch('touchMove', grip.y + (by * i) / 8);
-  await touch('touchEnd');
-  await expect(shown(page)).toHaveText(moved(names, 3, 1));
-  expect(await page.evaluate(() => scrollY)).toBe(0);
-});
+// A tablet is wide enough for a laptop's rows, and is touched all the same.
+for (const { device, size, off } of [{ device: 'phone', off: 0 }, { device: 'tablet', size: { width: 820, height: 700 }, off: 16 }]) {
+  test(`on a ${device}, a rule dragged by a finger moves while the page stays still`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium-phone', 'only Chromium can be sent touches, and only a phone has a finger');
+    if (size) await page.setViewportSize(size);
+    await open(page);
+    const names = (await rulesOf(page)).defaults.map(nameOf);
+    // Room to scroll, or a page that followed the finger could not show it.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(100);
+    const rows = page.locator('.rules-list .rule');
+    const handle = await middle(rows.nth(3).locator('.grip'));
+    const grip = { x: handle.x + off, y: handle.y + off };
+    const words = await rows.nth(3).locator('.rule-say').boundingBox();
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.rule-say') !== null, [words.x + 1, words.y + 1])).toBe(true);
+    const by = (await middle(rows.nth(1))).top - (await middle(rows.nth(3))).top;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: grip.x, y, id: 1 }] });
+    // Upwards, which is the way a finger scrolls a page that is at its top.
+    await touch('touchStart', grip.y);
+    for (let i = 1; i <= 8; i += 1) await touch('touchMove', grip.y + (by * i) / 8);
+    await touch('touchEnd');
+    await expect(shown(page)).toHaveText(moved(names, 3, 1));
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+}
 
 test('a rule held at the bottom edge scrolls the page and lands below what was in view', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
@@ -252,6 +259,109 @@ test('each arrow is the one a click in its middle reaches', async ({ page }) => 
   await expect(field(page, 3)).toHaveValue(defaults[1]);
   await arrow(page, 3, 'up').click();
   await expect(field(page, 2)).toHaveValue(defaults[1]);
+  // Arrows that were already clear do not move the page.
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+// The right edge is the one that faces the button beside it.
+const clickRightEdge = async (page, n, way) => {
+  const box = await arrow(page, n, way).boundingBox();
+  await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
+};
+
+test("a click near an arrow's edge is that arrow's", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith('laptop'), 'a mouse');
+  await open(page);
+  const { defaults } = await rulesOf(page);
+  await edit(page, 2).click();
+  await clickRightEdge(page, 2, 'down');
+  await expect(field(page, 3)).toHaveValue(defaults[1]);
+  await clickRightEdge(page, 3, 'up');
+  await expect(field(page, 2)).toHaveValue(defaults[1]);
+  await expect(page.locator('.rules-list .rule')).toHaveCount(defaults.length);
+});
+
+// Fails unless the control is wholly between the app's bar and the save bar, and is what a tap on it reaches.
+async function expectClear(control) {
+  await expect.poll(() => control.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const x = box.x + box.width / 2;
+    const reaches = (y) => el.contains(document.elementFromPoint(x, y));
+    const head = document.querySelector('.top').getBoundingClientRect();
+    const save = document.querySelector('.savebar:not(.leaving)');
+    return box.top >= head.bottom && box.bottom <= (save ? save.offsetTop : innerHeight)
+      && reaches(box.y + 2) && reaches(box.y + box.height / 2) && reaches(box.bottom - 2);
+  })).toBe(true);
+}
+
+for (const by of ['tap', 'key']) {
+  test(`a rule moved by ${by} keeps both its arrows clear of the bars`, async ({ page }, testInfo) => {
+    test.skip(by === 'tap' && !testInfo.project.name.endsWith('phone'), 'a finger');
+    await page.setViewportSize({ width: 390, height: by === 'tap' ? 664 : 844 });
+    await open(page);
+    const last = (await rulesOf(page)).defaults.length;
+    await edit(page, 1).click();
+    let at = 1;
+    for (const way of ['down', 'up']) {
+      for (let i = 1; i < last; i += 1) {
+        if (by === 'tap') await arrow(page, at, way).tap();
+        else if (at === 1) await arrow(page, at, way).press('Enter');
+        else await page.keyboard.press('Enter');
+        at += way === 'down' ? 1 : -1;
+        await expectClear(arrow(page, at, 'up'));
+        await expectClear(arrow(page, at, 'down'));
+      }
+    }
+  });
+}
+
+test('a rule deleted by key leaves the next delete button clear of the save bar', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith('laptop'), 'a phone shows no delete button on a closed row');
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await open(page);
+  const button = page.getByRole('button', { name: 'Delete rule 4' });
+  // Low enough that the bar, not there yet, will appear over it.
+  await button.evaluate((el) => {
+    scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 30, behavior: 'instant' });
+    el.focus({ preventScroll: true });
+  });
+  await page.keyboard.press('Enter');
+  await expect(bar(page)).toBeVisible();
+  await expectClear(button);
+});
+
+test('what can be put back follows the words as they are typed', async ({ page }) => {
+  await open(page);
+  const { defaults } = await rulesOf(page);
+  const names = defaults.map(nameOf);
+  await remove(page, 5);
+  await edit(page, 3).click();
+  await field(page, 3).press('End');
+  await page.keyboard.type(' Too.');
+  await expect(field(page, 3)).toBeFocused();
+  await putBack(page).click();
+  await expect(page.getByRole('menuitem')).toHaveText([names[2], names[4], 'All 2']);
+  await page.keyboard.press('Escape');
+
+  await field(page, 3).fill(defaults[2]);
+  await putBack(page).click();
+  await expect(page.getByRole('menuitem')).toHaveText([names[4]]);
+});
+
+test('the button to put a default back comes and goes while the rule is open', async ({ page }) => {
+  await open(page);
+  const { defaults } = await rulesOf(page);
+  await edit(page, 3).click();
+  const box = field(page, 3);
+  await box.evaluate((el) => el.setSelectionRange(2, 2));
+  await page.keyboard.type('x');
+  await expect(putBack(page)).toBeVisible();
+  await expect(box).toBeFocused();
+  expect(await box.evaluate((el) => el.selectionStart)).toBe(3);
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveValue(defaults[2]);
+  await expect(putBack(page)).toHaveCount(0);
+  await expect(box).toBeFocused();
 });
 
 test('a closed rule shows two lines with its name in bold, and the open one the exact text', async ({ page }) => {

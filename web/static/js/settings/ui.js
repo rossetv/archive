@@ -339,11 +339,14 @@ export function savebar(ctx, onSave, onDiscard, state) {
   // doubt: a save got no answer, so the server may hold it.
   const visit = { ctx, dirty: () => now() !== before, sending: false, doubt: false, question: null, leave: null, words: null };
   // The bar floats over the page, so a field it would cover is scrolled above it, by the bar's place at rest.
+  const clear = (el) => {
+    if (!bar) return;
+    const under = el.getBoundingClientRect().bottom + 8 - bar.offsetTop;
+    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+  };
   const uncover = () => {
     const at = document.activeElement;
-    if (!bar || !at?.matches('.spage :is(input, textarea, select)')) return;
-    const under = at.getBoundingClientRect().bottom + 8 - bar.offsetTop;
-    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+    if (at?.matches('.spage :is(input, textarea, select)')) clear(at);
   };
   const watch = (method) => {
     document[method]('focusin', uncover);
@@ -366,6 +369,8 @@ export function savebar(ctx, onSave, onDiscard, state) {
     stale.before(h('p', { class: 'hint', role: 'status' }, 'Your earlier changes are still being saved.'));
   }
   return {
+    // For a button, asked for after its press: done on focus, it would slide out from under the pointer.
+    clear,
     mark() {
       changed = placeOf(document.activeElement) || changed;
       if (bar) {

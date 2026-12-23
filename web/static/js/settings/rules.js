@@ -27,6 +27,12 @@ export async function rules(c, ctx) {
   addCleanup(() => removeEventListener('resize', fitAll));
 
   const rowAt = (i) => c.querySelectorAll('.rules-list .rule')[i];
+  const missing = () => r.defaults.filter((d) => !list.some((x) => x.text.trim() === d.trim()));
+  // Clear of the app's bar above, by its scroll margin, and of the save bar below.
+  const reveal = (el) => {
+    el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    bar.clear(el);
+  };
   const shift = (from, to) => {
     list.splice(to, 0, ...list.splice(from, 1));
     draw();
@@ -46,6 +52,7 @@ export async function rules(c, ctx) {
     const same = arrows.find((b) => b.dataset.way === way);
     (same.disabled ? arrows.find((b) => !b.disabled) : same).focus();
     mark();
+    reveal(rowAt(to).querySelector('.updown'));
   };
 
   const remove = (i) => {
@@ -60,6 +67,7 @@ export async function rules(c, ctx) {
     if (next && document.activeElement !== button) next.querySelector('.rule-say')?.focus();
     else if (!next) c.querySelector('.add-rule').focus();
     mark();
+    if (next) reveal(document.activeElement);
   };
 
   const putBack = (texts) => {
@@ -70,11 +78,14 @@ export async function rules(c, ctx) {
     mark();
   };
 
-  const offer = (anchor, missing) => openMenu(anchor, [
-    { title: 'Defaults not in your list' },
-    ...missing.map((text) => ({ label: text.split(':')[0], fn: () => putBack([text]) })),
-    ...(missing.length > 1 && list.length + missing.length <= r.max ? [{ sep: true }, { label: `All ${missing.length}`, fn: () => putBack(missing) }] : []),
-  ]);
+  const offer = (anchor) => {
+    const texts = missing();
+    openMenu(anchor, [
+      { title: 'Defaults not in your list' },
+      ...texts.map((text) => ({ label: text.split(':')[0], fn: () => putBack([text]) })),
+      ...(texts.length > 1 && list.length + texts.length <= r.max ? [{ sep: true }, { label: `All ${texts.length}`, fn: () => putBack(texts) }] : []),
+    ]);
+  };
 
   const row = (rule, i) => {
     const n = i + 1;
@@ -99,6 +110,7 @@ export async function rules(c, ctx) {
           rule.text = e.target.value.replace(/\s*\n\s*/g, ' ');
           e.target.closest('.rule').dataset.row = rule.text.trim();
           fit(e.target);
+          c.querySelector('.put-back').hidden = !missing().length;
           mark();
         },
       }, rule.text)
@@ -120,12 +132,11 @@ export async function rules(c, ctx) {
   };
 
   const draw = () => {
-    const missing = r.defaults.filter((d) => !list.some((x) => x.text.trim() === d.trim()));
     const full = list.length >= r.max;
     const group = sgroup('Rules', `${list.length} of ${r.max} · where two disagree, the lower one wins`,
       list.length ? list.map(row) : h('div', { class: 'rule t2' }, 'No rules. The AI files documents by its own judgement.'),
       h('div', { class: 'put-and-add' },
-        missing.length > 0 && h('button', { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: full, onclick: (e) => offer(e.currentTarget, missing) }, icon('undo', 's'), 'Put back a default'),
+        h('button', { type: 'button', class: 'btn ghost small put-back', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: !missing().length, disabled: full, onclick: (e) => offer(e.currentTarget) }, icon('undo', 's'), 'Put back a default'),
         h('button', { type: 'button', class: 'btn small add-rule', disabled: full, onclick: () => { const rule = { text: '' }; list.push(rule); edit(rule); } }, icon('plus', 's'), 'Add rule')));
     group.classList.add('rules-list');
     c.replaceChildren(head('Classification rules', 'What the AI is told when it files a document. Rules apply to new documents and to “File again with AI”.'),

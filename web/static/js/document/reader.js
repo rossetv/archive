@@ -34,6 +34,16 @@ export function reader() {
   return pagesReader();
 }
 
+// Between the pages and their words, in the reader already on screen.
+export function setMode(mode) {
+  const text = mode === 'text';
+  st.mode = text ? 'text' : 'page';
+  const old = st.root.querySelector(text ? '.reader > .pages' : '.reader > .text-mode');
+  if (!old) return;
+  old.replaceWith(reader());
+  startPages();
+}
+
 function askForText() {
   const mine = st;
   if (mine.textOnly !== undefined) return;

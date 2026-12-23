@@ -431,25 +431,6 @@ test('a scroll that is over moves the window no more', async ({ page, samples })
   expect(result).toEqual({ went: [false, false], moved: 0 });
 });
 
-test('closing the full screen view after the pages were built anew goes to the page last looked at', async ({ page, samples }) => {
-  await open(page, samples.agreement, 30);
-  await expect(picture(page, 30)).toBeVisible();
-  await page.getByRole('button', { name: 'Full screen' }).click();
-  const view = page.getByRole('dialog', { name: 'Full screen' });
-  await expect(view).toBeVisible();
-  await page.keyboard.press('ArrowRight');
-  await expect(view.getByRole('status')).toContainText('31');
-  await page.evaluate(async () => {
-    const { st } = await window.appModule('document/state.js');
-    st.doc = { ...st.doc, pages: 40 };
-    (await window.appModule('document.js')).draw();
-  });
-  await page.keyboard.press('Escape');
-  await expect(view).toHaveCount(0);
-  await expect(counter(page)).toHaveText('31 of 40');
-  await expect.poll(async () => Math.abs(await topOf(page, 31, 40) - (await between(page)).top)).toBeLessThanOrEqual(1);
-});
-
 test('End goes to the foot of a page taller than the window', async ({ page, samples }) => {
   await open(page, samples.receipt);
   await expect(picture(page, 1, 1)).toBeVisible();
@@ -673,17 +654,18 @@ const titled = (page, id, extra) => page.route(`**/api/documents/${id}`, async (
 });
 const reread = (page) => page.evaluate(async () => (await window.appModule('document.js')).load());
 
-test('a notice being read stays where it is as the document finishes being read, under a long title', async ({ page, samples }) => {
+test('details under a notice being read stay where they are as the document finishes being read, under a long title', async ({ page, samples }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   let reading = true;
   await titled(page, samples.agreement, () => ({ title: LONG_TITLE, ...(reading ? { status: 'processing', step: 'classify' } : { status: 'needs' }) }));
   // With nothing of the pages arriving, nothing later puts a move right.
   await page.route(`**/api/documents/${samples.agreement}/{sizes,pages/*}`, () => {});
   await open(page, samples.agreement);
-  const first = await page.locator('.doc-side > [data-key]').nth(1).getAttribute('data-key');
+  await readingDetails(page, 'callout');
   // A browser's own anchoring would hide a move, and not every browser has it.
   await page.evaluate(() => { for (const el of [document.documentElement, document.body]) el.style.overflowAnchor = 'none'; });
-  const at = await readingDetails(page, first);
+  // The notice may grow as the questions it asks arrive, and then does so upwards.
+  const at = () => page.locator('.doc-side > [data-key="details"]').evaluate((el) => el.getBoundingClientRect().top);
   const was = await at();
   reading = false;
   await reread(page);

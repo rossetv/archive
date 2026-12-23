@@ -334,3 +334,23 @@ test('the answers to open questions are framed close up, and a press on one goes
   await expect(view(page)).toHaveCount(0);
   await expect(page.locator(`.callout [data-answer="${at}"] > button:focus`)).toHaveCount(1);
 });
+
+test('closed after the reader has gone on from what opened it, a narrow window stays where it was', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/doc/${samples.certificate}`);
+  const see = page.locator('.callout').getByRole('button', { name: 'Show it on page 2' }).first();
+  // Past the moment in which a press on a question just shown is ignored.
+  await expect(see).toBeVisible();
+  await page.waitForTimeout(400);
+  await see.press('Enter');
+  const leafTwo = leaf(page, 2, 2);
+  await expect.poll(async () => (await leafTwo.boundingBox()).y).toBeLessThan(400);
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => scrollY);
+  await page.keyboard.press('+');
+  await expect(view(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(view(page)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThanOrEqual(3);
+});

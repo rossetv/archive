@@ -13,7 +13,8 @@ const waiting = [];
 
 // content: a node. Returns {close, panel}. onClose runs once however it closes.
 // queue: wait for the open dialog or menu instead of replacing it, for sheets nobody asked for.
-export function sheet(content, { label = '', wide = false, onClose, queue = false } = {}) {
+// stay: closing does not scroll the window to what opened it.
+export function sheet(content, { label = '', wide = false, onClose, queue = false, stay = false } = {}) {
   const panel = h('div', {
     class: ['panel glass solid', wide && 'wide'], role: 'dialog', 'aria-modal': 'true', 'aria-label': label || null, tabindex: '-1',
   }, h('div', { class: 'grabber' }), content);
@@ -21,7 +22,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
   let typed = false;
   // Nor must the second click of the double-click that opened it.
   const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.detail < 2 && !typed) close(); } });
-  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose, queue };
+  const box = { el: h('div', { class: 'overlay sheet-layer' }, scrim, panel), panel, onClose, queue, stay };
   function close() {
     if (box === top) { closeSheet(); return; }
     const i = waiting.indexOf(box);
@@ -69,10 +70,10 @@ function show(box) {
 
 export function closeSheet() {
   if (!top) return;
-  const { el, opener, onClose } = top;
+  const { el, opener, onClose, stay } = top;
   top = null;
   leave(el, 'overlay');
-  focusBack(opener);
+  focusBack(opener, stay);
   if (onClose) onClose();
   closed();
 }
@@ -117,8 +118,8 @@ addEventListener('keydown', (e) => {
 
 /* ---------- shared with menus ---------- */
 
-export function focusBack(el) {
-  if (el && el !== document.body && el.isConnected) el.focus();
+export function focusBack(el, preventScroll = false) {
+  if (el && el !== document.body && el.isConnected) el.focus({ preventScroll });
   else document.getElementById('page')?.focus({ preventScroll: true });
 }
 

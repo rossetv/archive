@@ -26,8 +26,10 @@ export function keepPlace(act, next) {
   const mine = st;
   const from = document.activeElement;
   return Promise.resolve(act()).then(() => {
-    if (st !== mine || from.isConnected || document.activeElement !== document.body) return;
-    (next() || document.getElementById('page')).focus({ preventScroll: true });
+    // A sheet takes the keyboard itself when what held it goes.
+    const nowhere = [document.body, st?.sheet?.panel].includes(document.activeElement);
+    if (st !== mine || from.isConnected || !nowhere) return;
+    (next() || st.sheet?.panel || document.getElementById('page')).focus({ preventScroll: true });
   });
 }
 
@@ -87,8 +89,17 @@ function grow(box) {
     box.style.height = box.scrollHeight + 'px';
   };
   box.fit = fit;
-  box.addEventListener('input', fit);
-  box.addEventListener('focus', fit);
+  // A box that folds when left moves what is below it, which must not move what is being read.
+  const held = (change) => (box.matches('.doc-title') && st?.scroll?.started ? st.scroll.pages.hold(change) : change());
+  box.addEventListener('input', () => held(fit));
+  box.addEventListener('focus', () => held(() => {
+    box.classList.add('unfolded');
+    fit();
+  }));
+  box.addEventListener('blur', () => held(() => {
+    box.classList.remove('unfolded');
+    box.scrollTop = 0;
+  }));
   queueMicrotask(fit);
   requestAnimationFrame(fit);
   return box;
@@ -102,7 +113,6 @@ export function head() {
   let title;
   if (canEdit()) {
     title = grow(textField('title', h('textarea', { class: 'doc-title', rows: '1', maxlength: '300', 'data-field': 'title', 'aria-label': 'Title' })));
-    title.addEventListener('blur', () => { title.scrollTop = 0; });
     // Saved without leaving the box, which would drop the keyboard onto nothing.
     title.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;

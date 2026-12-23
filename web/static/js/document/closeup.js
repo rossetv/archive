@@ -57,7 +57,8 @@ function view(from, gesture) {
 
   main.pause();
   const was = main.rects();
-  const dialog = sheet(content, { label: 'Close up', onClose });
+  // What opened it may be far above what is being read by the time it closes.
+  const dialog = sheet(content, { label: 'Close up', onClose, stay: true });
   dialog.panel.classList.add('closeup-panel');
   const over = dialog.panel.parentElement;
 

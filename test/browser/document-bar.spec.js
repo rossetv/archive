@@ -162,7 +162,8 @@ test('no key acts while typing, with a menu open, with a modifier or on the page
   await still();
   await box(page).press('Escape');
   await expect(counter(page)).toHaveText('1 of 48');
-  await page.getByRole('button', { name: 'More actions' }).click();
+  // A narrow window keeps the document's own menu in the sheet, which holds the keys by itself.
+  await page.getByRole('button', { name: isMobile ? /^Account/ : 'More actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.keyboard.press('t');
   await page.keyboard.press('j');
@@ -239,4 +240,25 @@ test('on a phone 320 wide nothing of the bar is cut off, with a search and a cou
   await open(page, samples.agreement, `?q=${encodeURIComponent('standing charge')}`);
   await expect(pressed(page, 'Next match')).toBeVisible();
   await fits();
+});
+
+test('a long title unfolding and folding again moves nothing that is being read', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(`**/api/documents/${samples.bill}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), title: 'Annual statement of the standing charges for the flat '.repeat(5).trim() } });
+  });
+  await open(page, samples.bill);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  const second = page.getByRole('group', { name: 'Page 2 of 3' });
+  const folded = (await title.boundingBox()).height;
+  await title.focus();
+  await expect.poll(async () => (await title.boundingBox()).height).toBeGreaterThan(folded + 30);
+  await second.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 100, behavior: 'instant' }));
+  await page.waitForTimeout(300);
+  const before = (await second.boundingBox()).y;
+  await title.evaluate((el) => el.blur());
+  await expect.poll(async () => (await title.boundingBox()).height).toBeLessThanOrEqual(folded + 1);
+  await page.waitForTimeout(100);
+  expect(Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 });

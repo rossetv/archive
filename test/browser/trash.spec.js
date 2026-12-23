@@ -1,12 +1,12 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, openDetails, closeDetails } = require('./support/helpers');
 
 test('a document moves to the Trash and is restored from it', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
 
   await page.goto('/#/trash');
@@ -27,21 +27,22 @@ for (const [action, trashed] of [['Move to Trash', false], ['Restore', true]]) {
     await page.route(`**${path}`, (route) => route.fulfill({ status: 409, json: { error: 'It changed meanwhile' } }));
     expectError(409, path);
     await page.goto(`/#/doc/${id}`);
+    const details = await openDetails(page);
     await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible();
     if (!trashed) {
       await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
       expectError(500, `/api/documents/${id}`);
       await page.getByRole('textbox', { name: 'Note' }).fill('Keep me');
       await page.getByRole('textbox', { name: 'Note' }).blur();
-      await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+      await expect(details.getByText('Not saved', { exact: true })).toBeVisible();
       // Someone else renames it while the page is open.
       expect((await page.request.patch(`/api/documents/${id}`, { data: { title: 'Renamed elsewhere' }, headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
-      await page.getByRole('button', { name: 'More actions' }).click();
-      await page.getByRole('menuitem', { name: action }).click();
+      await page.getByRole('button', { name: action }).click();
       await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Renamed elsewhere');
       await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Keep me');
     } else {
       await api('POST', '/restore');
+      await closeDetails(page);
       await page.getByRole('button', { name: action, exact: true }).first().click();
       await expect(page.getByText('This document is in the Trash.')).toHaveCount(0);
     }
@@ -56,8 +57,8 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   });
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'moved to Trash' })).toHaveCount(1);
   expectError(409, '/api/stepup/begin');
   // The server's half of making a passkey, and the device's, are made up: only the way back is on trial.
@@ -87,8 +88,8 @@ test('somebody who may not view documents is offered no Trash, and its address s
 test('somebody who may empty the Trash but not restore sees it with no Restore', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

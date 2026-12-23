@@ -3,6 +3,7 @@ import { h, clear } from '../dom.js';
 import { sameName } from '../common.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
+import { withPicks } from './callout.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -22,7 +23,8 @@ export function discard(key) {
   // What the server holds may not be what the page shows.
   if (st.unsure) load();
   // Nothing the field's boxes hold is sent from here on, not even by a blur that has not run yet.
-  for (const box of st.root.querySelectorAll('[data-field]')) {
+  // The sheet of the details stands outside the page.
+  for (const box of [st.root, st.sheet?.panel].flatMap((el) => (el ? [...el.querySelectorAll('[data-field]')] : []))) {
     if (box.dataset.field !== key) continue;
     if (box.matches('textarea')) box.value = box.defaultValue = st.doc[key] || '';
     else {
@@ -154,10 +156,11 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
 }
 
 export function patch(body, key, typed) {
-  const { api } = st.ctx;
+  const mine = st;
+  const { api } = mine.ctx;
   const path = url();
   const id = (key.startsWith('tag:') ? body.add_tags[0] : body[key])?.id;
-  return save(key, typed, (opts) => api.patch(path, body, opts), (doc) => holds(doc, key, typed, id));
+  return save(key, typed, (opts) => api.patch(path, withPicks(mine, body, key, typed), opts), (doc) => holds(doc, key, typed, id));
 }
 
 export function pill() {
@@ -167,8 +170,14 @@ export function pill() {
 
 export function setPill(kind) {
   st.pill = kind;
+  const now = pill();
+  const show = (el, what) => clear(el).append(...[what].filter(Boolean));
   const el = st.root.querySelector('#savepill');
-  if (el) clear(el).append(...[pill()].filter(Boolean));
+  if (el) show(el, now);
+  // The sheet of the details stands outside the page, with a pill of its own. It is filled a task later: a sheet
+  // takes the keyboard if its content changes while nothing holds it, as when a box is left by Tab and saved.
+  const own = st.sheet?.panel.querySelector('.sheet-pill');
+  if (own) setTimeout(show, 0, own, pill());
 }
 
 export function canEdit() { return can('edit') && st.doc.status !== 'processing'; }

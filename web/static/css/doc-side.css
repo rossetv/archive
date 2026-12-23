@@ -3,13 +3,17 @@
 /* The save pill hangs at the title's foot, in the gap below, so that it takes no room and moves nothing. */
 .doc-head { position: relative; }
 #savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
+.along #savepill { position: static; }
+/* In the sheet its room is kept under the title, so that it covers nothing and moves nothing. */
+.doc-sheet .panel-head { position: relative; padding-bottom: var(--size-control-small); }
+.sheet-pill { position: absolute; bottom: 0; right: 0; }
 .unsaved > span { min-width: 0; overflow-wrap: anywhere; }
 /* The title's field reaches past the column on both sides, and the scrolling panel must hold it. */
 @media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
 .field.auto { width: auto; }
 .picker { display: contents; }
 .tag-add .field { width: 170px; border-radius: 999px; }
-.doc-title:not(:focus) { max-height: calc(4lh + 2 * var(--space-4)); }
+.doc-title:not(.unfolded) { max-height: calc(4lh + 2 * var(--space-4)); }
 h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }
 .chip .t { overflow: hidden; text-overflow: ellipsis; line-height: var(--line-height-body); }
@@ -34,6 +38,55 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .fold > div { min-height: 0; overflow: hidden; margin-inline: calc(var(--space-4) * -1); padding-inline: var(--space-4); }
 .ev-fold[aria-expanded='true'] + .fold { grid-template-rows: 1fr; visibility: visible; }
 /* The line down the marks runs on past a group, unless the history ends there. */
-.fold .ev:last-child::before { display: block; }
+.ev-group > .fold .ev:last-child::before { display: block; }
 .ev-group:last-child .fold .ev:last-child::before, .ev-group:last-child > .ev-fold[aria-expanded='false']::before { display: none; }
-@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
+
+/* The history, folded away with the file's name and how it came in. */
+.past { border-top: 1px solid var(--colour-line); }
+.past > .section-h { margin: 0; }
+.history-h { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--size-touch); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); text-align: left; }
+.history-h > .i { transition: rotate var(--duration-standard) var(--easing-spring); }
+.history-h[aria-expanded='true'] > .i { rotate: 180deg; }
+.past:has(.history-h[aria-expanded='true']) > .fold { grid-template-rows: 1fr; visibility: visible; }
+/* A group left open inside a folded history must not come with it. */
+.past:not(:has(.history-h[aria-expanded='true'])) .fold .fold { visibility: hidden; }
+
+/* The way back and along the list. */
+.along { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); }
+.along .back { display: inline-flex; align-items: center; gap: var(--space-4); min-height: var(--size-touch); margin-left: calc(var(--space-4) * -1); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); }
+.along .back:hover { color: var(--colour-text-primary); text-decoration: none; }
+.along-n { display: flex; align-items: center; gap: var(--space-4); margin-right: calc(var(--space-8) * -1); font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.along-n .icon-btn[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; background: none; }
+.acts-row { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-4); }
+.acts-row .btn { margin-right: auto; }
+@media (pointer: coarse) { :is(.along, .acts-row) .icon-btn { width: var(--size-touch); height: var(--size-touch); } }
+
+/* Beside the paper and in the sheet, a value stands after its name. */
+.docframe.one > .doc-side:empty { display: none; }
+.docframe.one > .doc-side > .along { margin-bottom: calc(var(--space-12) - var(--space-20)); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 0; min-height: 37px; padding: 0; border: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .k { font-size: var(--font-size-callout); color: var(--colour-text-tertiary); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { align-items: center; justify-content: flex-start; text-align: left; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v.file { align-items: flex-start; justify-content: center; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .edit { width: calc(100% + 10px); min-height: 37px; margin: 0 0 0 -10px; padding: 0 10px; text-align: left; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow :is(input.field, select.field) { max-width: 100%; }
+@media (pointer: coarse) { :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(.edit, .v) { min-height: var(--size-touch); } }
+:is(.docframe.one > .doc-side, .doc-sheet) > :is([data-key='tags'], [data-key='note']),
+.doc-sheet .panel-body > :is([data-key='tags'], [data-key='note']) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; margin-top: calc(var(--space-20) * -1); }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key] > .section-h { margin: 0; padding: var(--space-8) 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); letter-spacing: 0; color: var(--colour-text-tertiary); }
+:is(.docframe.one > .doc-side, .doc-sheet) .past > .section-h { padding: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='tags'] .tags-edit { padding: var(--space-4) 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='tags'] > .unsaved, :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > .unsaved { grid-column: 2; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > p.t2 { padding: var(--space-8) 0; overflow-wrap: anywhere; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }
+.doc-sheet .panel-body { gap: var(--space-20); margin-top: 0; }
+.doc-sheet h2 { overflow-wrap: anywhere; }
+
+/* Above the paper on a narrow window. */
+.doc-top > div { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.summary { display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: var(--size-touch); margin: calc(var(--space-8) * -1) 0; font-size: var(--font-size-callout); color: var(--colour-text-secondary); text-align: left; }
+.summary > .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary > .flag { flex: none; color: var(--colour-bad); }
+.summary > .i { flex: none; color: var(--colour-text-tertiary); }

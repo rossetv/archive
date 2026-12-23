@@ -6,9 +6,19 @@ Press **Upload** (**Add** on a phone), drop files on the page, [send them from C
 
 On a phone, **Trash** and **Settings** are under your initials.
 
+## Read
+
+Scroll from the first page to the last. Press a page to enlarge it, and press it again to go back. The bar at the foot switches between **Pages** and **Text**.
+
+To jump to a page, press the page number in the bar and type one, or use the line beside the page. On a phone, drag the handle that shows at the edge as you scroll through more than three pages. Left and Right move a page at a time. Opened from a search, the bar also steps through the matches, in the text.
+
+The details are beside the page; on a phone, press the line under the title. Opened from a list, the arrows above the title, or N and P, go to the previous and next document. Reload, or come back with your browser's Back, and you are where you were.
+
 ## Check
 
 When Archive is not sure, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
+
+Or open the document: its questions are together with its details (on a phone, one at a time), and where Archive knows where it read an answer, a frame on the page shows it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">

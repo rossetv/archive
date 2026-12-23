@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { addDocument, filed } = require('./support/documents');
-const { noSidewaysScroll, settled } = require('./support/helpers');
+const { noSidewaysScroll, settled, besidePaper, openDetails } = require('./support/helpers');
 
 test('a document opens and shows its page', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
@@ -23,6 +23,8 @@ test('an edited title is saved, and Undo restores it', async ({ page, standin })
   await page.reload();
   await expect(field).toHaveValue(`${title}, edited`);
 
+  await openDetails(page);
+  await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(field).toHaveValue(title);
 });
@@ -35,14 +37,18 @@ test('news of a change elsewhere redraws the page, keeping what is being typed a
   await filed(page, id);
   await page.goto(`/#/doc/${id}?page=3`);
   const note = page.getByRole('textbox', { name: 'Note' });
+  await openDetails(page);
   await note.fill('Half a sentence');
+  const scrolled = await page.evaluate(() => scrollY);
   const changed = await page.request.patch(`/api/documents/${id}`, { headers, data: { title: 'Changed elsewhere' } });
   expect(changed.ok(), await changed.text()).toBe(true);
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere');
   await expect(note).toBeFocused();
   await expect(note).toHaveValue('Half a sentence');
-  await expect(page.getByRole('article', { name: 'Page 3 of 12' })).toBeVisible();
+  // Where the note is in a sheet, the reader has had to go back up to the line that opens it.
+  if (besidePaper(page)) await expect(page.getByRole('group', { name: 'Page 3 of 12' })).toBeInViewport();
+  else expect(await page.evaluate(() => scrollY)).toBe(scrolled);
 });
 
 test('news that comes while the page is first being read is not lost', async ({ page, standin }) => {

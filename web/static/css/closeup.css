@@ -1,0 +1,34 @@
+/* The paper close up is a sheet that takes the whole window. */
+.sheet-layer:has(.closeup-panel) { place-items: stretch; padding: 0; }
+.sheet-layer > .panel.closeup-panel { max-width: none; max-height: none; height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; background: var(--colour-bg); animation: none; }
+.panel.closeup-panel > .grabber { display: none; }
+/* Gone at once, so that the page under it is seen to take its place; kept in the layout to be measured. */
+.sheet-layer.leaving:has(.closeup-panel) { visibility: hidden; }
+.closeup { position: relative; height: 100%; touch-action: pan-x pan-y; }
+.closeup-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; outline: none; }
+.closeup-pad { box-sizing: border-box; width: max-content; min-width: 100%; padding: calc(var(--safe-top) + 20px) max(var(--safe-right), 20px) calc(var(--safe-bottom) + 90px) max(var(--safe-left), 20px); }
+.closeup .leaf[data-state='ok'] { cursor: zoom-out; }
+.closeup-scroll.pans .leaf[data-state='ok'] { cursor: grab; }
+.closeup-scroll.dragging .leaf[data-state='ok'] { cursor: grabbing; }
+.closeup .bar { gap: var(--space-2); touch-action: none; }
+.closeup .percent { min-width: 46px; text-align: center; font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
+.closeup .bar .sign { font-size: 22px; line-height: 1; font-weight: 300; }
+.closeup .bar .tool.whole { font-size: var(--font-size-callout); }
+.closeup .bar .tool:disabled { opacity: var(--opacity-disabled); }
+.closeup .bar .count { padding: 0 var(--space-8); }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-layer > .panel.closeup-panel { animation: fade-in var(--duration-quick) var(--easing-out) both; }
+}
+@media (width < 700px) {
+  /* The normal page's own margins, so that at 100% the paper is no wider than the window. */
+  .closeup-pad { padding-inline: max(var(--safe-left), var(--space-16)) max(var(--safe-right), var(--space-16)); }
+  .closeup .bar { bottom: calc(var(--safe-bottom) + var(--space-14)); max-width: calc(100% - var(--space-8)); padding: 0 var(--space-4); }
+  .closeup .bar .tool { padding: 0 var(--space-10); }
+  .closeup .percent { min-width: 40px; }
+  .closeup .bar .count { padding: 0 var(--space-4); }
+  .closeup .bar .sep { margin: 0 var(--space-2); }
+}
+@media (width < 360px) {
+  .closeup .bar .count { display: none; }
+  .closeup .bar { gap: 0; }
+}

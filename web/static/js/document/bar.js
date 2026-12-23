@@ -4,61 +4,31 @@ import { icon } from '../icons.js';
 import { getList, setList } from '../library/context.js';
 import { draw, canLeave } from '../document.js';
 import { uncovered } from '../steps.js';
-import { turn, beingRead, pageless } from './reader.js';
-import { st, url, can, fail } from './state.js';
-import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { openCloseup } from './closeup.js';
+import { layer } from './keys.js';
+import { beingRead, pageless, setMode } from './reader.js';
+import { st, can, fail } from './state.js';
+import { restore } from './actions.js';
+import { matches } from './words.js';
 
-// The step button last pressed, for the next document's bar to give the focus back to.
+// The step button last pressed, for the next document to give the focus back to.
 let pressed = null;
 
 // The most matches the server names at once.
 const WHOLE = 500;
 
-function actions() {
-  const d = st.doc;
-  const items = [];
-  if (!d.in_trash) {
-    // Where no page came of it, there is nothing to read again, whatever its status now says.
-    if (can('rerun') && !pageless(d)) {
-      items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
-        { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
-    }
-    if (can('trash')) items.push(...(items.length ? [{ sep: true }] : []), { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
-  } else {
-    if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
-    if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });
-  }
-  return items;
-}
+// Whether there is anything to read: pages, or the words of a file that has none.
+const readable = () => !beingRead(st.doc) && st.doc.pages > 0;
+const paged = () => st.doc.pages > 1 && !st.doc.photo && !beingRead(st.doc);
 
 // The pages or their text, at the page being read.
 function view(mode) {
-  if (mode === 'text') st.jump = st.page;
-  st.mode = mode;
+  setMode(mode);
   draw();
 }
 
-// What a phone's bar has no room for, which its menu holds instead.
-function barItems() {
-  const d = st.doc;
-  const items = [];
-  if (!beingRead(d) && d.pages > 0) {
-    const text = st.mode === 'text';
-    items.push({ label: text ? `Show ${d.photo ? 'photo' : 'page'}` : 'Show text', icon: text ? 'document' : 'paragraph', fn: () => view(text ? 'page' : 'text') });
-  }
-  if (can('download')) items.push({ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() });
-  return items;
-}
-
-function menuItems() {
-  const own = actions();
-  if (!matchMedia('(width < 700px)').matches) return own;
-  const moved = barItems();
-  return [...moved, ...(moved.length && own.length ? [{ sep: true }] : []), ...own];
-}
-
 // Where the open document stands in the list it came from, if it is in one.
-function place() {
+export function place() {
   const list = getList();
   const at = list ? list.ids.indexOf(Number(st.id)) : -1;
   return at < 0 ? null : { list, at };
@@ -85,12 +55,12 @@ async function gone(api, id) {
   }
 }
 
-async function walk(by, button) {
+export async function walk(by, button) {
   const mine = st;
   const here = place();
   if (!here || mine.walking) return;
   mine.walking = true;
-  mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
+  if (button) mine.root.querySelector(`.along [aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
   const { api } = mine.ctx;
   let { list } = here;
   let to = here.at + by;
@@ -100,7 +70,7 @@ async function walk(by, button) {
         list = await longer(api, list);
       } else {
         const id = list.ids[to];
-        if (id === undefined) return drawBar();
+        if (id === undefined) return draw();
         const passed = await gone(api, id);
         if (st !== mine) return;
         if (!passed) return await stepTo(id, button);
@@ -127,24 +97,15 @@ async function stepTo(id, button) {
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;
   // A step that waited for a save and then went by itself leaves the button alone, or a stray Enter takes another.
-  if (!mine.wentAlone) pressed = { id, button };
+  if (button && !mine.wentAlone) pressed = { id, button };
   // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
   history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
 }
 
-function documents({ list, at }) {
-  // A list fetched to its end is as long as it is; before that, the count the server gave.
-  const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
-  return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
-    step('Previous document', 'chevron-left', -1, at <= 0),
-    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
-    step('Next document', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
-}
-
-// Not `disabled` at an end of the list: that would take the focus from the button just pressed.
-function step(label, glyph, by, end) {
-  return h('button', { type: 'button', class: 'tool', 'aria-label': label, 'aria-disabled': String(end), onclick: () => walk(by, label) }, icon(glyph, 's'));
+// A button of the bar, its tooltip naming the key that does the same.
+function tool(label, key, glyph, onclick, more) {
+  return h('button', { type: 'button', class: 'tool', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick, ...more }, icon(glyph, 's'));
 }
 
 async function restoreHere() {
@@ -153,30 +114,79 @@ async function restoreHere() {
   if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
 }
 
+const numbered = () => [h('b', null, String(st.page)), ` of ${st.doc.pages}`];
+
+// The page being read; pressed, it takes a number to go to.
+function counter() {
+  return h('form', { class: 'at row-flex', novalidate: true, onsubmit: goTyped, onfocusout: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) typingPage(e.currentTarget, false); } },
+    h('button', { type: 'button', class: 'tool count', 'aria-label': 'Go to a page', 'aria-describedby': 'doc-page', title: 'Go to a page', onclick: (e) => askPage(e.currentTarget.form) }, numbered()),
+    h('input', { class: 'field goto', type: 'text', inputmode: 'numeric', enterkeyhint: 'go', autocomplete: 'off', 'aria-label': 'Page number', hidden: true, onkeydown: leaveTyping }),
+    // A number pad on a phone has no Enter. The press must not take the focus from the box first.
+    h('button', { type: 'submit', class: 'tool go', hidden: true, onmousedown: (e) => e.preventDefault() }, 'Go'),
+    h('span', { class: 'vh', role: 'status', id: 'doc-page' }, `Page ${st.said} of ${st.doc.pages}`));
+}
+
+function typingPage(form, on) {
+  form.querySelector('.goto').hidden = !on;
+  form.querySelector('.go').hidden = !on;
+  form.querySelector('.count').hidden = on;
+}
+
+function askPage(form) {
+  const box = form.querySelector('.goto');
+  box.value = st.page;
+  box.hidden = false;
+  box.focus();
+  box.select();
+  // Only now: hiding what holds the keyboard reads as leaving the form, which puts the counter back.
+  typingPage(form, true);
+}
+
+// Back to the counter, which takes the keyboard again.
+function typed(form) {
+  form.querySelector('.count').hidden = false;
+  form.querySelector('.count').focus({ preventScroll: true });
+  typingPage(form, false);
+}
+
+function goTyped(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const text = form.querySelector('.goto').value.trim();
+  // Not back to the counter, where Space would open the box again instead of scrolling.
+  document.getElementById('page')?.focus({ preventScroll: true });
+  typingPage(form, false);
+  const n = /^\d+$/.test(text) ? Number(text) : 0;
+  if (n) st.scroll?.pages.go(n);
+}
+
+function leaveTyping(e) {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  typed(e.currentTarget.form);
+}
+
+const found = () => h('span', { class: 'found row-flex', role: 'group', 'aria-label': 'Matches' },
+  h('span', { class: 'words-sought', title: st.q }, st.q),
+  tool('Previous match', '', 'chevron-up', () => matches.prev()),
+  tool('Next match', '', 'chevron-down', () => matches.next()));
+
 export function drawBar() {
   const { ctx, doc: d } = st;
-  const paged = st.mode === 'page' && d.pages > 1 && !d.photo && !beingRead(d);
-  const here = place();
-  const acts = actions().length > 0;
+  st.said ??= st.page;
   const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')), h('span', { class: 'sep' }),
-    (here || paged) && h('span', { class: 'walk' },
-      here && documents(here), here && h('span', { class: 'sep' }),
-      paged && h('span', { class: 'pages row-flex' },
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Previous page', 'aria-disabled': String(st.page <= 1), onclick: () => turn(st.page - 1) }, icon('chevron-up', 's')),
-        h('span', { class: 'count', role: 'status' }, `p. ${st.page} of ${d.pages}`),
-        h('button', { type: 'button', class: 'tool', 'aria-label': 'Next page', 'aria-disabled': String(st.page >= d.pages), onclick: () => turn(st.page + 1) }, icon('chevron-down', 's'))),
-      paged && h('span', { class: 'sep' })),
-    // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
-    d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
-    d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
-      st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
-    !beingRead(d) && d.pages > 0 && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
-      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), onclick: () => view(m) },
-        m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Page'))),
-    h('span', { class: 'sep' }),
-    can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
-    (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')));
+    // Seen however far the pages are read, where no details stand beside them.
+    d.in_trash && h('span', { class: 'trashed row-flex' },
+      h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
+      can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
+        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore')),
+    readable() && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
+        m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'))),
+    paged() && counter(),
+    // Matches are marked, and stepped through, in the text alone.
+    st.mode === 'text' && st.scroll?.find && found(),
+    readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup()));
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
   const bar = ctx.barHost.querySelector('.bar.doc');
   if (bar) {
@@ -184,19 +194,113 @@ export function drawBar() {
     update(bar, next);
     // What the bar holds can shift along it, which replaces the control the keyboard was on.
     if (held && document.activeElement === document.body) bar.querySelector(`[aria-label="${held}"]`)?.focus({ preventScroll: true });
-  } else ctx.barHost.replaceChildren(next);
+  } else {
+    ctx.barHost.replaceChildren(next);
+    attend(next);
+  }
   placeBar();
+  nextBelow();
   giveBack();
 }
 
-// Only the page on screen is printed, and the paper says so. A page listener, as browsers print by many routes.
+// The counter follows the scroll; what is read out waits until the reader stands still.
+export function showPage() {
+  const at = st.ctx.barHost.querySelector('.at');
+  if (!at) return;
+  at.querySelector('.count').replaceChildren(...numbered());
+}
+export function sayPage() {
+  const status = st.ctx.barHost.querySelector('.at [role="status"]');
+  if (!status || st.said === st.page) return;
+  st.said = st.page;
+  status.textContent = `Page ${st.page} of ${st.doc.pages}`;
+}
+
+// What the page does at a key, apart from moving through the pages, which belongs to the scroll.
+const KEYS = {
+  t: () => {
+    if (!readable()) return false;
+    view(st.mode === 'text' ? 'page' : 'text');
+  },
+  n: () => (place() ? void walk(1) : false),
+  p: () => (place() ? void walk(-1) : false),
+  '+': () => {
+    if (!st.scroll || st.mode === 'text') return false;
+    openCloseup();
+  },
+};
+
+// While the bar is on screen: the keys, and on a phone the bars giving their room to the paper as it is read down.
+let leave;
+function attend(bar) {
+  leave?.();
+  // A phone, upright or on its side. The style sheet says the same.
+  const tight = matchMedia('(width < 700px), (height < 500px)');
+  const events = new AbortController();
+  const keys = layer({ ...KEYS, '=': KEYS['+'] });
+  const away = (on) => document.body.classList.toggle('bars-away', on);
+  let was = scrollY;
+  let turns = st.scroll?.pages.turns;
+  let frame = 0;
+  // A frame later, when the scroll has told whether it was the reader's doing.
+  const look = () => {
+    frame = 0;
+    const y = scrollY;
+    const scroll = st?.scroll?.pages;
+    const own = !scroll || scroll.turns !== turns;
+    turns = scroll?.turns;
+    if (y <= 80 || y + innerHeight >= document.scrollingElement.scrollHeight - 2) {
+      was = y;
+      away(false);
+    } else if (Math.abs(y - was) >= 6) {
+      if (own) away(tight.matches && y > was);
+      was = y;
+    }
+  };
+  const listen = (on, type, fn) => on.addEventListener(type, fn, { passive: true, signal: events.signal });
+  listen(window, 'scroll', () => { frame ||= requestAnimationFrame(look); });
+  listen(document, 'focusin', (e) => { if (e.target.closest?.('.top, .nav, .bar')) away(false); });
+  listen(tight, 'change', () => away(false));
+  // The details keep an overrun of a wheel or a finger from the paper only while they scroll: set on a panel with
+  // nothing to scroll, it would hold the paper still under it.
+  const contain = (e) => {
+    const side = e.target.closest?.('.doc-side');
+    // Said on the frame: a panel unlike the one drawn next is replaced whole, with whatever is being pressed in it.
+    side?.parentElement.classList.toggle('contain', side.scrollHeight > side.clientHeight);
+  };
+  for (const type of ['pointerover', 'touchstart', 'wheel']) listen(document, type, contain);
+  const gone = new MutationObserver(() => { if (!bar.isConnected) leave(); });
+  gone.observe(st.ctx.barHost, { childList: true });
+  leave = () => {
+    leave = null;
+    cancelAnimationFrame(frame);
+    events.abort();
+    gone.disconnect();
+    keys();
+    away(false);
+  };
+}
+
+// Below the last page, the way on to the next document of the list. Out of the Tab order: it stands ahead of the
+// details, and focusing it would throw the reader to the end. The arrows above the title and N do the same.
+function nextBelow() {
+  const after = st.root.querySelector('.after');
+  const here = place();
+  const more = here && !beingRead(st.doc) && (here.at < here.list.ids.length - 1 || here.list.cursor);
+  if (!after || Boolean(more) === Boolean(after.firstChild)) return;
+  after.replaceChildren(...(more ? [h('button', { type: 'button', class: 'btn', tabindex: '-1', onclick: () => walk(1, 'Next document') }, 'Next document', icon('chevron-right', 's'))] : []));
+}
+
+// Only the page on screen is printed, as a picture or as text, and the paper says so. A page listener, as browsers print by many routes.
 let printNote;
 addEventListener('beforeprint', () => {
   printNote?.remove();
   const d = st?.doc;
-  if (!d || st.mode !== 'page' || d.pages < 2 || d.photo || beingRead(d)) return;
+  st?.root.querySelectorAll('.slot').forEach((slot, i) => slot.classList.toggle('now', i + 1 === st.page));
+  if (!d || d.pages < 2 || d.photo || beingRead(d)) return;
   const way = can('download') ? ' To print every page, download the original and print that.' : '';
-  printNote = h('p', null, `Only page ${st.page} of ${d.pages} is printed here.${way}`);
+  const what = st.mode === 'text' ? 'the text of page' : 'page';
+  printNote = h('p', null, `Only ${what} ${st.page} of ${d.pages} is printed here.${way}`);
   st.root.querySelector('.reader')?.prepend(printNote);
 });
 addEventListener('afterprint', () => printNote?.remove());
@@ -207,7 +311,7 @@ function giveBack() {
   const { id, button } = pressed;
   pressed = null;
   if (id === Number(st.id) && [document.body, document.getElementById('page')].includes(document.activeElement)) {
-    st.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.focus({ preventScroll: true });
+    st.root.querySelector(`.along [aria-label="${button}"]`)?.focus({ preventScroll: true });
   }
 }
 
@@ -222,7 +326,7 @@ function update(old, next) {
     if (!has) old.append(want);
     else if (has.nodeType === 3 && want.nodeType === 3) has.data = want.data;
     else if (has.nodeType === 1 && want.nodeType === 1 && alike(has, want) && has.nodeName !== 'svg') {
-      for (const name of ['href', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
+      for (const name of ['href', 'title', 'disabled', 'aria-disabled', 'aria-busy', 'aria-pressed']) {
         if (want.hasAttribute(name)) has.setAttribute(name, want.getAttribute(name));
         else has.removeAttribute(name);
       }

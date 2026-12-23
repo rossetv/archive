@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { showText } = require('./support/helpers');
+const { showText, openDetails } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages === 12 && !d.photo);
@@ -16,63 +16,39 @@ async function changed(page, id, fields) {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true });
 
-  test('the bar is one row, with the view and the download under More', async ({ page }) => {
+  test('the bar is one row with the view in it, and the download is with the details', async ({ page }) => {
     const { id } = await paged(page);
     await page.goto('/#/library');
     await expect(page.locator('.entry[data-id]').first()).toBeVisible();
     await page.goto(`/#/doc/${id}`);
-    await expect(bar(page).getByRole('status')).toHaveText('p. 1 of 12');
+    await expect(bar(page).getByRole('status')).toHaveText('Page 1 of 12');
     expect((await bar(page).boundingBox()).height).toBeLessThanOrEqual(52);
-    await expect(bar(page).getByRole('link', { name: 'Download' })).toBeHidden();
-    await expect(bar(page).getByRole('button', { name: 'Next page' })).toBeHidden();
     for (const control of await bar(page).locator('a:visible, button:visible').all()) {
       const box = await control.boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(320);
     }
-    const more = bar(page).getByRole('button', { name: 'More actions' });
-    await more.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'Show text' })).toBeFocused();
+    const text = bar(page).getByRole('button', { name: 'Text', exact: true });
+    await text.press('Enter');
+    await expect(page.locator('.reader .words').first()).toBeVisible();
+    await expect(text).toBeFocused();
+    const details = await openDetails(page);
     const download = page.waitForEvent('download');
-    await page.getByRole('menuitem', { name: 'Download' }).press('Enter');
+    await details.getByRole('link', { name: 'Download' }).press('Enter');
     await download;
-    await more.press('Enter');
-    await page.getByRole('menuitem', { name: 'Show text' }).press('Enter');
-    await expect(page.getByRole('article', { name: 'Text of the document' })).toBeVisible();
-    await expect(more).toBeFocused();
-  });
-
-  test('the strip shows each page, fetching what is near, and follows the page being read', async ({ page }) => {
-    const { id } = await paged(page);
-    const asked = new Set();
-    page.on('request', (r) => {
-      const at = r.url().match(/\/pages\/(\d+)\?w=480$/);
-      if (at) asked.add(Number(at[1]));
-    });
-    // Coming by the Library, whose styles for a row's picture then apply here too.
-    await page.goto('/#/library');
-    await expect(page.locator('.entry[data-id]').first()).toBeVisible();
-    await page.goto(`/#/doc/${id}`);
-    const strip = page.getByRole('group', { name: 'Pages' });
-    const last = strip.getByRole('button', { name: 'Page 12' });
-    await expect.poll(() => strip.getByRole('button', { name: 'Page 2' }).locator('img').evaluateAll((all) => all[0]?.naturalWidth || 0)).toBeGreaterThan(0);
-    await expect(strip.getByRole('button', { name: 'Page 2' }).locator('img')).toHaveCSS('opacity', '1');
-    expect(asked).not.toContain(12);
-    await expect(last.locator('img')).toHaveCount(0);
-    await expect(page.getByRole('img', { name: 'Page 1 of 12' })).toBeVisible();
-    for (let n = 2; n <= 12; n++) await page.keyboard.press('ArrowRight');
-    await expect(last).toBeInViewport({ ratio: 0.9 });
-    await expect.poll(() => asked.has(12)).toBe(true);
   });
 
   test.describe('for someone who may only view', () => {
     test.use({ user: 'robin' });
 
-    test('More holds the view, and nothing they may not do', async ({ page }) => {
+    test('the document offers its views, and nothing they may not do', async ({ page }) => {
       const { id } = (await seeded(page))[0];
       await page.goto(`/#/doc/${id}`);
-      await bar(page).getByRole('button', { name: 'More actions' }).click();
-      await expect(page.getByRole('menuitem')).toHaveText(['Show text']);
+      await expect(bar(page).getByRole('button', { name: 'Text', exact: true })).toBeVisible();
+      const details = await openDetails(page);
+      await expect(details.getByRole('heading', { name: 'Note' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Move to Trash' })).toHaveCount(0);
     });
   });
 });
@@ -81,7 +57,7 @@ test('a document the AI could not read offers to try again or to file it as it i
   const { id } = (await seeded(page))[0];
   await changed(page, id, { status: 'needs', fix: 'retry', reason: 'The provider said no.' });
   await page.goto(`/#/doc/${id}`);
-  const callout = page.locator('.doc-side .callout');
+  const callout = page.locator(':is(.doc-side, .doc-top) .callout');
   await expect(callout).toContainText('The AI couldn’t read this one.');
   await expect(callout).toContainText('The provider said no.');
   await expect(callout.getByRole('button')).toHaveText(['Try again', 'File as it is']);
@@ -100,14 +76,16 @@ test('the text opens at the page being read', async ({ page }) => {
   await page.goto(`/#/doc/${id}?page=4`);
   await expect(page.getByRole('img', { name: 'Page 4 of 12' })).toBeVisible();
   await showText(page);
-  await expect(page.locator('.text-page').nth(3)).toBeInViewport();
-  await expect(page.locator('.text-page').first()).not.toBeInViewport();
+  const words = (n) => page.getByRole('group', { name: `Page ${n} of 12`, exact: true }).locator('.words');
+  await expect(words(4)).toBeInViewport();
+  await expect(words(1)).not.toBeInViewport();
 });
 
 test('a document nothing has happened to has no History heading', async ({ page }) => {
   const { id } = (await seeded(page))[0];
   await changed(page, id, { history: [] });
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await expect(page.getByRole('heading', { name: 'Note' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'History' })).toHaveCount(0);
 });
@@ -127,6 +105,8 @@ test('what Archive did at once is one row of the history, which opens to each en
   });
   await page.goto(`/#/doc/${id}`);
   const history = page.locator('.history');
+  await openDetails(page);
+  await page.getByRole('button', { name: 'History' }).click();
   const group = history.getByRole('button', { name: /Filed by Archive/ });
   await expect(group).toHaveCount(1);
   await expect(group).toContainText('1 Mar 2026 · 2 details');
@@ -147,13 +127,17 @@ for (const [name, viewport] of [['wide', { width: 844, height: 390 }], ['narrow'
   test.describe(`a ${name} phone on its side`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
-    test('the document has the screen, and the Library stays in the bar', async ({ page }) => {
+    test('the document takes the screen once read down, with the Library above the title', async ({ page }) => {
       const { id } = await paged(page);
       await page.goto(`/#/doc/${id}`);
-      await expect(bar(page).getByRole('link', { name: 'Library' })).toBeVisible();
-      await expect(page.locator('.top:visible')).toHaveCount(0);
-      await expect(page.getByRole('navigation').first()).toBeHidden();
-      await expect.poll(() => page.locator('.reader').evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(20);
+      await expect(page.locator('.along').getByRole('link', { name: 'Library' })).toBeVisible();
+      const header = page.locator('.top:not(.static)');
+      const tabs = page.getByRole('navigation').first();
+      await expect(header).toHaveCSS('opacity', '1');
+      await expect(tabs).toBeVisible();
+      await page.evaluate(() => scrollBy({ top: 600, behavior: 'instant' }));
+      await expect(header).toHaveCSS('opacity', '0');
+      await expect(tabs).toHaveCSS('opacity', '0');
     });
   });
 }

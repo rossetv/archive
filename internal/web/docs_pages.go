@@ -168,14 +168,19 @@ func (d *Docs) PageJPEG(ctx context.Context, p authz.Principal, id int64, n int)
 
 // pageBlob checks that p may see page n of document id and returns its stored file.
 func (d *Docs) pageBlob(ctx context.Context, p authz.Principal, id int64, n int) (docsBlob, error) {
-	doc, err := d.Store.Get(ctx, p, id)
+	// Not Store.Get: its history is too much to read for every picture.
+	sha, mime, err := d.Store.Blob(ctx, p, id)
 	if err != nil {
 		return docsBlob{}, err
 	}
-	if n < 1 || n > max(doc.Pages, 1) {
+	var pages int
+	if err := d.DB.R.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+		return docsBlob{}, err
+	}
+	if n < 1 || n > max(pages, 1) {
 		return docsBlob{}, store.ErrNotFound
 	}
-	return d.docsBlobOf(ctx, id)
+	return docsBlob{sha, mime}, nil
 }
 
 // dropPictures takes the page pictures of what was just deleted for good. The nightly run takes any it misses.

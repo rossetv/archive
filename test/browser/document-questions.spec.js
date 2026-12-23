@@ -1,0 +1,498 @@
+// The open questions about a document, and their possible answers framed on the paper.
+const { test, expect } = require('./support/fixtures');
+const { openDetails } = require('./support/helpers');
+
+test.use({ standinFlags: ['-pages'] });
+
+const FIRST = 'Tamberline Heating';
+const SECOND = 'Fennimore Boiler Register';
+const card = (page) => page.locator('.callout.questions');
+const button = (page, name) => card(page).getByRole('button', { name, exact: true });
+const see = (page, n) => card(page).getByRole('button', { name: `Show it on page ${n}` }).first();
+const phone = (page) => page.viewportSize().width < 700;
+const leaf = (page, n) => page.locator('.reader').getByRole('group', { name: `Page ${n} of 2`, exact: true });
+const boxOf = (page, n, name) => leaf(page, n).getByRole('button', { name: new RegExp(`possible answer: ${name}`) });
+const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+const toast = (page) => page.locator('.toasts');
+
+async function open(page, id) {
+  await page.goto(`/#/doc/${id}`);
+  await expect(button(page, FIRST)).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+}
+
+// How far the frame is from where the server's box says, in px of the page as drawn.
+async function astray(page, n, name, box) {
+  const paper = await leaf(page, n).boundingBox();
+  const frame = await boxOf(page, n, name).boundingBox();
+  return Math.max(...[frame.x - paper.x - box.x * paper.width, frame.y - paper.y - box.y * paper.height,
+    frame.width - box.w * paper.width, frame.height - box.h * paper.height].map(Math.abs));
+}
+
+const inView = async (locator) => {
+  const r = await locator.boundingBox();
+  const { height } = locator.page().viewportSize();
+  // With some paper above the words, and not behind the bar at the foot.
+  return Boolean(r) && r.y > 90 && r.y + r.height < height - 90;
+};
+
+test('each possible answer is framed on its words, on both pages and after a resize', async ({ page, samples }) => {
+  const { doubts: [sender] } = await (await page.request.get(`/api/documents/${samples.certificate}/review`)).json();
+  const second = sender.others.find((c) => c.value === SECOND);
+  const first = [sender.guess, ...sender.others].find((c) => c.value === FIRST);
+  await open(page, samples.certificate);
+  await expect.poll(() => astray(page, 1, FIRST, first.box)).toBeLessThanOrEqual(1);
+  await see(page, 2).click();
+  await expect.poll(() => astray(page, 2, SECOND, second.box)).toBeLessThanOrEqual(1);
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width: width - 70, height });
+  await expect.poll(() => astray(page, 2, SECOND, second.box)).toBeLessThanOrEqual(1);
+});
+
+test('the page number beside an answer goes to its words, from the text too', async ({ page, samples }) => {
+  await open(page, samples.certificate);
+  await see(page, 2).click();
+  await expect.poll(() => inView(boxOf(page, 2, SECOND))).toBe(true);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.locator('.reading-words')).toBeAttached();
+  await expect(page.locator('.asked-box').first()).toBeHidden();
+  await see(page, 2).click();
+  await expect.poll(() => inView(boxOf(page, 2, SECOND))).toBe(true);
+});
+
+test('a press on a frame brings its answer into view and gives it the keyboard', async ({ page, samples }) => {
+  await open(page, samples.certificate);
+  await see(page, 2).click();
+  await boxOf(page, 2, SECOND).click();
+  const answer = button(page, SECOND);
+  await expect(answer).toBeFocused();
+  await expect(answer).toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('the page line is told which pages have a question', async ({ page, samples }) => {
+  test.skip(page.viewportSize().width < 1060, 'the line stands on a wide window');
+  await open(page, samples.certificate);
+  await expect(page.getByRole('slider', { name: 'Page' })).toHaveAccessibleDescription('Open questions on pages 1 and 2');
+});
+
+test('someone who may not edit is offered nothing and sees no frames', async ({ page, samples }) => {
+  await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), actions: [] } });
+  });
+  const reviews = [];
+  page.on('request', (r) => { if (r.url().endsWith('/review')) reviews.push(r.url()); });
+  await page.goto(`/#/doc/${samples.certificate}`);
+  await expect(page.locator('.callout')).toContainText('Needs a look.');
+  await expect(page.locator('.callout').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('.asked-box')).toHaveCount(0);
+  expect(reviews).toEqual([]);
+});
+
+// A narrow window: the question, which stands above the paper, is read after the reader has gone on down it.
+test('a question that arrives or goes moves nothing that is being read', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${samples.certificate}/review`, async (route) => { await held; await route.fallback(); });
+  await page.goto(`/#/doc/${samples.certificate}`);
+  const second = page.getByRole('group', { name: 'Page 2 of 2' });
+  await expect(page.getByRole('img', { name: 'Page 1 of 2' })).toBeVisible();
+  await second.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 100, behavior: 'instant' }));
+  await page.waitForTimeout(300);
+  const before = (await second.boundingBox()).y;
+  release();
+  await expect(card(page)).toBeAttached();
+  await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+
+  await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'ready' } });
+  });
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+});
+
+test.describe('answering', () => {
+  test.use({ ownStandin: true });
+
+  const patches = (page) => {
+    const sent = [];
+    page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postDataJSON()); });
+    return sent;
+  };
+
+  test('one and then the other saves once, together, and can be undone from the history', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    if (!phone(page)) await expect(card(page)).toContainText('2 questions');
+    await button(page, SECOND).click();
+    await expect(card(page)).toContainText(phone(page) ? 'Question 2 of 2' : '1 left');
+    expect(sent).toHaveLength(0);
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator('.asked-box')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
+    const history = (await openDetails(page)).locator('[data-key="history"]');
+    await history.getByRole('button', { name: 'History' }).click();
+    for (let left = 2; left; left--) {
+      await history.getByRole('button', { name: 'Undo' }).first().click();
+      await expect(history.getByRole('button', { name: 'Undo' })).toHaveCount(left - 1);
+    }
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', date: '2026-11-03', sender: { name: FIRST } });
+  });
+
+  test('a phone shows one question at a time, and an answer given can be gone back to and changed', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    await expect(card(page).getByRole('group')).toHaveCount(1);
+    await button(page, SECOND).click();
+    await expect(card(page)).toContainText('Question 2 of 2');
+    await button(page, 'Previous question').click();
+    await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(400);
+    await button(page, FIRST).click();
+    await expect(card(page)).toContainText('Question 2 of 2');
+    expect(sent).toHaveLength(0);
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+  });
+
+  test('a save that fails keeps the answers, says why, and can be sent again', async ({ page, samples, expectError }) => {
+    await open(page, samples.certificate);
+    let failing = true;
+    await page.route(`**/api/documents/${samples.certificate}`, (route) => (failing && route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+    expectError(500, `/api/documents/${samples.certificate}`);
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    await expect(toast(page)).toContainText('The disk is full');
+    await expect(card(page)).toContainText('Your answers are still here');
+    await expect(button(page, '11 March 2026')).toHaveAttribute('aria-pressed', 'true');
+    failing = false;
+    await button(page, 'Save answers').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
+  });
+
+  test('leaving while picked answers are on their way asks first', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+      if (route.request().method() === 'PATCH') await held;
+      await route.fallback();
+    });
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await button(page, '11 March 2026').click();
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page.getByRole('dialog')).toContainText('Your answer is still being saved. If that fails, it is lost.');
+    release();
+    await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+  });
+
+  test('it can be kept as it is', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-11-03', sender: { name: FIRST } });
+  });
+
+  // Holds the next save on its way until it is let go.
+  async function holdSave(page, id) {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let first = true;
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (first && route.request().method() === 'PATCH') { first = false; await held; }
+      await route.fallback();
+    });
+    return release;
+  }
+
+  const someoneElse = async (page, id, data) => {
+    const { origin } = new URL(page.url());
+    expect((await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: origin }, data })).ok()).toBe(true);
+  };
+
+  const typeAnswer = async (page, at, value) => {
+    const asked = card(page).locator(`[data-q="${at}"]`);
+    await asked.getByRole('button', { name: 'Someone else…' }).click();
+    await asked.locator('input').fill(value);
+  };
+
+  for (const when of ['before', 'after']) {
+    test(`an answer pressed out of the title’s box is saved where the title files the document ${when} the press ends`, async ({ page, samples }) => {
+      // Low enough that the details beside the paper scroll.
+      if (!phone(page)) await page.setViewportSize({ width: 1280, height: 680 });
+      await open(page, samples.certificate);
+      const release = await holdSave(page, samples.certificate);
+      await button(page, SECOND).click();
+      await page.waitForTimeout(400);
+      await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+      const box = await button(page, '11 March 2026').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      if (when === 'before') release();
+      await page.mouse.down();
+      if (when === 'before') {
+        await expect(page.locator('#savepill')).toContainText('Saved');
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-11-03' });
+      }
+      await page.mouse.up();
+      release();
+      await expect(card(page)).toHaveCount(0);
+      await expect(toast(page)).toContainText('Filed under 11 March 2026');
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', title: 'Boiler papers', date: '2026-03-11', sender: { name: SECOND } });
+    });
+  }
+
+  test('keeping it as it is waits for a save of the details before it, and takes the picked answer along', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: /^Person:/ }).click();
+    await page.getByRole('combobox', { name: 'Person' }).fill('Robin Sample');
+    await button(page, 'Keep it as it is').click();
+    release();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', person: { name: 'Robin Sample' }, sender: { name: SECOND }, date: '2026-11-03' });
+  });
+
+  test('keeping it as it is files the answer still in its box, over the one picked before', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    await button(page, SECOND).click();
+    await typeAnswer(page, 0, 'Somebody New');
+    await button(page, 'Keep it as it is').click();
+    release();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: 'Somebody New' }, date: '2026-11-03' });
+  });
+
+  test('a typed answer that is refused stays in its box with the reason, and nothing is filed', async ({ page, samples, expectError }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    expectError(400, `/api/documents/${samples.certificate}`);
+    const asked = card(page).locator('[data-q="1"]');
+    await asked.getByRole('button', { name: 'Something else…' }).click();
+    await asked.locator('input').fill('2090-01-01');
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    await expect(asked.locator('input')).toHaveValue('2090-01-01');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', date: '2026-11-03' });
+  });
+
+  test('a title saved while an answer is in its box files that answer with it', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    await typeAnswer(page, 0, 'Somebody New');
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    release();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', title: 'Boiler papers', sender: { name: 'Somebody New' } });
+  });
+
+  test('an answer typed while the title files the document can still be given', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const release = await holdSave(page, samples.certificate);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await typeAnswer(page, 0, 'Somebody New');
+    release();
+    await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+    await expect(page.locator('#savepill')).toContainText('Saved');
+    await button(page, 'File it').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: 'Somebody New' } });
+  });
+
+  test('an answer to what someone else has changed meanwhile is not saved over it, and stays to be given again', async ({ page, samples, expectError }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    expectError(409, `/api/documents/${samples.certificate}`);
+    await button(page, SECOND).click();
+    await page.waitForTimeout(400);
+    await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
+    await button(page, '11 March 2026').click();
+    await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
+    await expect(card(page).locator('[data-q="0"] input')).toHaveValue(SECOND);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Third Party' }, date: '2026-11-03' });
+    await button(page, 'File it').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: SECOND } });
+  });
+
+  test('an answer picked on a document someone else has filed waits to be saved or discarded', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    await button(page, SECOND).click();
+    await someoneElse(page, samples.certificate, { confirm: true });
+    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+    await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
+    await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'true');
+    expect(sent).toEqual([]);
+    await button(page, 'Discard').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+  });
+
+  test('an answer still being typed does not go out with a save of the title that waited its turn', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    const release = await holdSave(page, samples.certificate);
+    const note = page.getByRole('textbox', { name: 'Note' });
+    await note.fill('In the hall drawer');
+    await note.blur();
+    await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+    await button(page, 'Someone else…').click();
+    const input = card(page).locator('[data-q="0"] input');
+    await input.pressSequentially('Somebo');
+    release();
+    await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+    await expect(page.locator('#savepill')).toContainText('Saved');
+    await input.pressSequentially('dy New');
+    await button(page, 'File it').click();
+    await expect(card(page)).toHaveCount(0);
+    expect(sent.map((body) => body.sender?.name).filter(Boolean)).toEqual(['Somebody New']);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Somebody New' } });
+  });
+
+  for (const [where, size] of [['a narrow window', { width: 390, height: 844 }], ['a wide window', { width: 1280, height: 800 }]]) {
+    test.describe(`on ${where}`, () => {
+      const next = async (page) => {
+        if (!phone(page)) return;
+        await button(page, 'Next question').click();
+        await page.waitForTimeout(400);
+      };
+      const settle = async (page, id) => {
+        await page.setViewportSize(size);
+        await open(page, id);
+        return patches(page);
+      };
+      const byHand = async (page, row, name) => {
+        const panel = await openDetails(page);
+        await panel.getByRole('button', { name: row }).click();
+        const input = panel.getByRole('combobox');
+        await input.fill(name);
+        await input.press('Enter');
+      };
+
+      test('keeping it as it is sends the answers already picked with it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.waitForTimeout(400);
+        await button(page, 'Keep it as it is').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(sent).toEqual([expect.objectContaining({ confirm: true, sender: { name: SECOND }, seen: expect.objectContaining({ sender: FIRST, date: '2026-11-03' }) })]);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-11-03', sender: { name: SECOND } });
+      });
+
+      test('a save in the details that settles the document takes the picked answers with it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        const panel = await openDetails(page);
+        const note = panel.getByRole('textbox', { name: 'Note' });
+        await note.fill('In the hall drawer');
+        await note.blur();
+        await expect.poll(async () => (await read(page, samples.certificate)).note).toBe('In the hall drawer');
+        expect(sent).toEqual([{ note: 'In the hall drawer' }]);
+        await byHand(page, /^Type:/, 'Boiler record');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).toMatchObject({ type: { name: 'Boiler record' }, sender: { name: SECOND }, seen: { sender: FIRST } });
+        expect(await read(page, samples.certificate)).toMatchObject({ type: { name: 'Boiler record' }, sender: { name: SECOND }, date: '2026-11-03' });
+      });
+
+      test('a value set by hand in the details wins over the answer picked for it', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await byHand(page, /^Sender:/, 'Written By Hand');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toEqual([{ sender: { name: 'Written By Hand' } }]);
+        expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Written By Hand' } });
+      });
+
+      test('a title corrected only in its capitals files the document with the picked answer too', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        const title = page.getByRole('textbox', { name: 'Title' });
+        const loud = (await title.inputValue()).toUpperCase();
+        await title.fill(loud);
+        await title.press('Enter');
+        await expect.poll(async () => (await read(page, samples.certificate)).status).toBe('ready');
+        expect(sent).toEqual([expect.objectContaining({ title: loud, sender: { name: SECOND } })]);
+      });
+
+      test('a box opened out of the title’s box is still there to type in once the title has filed the document', async ({ page, samples }) => {
+        await settle(page, samples.certificate);
+        const release = await holdSave(page, samples.certificate);
+        await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+        await button(page, 'Someone else…').click();
+        release();
+        await expect(page.locator('#savepill')).toContainText('Saved');
+        const input = card(page).locator('[data-q="0"] input');
+        await input.pressSequentially('Somebody New');
+        await expect(input).toHaveValue('Somebody New');
+        await button(page, 'File it').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', title: 'Boiler papers', sender: { name: 'Somebody New' } });
+      });
+
+      test('leaving with an answer picked asks first', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.evaluate(() => { location.hash = '#/library'; });
+        const asked = page.getByRole('dialog');
+        await expect(asked).toContainText('What you typed is not saved. If you leave, it is lost.');
+        await asked.getByRole('button', { name: 'Keep editing' }).click();
+        await expect(card(page)).toBeAttached();
+        expect(sent).toEqual([]);
+      });
+
+      test('once a cancelled correction leaves nothing to answer, the answers can be saved', async ({ page, samples }) => {
+        const sent = await settle(page, samples.certificate);
+        await button(page, SECOND).click();
+        await page.waitForTimeout(400);
+        if (phone(page)) {
+          await button(page, 'Previous question').click();
+          await page.waitForTimeout(400);
+        }
+        await card(page).locator('[data-q="0"]').getByRole('button', { name: 'Someone else…' }).click();
+        await card(page).getByRole('textbox').or(card(page).getByRole('combobox')).fill('Somebody New');
+        await next(page);
+        await button(page, '11 March 2026').click();
+        if (phone(page)) {
+          await button(page, 'Previous question').click();
+          await page.waitForTimeout(400);
+        }
+        expect(sent).toEqual([]);
+        await button(page, 'Cancel').click();
+        await button(page, 'Save answers').click();
+        await expect(card(page)).toHaveCount(0);
+        expect(sent).toEqual([expect.objectContaining({ confirm: true, sender: { name: SECOND }, date: '2026-03-11' })]);
+        expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
+      });
+    });
+  }
+});

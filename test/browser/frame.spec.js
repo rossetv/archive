@@ -1,7 +1,7 @@
 // The frame and the way through: moving between pages, the account menu and undoing from a message.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openPage } = require('./support/helpers');
+const { openPage, openDetails } = require('./support/helpers');
 
 // Keeps every read of one document waiting until the returned function is called.
 async function holdDocument(page, id) {
@@ -44,7 +44,7 @@ test('the page left stays, out of reach, until the next one draws', async ({ pag
   await expect(page).toHaveTitle(/^Document/);
   await expect(page.locator('#page')).toBeFocused();
   release();
-  await expect(page.locator('.doc-side')).toBeVisible();
+  await expect(page.locator('.docframe')).toBeVisible();
   await expect(old).toHaveCount(0);
 });
 
@@ -62,7 +62,7 @@ test('a page slow to draw keeps the old one, under a spinner', async ({ page, st
   await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
   await expect(page.locator('.leaving-page')).toHaveCount(1);
   release();
-  await expect(page.locator('.doc-side')).toBeVisible();
+  await expect(page.locator('.docframe')).toBeVisible();
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 
@@ -87,10 +87,10 @@ test('the old page goes in the same frame as the new one shows', async ({ page, 
 test('stepping to the next document answers at once and keeps this one until that draws', async ({ page }) => {
   await page.goto('/#/library');
   await page.locator('#results .entry').nth(1).press('Enter');
-  const bar = page.getByRole('toolbar', { name: 'Document' });
-  const next = bar.getByRole('button', { name: 'Next document' });
+  // The page on its way out keeps its own, so only the one in place is looked at.
+  const next = page.locator('#page .along').getByRole('button', { name: 'Next document' });
   await expect(next).toBeVisible();
-  await expect(page.locator('.doc-side')).toBeVisible();
+  await expect(page.locator('.docframe')).toBeVisible();
   // The first read of the next one asks whether it is still there, the second draws it.
   const gates = [];
   await page.route(/\/api\/documents\/\d+$/, async (route) => {
@@ -102,7 +102,7 @@ test('stepping to the next document answers at once and keeps this one until tha
   await expect.poll(() => gates.length).toBe(1);
   gates[0]();
   await expect.poll(() => gates.length).toBe(2);
-  await expect(page.locator('.leaving-page .doc-side')).toBeVisible();
+  await expect(page.locator('.leaving-page .docframe')).toBeVisible();
   await expect(page.locator('.leaving-bar .bar')).toBeVisible();
   gates[1]();
   await expect(page.locator('.leaving-page, .leaving-bar')).toHaveCount(0);
@@ -207,16 +207,16 @@ test('turning the page before the first has come leaves no stand-in under the ne
   await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, id);
   await expect(page.locator('.page-soft')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.paper.scan')).toHaveAttribute('aria-label', /^Page 2 of/);
-  await expect(page.locator('.page-soft')).toHaveCount(0);
+  await expect(page.locator('.bar.doc .at .count')).toContainText(/^2 of/);
+  await expect(page.getByRole('group', { name: /^Page 2 of/ }).locator('.page-soft')).toHaveCount(0);
   release();
 });
 
 test('Undo of Trash puts the document back and leaves you where you are', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
   await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();

@@ -59,7 +59,7 @@ test('Show on the filing message lists the new documents first, from a search an
   const sort = (name) => page.getByRole('button', { name: `Sort: ${name}` });
   // A document and back is the same visit; another section ends it.
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
-  await page.getByRole('toolbar', { name: 'Document' }).getByRole('link', { name: 'Library' }).click();
+  await page.locator('.along').getByRole('link', { name: 'Library' }).click();
   await expect(sort('Recently added')).toBeVisible();
   await page.evaluate(() => { location.hash = '#/activity'; });
   await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();

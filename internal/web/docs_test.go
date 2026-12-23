@@ -109,12 +109,15 @@ func TestDocsResponsesFitTheGoldenShapes(t *testing.T) {
 	e.exec(t, `UPDATE documents SET pages = 1 WHERE id = ?`, e.AlexDoc)
 	gone := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", strings.Repeat("c", 64))
 	e.trashDoc(t, gone)
+	filed := e.addFile(t, "application/pdf", onePagePDF(200, 280))
 	cases := []struct{ path, golden string }{
 		{"/api/documents", "documents.json"},
 		{"/api/facets", "facets.json"},
 		{"/api/arrivals", "arrivals.json"},
 		{docPath(e.AlexDoc, ""), "document.json"},
 		{docPath(e.AlexDoc, "/text?page=1&q=bill"), "document_text.json"},
+		{docPath(filed, "/sizes"), "sizes.json"},
+		{docPath(e.AlexDoc, "/matches?q=bill"), "matches.json"},
 		{"/api/activity", "activity.json"},
 		{"/api/trash", "trash.json"},
 		{"/api/values/collection", "values.json"},

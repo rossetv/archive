@@ -57,8 +57,9 @@ export const navigate = (hash) => steps.navigate(hash);
 export const canLeave = () => active?.mod.canLeave?.() ?? true;
 
 // Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
-export function replace(hash) {
-  history.replaceState(history.state, '', hash);
+// more: what the screen keeps in the entry's state.
+export function replace(hash, more) {
+  history.replaceState(more ? { ...history.state, ...more } : history.state, '', hash);
   // Or a link back to the address as it was before would look like no change.
   steps.heard();
   if (active?.name === parse(hash).name) active.hash = location.hash;

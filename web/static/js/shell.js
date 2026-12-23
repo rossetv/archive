@@ -309,7 +309,8 @@ function onKey(e) {
     const t = e.target;
     if (t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
     e.preventDefault();
-    dispatchEvent(new CustomEvent('archive:search'));
+    if (state.route.name === 'doc' && !document.querySelector('.menu, .overlay')) openSearch();
+    else dispatchEvent(new CustomEvent('archive:search'));
   }
 }
 

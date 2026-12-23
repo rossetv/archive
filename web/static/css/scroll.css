@@ -1,0 +1,38 @@
+/* The pages of a document in one scroll. Their places are set by hand, and the scroll with them. */
+.pages { position: relative; min-width: 0; }
+.pages-column { overflow-anchor: none; }
+.slot { position: relative; contain: size layout style; }
+.slot + .slot { margin-top: 28px; }
+.leaf { position: absolute; inset: 0 0 auto; width: var(--page-width); margin-inline: auto; outline: none; isolation: isolate; }
+.leaf.paper { aspect-ratio: auto; padding: 0; overflow: visible; container-type: normal; }
+.leaf[data-state='ok'] { cursor: zoom-in; }
+.face, .layer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.face { display: grid; }
+.face > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.layer { pointer-events: none; }
+/* A page that turns out to have another shape is shown whole in the room there was, until that can change. */
+.face img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+/* The box multiplies, not its pictures: two stacked while one fades in would print the ink twice. */
+.paper > .face { mix-blend-mode: multiply; }
+/* A page that has not come is a place, not a sheet. */
+.leaf.paper:not([data-state='ok']) { background-color: color-mix(in srgb, var(--colour-paper) 7%, transparent); box-shadow: var(--edge-track); color: var(--colour-text-secondary); }
+:root[data-theme='light'] .leaf.paper:not([data-state='ok']) { background-color: rgb(255 255 255 / 45%); }
+.leaf.paper:not([data-state='ok']) > .face { mix-blend-mode: normal; }
+.leaf :is(.page-wait, .page-fail) { max-height: 60vh; padding-top: var(--space-56); justify-content: flex-start; }
+.leaf .page-wait { flex-direction: row; align-items: flex-start; justify-content: center; font-size: var(--font-size-callout); font-variant-numeric: tabular-nums; }
+.leaf .page-wait .spinner { border-color: var(--colour-line-strong); border-top-color: var(--colour-text-secondary); }
+.leaf .page-fail { color: var(--colour-text-primary); }
+.leaf.paper .page-fail .btn { color: inherit; box-shadow: inset 0 0 0 1px var(--colour-line-strong); }
+@media (pointer: coarse) { .leaf .page-fail .btn { min-height: var(--size-touch); } }
+.pages-column.photo { border-radius: var(--radius-card); background: radial-gradient(ellipse at 50% 30%, #5e564b, #2d2924); box-shadow: var(--elevation-card); }
+.photo .leaf :is(.page-wait, .page-fail) { color: #f3f0e8; }
+.photo .leaf[data-state='ok'] { box-shadow: 0 2px 4px rgb(0 0 0 / 35%), 0 18px 40px -10px rgb(0 0 0 / 60%); }
+.reader > .after { display: grid; justify-items: center; }
+.reader > .after:empty { display: none; }
+@media print {
+  .reader > .after, .slot:not(.now, :only-child) { display: none; }
+  .slot { height: auto !important; margin: 0 !important; contain: none; }
+  .leaf { position: static; width: auto !important; height: auto !important; }
+  .face { position: static; display: block; }
+  .face img { max-width: 100%; max-height: 90vh; }
+}

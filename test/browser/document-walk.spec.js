@@ -1,7 +1,8 @@
 const { test, expect } = require('./support/fixtures');
+const { openDetails, closeDetails } = require('./support/helpers');
 
-const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
-const next = (page) => bar(page).getByRole('button', { name: 'Next document' });
+const along = (page) => page.locator('.along');
+const next = (page) => along(page).getByRole('button', { name: 'Next document' });
 const onDocument = (page, id) => expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
@@ -28,16 +29,20 @@ test('a change that was not saved is asked about once before stepping', async ({
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [first, second]);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, first);
   const note = page.getByRole('textbox', { name: 'Note' });
+  const panel = await openDetails(page);
   await note.fill('Keep me');
   await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
+  await closeDetails(page);
 
   const question = page.getByRole('dialog', { name: 'Leave without saving?' });
   await next(page).click();
   await expect(question).toContainText('Your change to the note was not saved');
   await question.getByRole('button', { name: 'Keep editing' }).click();
   await onDocument(page, first);
+  await openDetails(page);
   await expect(note).toHaveValue('Keep me');
+  await closeDetails(page);
   await next(page).click();
   await question.getByRole('button', { name: 'Leave' }).click();
   await onDocument(page, second);
@@ -54,17 +59,19 @@ async function openUnsaved(page, expectError, at) {
   await page.locator('#results .entry').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[at]);
+  const panel = await openDetails(page);
   const note = page.getByRole('textbox', { name: 'Note' });
   await note.fill('Keep me');
   await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
+  await closeDetails(page);
   return ids;
 }
 
 for (const [name, at, go, to] of [
   ['Next', 0, (page) => next(page).click(), 1],
-  ['Previous', 1, (page) => bar(page).getByRole('button', { name: 'Previous document' }).click(), 0],
-  ['the Library link', 0, (page) => bar(page).getByRole('link', { name: 'Library' }).click()],
+  ['Previous', 1, (page) => along(page).getByRole('button', { name: 'Previous document' }).click(), 0],
+  ['the Library link', 0, (page) => along(page).getByRole('link', { name: 'Library' }).click()],
   ['Back', 0, (page) => page.goBack()],
 ]) {
   test(`leaving a change behind by ${name} arrives, and Back stays in step`, async ({ page, expectError }) => {
@@ -74,7 +81,9 @@ for (const [name, at, go, to] of [
     await expect(question(page)).toHaveCount(0);
     if (to === undefined) return expect(page).toHaveURL(/#\/library$/);
     await onDocument(page, ids[to]);
+    await openDetails(page);
     await expect(page.getByRole('textbox', { name: 'Note' })).not.toHaveValue('Keep me');
+    await closeDetails(page);
     await page.goBack();
     await expect(page).toHaveURL(/#\/library$/);
   });
@@ -86,8 +95,11 @@ test('the question names every change that would be lost', async ({ page, expect
   const title = page.getByRole('textbox', { name: 'Title' });
   await title.fill('Another title');
   await title.press('Enter');
+  // The title's stands above the paper, the note's with the details.
+  await openDetails(page);
   await expect(page.getByRole('alert').filter({ hasText: 'Not saved' })).toHaveCount(2);
-  await bar(page).getByRole('link', { name: 'Library' }).click();
+  await closeDetails(page);
+  await along(page).getByRole('link', { name: 'Library' }).click();
   await expect(question(page)).toContainText('Your changes to the note and title were not saved. If you leave, they are lost.');
 });
 
@@ -114,7 +126,7 @@ for (const [name, query, total] of [['searched', 'q=a', 4], ['sorted', 'sort=new
     for (const [i, id] of [b, c, d].entries()) {
       await next(page).click();
       await onDocument(page, id);
-      await expect(bar(page)).toContainText(`${i + 2} of 4`);
+      await expect(along(page)).toContainText(`${i + 2} of 4`);
     }
     await expect(next(page)).toBeDisabled();
   });
@@ -138,8 +150,8 @@ test('a document that has gone is passed over', async ({ page, expectError }) =>
   await walkList(page, { ids: [a, 999999, b], query: '', cursor: '', total: 3 });
   await next(page).click();
   await onDocument(page, b);
-  await expect(bar(page)).toContainText('2 of 2');
-  await bar(page).getByRole('button', { name: 'Previous document' }).click();
+  await expect(along(page)).toContainText('2 of 2');
+  await along(page).getByRole('button', { name: 'Previous document' }).click();
   await onDocument(page, a);
 });
 
@@ -158,10 +170,10 @@ test('focus stays on the step button, also at the end of the list', async ({ pag
   await onDocument(page, c);
   // WebKit on a Mac tabs to buttons only with Option held.
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
-  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+  await expect(along(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
   await page.keyboard.press('Space');
   await onDocument(page, b);
-  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+  await expect(along(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
 });
 
 test('a step taken once the slow save lands leaves the focus on the page, not on the step button', async ({ page }) => {
@@ -179,8 +191,10 @@ test('a step taken once the slow save lands leaves the focus on the page, not on
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 3 }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
   const note = page.getByRole('textbox', { name: 'Note' });
+  await openDetails(page);
   await note.fill(`Slow ${Date.now()}`);
   await note.blur();
+  await closeDetails(page);
   await next(page).click();
   await page.clock.runFor(5000);
   await expect(question(page)).toBeVisible();

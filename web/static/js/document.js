@@ -1,28 +1,47 @@
-// A document: its pages and text on the left, its details, note, tags and history on the right.
+// A document: its pages in one scroll, with its details, note, tags and history beside them or, on a narrow window,
+// in a sheet, under a head that stands above them.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
-import { reader, strip } from './document/reader.js';
+import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
-import { head, details, tags, note, historyList } from './document/side.js';
+import { along, head, details, tags, note, actions, historyList, fitBoxes } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
+import { mountLine } from './document/line.js';
+import { mountCloseup } from './document/closeup.js';
+import { mountMarks } from './document/marks.js';
+import { mountHead } from './document/head.js';
+import { ownScroll } from './steps.js';
 import { askLeave } from './settings/ui.js';
+
+// Where the details stand beside the paper. The style sheet says the same.
+const wide = matchMedia('(width >= 1060px) and (height >= 500px)');
+const PARTS = [mountLine, mountCloseup, mountMarks, mountHead];
+// Where a value of the document can be typed.
+const FIELDS = ':is(.doc-side, .doc-top, .doc-sheet)';
+// The page, and the sheet of its details, which stands outside it.
+const fields = (mine, selector) => [mine.root, mine.sheet?.panel].flatMap((el) => (el ? [...el.querySelectorAll(`${FIELDS} ${selector}`)] : []));
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
   const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  setState({ root, ctx, id: params.id, doc: null, mode: q ? 'text' : 'page', page, jump: q ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null, observer: null });
+  // Where the reader stood when they left this entry of the history, or reloaded it.
+  const left = history.state?.spot;
+  const spot = left?.id === params.id && left.page === page ? left : null;
+  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;
+  // Where the reader was is in the address: the browser is not to move them as well.
+  ownScroll(true);
   addEventListener('resize', placeBar);
   document.addEventListener('visibilitychange', onVisibility);
   addEventListener('beforeunload', beforeUnload);
   // Asked before a session that has ended is left.
   addEventListener('archive:unsaved', beforeUnload);
   addEventListener('archive:uploaded', reread);
-  await Promise.all(['document', 'doc-side'].map(loadStyles));
+  await Promise.all(['document', 'scroll', 'doc-side', 'words', 'line', 'closeup', 'marks', 'bar'].map(loadStyles));
   if (st === mine) await (mine.reading = load());
 }
 
@@ -35,8 +54,10 @@ export function destroy() {
   removeEventListener('archive:uploaded', reread);
   clearTimeout(st.timer);
   st.waiting?.();
-  if (st.observer) st.observer.disconnect();
+  endParts();
+  endPages();
   clear(st.ctx.barHost);
+  ownScroll(false);
   document.title = 'Archive';
   setState(null);
 }
@@ -53,9 +74,9 @@ async function mayLeave(mine) {
   field?.commit?.();
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
-  for (const el of mine.root.querySelectorAll('.doc-side input')) if (!el.dataset.done) el.commit?.();
-  // A typed answer is saved with no draft of its own.
-  const answering = () => mine.confirming && mine.ask?.hand.size;
+  for (const el of fields(mine, 'input')) if (!el.dataset.done) el.commit?.();
+  // Answers are saved with no draft of their own.
+  const answering = () => mine.confirming && Object.keys(mine.ask?.picks ?? {}).length;
   // Only what was typed or picked is worth waiting for, and not for ever.
   if (Object.values(mine.drafts).some((d) => !d.failed) || answering()) await patiently(mine.queue);
   const said = () => {
@@ -87,7 +108,7 @@ function lossOf(drafts) {
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.
-const unsent = () => [...st.root.querySelectorAll('.doc-side :is(input, textarea)')].filter((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
+const unsent = () => fields(st, ':is(input, textarea)').filter((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
@@ -128,7 +149,8 @@ export async function load() {
   if (mine.writes === writes && !mine.pending && (mine.unsure || JSON.stringify(doc) !== JSON.stringify(mine.doc))) {
     settle(mine, doc);
     st.doc = doc;
-    st.page = Math.min(st.page, Math.max(1, doc.pages));
+    // One being read again may have no count for a moment, which is no reason to forget the page.
+    if (doc.pages) [st.page, st.jump] = [st.page, st.jump].map((n) => Math.min(n, doc.pages));
     draw();
   }
   poll();
@@ -142,10 +164,15 @@ function poll() {
 }
 
 function missing(problem) {
+  endParts();
+  endPages();
   // What was typed and not saved goes with the page, so the person's own words are said back.
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
   const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
+  // Nothing is left to save to, so closing the sheet must not hand a box over.
+  fields(st, 'input').forEach((el) => { el.dataset.done = 'true'; });
+  st.sheet?.close();
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),
@@ -157,7 +184,7 @@ function missing(problem) {
 // The field being typed in, unless it has already handed its value over.
 function typing() {
   const el = document.activeElement;
-  return el?.matches('.doc-side :is(input, textarea, select)') && !el.dataset.done ? el : null;
+  return el?.matches(`${FIELDS} :is(input, textarea, select)`) && !el.dataset.done ? el : null;
 }
 
 // What tells one control of the panel from another across two draws: its words, and the keys above it.
@@ -167,48 +194,108 @@ function placeOf(el) {
   return JSON.stringify([el.ariaLabel || el.textContent, ...keys]);
 }
 
+// The pages or whatever stands for them. They are built anew only for another file, or one being read: a change to
+// the details, a move to the bin or a look at the text keeps them, and the reader's place with them.
+function drawReader(box) {
+  const d = st.doc;
+  const read = beingRead(d);
+  const of = JSON.stringify([d.file_info, d.pages, d.photo, read, read && d.step, pageless(d) && d.actions.includes('download'), st.textOnly]);
+  if (of !== st.shown) {
+    st.shown = of;
+    st.mounted = st.mode;
+    endPages();
+    clear(box).append(reader(), h('div', { class: 'after' }));
+  } else if (st.mode !== st.mounted) {
+    st.mounted = st.mode;
+    setMode(st.mode);
+  }
+}
+
+// The line, the close-up, the marks and the head of a narrow window are mounted for one scroll, or for none.
+function mountParts(els) {
+  const scroll = st.scroll?.pages ?? null;
+  if (st.parts?.scroll === scroll) return false;
+  endParts();
+  const drawn = new Set();
+  const context = {
+    st, scroll, pages: scroll ? st.pages : null, wide, els,
+    // Has fn run at every later draw, where what it changes above the pages moves nothing.
+    onDraw(fn) {
+      drawn.add(fn);
+      return () => drawn.delete(fn);
+    },
+  };
+  st.parts = { scroll, drawn, ends: PARTS.map((mount) => mount(context)) };
+  return true;
+}
+
+function endParts() {
+  st.parts?.ends.forEach((end) => end());
+  st.parts = null;
+}
+
 export function draw() {
   const { root, doc } = st;
-  const y = scrollY;
-  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, callout(), head(), details(), tags(), note(), historyList());
+  // On a narrow window the head stands above the paper and the rest is in a sheet: nothing is built twice.
+  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(), head(), callout(), details(), tags(), note(), actions(), historyList()]);
   let frame = root.querySelector('.docframe');
-  const field = typing();
-  const held = frame?.lastChild.contains(document.activeElement) ? document.activeElement : null;
-  const place = held && placeOf(held);
-  let putBack;
-  // A picker stays whole: its field fills the suggestions that sit beside it.
-  if (frame) {
-    putBack = holdPanel(frame.lastChild);
-    sync(frame.lastChild, side, field?.closest('.picker') || field);
-    // A control that was drawn anew hands the keyboard to the one in its place.
-    if (held && !held.isConnected && document.activeElement === document.body) {
-      [...frame.lastChild.querySelectorAll(held.nodeName)].find((el) => placeOf(el) === place)?.focus({ preventScroll: true });
-    }
-  } else {
-    frame = h('div', { class: 'docframe' }, h('div', { class: 'reader' }), side);
+  const fresh = !frame;
+  if (fresh) {
+    frame = h('div', { class: 'docframe one' }, h('div', { class: 'doc-gutter' }), h('div', { class: 'doc-top' }), h('div', { class: 'reader' }), side);
     clear(root).append(frame);
     st.shown = '';
   }
-  // Not the page: turning changes the sheet in place, and drawing it again would send the strip to its start.
-  const shown = JSON.stringify([st.mode, doc.status, doc.step, doc.pages, doc.photo, doc.in_trash]);
-  if (shown !== st.shown) {
-    st.shown = shown;
-    if (st.observer) st.observer.disconnect();
-    clear(frame.firstChild).append(...[reader(), strip()].filter(Boolean));
-  }
-  drawBar();
-  document.title = (doc.title || doc.file) + ' · Archive';
-  scrollTo(0, y);
-  // After the title has been given its height.
-  if (putBack) queueMicrotask(() => putBack(frame.lastChild));
+  const panel = () => frame.querySelector(':scope > .doc-side');
+  drawReader(frame.querySelector(':scope > .reader'));
+  const mounted = mountParts({ line: frame.firstChild, head: frame.querySelector(':scope > .doc-top') });
+  // Only pages on screen have a place to keep.
+  const scroll = st.scroll?.started ? st.scroll.pages : null;
+  const change = () => {
+    // A picker stays whole: its field fills the suggestions that sit beside it.
+    if (!fresh) {
+      const putBack = holdPanel(panel(), !st.scroll);
+      putBack(refresh(panel(), side));
+    }
+    drawBar();
+    document.title = (doc.title || doc.file) + ' · Archive';
+    if (!mounted) st.parts.drawn.forEach((fn) => fn());
+  };
+  if (scroll) scroll.hold(change);
+  else change();
+  // The boxes of a page drawn for the first time, too, before anyone is put at what is below them.
+  fitBoxes(panel());
+  startPages();
 }
 
-// Notes where the panel is being read, and returns what puts it back there once it has been drawn again.
-function holdPanel(panel) {
+// Brings what a box holds up to next, keeping the keyboard and whatever is being typed in it, and returns the box,
+// which may be next itself by then.
+export function refresh(box, next) {
+  const field = typing();
+  const held = box.contains(document.activeElement) ? document.activeElement : null;
+  const place = held && placeOf(held);
+  sync(box, next, field?.closest('.picker') || field);
+  const now = box.isConnected ? box : next;
+  // A control that was drawn anew hands the keyboard to the one in its place.
+  if (held && !held.isConnected && document.activeElement === document.body) {
+    [...now.querySelectorAll(held.nodeName)].find((el) => placeOf(el) === place)?.focus({ preventScroll: true });
+  }
+  fitBoxes(now);
+  return now;
+}
+
+// The first section of the panel that starts on screen.
+function sectionRead(panel) {
+  const edge = Math.max(0, panel.getBoundingClientRect().top);
+  const sections = [...panel.children];
+  return sections.find((el) => el.getBoundingClientRect().top >= edge) || sections.at(-1);
+}
+
+// Notes where the panel is being read, and returns what puts it back there once it has been drawn again. The window
+// too, only where there are no pages, whose scroll is otherwise the one thing that moves it.
+function holdPanel(panel, windowToo) {
   const top = panel.scrollTop;
   const edge = panel.getBoundingClientRect().top;
-  const sections = [...panel.children];
-  const read = sections.find((el) => el.getBoundingClientRect().top >= Math.max(0, edge)) || sections.at(-1);
+  const read = sectionRead(panel);
   const at = read?.getBoundingClientRect().top;
   return (now) => {
     now.scrollTop = top;
@@ -218,7 +305,7 @@ function holdPanel(panel) {
     if (!same) return;
     const moved = same.getBoundingClientRect().top - at;
     if (top) now.scrollTop += moved;
-    else scrollBy(0, moved);
+    else if (windowToo) scrollBy(0, moved);
   };
 }
 

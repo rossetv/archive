@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, openPage } = require('./support/helpers');
+const { noSidewaysScroll, openPage, openDetails } = require('./support/helpers');
 
 async function addTrashed(page, standin, count) {
   const docs = [];
@@ -286,6 +286,7 @@ for (const from of ['the Trash', 'its page']) {
     for (const status of [0, 404, 404]) expectError(status, `/api/documents/${id}`);
     if (from === 'its page') {
       await page.goto(`/#/doc/${id}`);
+      await openDetails(page);
       await page.getByRole('button', { name: 'More actions' }).click();
       await tryTwice(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
     } else {
@@ -328,6 +329,7 @@ for (const from of ['the Trash', 'its page']) {
     const row = page.locator('.li', { hasText: title });
     if (from === 'its page') {
       await page.goto(`/#/doc/${id}`);
+      await openDetails(page);
       await page.getByRole('button', { name: 'More actions' }).click();
       await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
     } else {
@@ -379,6 +381,7 @@ test('a delete started on a document holds up one asked for in the Trash', async
   await fakePasskey(page);
   const release = await holdAnswer(page, `**/api/documents/${first.id}`, 'DELETE', { status: 204 });
   await page.goto(`/#/doc/${first.id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await closeWhileDeleting(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
   await page.evaluate(() => { location.hash = '#/trash'; });
@@ -394,6 +397,7 @@ test('a refused delete closed before it answered shows the document as it now is
   const release = await holdAnswer(page, `**/api/documents/${id}`, 'DELETE', { status: 409, json: { error: 'It changed meanwhile' } });
   expectError(409, `/api/documents/${id}`);
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await closeWhileDeleting(page, page.getByRole('menuitem', { name: 'Delete for good…' }));
   // Someone else restores it while the delete is on its way.
@@ -414,6 +418,7 @@ test('a delete that ends after the person has moved on does not take them back',
     return route.fulfill({ status: 204 });
   });
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
@@ -597,12 +602,14 @@ test('a long name with no spaces wraps inside the question about deleting it for
   }
 });
 
-// One row: nothing wraps and nothing runs off the side.
-const oneRow = (bar) => bar.evaluate((el) => {
-  const middles = [...el.querySelectorAll('a, button, .in-trash')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
-  const box = el.getBoundingClientRect();
-  return el.scrollWidth <= el.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth && Math.max(...middles) - Math.min(...middles) < 2;
-});
+// One row: nothing wraps and nothing runs off the side. What says the document is in the Trash stands over the bar,
+// in a row of its own.
+const oneRow = (bar) => bar.evaluate((el) => [el, el.querySelector('.trashed')].every((box) => {
+  const controls = [...box.querySelectorAll('a, button, .in-trash')].filter((n) => n.getClientRects().length && (box !== el || !n.closest('.trashed')));
+  const middles = controls.map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+  const { left, right } = box.getBoundingClientRect();
+  return left >= 0 && right <= innerWidth && (!middles.length || Math.max(...middles) - Math.min(...middles) < 2);
+}));
 
 for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
   test(`a trashed document says so in its bar and is restored from there, ${width} wide`, async ({ page, standin, expectError }) => {
@@ -632,17 +639,17 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [id, documents.find((d) => d.id !== id).id]);
   await page.evaluate((wanted) => { location.hash = `#/doc/${wanted}`; }, id);
   const bar = page.getByRole('toolbar', { name: 'Document' });
-  await expect(bar.getByRole('group', { name: 'Documents' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Documents' })).toBeVisible();
   expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/`);
   const moved = await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
   expect(moved.ok(), await moved.text()).toBe(true);
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
   await expect(bar.getByText('In Trash')).toBeVisible();
   expect(await oneRow(bar)).toBe(true);
-  await expect(bar.getByRole('status')).toHaveText('p. 1 of 12');
+  await expect(bar.getByRole('status')).toHaveText('Page 1 of 12');
   // The pages can still be turned from the bar.
-  await bar.getByRole('button', { name: 'Next page' }).click();
-  await expect(bar.getByRole('status')).toHaveText('p. 2 of 12');
+  await page.keyboard.press('ArrowRight');
+  await expect(bar.getByRole('status')).toHaveText('Page 2 of 12');
 });
 
 test('a slow Restore shows that it is working, and neither button sends it again', async ({ page, standin, expectError }) => {
@@ -654,7 +661,7 @@ test('a slow Restore shows that it is working, and neither button sends it again
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
   const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
-  const inNotice = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Restore' });
+  const inNotice = page.locator('.doc-top').getByRole('button', { name: 'Restore' });
   await inBar.click();
   await expect(inBar).toHaveAttribute('aria-busy', 'true');
   await expect(inNotice).toHaveAttribute('aria-busy', 'true');

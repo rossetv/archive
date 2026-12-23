@@ -73,7 +73,7 @@ export function said(title, picks) {
   return named;
 }
 
-function changes(doc, picks) {
+export function changes(doc, picks) {
   const body = {};
   for (const [field, value] of Object.entries(picks)) {
     // Naming the collection it is already in answers a rule that may still claim it.
@@ -123,14 +123,14 @@ export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, 
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
 // the history entries that take it all back. null when somebody else settled it first. A save whose answer was
 // lost throws with lost, which the next try is given: what went through is not sent again, and a correction
-// of it is sent as one.
-export async function file(id, picks, seen, lost) {
+// of it is sent as one. filed says that this person's own save has settled the document since it was asked about.
+export async function file(id, picks, seen, lost, filed) {
   const before = await api.get(url(id)).catch((e) => { throw lost ? Object.assign(e, { unanswered: true, lost }) : e; });
   const since = lost?.had || ids(before);
   const sent = arrived(before, lost);
   const earlier = sent ? undoable(since, lost.undo, before) : lost?.undo;
   const result = (doc) => ({ done: doc.status !== 'needs', doc, undo: undoable(since, earlier, doc) });
-  if (!sent && settled(before)) return null;
+  if (!sent && (filed ? before.in_trash : settled(before))) return null;
   const body = changes(before, picks);
   // Sent even for a document with no date, which says that it has none.
   if ('date' in picks && !picks.date && !(sent && !before.date)) body.date = '';

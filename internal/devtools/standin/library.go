@@ -105,15 +105,20 @@ func (l *library) seed(ctx context.Context, cfg app.Config) {
 	}
 }
 
-// fill sends documents through the app's own pipeline; a.Run must be running.
-func (l *library) fill(ctx context.Context, docs int, alex int64) {
+// adder uploads a file as alex.
+func (l *library) adder(ctx context.Context, alex int64) func(data []byte, name string, col int64) int64 {
 	p, err := l.a.Auth.PrincipalFor(ctx, alex)
 	must(err)
-	add := func(data []byte, name string, col int64) int64 {
+	return func(data []byte, name string, col int64) int64 {
 		res, err := l.a.Ingest.Ingest(ctx, p, ingest.Input{Reader: bytes.NewReader(data), Filename: name, Source: "upload", CollectionID: col})
 		must(err)
 		return res.DocumentID
 	}
+}
+
+// fill sends documents through the app's own pipeline; a.Run must be running.
+func (l *library) fill(ctx context.Context, docs int, alex int64) {
+	add := l.adder(ctx, alex)
 	var ids []int64
 	for n := 100; n < 100+docs; n++ {
 		ids = append(ids, add(pagesPDF(makePaper(n, 1+n%9/8*3).Pages, nil, ""), fmt.Sprintf("scan%04d.pdf", n), l.cols[n%len(l.cols)]))

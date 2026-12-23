@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid } = require('./support/helpers');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -34,11 +34,12 @@ test('typing carries on while an earlier field is still being saved', async ({ p
   const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
   await field.fill('A slow title');
   await field.press('Enter');
+  await openDetails(page);
   await note.click();
   await page.keyboard.type('the quick ');
   release();
-  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.history button', { hasText: 'Undo' }).first()).toBeAttached();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await page.keyboard.type('brown fox');
   await expect(note).toBeFocused();
   await expect(note).toHaveValue('the quick brown fox');
@@ -56,22 +57,25 @@ test('a failed save keeps the typed text, to retry or discard; Escape sends noth
   await field.fill('Never sent');
   await field.press('Escape');
   await expect(field).toHaveValue(title);
+  const panel = await openDetails(page);
   await note.click();
   expect(patches).toBe(0);
 
   expectError(500, `/api/documents/${id}`);
   await note.fill('Keep me');
   await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
   await expect(note).toHaveValue('Keep me');
 
   await page.evaluate(() => { location.hash = '#/library'; });
   await keepEditing(page);
+  // The question took the sheet's place.
+  await openDetails(page);
   await expect(note).toHaveValue('Keep me');
 
   broken = false;
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByText('Not saved', { exact: true })).toBeHidden();
+  await panel.getByRole('button', { name: 'Retry' }).click();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeHidden();
   // The message goes as Retry is pressed, ahead of the save.
   await expect.poll(async () => (await saved(page, id)).note).toBe('Keep me');
 });
@@ -82,6 +86,7 @@ test('a typed date is saved on Enter, and only with a full year', async ({ page,
   const { id } = await open(page, standin);
   let patches = 0;
   page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  await openDetails(page);
   const input = page.getByLabel('Date', { exact: true });
   const type = async (date) => {
     await page.getByRole('button', { name: /^Date:/ }).click();
@@ -109,6 +114,7 @@ test('a document waiting for its rules can be named into the collection it is in
     await route.fulfill({ response, json: { ...await response.json(), waiting: true } });
   });
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await expect(page.getByText('Only people who see every collection')).toBeVisible();
   const { collection } = await saved(page, id);
   await page.getByRole('button', { name: /^Collection:/ }).click();
@@ -129,6 +135,7 @@ test('a collection the reader may not see is named as such, not taken for the fi
   const { id } = await addDocument(page, standin);
   await shownAs(page, id, { collection: { id: 0, name: 'another collection' } });
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: /^Collection:/ }).click();
   await expect(page.getByRole('combobox', { name: 'Collection' }).locator('option:checked')).toHaveText('another collection');
 });
@@ -167,6 +174,8 @@ test('an Undo that puts the document out of reach goes back to the Library', asy
   await field.fill('Renamed');
   await field.press('Enter');
   await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 204 }));
+  await openDetails(page);
+  await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.getByText('Undone', { exact: true }).first()).toBeVisible();
@@ -177,6 +186,7 @@ test('a very long tag stays inside the page and can be removed', async ({ page, 
   const name = 'x'.repeat(200);
   await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { add_tags: [{ name }] } });
   await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
   const remove = page.getByRole('button', { name: `Remove tag ${name}` });
   await expect(remove).toBeAttached();
   await noSidewaysScroll(page);
@@ -198,9 +208,11 @@ test('coming back to the tab shows what changed meanwhile', async ({ page, stand
 test('leaving while a re-read is on its way leaves the next screen alone', async ({ page, standin }) => {
   const { id } = await open(page, standin);
   const release = await hold(page, 'POST', `**/api/documents/${id}/rerun`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Read the text again' }).click();
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await closeDetails(page);
+  await page.locator('.along a[href="#/library"]').click();
   await expect(page.locator('#q')).toBeAttached();
   const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
   release();
@@ -234,8 +246,10 @@ test('Set date sends the date in the box, however often the panel was redrawn si
   await page.goto(`/#/doc/${id}`);
   const input = page.getByLabel('Date of the document');
   await input.fill('2021-04-01');
+  await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
   await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await closeDetails(page);
   await input.fill('2022-05-02');
   await page.getByRole('button', { name: 'Set date' }).click();
   await expect.poll(() => sent).toEqual({ date: '2022-05-02' });
@@ -252,6 +266,7 @@ test('the tag being typed keeps its suggestions when the panel is redrawn', asyn
     await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
   });
   expectError(500, `/api/documents/${id}`);
+  const panel = await openDetails(page);
   await note.fill('A note');
   await note.blur();
   const input = page.getByRole('combobox', { name: 'New tag' });
@@ -260,7 +275,7 @@ test('the tag being typed keeps its suggestions when the panel is redrawn', asyn
   const options = page.locator('datalist#values-tag option');
   await expect(options).toHaveAttribute('value', 'for-mine');
   release();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
   await expect(options).toHaveCount(1);
   await input.fill('min');
   await expect(options).toHaveAttribute('value', 'for-min');
@@ -270,6 +285,7 @@ test('a second tag starts empty while the first is still being saved', async ({ 
   const { id } = await open(page, standin);
   const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
   const input = page.getByRole('combobox', { name: 'New tag' });
+  await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('first-tag');
   await input.press('Enter');
@@ -282,32 +298,39 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   // A phone's calendar opens by itself and would take the keys.
   await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
   const { id, title } = await open(page, standin);
-  const library = page.locator('.bar.doc a[href="#/library"]');
+  const library = page.locator('.along a[href="#/library"]');
+  // A sheet covers the link: where there is one, the address changes under it, as by a message's link.
+  const leave = () => (besidePaper(page) ? library.click() : page.evaluate(() => { location.hash = '#/library'; }));
+  await openDetails(page);
   await page.getByRole('button', { name: /^Date:/ }).click();
   const input = page.getByLabel('Date', { exact: true });
   await input.dispatchEvent('keydown', { key: '2' });
   await input.fill('2021-04-01');
-  await library.click();
+  await leave();
   await expect(page).toHaveURL(/#\/library/);
   await expect.poll(async () => (await saved(page, id)).date).toBe('2021-04-01');
 
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+  await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
   await page.getByRole('combobox', { name: 'New tag' }).fill('left-behind');
-  await library.click();
+  await leave();
   await expect(page).toHaveURL(/#\/library/);
   await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
 });
 
 test('a press on the Library link held while the save it began lands still leaves', async ({ page, standin }) => {
-  await open(page, standin);
-  await page.getByRole('button', { name: 'Add tag' }).click();
-  await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+  const { field } = await open(page, standin);
+  // A sheet covers the link: only the title, above the paper, can be left half typed with the link at hand.
+  if (besidePaper(page)) {
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+  } else await field.fill('Held press');
   // The icon is what a phone's link shows, and what the press lands on.
-  await page.locator('.bar.doc a[href="#/library"] svg').hover();
+  await page.locator('.along a[href="#/library"] svg').hover();
   await page.mouse.down();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await page.mouse.up();
   await expect(page).toHaveURL(/#\/library/);
 });
@@ -318,7 +341,7 @@ test('a date typed where one is asked for is saved on leaving without "Set date"
   await page.goto(`/#/doc/${id}`);
   await page.getByLabel('Date of the document').fill('2021-04-01');
   const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.locator('.along a[href="#/library"]').click();
   expect((await sent).postDataJSON()).toEqual({ date: '2021-04-01' });
 });
 
@@ -335,6 +358,7 @@ test('every tag that could not be saved or removed stays with its own Retry', as
   });
   expectError(500, `/api/documents/${id}`);
   const input = page.getByRole('combobox', { name: 'New tag' });
+  await openDetails(page);
   for (const name of ['alpha', 'beta']) {
     await page.getByRole('button', { name: 'Add tag' }).click();
     await input.fill(name);
@@ -363,17 +387,19 @@ const asks = (page) => page.evaluate(() => !window.dispatchEvent(new Event('befo
 
 test('a reload is questioned only while something typed or picked is not saved', async ({ page, standin, expectError }) => {
   const { id, field, note } = await open(page, standin);
+  const panel = await openDetails(page);
   await expect(note).toBeVisible();
   expect(await asks(page)).toBe(false);
   // A note written by another program may end its lines as Windows does, which a box shows its own way.
   await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { note: 'one\r\ntwo' } });
   await page.reload();
+  await openDetails(page);
   await expect(note).toHaveValue('one\ntwo');
   expect(await asks(page)).toBe(false);
   await note.fill('half a note');
   expect(await asks(page)).toBe(true);
   await note.blur();
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   expect(await asks(page)).toBe(false);
 
   await page.getByRole('button', { name: /^Sender:/ }).click();
@@ -384,6 +410,7 @@ test('a reload is questioned only while something typed or picked is not saved',
   expect(await asks(page)).toBe(false);
 
   const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await closeDetails(page);
   await field.fill('Slow to save');
   await field.press('Enter');
   expect(await asks(page)).toBe(true);
@@ -392,11 +419,12 @@ test('a reload is questioned only while something typed or picked is not saved',
 
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
   expectError(500, `/api/documents/${id}`);
+  await openDetails(page);
   await note.fill('Not to be');
   await note.blur();
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
   expect(await asks(page)).toBe(true);
-  await page.getByRole('button', { name: 'Discard' }).click();
+  await panel.getByRole('button', { name: 'Discard' }).click();
   expect(await asks(page)).toBe(false);
 });
 
@@ -414,22 +442,25 @@ test('a save that never answers neither traps the reader nor loses the text', as
   let hang = true;
   await page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' && hang ? null : route.fallback()));
   expectError(0, `/api/documents/${id}`);
+  const panel = await openDetails(page);
   await note.fill('Stuck');
   await note.blur();
-  await expect(page.getByText('Saving', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saving')).toBeVisible();
 
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await closeDetails(page);
+  await page.locator('.along a[href="#/library"]').click();
   await page.clock.runFor(5000);
   await expect(leaveQuestion(page)).toContainText('still being saved');
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   await page.clock.runFor(1000);
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await openDetails(page);
   await expect(note).toHaveValue('Stuck');
 
   await page.clock.runFor(30_000);
-  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
   hang = false;
-  await page.getByRole('button', { name: 'Retry' }).click();
+  await panel.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(async () => (await saved(page, id)).note).toBe('Stuck');
 });
 
@@ -445,9 +476,11 @@ for (const [ends, status] of [['the save gets through', 200], ['the save fails',
       return status === 200 ? route.continue() : route.fulfill({ status, json: { error: 'Out of order' } });
     });
     if (status !== 200) expectError(status, `/api/documents/${id}`);
+    await openDetails(page);
     await note.fill('Slow');
     await note.blur();
-    await page.locator('.bar.doc a[href="#/library"]').click();
+    await closeDetails(page);
+    await page.locator('.along a[href="#/library"]').click();
     await page.clock.runFor(5000);
     await expect(leaveQuestion(page)).toContainText('still being saved');
     release();
@@ -467,7 +500,8 @@ test('a long sender with nowhere to break stays inside the panel', async ({ page
   await page.goto(`/#/doc/${id}`);
   await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
   await noSidewaysScroll(page);
-  const over = await page.locator('.drow[data-key="sender"] .v').evaluate((el) => el.getBoundingClientRect().right - el.closest('.doc-side').getBoundingClientRect().right);
+  const panel = await openDetails(page);
+  const over = await panel.locator('.drow[data-key="sender"] .v').evaluate((el) => el.getBoundingClientRect().right - el.closest('.doc-side, .doc-sheet').getBoundingClientRect().right);
   expect(over).toBeLessThanOrEqual(0);
   // Beside the page the panel scrolls by itself, and must not do so sideways.
   if (page.viewportSize().width >= 1100) expect(await page.locator('.doc-side').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -483,6 +517,7 @@ test('the scrolled panel stays put when the question comes back above it', async
   await expect(page.locator('.doc-side .callout')).toBeHidden();
   const panel = page.locator('.doc-side');
   const heading = panel.getByRole('heading', { name: /^History/ });
+  await panel.getByRole('button', { name: 'History' }).click();
   await panel.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const undo = panel.getByRole('button', { name: 'Undo' }).first();
   await undo.scrollIntoViewIfNeeded();
@@ -499,6 +534,7 @@ test('a date the server would refuse is said, kept and not offered to be sent ag
   const { id } = await open(page, standin);
   let patches = 0;
   page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
+  await openDetails(page);
   const input = page.getByLabel('Date', { exact: true });
   await page.getByRole('button', { name: /^Date:/ }).click();
   await input.dispatchEvent('keydown', { key: '1' });
@@ -535,6 +571,7 @@ test('a day that does not exist stays in its box, said and asked about until dis
   let patches = 0;
   page.on('request', (r) => { if (r.method() === 'PATCH') patches++; });
   const keys = await noSuchDay(page);
+  await openDetails(page);
   const input = page.getByLabel('Date', { exact: true });
   await page.getByRole('button', { name: /^Date:/ }).click();
   await page.keyboard.type(keys);
@@ -548,6 +585,7 @@ test('a day that does not exist stays in its box, said and asked about until dis
   expect(await asks(page)).toBe(true);
   await page.evaluate(() => { location.hash = '#/library'; });
   await keepEditing(page);
+  await openDetails(page);
   await expect(problem).toBeVisible();
   await page.getByRole('button', { name: 'Discard' }).click();
   await expect(problem).toHaveCount(0);
@@ -568,7 +606,7 @@ test('a day that does not exist is said at the box that asks for a date', async 
   await input.focus();
   await page.keyboard.type(keys);
   await input.press('Enter');
-  await expect(page.locator('.doc-side .callout').getByText('Not saved: not a real date')).toBeVisible();
+  await expect(page.locator(':is(.doc-side, .doc-top) .callout').getByText('Not saved: not a real date')).toBeVisible();
   expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
 });
 
@@ -592,9 +630,10 @@ for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender'
     const before = await saved(page, id);
     await refuseChanges(page, id);
     const sent = changes(page);
+    const panel = await openDetails(page);
     const edit = page.locator(`.drow[data-key="${field}"] button.edit`);
     const box = page.locator(`.drow[data-key="${field}"] input`);
-    const notSaved = page.getByText('Not saved', { exact: true });
+    const notSaved = panel.getByText('Not saved', { exact: true });
     const discard = page.getByRole('button', { name: 'Discard' });
     const ways = [
       () => (hasTouch ? discard.tap() : discard.click()),
@@ -616,6 +655,7 @@ for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender'
       expect(sent).toEqual([]);
     }
     await page.reload();
+    await openDetails(page);
     await expect(edit).toBeVisible();
     expect((await saved(page, id))[field]).toEqual(before[field]);
   });
@@ -626,6 +666,7 @@ test('discarding a note that was not saved sends nothing typed since either', as
   await refuseChanges(page, id);
   const sent = changes(page);
   expectError(500, `/api/documents/${id}`);
+  await openDetails(page);
   await note.fill('Not to be');
   await note.blur();
   const discard = page.getByRole('button', { name: 'Discard' });
@@ -647,6 +688,7 @@ test('discarding a day that does not exist sends nothing and keeps the saved dat
   const before = (await saved(page, id)).date;
   const sent = changes(page);
   const keys = await noSuchDay(page);
+  await openDetails(page);
   await page.getByRole('button', { name: /^Date:/ }).click();
   await page.keyboard.type(keys);
   await page.getByLabel('Date', { exact: true }).press('Enter');
@@ -656,6 +698,7 @@ test('discarding a day that does not exist sends nothing and keeps the saved dat
   await handedOver(page);
   expect(sent).toEqual([]);
   await page.reload();
+  await openDetails(page);
   await expect(page.getByRole('button', { name: /^Date:/ })).toBeVisible();
   expect((await saved(page, id)).date).toBe(before);
 });
@@ -663,12 +706,14 @@ test('discarding a day that does not exist sends nothing and keeps the saved dat
 test('a reload is not questioned after a save that finished with the cursor back in the box', async ({ page, standin }) => {
   const { id, field, note } = await open(page, standin);
   for (const box of [note, field]) {
+    // The note is in the sheet where there is one, the title behind it.
+    await (box === note ? openDetails : closeDetails)(page);
     const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
     await box.fill('Saved under the cursor');
     await box.blur();
     await box.focus();
     release();
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(await saveSaid(page, 'Saved')).toBeVisible();
     await expect(box).toBeFocused();
     expect(await asks(page)).toBe(false);
     await box.blur();
@@ -690,6 +735,7 @@ test('"Set date" with the date already saved leaves nothing to ask about', async
 test('a year typed with two digits is this century\'s, as in the filters', async ({ page, standin }) => {
   await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
   const { id } = await open(page, standin);
+  await openDetails(page);
   const input = page.getByLabel('Date', { exact: true });
   await page.getByRole('button', { name: /^Date:/ }).click();
   await input.dispatchEvent('keydown', { key: '2' });
@@ -714,6 +760,7 @@ test('a year half typed is said and kept, never finished for the person', async 
   const problem = page.getByText('Not saved: type the full year');
   const discard = page.getByRole('button', { name: 'Discard' });
   const type = async (date) => {
+    await openDetails(page);
     await page.getByRole('button', { name: /^Date:/ }).click();
     await input.dispatchEvent('keydown', { key: '2' });
     await input.fill(date);
@@ -725,8 +772,10 @@ test('a year half typed is said and kept, never finished for the person', async 
   await discard.click();
   for (const half of ['0019-12-20', '0020-12-20']) {
     await type(half);
-    await page.locator('.bar.doc a[href="#/library"]').click();
+    if (besidePaper(page)) await page.locator('.along a[href="#/library"]').click();
+    else await page.evaluate(() => { location.hash = '#/library'; });
     await keepEditing(page);
+    await openDetails(page);
     await expect(problem).toBeVisible();
     await discard.click();
   }
@@ -736,6 +785,7 @@ test('a year half typed is said and kept, never finished for the person', async 
 test('opening the sender selects the old name, so that typing replaces it', async ({ page, standin }) => {
   const { id } = await open(page, standin);
   const sender = page.getByRole('combobox', { name: 'Sender' });
+  await openDetails(page);
   for (const name of ['First Water', 'Acme']) {
     await page.locator('.drow[data-key="sender"] .edit').click();
     await sender.pressSequentially(name);
@@ -771,11 +821,12 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   };
 
   expectError(0, `/api/documents/${id}`);
+  await openDetails(page);
   await page.getByRole('button', { name: 'Sender: not set. Add' }).click();
   await type('sender', page.locator('[data-field="sender"]'), "O'Hara");
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].sender).toEqual({ name: "O'Hara" });
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   expectError(0, `/api/documents/${id}`);
@@ -783,7 +834,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
   await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   await expect.poll(() => sent.length).toBe(2);
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   // The document has it already, so there is nothing to send.
@@ -815,6 +866,7 @@ test('a switch between two names an apostrophe apart that never arrived is not c
   const unsaved = (name) => page.getByRole('alert').filter({ hasText: `“${name}” not` });
 
   lost();
+  await openDetails(page);
   await page.getByRole('button', { name: 'Sender: Kim’s. Change' }).click();
   await type('sender', page.locator('[data-field="sender"]'), "Kim's");
   const sender = page.getByRole('alert').filter({ hasText: /not saved/i });
@@ -842,7 +894,8 @@ test('a name that is offered only with another apostrophe is sent as typed, for 
     await route.fulfill({ json: await (await page.request.get(`/api/documents/${id}`)).json() });
   });
   await page.goto(`/#/doc/${id}`);
-  await page.locator('.doc-side [data-key="sender"], .doc-side .drow').filter({ hasText: 'Sender' }).getByRole('button').first().click();
+  const panel = await openDetails(page);
+  await panel.locator('.drow[data-key="sender"] button').click();
   const box = page.locator('[data-field="sender"]');
   const offered = page.waitForResponse((r) => r.url().includes('/api/values/sender') && new URL(r.url()).searchParams.get('q') === "Jo's");
   await box.fill("Jo's");

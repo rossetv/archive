@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails } = require('./support/helpers');
 
 const DOUBT = 'two different dates';
 
@@ -10,7 +10,7 @@ async function doubted(page) {
 }
 
 const parts = (page) => ({
-  callout: page.locator('.doc-side .callout'),
+  callout: page.locator(':is(.doc-side, .doc-top) .callout'),
   button: page.getByRole('button', { name: 'Looks right' }),
   badge: page.locator('[aria-label$=" waiting"]').first(),
 });
@@ -35,10 +35,12 @@ test.describe('settling', () => {
     await page.mouse.up();
     await expect(callout).toBeHidden();
     await expect(page.locator('#page')).toBeFocused();
-    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.doc-side .edit'), at)).toBe(true);
+    // Where no details stand beside the paper, there is no edit button to come under it.
+    if (besidePaper(page)) expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.doc-side .edit'), at)).toBe(true);
     await page.mouse.down({ clickCount: 2 });
     await page.mouse.up({ clickCount: 2 });
-    await expect(page.locator('.doc-side .drow :is(input, select)')).toHaveCount(0);
+    await expect(page.locator('.drow :is(input, select)')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(badge).toHaveText(String(waiting - 1));
     expect(sent).toBe(1);
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
@@ -116,7 +118,7 @@ test.describe('answering on the document’s page', () => {
     await expect(page.locator('.answers button').first()).toBeVisible();
     // Past the moment in which a press on a question just shown is ignored.
     await page.waitForTimeout(400);
-    return { id, callout: page.locator('.doc-side .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
+    return { id, callout: page.locator(':is(.doc-side, .doc-top) .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
   }
 
   test('each question takes one press, a double click answers one only, and one Undo takes all back', async ({ page }) => {
@@ -221,8 +223,12 @@ test.describe('answering on the document’s page', () => {
     const { callout } = await asked(page, [{ field: 'sender', why: 'Hard to read', others: [] }]);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      const edge = await callout.evaluate((el) => el.getBoundingClientRect().right);
-      for (const button of await callout.getByRole('button').all()) expect(await button.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(edge);
+      // Crossing between narrow and wide moves the notice a moment after the window has its new size.
+      await expect(async () => {
+        const edge = await callout.evaluate((el) => el.getBoundingClientRect().right);
+        expect(edge).toBeGreaterThan(0);
+        for (const button of await callout.getByRole('button').all()) expect(await button.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(edge);
+      }).toPass();
     }
   });
 
@@ -277,7 +283,7 @@ test.describe('a value corrected by someone else', () => {
     expect(before.status).toBe('needs');
     await button.click();
     await expect(page.locator('.toast')).toContainText('changed meanwhile');
-    await expect(page.locator('.doc-side')).toContainText('Jordan Poole');
+    await expect(await openDetails(page)).toContainText('Jordan Poole');
     await expect(callout).toContainText('Needs a look.');
     expect((await (await page.request.get(`/api/documents/${id}`)).json()).status).toBe('needs');
   });

@@ -12,12 +12,7 @@ async function settled(page) {
     .every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity));
 }
 
-// A phone's bar has no room for the switch from the pages to their text: its menu holds it.
-async function showText(page) {
-  if (page.viewportSize().width >= 700) return page.getByRole('button', { name: 'Text', exact: true }).click();
-  await page.getByRole('button', { name: 'More actions' }).click();
-  return page.getByRole('menuitem', { name: 'Show text' }).click();
-}
+const showText = (page) => page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Text', exact: true }).click();
 
 // A phone keeps its search box out of sight until a Search is pressed.
 async function searchBox(page) {
@@ -37,4 +32,37 @@ async function openPage(page, name) {
   return page.getByRole('menuitem', { name }).click();
 }
 
-module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage };
+// A wide window shows a document's details beside the paper; on any other, one line above it opens them in a sheet.
+function besidePaper(page) {
+  const { width, height } = page.viewportSize();
+  return width >= 1060 && height >= 500;
+}
+
+// A sheet on its way out still holds its boxes for a moment, beside those of the next.
+const gone = (page) => expect(page.locator('.leaving .doc-sheet')).toHaveCount(0);
+
+// Returns where the details are, opening the sheet first where they are in one.
+async function openDetails(page) {
+  if (besidePaper(page)) return page.getByRole('complementary', { name: 'Details' });
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  await gone(page);
+  if (!await sheet.isVisible()) await page.getByRole('button', { name: /All details$/ }).click();
+  return sheet;
+}
+
+// Puts a sheet of details away, for what stands behind it. Beside the paper there is nothing to do.
+async function closeDetails(page) {
+  if (besidePaper(page)) return;
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await gone(page);
+}
+
+// A save is said by the sheet of the details while it is open, and by the page otherwise.
+async function saveSaid(page, word) {
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  const where = await sheet.isVisible() ? sheet.getByRole('status') : page.locator('#savepill');
+  return where.getByText(word, { exact: true });
+}
+
+module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

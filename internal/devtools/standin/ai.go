@@ -10,8 +10,10 @@ import (
 	"hash/fnv"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -173,7 +175,9 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = map[string]any{"pages": pages}
 	} else {
-		if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
+		if i := slices.IndexFunc(pageSamples, func(s pageSample) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+s.file+`\"`)) }); i >= 0 {
+			answer = maps.Clone(pageSamples[i].filing)
+		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
 			n, _ := strconv.Atoi(string(m[1]))
 			if n >= 100 && n < 9000 && n%19 == 0 {
 				refuse(400, "stand-in: this document is refused on purpose")

@@ -206,11 +206,16 @@ function glide(from) {
     }
     // A row clips what reaches past its box.
     row.style.contentVisibility = 'visible';
+    // A press meant for what it passes over must not land on it.
+    thumb.style.pointerEvents = 'none';
     // Over the words and month labels it passes on the way.
     const flight = thumb.animate([{
       zIndex: 3, transformOrigin: '0 0', transform: `translate(${old.box.left - box.left}px, ${old.box.top - box.top}px) scale(${old.box.width / box.width}, ${old.box.height / box.height})`,
     }, { zIndex: 3, transformOrigin: '0 0', transform: 'none' }], move);
-    flight.finished.then(() => row.style.removeProperty('content-visibility'), () => {});
+    flight.finished.then(() => {
+      row.style.removeProperty('content-visibility');
+      thumb.style.removeProperty('pointer-events');
+    }, () => {});
     for (const words of row.querySelectorAll(':scope > .text, :scope > .side')) words.animate([{ opacity: 0 }, { opacity: 1 }], fade);
   }
   for (const month of T.main.querySelectorAll('.group-h')) month.animate([{ opacity: 0 }, { opacity: 1 }], fade);

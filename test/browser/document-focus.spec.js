@@ -22,6 +22,7 @@ test('the keyboard stays with the tags through adding and removing them, and sav
   await page.getByRole('button', { name: 'Remove tag Garden' }).press('Enter');
   await expect(page.getByRole('button', { name: 'Remove tag Garden' })).toHaveCount(0);
   await expect(following ? page.getByRole('button', { name: following, exact: true }) : add).toBeFocused();
+  await page.getByRole('button', { name: 'History' }).press('Enter');
   await page.locator('.history').getByRole('button', { name: 'Undo' }).first().press('Enter');
   await expect(page.getByRole('button', { name: 'Remove tag Garden' })).toBeVisible();
   await expect(page.locator('.history button:focus, .history-h:focus')).toHaveCount(1);
@@ -120,7 +121,7 @@ test('the bar keeps the keyboard when an action of its menu changes what it hold
     await route.fulfill({ json: { ...await res.json(), status: 'processing', step: 'classify' } });
   });
   await page.goto(`/#/doc/${doc.id}`);
-  const more = bar(page).getByRole('button', { name: 'More actions' });
+  const more = page.getByRole('button', { name: 'More actions' });
   await more.press('Enter');
   await page.getByRole('menuitem', { name: 'File again with AI' }).press('Enter');
   await expect(bar(page).getByRole('status')).toHaveCount(0);

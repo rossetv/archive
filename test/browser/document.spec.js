@@ -23,6 +23,7 @@ test('an edited title is saved, and Undo restores it', async ({ page, standin })
   await page.reload();
   await expect(field).toHaveValue(`${title}, edited`);
 
+  await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(field).toHaveValue(title);
 });

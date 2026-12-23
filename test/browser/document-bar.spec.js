@@ -162,7 +162,7 @@ test('no key acts while typing, with a menu open, with a modifier or on the page
   await still();
   await box(page).press('Escape');
   await expect(counter(page)).toHaveText('1 of 48');
-  await bar(page).getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.keyboard.press('t');
   await page.keyboard.press('j');
@@ -183,10 +183,10 @@ test('N and P, like the arrows, step through the list the document came from', a
   const opened = page.url();
   await page.keyboard.press('n');
   await expect(page).not.toHaveURL(opened);
-  await expect(bar(page).locator('.docs .count')).toContainText('3 of');
+  await expect(page.locator('.along')).toContainText('3 of');
   await page.keyboard.press('p');
   await expect(page).toHaveURL(opened);
-  await expect(bar(page).locator('.docs .count')).toContainText('2 of');
+  await expect(page.locator('.along')).toContainText('2 of');
 });
 
 test('on a phone the bars give their room while reading down and return, without moving the text', async ({ page, isMobile, samples }) => {

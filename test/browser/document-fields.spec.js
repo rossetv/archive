@@ -37,7 +37,7 @@ test('typing carries on while an earlier field is still being saved', async ({ p
   await note.click();
   await page.keyboard.type('the quick ');
   release();
-  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  await expect(page.locator('.history button', { hasText: 'Undo' }).first()).toBeAttached();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await page.keyboard.type('brown fox');
   await expect(note).toBeFocused();
@@ -167,6 +167,7 @@ test('an Undo that puts the document out of reach goes back to the Library', asy
   await field.fill('Renamed');
   await field.press('Enter');
   await page.route('**/api/history/*/undo', (route) => route.fulfill({ status: 204 }));
+  await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Undo' }).first().click();
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.getByText('Undone', { exact: true }).first()).toBeVisible();
@@ -200,7 +201,7 @@ test('leaving while a re-read is on its way leaves the next screen alone', async
   const release = await hold(page, 'POST', `**/api/documents/${id}/rerun`);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Read the text again' }).click();
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.locator('.along a[href="#/library"]').click();
   await expect(page.locator('#q')).toBeAttached();
   const reply = page.waitForResponse((r) => r.url().endsWith('/rerun'));
   release();
@@ -282,7 +283,7 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   // A phone's calendar opens by itself and would take the keys.
   await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
   const { id, title } = await open(page, standin);
-  const library = page.locator('.bar.doc a[href="#/library"]');
+  const library = page.locator('.along a[href="#/library"]');
   await page.getByRole('button', { name: /^Date:/ }).click();
   const input = page.getByLabel('Date', { exact: true });
   await input.dispatchEvent('keydown', { key: '2' });
@@ -305,7 +306,7 @@ test('a press on the Library link held while the save it began lands still leave
   await page.getByRole('button', { name: 'Add tag' }).click();
   await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
   // The icon is what a phone's link shows, and what the press lands on.
-  await page.locator('.bar.doc a[href="#/library"] svg').hover();
+  await page.locator('.along a[href="#/library"] svg').hover();
   await page.mouse.down();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await page.mouse.up();
@@ -318,7 +319,7 @@ test('a date typed where one is asked for is saved on leaving without "Set date"
   await page.goto(`/#/doc/${id}`);
   await page.getByLabel('Date of the document').fill('2021-04-01');
   const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.locator('.along a[href="#/library"]').click();
   expect((await sent).postDataJSON()).toEqual({ date: '2021-04-01' });
 });
 
@@ -418,7 +419,7 @@ test('a save that never answers neither traps the reader nor loses the text', as
   await note.blur();
   await expect(page.getByText('Saving', { exact: true })).toBeVisible();
 
-  await page.locator('.bar.doc a[href="#/library"]').click();
+  await page.locator('.along a[href="#/library"]').click();
   await page.clock.runFor(5000);
   await expect(leaveQuestion(page)).toContainText('still being saved');
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
@@ -447,7 +448,7 @@ for (const [ends, status] of [['the save gets through', 200], ['the save fails',
     if (status !== 200) expectError(status, `/api/documents/${id}`);
     await note.fill('Slow');
     await note.blur();
-    await page.locator('.bar.doc a[href="#/library"]').click();
+    await page.locator('.along a[href="#/library"]').click();
     await page.clock.runFor(5000);
     await expect(leaveQuestion(page)).toContainText('still being saved');
     release();
@@ -483,6 +484,7 @@ test('the scrolled panel stays put when the question comes back above it', async
   await expect(page.locator('.doc-side .callout')).toBeHidden();
   const panel = page.locator('.doc-side');
   const heading = panel.getByRole('heading', { name: /^History/ });
+  await panel.getByRole('button', { name: 'History' }).click();
   await panel.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const undo = panel.getByRole('button', { name: 'Undo' }).first();
   await undo.scrollIntoViewIfNeeded();
@@ -725,7 +727,7 @@ test('a year half typed is said and kept, never finished for the person', async 
   await discard.click();
   for (const half of ['0019-12-20', '0020-12-20']) {
     await type(half);
-    await page.locator('.bar.doc a[href="#/library"]').click();
+    await page.locator('.along a[href="#/library"]').click();
     await keepEditing(page);
     await expect(problem).toBeVisible();
     await discard.click();

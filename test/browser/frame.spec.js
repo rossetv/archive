@@ -215,8 +215,7 @@ test('turning the page before the first has come leaves no stand-in under the ne
 test('Undo of Trash puts the document back and leaves you where you are', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
   await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();

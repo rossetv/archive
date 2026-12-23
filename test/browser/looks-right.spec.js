@@ -10,7 +10,7 @@ async function doubted(page) {
 }
 
 const parts = (page) => ({
-  callout: page.locator('.doc-side .callout'),
+  callout: page.locator(':is(.doc-side, .doc-top) .callout'),
   button: page.getByRole('button', { name: 'Looks right' }),
   badge: page.locator('[aria-label$=" waiting"]').first(),
 });
@@ -99,7 +99,7 @@ test.describe('answering on the document’s page', () => {
     await expect(page.locator('.answers button').first()).toBeVisible();
     // Past the moment in which a press on a question just shown is ignored.
     await page.waitForTimeout(400);
-    return { id, callout: page.locator('.doc-side .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
+    return { id, callout: page.locator(':is(.doc-side, .doc-top) .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
   }
 
   test('each question takes one press, a double click answers one only, and one Undo takes all back', async ({ page }) => {

@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 
-const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
-const next = (page) => bar(page).getByRole('button', { name: 'Next document' });
+const along = (page) => page.locator('.along');
+const next = (page) => along(page).getByRole('button', { name: 'Next document' });
 const onDocument = (page, id) => expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
@@ -63,8 +63,8 @@ async function openUnsaved(page, expectError, at) {
 
 for (const [name, at, go, to] of [
   ['Next', 0, (page) => next(page).click(), 1],
-  ['Previous', 1, (page) => bar(page).getByRole('button', { name: 'Previous document' }).click(), 0],
-  ['the Library link', 0, (page) => bar(page).getByRole('link', { name: 'Library' }).click()],
+  ['Previous', 1, (page) => along(page).getByRole('button', { name: 'Previous document' }).click(), 0],
+  ['the Library link', 0, (page) => along(page).getByRole('link', { name: 'Library' }).click()],
   ['Back', 0, (page) => page.goBack()],
 ]) {
   test(`leaving a change behind by ${name} arrives, and Back stays in step`, async ({ page, expectError }) => {
@@ -87,7 +87,7 @@ test('the question names every change that would be lost', async ({ page, expect
   await title.fill('Another title');
   await title.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: 'Not saved' })).toHaveCount(2);
-  await bar(page).getByRole('link', { name: 'Library' }).click();
+  await along(page).getByRole('link', { name: 'Library' }).click();
   await expect(question(page)).toContainText('Your changes to the note and title were not saved. If you leave, they are lost.');
 });
 
@@ -114,7 +114,7 @@ for (const [name, query, total] of [['searched', 'q=a', 4], ['sorted', 'sort=new
     for (const [i, id] of [b, c, d].entries()) {
       await next(page).click();
       await onDocument(page, id);
-      await expect(bar(page)).toContainText(`${i + 2} of 4`);
+      await expect(along(page)).toContainText(`${i + 2} of 4`);
     }
     await expect(next(page)).toBeDisabled();
   });
@@ -138,8 +138,8 @@ test('a document that has gone is passed over', async ({ page, expectError }) =>
   await walkList(page, { ids: [a, 999999, b], query: '', cursor: '', total: 3 });
   await next(page).click();
   await onDocument(page, b);
-  await expect(bar(page)).toContainText('2 of 2');
-  await bar(page).getByRole('button', { name: 'Previous document' }).click();
+  await expect(along(page)).toContainText('2 of 2');
+  await along(page).getByRole('button', { name: 'Previous document' }).click();
   await onDocument(page, a);
 });
 
@@ -158,10 +158,10 @@ test('focus stays on the step button, also at the end of the list', async ({ pag
   await onDocument(page, c);
   // WebKit on a Mac tabs to buttons only with Option held.
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
-  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+  await expect(along(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
   await page.keyboard.press('Space');
   await onDocument(page, b);
-  await expect(bar(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
+  await expect(along(page).getByRole('button', { name: 'Previous document' })).toBeFocused();
 });
 
 test('a step taken once the slow save lands leaves the focus on the page, not on the step button', async ({ page }) => {

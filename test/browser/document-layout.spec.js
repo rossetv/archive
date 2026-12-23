@@ -67,32 +67,6 @@ test.describe('while page 17 is being read', () => {
     await unmoved(page, was);
   });
 
-  // The title's box is given its height a moment after it is drawn, above what is being read.
-  for (const [what, title] of [['', 'Lease of the garden flat, signed'], [' that makes the title longer', 'Lease of the garden flat at the back of the house, signed by both parties and witnessed, with the inventory and the deposit certificate']]) {
-    test(`on a narrow window a save${what} leaves the details being read where they are`, async ({ page, samples }) => {
-      await page.setViewportSize({ width: 390, height: 700 });
-      await asNeedingALook(page, samples.agreement, 'PATCH');
-      await open(page, samples.agreement);
-      const side = page.locator('.doc-side');
-      await expect(side.locator('.history')).toBeAttached();
-      // A browser's own anchoring would hide a move, and not every browser has it.
-      await page.evaluate(() => { for (const el of [document.documentElement, document.body]) el.style.overflowAnchor = 'none'; });
-      await page.evaluate(() => new Promise((done) => {
-        addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
-        window.scrollBy({ top: document.querySelector('.doc-side').getBoundingClientRect().top + 100, behavior: 'instant' });
-      }));
-      expect(await side.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(-20);
-      const read = await side.evaluate((el) => [...el.children].find((s) => s.getBoundingClientRect().top >= 0).dataset.key);
-      const top = () => side.locator(`:scope > [data-key="${read}"]`).evaluate((el) => el.getBoundingClientRect().top);
-      const was = await top();
-      await patch(page, title);
-      await expect(page.locator('.callout')).toBeAttached();
-      await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
-      // Each of the two redraws rounds the scroll to a whole pixel.
-      expect(Math.abs(await top() - was)).toBeLessThan(2);
-    });
-  }
-
   test('a move to the bin elsewhere, and the way back from it, move nothing', async ({ page, samples }) => {
     const was = await readingPage17(page, samples.agreement);
     await page.evaluate(async (id) => (await window.appModule('api.js')).api.post(`/api/documents/${id}/trash`), samples.agreement);
@@ -118,7 +92,7 @@ for (const [width, height] of [[1280, 800], [1728, 1000]]) {
     const y = await page.evaluate(() => scrollY);
     // The panel scrolls by itself, down to its last line, and the paper stays.
     await side.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    await expect(side.locator('.history > :last-child')).toBeInViewport();
+    await expect(side.locator('.history-h')).toBeInViewport();
     expect(await page.evaluate(() => scrollY)).toBe(y);
   });
 }
@@ -130,7 +104,7 @@ test('the panel is scrolled by itself when the details are taller than the windo
   await expect(side.locator('.history')).toBeAttached();
   expect(await side.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
   await side.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect(side.locator('.history > :last-child')).toBeInViewport({ ratio: 1 });
+  await expect(side.locator('.history-h')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -202,15 +176,21 @@ test('a reload comes back to the same spot of the text', async ({ page, samples 
 
 test('printing gives only the page being read, with its details and a note', async ({ page, samples }) => {
   await readingPage17(page, samples.agreement);
-  await page.emulateMedia({ media: 'print' });
-  // Unlike a real print, this one moves the reader in the print layout: the page being read is asked afterwards.
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   const n = Number((await counter(page).textContent()).split(' ')[0]);
+  const top = await topOf(page, n);
+  await page.emulateMedia({ media: 'print' });
+  // The window is moved in the layout for paper, which is not the reader's doing.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
   expect(await page.locator('.slot').evaluateAll((all) => all.filter((el) => getComputedStyle(el).display !== 'none').length)).toBe(1);
   await expect(page.locator('.leaf:visible')).toHaveAttribute('aria-label', `Page ${n} of 48`);
   await expect(page.locator('.doc-title')).toBeVisible();
   await expect(page.locator('.reader')).toContainText(`Only page ${n} of 48 is printed here.`);
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  await expect.poll(async () => Math.abs(await topOf(page, n) - top)).toBeLessThanOrEqual(1);
+  await expect(counter(page)).toHaveText(`${n} of 48`);
 });
 
 test('printing the text of a long document says that only one page of it is printed', async ({ page, samples }) => {
@@ -263,7 +243,7 @@ for (const [width, height, paperWidth] of [[320, 640, 288], [844, 390, 760]]) {
     expect((await leaf(page, 1, 3).boundingBox()).width).toBe(paperWidth);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     expect(wide(page)).toBe(false);
-    await expect(page.locator('.doc-side .history')).toBeAttached();
+    await expect(page.getByRole('button', { name: /All details$/ })).toBeAttached();
   });
 }
 

@@ -1,5 +1,5 @@
 // A document: its pages in one scroll, with its details, note, tags and history beside them or, on a narrow window,
-// after them.
+// in a sheet, under a head that stands above them.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
@@ -7,7 +7,7 @@ import { st, setState, url, settle } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
-import { head, details, tags, note, historyList, fitBoxes } from './document/side.js';
+import { along, head, details, tags, note, actions, historyList, fitBoxes } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
 import { mountLine } from './document/line.js';
 import { mountCloseup } from './document/closeup.js';
@@ -20,7 +20,9 @@ import { askLeave } from './settings/ui.js';
 const wide = matchMedia('(width >= 1060px) and (height >= 500px)');
 const PARTS = [mountLine, mountCloseup, mountMarks, mountHead];
 // Where a value of the document can be typed.
-const FIELDS = ':is(.doc-side, .doc-top)';
+const FIELDS = ':is(.doc-side, .doc-top, .doc-sheet)';
+// The page, and the sheet of its details, which stands outside it.
+const fields = (mine, selector) => [mine.root, mine.sheet?.panel].flatMap((el) => (el ? [...el.querySelectorAll(`${FIELDS} ${selector}`)] : []));
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -72,7 +74,7 @@ async function mayLeave(mine) {
   field?.commit?.();
   field?.blur();
   // A box the keyboard has left hands its value over a moment later, which would be too late.
-  for (const el of mine.root.querySelectorAll(`${FIELDS} input`)) if (!el.dataset.done) el.commit?.();
+  for (const el of fields(mine, 'input')) if (!el.dataset.done) el.commit?.();
   // A typed answer is saved with no draft of its own.
   const answering = () => mine.confirming && mine.ask?.hand.size;
   // Only what was typed or picked is worth waiting for, and not for ever.
@@ -106,7 +108,7 @@ function lossOf(drafts) {
 }
 
 // Typed into a box and not handed over yet. A box writes every line ending its own way.
-const unsent = () => [...st.root.querySelectorAll(`${FIELDS} :is(input, textarea)`)].filter((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
+const unsent = () => fields(st, ':is(input, textarea)').filter((el) => !el.dataset.done && el.value !== el.defaultValue.replace(/\r\n?/g, '\n'));
 
 // A reload, closing the tab or leaving an ended session goes past canLeave.
 function beforeUnload(e) {
@@ -168,6 +170,7 @@ function missing(problem) {
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
   const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
+  st.sheet?.close();
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),
@@ -231,7 +234,8 @@ function endParts() {
 
 export function draw() {
   const { root, doc } = st;
-  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, head(), callout(), details(), tags(), note(), historyList());
+  // On a narrow window the head stands above the paper and the rest is in a sheet: nothing is built twice.
+  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(), head(), callout(), details(), tags(), note(), actions(), historyList()]);
   let frame = root.querySelector('.docframe');
   const fresh = !frame;
   if (fresh) {
@@ -240,9 +244,6 @@ export function draw() {
     st.shown = '';
   }
   const panel = () => frame.querySelector(':scope > .doc-side');
-  const field = typing();
-  const held = panel().contains(document.activeElement) ? document.activeElement : null;
-  const place = held && placeOf(held);
   drawReader(frame.querySelector(':scope > .reader'));
   const mounted = mountParts({ line: frame.firstChild, head: frame.querySelector(':scope > .doc-top'), closeup: root.querySelector('.doc-closeup') });
   // Only pages on screen have a place to keep.
@@ -251,13 +252,7 @@ export function draw() {
     // A picker stays whole: its field fills the suggestions that sit beside it.
     if (!fresh) {
       const putBack = holdPanel(panel(), !st.scroll);
-      sync(panel(), side, field?.closest('.picker') || field);
-      // A control that was drawn anew hands the keyboard to the one in its place.
-      if (held && !held.isConnected && document.activeElement === document.body) {
-        [...panel().querySelectorAll(held.nodeName)].find((el) => placeOf(el) === place)?.focus({ preventScroll: true });
-      }
-      fitBoxes(panel());
-      putBack(panel());
+      putBack(refresh(panel(), side));
     }
     drawBar();
     document.title = (doc.title || doc.file) + ' · Archive';
@@ -268,6 +263,22 @@ export function draw() {
   // The boxes of a page drawn for the first time, too, before anyone is put at what is below them.
   fitBoxes(panel());
   startPages();
+}
+
+// Brings what a box holds up to next, keeping the keyboard and whatever is being typed in it, and returns the box,
+// which may be next itself by then.
+export function refresh(box, next) {
+  const field = typing();
+  const held = box.contains(document.activeElement) ? document.activeElement : null;
+  const place = held && placeOf(held);
+  sync(box, next, field?.closest('.picker') || field);
+  const now = box.isConnected ? box : next;
+  // A control that was drawn anew hands the keyboard to the one in its place.
+  if (held && !held.isConnected && document.activeElement === document.body) {
+    [...now.querySelectorAll(held.nodeName)].find((el) => placeOf(el) === place)?.focus({ preventScroll: true });
+  }
+  fitBoxes(now);
+  return now;
 }
 
 // The first section of the panel that starts on screen.

@@ -1,4 +1,62 @@
-// What stands above the paper on a narrow window.
-export function mountHead() {
-  return () => {};
+// The head of a document on a narrow window, above the paper, and the sheet that holds the rest of its details.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { sheet } from '../sheet.js';
+import { draw, refresh } from '../document.js';
+import { callout } from './callout.js';
+import { along, head, summary, details, tags, note, actions, historyList, fitBoxes } from './side.js';
+
+export function mountHead({ st, wide, els, onDraw }) {
+  const fillSheet = () => {
+    const panel = st.sheet?.panel;
+    if (!panel) return;
+    panel.querySelector('.panel-head h2').textContent = st.doc.title || st.doc.file;
+    refresh(panel.querySelector('.panel-body'), h('div', { class: 'panel-body' }, details(), tags(), note(), actions(), historyList()));
+  };
+
+  const openDetails = () => {
+    const mine = st;
+    const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => mine.sheet.close() }, icon('close'));
+    mine.sheet = sheet(h('div', { class: 'doc-sheet' }, h('div', { class: 'panel-head' }, h('h2'), close), h('div', { class: 'panel-body' })),
+      { label: 'Details', wide: true, onClose: () => { mine.sheet = null; } });
+    // Escape in a box puts the box back, and leaves the sheet.
+    mine.sheet.panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('input, textarea, select')) e.stopPropagation(); });
+    fillSheet();
+    // Not the first box, which would bring up a phone's keyboard.
+    close.focus({ preventScroll: true });
+  };
+
+  const render = () => {
+    if (wide.matches) {
+      els.head.replaceChildren();
+      return;
+    }
+    const next = h('div', null, along(), head(), summary(openDetails), callout());
+    if (els.head.firstChild) refresh(els.head.firstChild, next);
+    else {
+      els.head.append(next);
+      fitBoxes(next);
+    }
+    fillSheet();
+  };
+
+  // The boxes move to the other layout: what is being typed is handed over first, as leaving it would.
+  const cross = () => {
+    const box = document.activeElement;
+    // A question keeps what is typed into it, and draws it again.
+    if (box.matches(':is(.doc-side, .doc-top, .doc-sheet) :is(input, textarea, select)') && !box.closest('.callout') && !box.dataset.done) {
+      box.commit?.();
+      box.blur();
+    }
+    if (wide.matches) st.sheet?.close();
+    draw();
+  };
+
+  render();
+  const stop = onDraw(render);
+  wide.addEventListener('change', cross);
+  return () => {
+    stop();
+    wide.removeEventListener('change', cross);
+  };
 }

@@ -629,8 +629,7 @@ test('the results say how many were left out once, and which were never sent', a
 test('undoing a move to Trash says which document, in the message that offered it', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   const box = page.locator('.toast', { has: page.getByRole('button', { name: 'Undo' }) });
   await box.evaluate((el) => { el.dataset.mark = 'first'; });
   await page.getByRole('button', { name: 'Undo' }).click();

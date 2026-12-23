@@ -7,32 +7,15 @@ import { uncovered } from '../steps.js';
 import { openCloseup } from './closeup.js';
 import { layer } from './keys.js';
 import { beingRead, pageless, setMode } from './reader.js';
-import { st, url, can, fail } from './state.js';
-import { rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { st, can, fail } from './state.js';
+import { restore } from './actions.js';
 import { matches } from './words.js';
 
-// The step button last pressed, for the next document's bar to give the focus back to.
+// The step button last pressed, for the next document to give the focus back to.
 let pressed = null;
 
 // The most matches the server names at once.
 const WHOLE = 500;
-
-function actions() {
-  const d = st.doc;
-  const items = [];
-  if (!d.in_trash) {
-    // Where no page came of it, there is nothing to read again, whatever its status now says.
-    if (can('rerun') && !pageless(d)) {
-      items.push({ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
-        { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') });
-    }
-    if (can('trash')) items.push(...(items.length ? [{ sep: true }] : []), { label: 'Move to Trash', icon: 'trash', danger: true, fn: moveToTrash });
-  } else {
-    if (can('restore')) items.push({ label: 'Restore', icon: 'restore', fn: restore });
-    if (can('delete_forever')) items.push({ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever });
-  }
-  return items;
-}
 
 // Whether there is anything to read: pages, or the words of a file that has none.
 const readable = () => !beingRead(st.doc) && st.doc.pages > 0;
@@ -44,21 +27,8 @@ function view(mode) {
   draw();
 }
 
-// What a phone's bar has no room for, which its menu holds instead.
-function barItems() {
-  if (!can('download')) return [];
-  return [{ label: 'Download', icon: 'download', fn: () => h('a', { href: url('/download'), download: '' }).click() }];
-}
-
-function menuItems() {
-  const own = actions();
-  if (!matchMedia('(width < 700px)').matches) return own;
-  const moved = barItems();
-  return [...moved, ...(moved.length && own.length ? [{ sep: true }] : []), ...own];
-}
-
 // Where the open document stands in the list it came from, if it is in one.
-function place() {
+export function place() {
   const list = getList();
   const at = list ? list.ids.indexOf(Number(st.id)) : -1;
   return at < 0 ? null : { list, at };
@@ -85,12 +55,12 @@ async function gone(api, id) {
   }
 }
 
-async function walk(by, button) {
+export async function walk(by, button) {
   const mine = st;
   const here = place();
   if (!here || mine.walking) return;
   mine.walking = true;
-  if (button) mine.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
+  if (button) mine.root.querySelector(`.along [aria-label="${button}"]`)?.setAttribute('aria-busy', 'true');
   const { api } = mine.ctx;
   let { list } = here;
   let to = here.at + by;
@@ -100,7 +70,7 @@ async function walk(by, button) {
         list = await longer(api, list);
       } else {
         const id = list.ids[to];
-        if (id === undefined) return drawBar();
+        if (id === undefined) return draw();
         const passed = await gone(api, id);
         if (st !== mine) return;
         if (!passed) return await stepTo(id, button);
@@ -131,20 +101,6 @@ async function stepTo(id, button) {
   // Not the router's replace: it has to see a move from the page on screen, to keep that until the next draws.
   history.replaceState(history.state, '', hash);
   mine.ctx.navigate(hash);
-}
-
-function documents({ list, at }) {
-  // A list fetched to its end is as long as it is; before that, the count the server gave.
-  const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
-  return h('span', { class: 'docs row-flex', role: 'group', 'aria-label': 'Documents' },
-    step('Previous document', 'P', 'chevron-left', -1, at <= 0),
-    h('span', { class: 'count row-flex' }, icon('document', 's'), `${at + 1} of ${total}`),
-    step('Next document', 'N', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
-}
-
-// Not `disabled` at an end of the list: that would take the focus from the button just pressed.
-function step(label, key, glyph, by, end) {
-  return tool(label, key, glyph, () => walk(by, label), { 'aria-disabled': String(end) });
 }
 
 // A button of the bar, its tooltip naming the key that does the same.
@@ -223,19 +179,12 @@ const found = () => h('span', { class: 'found row-flex', role: 'group', 'aria-la
 export function drawBar() {
   const { ctx, doc: d } = st;
   st.said ??= st.page;
-  const here = place();
-  const acts = actions().length > 0;
   const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    h('span', { class: 'way row-flex' },
-      h('a', { class: 'tool', href: '#/library', 'aria-label': 'Library' }, icon('library'), h('span', { class: 'lbl' }, 'Library')),
-      here && documents(here),
-      // Below the reader, where the notice is on a narrow screen, nobody sees it on opening.
-      d.in_trash && h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
-      d.in_trash && can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
-        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore'),
-      can('download') && h('a', { class: 'tool get', href: url('/download'), download: '', 'aria-label': 'Download' }, icon('download', 's'), h('span', { class: 'lbl' }, 'Download')),
-      (acts || barItems().length > 0) && h('button', { type: 'button', class: ['tool', !acts && 'phone-only'], 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', onclick: (e) => ctx.menu(e.currentTarget, menuItems()) }, icon('more'), h('span', { class: 'lbl' }, 'More')),
-      h('span', { class: 'sep' })),
+    // Seen however far the pages are read, where no details stand beside them.
+    d.in_trash && h('span', { class: 'trashed row-flex' },
+      h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
+      can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
+        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore')),
     readable() && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
       ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
         m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'))),
@@ -360,7 +309,7 @@ function giveBack() {
   const { id, button } = pressed;
   pressed = null;
   if (id === Number(st.id) && [document.body, document.getElementById('page')].includes(document.activeElement)) {
-    st.ctx.barHost.querySelector(`[aria-label="${button}"]`)?.focus({ preventScroll: true });
+    st.root.querySelector(`.along [aria-label="${button}"]`)?.focus({ preventScroll: true });
   }
 }
 

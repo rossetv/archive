@@ -82,7 +82,7 @@ test.describe('on the document page', () => {
     const field = await retitle(page, 'Kept all the same');
     await expect(page.locator('.unsaved')).toContainText(DOUBT);
     await expect(page.locator('.unsaved')).not.toContainText('Not saved');
-    await page.locator('.bar.doc').getByRole('link', { name: 'Library' }).click();
+    await page.locator('.along').getByRole('link', { name: 'Library' }).click();
     await expect(question(page)).toContainText(MAYBE);
     await button(question(page), 'Keep editing').click();
     await line.back();
@@ -177,6 +177,7 @@ test.describe('on the document page', () => {
     const { id, title } = await addDocument(page, standin);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, '**/api/history/*/undo', { method: 'POST' });
+    await page.getByRole('button', { name: 'History' }).click();
     await page.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
     await expect(page.getByRole('textbox', { name: 'Title' })).not.toHaveValue(title);
     await expect(page.getByText('Saved', { exact: true })).toBeVisible();
@@ -207,8 +208,7 @@ test.describe('on the document page', () => {
     const { id } = await addDocument(page, standin);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, `**/api/documents/${id}/trash`, { method: 'POST' });
-    await button(page, 'More actions').click();
-    await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+    await button(page, 'Move to Trash').click();
     await expect(page).toHaveURL(/#\/library/);
     await expect(toast(page)).toContainText('moved to Trash');
   });

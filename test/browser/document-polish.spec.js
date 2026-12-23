@@ -126,6 +126,7 @@ test('what Archive did at once is one row of the history, which opens to each en
   });
   await page.goto(`/#/doc/${id}`);
   const history = page.locator('.history');
+  await page.getByRole('button', { name: 'History' }).click();
   const group = history.getByRole('button', { name: /Filed by Archive/ });
   await expect(group).toHaveCount(1);
   await expect(group).toContainText('1 Mar 2026 · 2 details');

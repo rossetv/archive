@@ -632,7 +632,7 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [id, documents.find((d) => d.id !== id).id]);
   await page.evaluate((wanted) => { location.hash = `#/doc/${wanted}`; }, id);
   const bar = page.getByRole('toolbar', { name: 'Document' });
-  await expect(bar.getByRole('group', { name: 'Documents' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Documents' })).toBeVisible();
   expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/`);
   const moved = await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
   expect(moved.ok(), await moved.text()).toBe(true);
@@ -654,7 +654,7 @@ test('a slow Restore shows that it is working, and neither button sends it again
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
   const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
-  const inNotice = page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Restore' });
+  const inNotice = page.locator('.doc-top').getByRole('button', { name: 'Restore' });
   await inBar.click();
   await expect(inBar).toHaveAttribute('aria-busy', 'true');
   await expect(inNotice).toHaveAttribute('aria-busy', 'true');

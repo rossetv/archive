@@ -87,24 +87,21 @@ test('someone who may not edit is offered nothing and sees no frames', async ({ 
   await expect(page.locator('.asked-box')).toHaveCount(0);
 });
 
-// A narrow window: the question is read after the reader has gone on to the details below the paper.
+// A narrow window: the question, which stands above the paper, is read after the reader has gone on down it.
 test('a question that arrives or goes moves nothing that is being read', async ({ page, samples }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(`**/api/documents/${samples.certificate}/review`, async (route) => { await held; await route.fallback(); });
   await page.goto(`/#/doc/${samples.certificate}`);
+  const second = page.getByRole('group', { name: 'Page 2 of 2' });
   await expect(page.getByRole('img', { name: 'Page 1 of 2' })).toBeVisible();
-  const history = page.locator('.doc-side [data-key="history"]');
-  const details = page.locator('.doc-side [data-key="details"]');
-  // The panel starts just on screen, the pages above it gone past the reading line.
-  await page.locator('.doc-side').evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 100, behavior: 'instant' }));
-  await expect(history).toBeAttached();
+  await second.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 100, behavior: 'instant' }));
   await page.waitForTimeout(300);
-  const before = (await details.boundingBox()).y;
+  const before = (await second.boundingBox()).y;
   release();
   await expect(card(page)).toBeAttached();
-  await expect.poll(async () => Math.abs((await details.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 
   await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
     const response = await route.fetch();
@@ -112,7 +109,7 @@ test('a question that arrives or goes moves nothing that is being read', async (
   });
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
   await expect(card(page)).toHaveCount(0);
-  await expect.poll(async () => Math.abs((await details.boundingBox()).y - before)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 });
 
 test.describe('answering', () => {
@@ -138,6 +135,7 @@ test.describe('answering', () => {
     expect(sent).toHaveLength(1);
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', date: '2026-03-11', sender: { name: SECOND } });
     const history = page.locator('.doc-side [data-key="history"]');
+    await history.getByRole('button', { name: 'History' }).click();
     for (let left = 2; left; left--) {
       await history.getByRole('button', { name: 'Undo' }).first().click();
       await expect(history.getByRole('button', { name: 'Undo' })).toHaveCount(left - 1);

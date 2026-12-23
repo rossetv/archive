@@ -5,8 +5,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 test('a document moves to the Trash and is restored from it', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
 
   await page.goto('/#/trash');
@@ -36,8 +35,7 @@ for (const [action, trashed] of [['Move to Trash', false], ['Restore', true]]) {
       await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
       // Someone else renames it while the page is open.
       expect((await page.request.patch(`/api/documents/${id}`, { data: { title: 'Renamed elsewhere' }, headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
-      await page.getByRole('button', { name: 'More actions' }).click();
-      await page.getByRole('menuitem', { name: action }).click();
+      await page.getByRole('button', { name: action }).click();
       await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Renamed elsewhere');
       await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Keep me');
     } else {
@@ -56,8 +54,7 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   });
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'moved to Trash' })).toHaveCount(1);
   expectError(409, '/api/stepup/begin');
   // The server's half of making a passkey, and the device's, are made up: only the way back is on trial.
@@ -87,8 +84,7 @@ test('somebody who may not view documents is offered no Trash, and its address s
 test('somebody who may empty the Trash but not restore sees it with no Restore', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto(`/#/doc/${id}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toContainText('moved to Trash');
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

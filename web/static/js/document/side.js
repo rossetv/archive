@@ -3,9 +3,14 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, fmtSize, when, viaText, thisCentury, sameName, spelled } from '../common.js';
 import { draw } from '../document.js';
-import { st, can, patch, save, value, discard, pill, canEdit } from './state.js';
-import { undo } from './actions.js';
+import { place, walk } from './bar.js';
+import { beingRead, pageless } from './reader.js';
+import { st, url, can, patch, save, value, discard, pill, canEdit } from './state.js';
+import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
 import { DOUBT } from '../review/pile.js';
+
+// On a narrow window the details are in a sheet, which stands outside the page: it is looked in first.
+const find = (selector) => st.sheet?.panel.querySelector(selector) ?? st.root.querySelector(selector);
 
 // A save that is known to have failed, which going back to the saved value takes back.
 const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
@@ -36,8 +41,8 @@ export function unsaved(key, what = 'Not saved') {
     draw();
     return saved;
   };
-  const box = () => st.root.querySelector(`.doc-side [data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
-    || (/^(un)?tag:/.test(key) ? addTagButton() : st.root.querySelector(`.doc-side [data-field="${key}"]`));
+  const box = () => find(`[data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
+    || (/^(un)?tag:/.test(key) ? addTagButton() : find(`[data-field="${key}"]`));
   const said = d.send ? what : `${what}: ${d.failed}`;
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, !d.doubt ? said : /^(un)?tag:/.test(key) ? `“${d.value}”: ${DOUBT}` : DOUBT),
@@ -139,7 +144,7 @@ function drow(f) {
   return h('div', { class: 'drow', 'data-key': f }, h('span', { class: 'k' }, label), h('span', { class: 'v', 'data-key': 'v' }, slot));
 }
 
-const row = (f) => st.root.querySelector(`.drow[data-key="${f}"]`);
+const row = (f) => find(`.drow[data-key="${f}"]`);
 
 function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
@@ -325,14 +330,10 @@ export function details() {
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
     drow('date'), !asked && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
     drow('collection'), unsaved('collection'),
-    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
-    h('div', { class: 'drow' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro file' },
-      h('span', { class: 'name', title: d.file }, d.file),
-      h('small', null, fmtSize(d.size_bytes), d.pages > 0 && ` · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`))),
-    h('div', { class: 'drow' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via)))));
+    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.')));
 }
 
-const addTagButton = () => st.root.querySelector('.tags-edit .chip.outline');
+const addTagButton = () => find('.tags-edit .chip.outline');
 
 function tagPicker() {
   const stop = () => {
@@ -356,13 +357,13 @@ export function tags() {
   const d = st.doc;
   const edit = canEdit();
   const remove = (t, i) => keepPlace(() => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name),
-    () => st.root.querySelectorAll('.tags-edit .x')[i] || addTagButton());
+    () => (st.sheet?.panel ?? st.root).querySelectorAll('.tags-edit .x')[i] || addTagButton());
   const chips = d.tags.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
     edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
   let add = null;
   if (edit && st.addingTag) add = tagPicker();
   else if (edit) {
-    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st.addingTag = true; draw(); st.root.querySelector('.tag-add input').focus(); }) }, icon('plus', 's'), 'Add tag');
+    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st.addingTag = true; draw(); find('.tag-add input').focus(); }) }, icon('plus', 's'), 'Add tag');
   }
   // Each tag on its way has a draft of its own, so that one never takes another's place.
   const failed = Object.entries(st.drafts).filter(([k]) => /^(un)?tag:/.test(k))
@@ -391,15 +392,26 @@ function together(history) {
   return groups;
 }
 
+// What the file is and how it got here.
+function origins() {
+  const d = st.doc;
+  return [
+    h('div', { class: 'drow', 'data-key': 'file' }, h('span', { class: 'k' }, 'File'), h('span', { class: 'v ro file' },
+      h('span', { class: 'name', title: d.file }, d.file),
+      h('small', null, fmtSize(d.size_bytes), d.pages > 0 && ` · ${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`))),
+    h('div', { class: 'drow', 'data-key': 'via' }, h('span', { class: 'k' }, 'Came in'), h('span', { class: 'v ro' }, viaText(d.via))),
+  ];
+}
+
 export function historyList() {
   const d = st.doc;
-  if (!d.history.length) return null;
+  if (!d.history.length) return h('section', { 'data-key': 'history' }, origins());
   // The next Undo down, or the folded row that holds it, or where the list starts.
   const undoAt = (i) => {
-    const button = st.root.querySelectorAll('.history .ev > button')[i];
-    const fold = button?.closest('.fold')?.previousElementSibling;
+    const button = (st.sheet?.panel ?? st.root).querySelectorAll('.history .ev > button')[i];
+    const fold = button?.closest('.ev-group .fold')?.previousElementSibling;
     if (fold?.ariaExpanded === 'false') return fold;
-    return button || st.root.querySelector('.history-h');
+    return button || find('.history-h');
   };
   const undoable = d.history.filter((e) => e.can_undo && !e.undone);
   const row = (e) => h('div', { class: ['ev', e.undone && 'undone'], 'data-key': e.id },
@@ -428,7 +440,71 @@ export function historyList() {
         icon('chevron-down', 's')),
       h('div', { class: 'fold' }, h('div', null, entries.map(row))));
   };
-  return h('section', { 'data-key': 'history' },
-    h('h2', { class: 'section-h history-h', tabindex: '-1' }, 'History'),
-    h('div', { class: 'history' }, together(d.history).map((g) => (g.length > 1 ? group(g) : row(g[0])))));
+  const toggle = (ev) => {
+    st.historyOpen = ev.currentTarget.ariaExpanded !== 'true';
+    ev.currentTarget.ariaExpanded = String(st.historyOpen);
+  };
+  return h('section', { class: 'past', 'data-key': 'history' },
+    h('h2', { class: 'section-h' }, h('button', { type: 'button', class: 'history-h', 'aria-expanded': String(Boolean(st.historyOpen)), onclick: toggle },
+      'History', icon('chevron-down', 's'))),
+    h('div', { class: 'fold' }, h('div', null,
+      h('div', { class: 'history' }, together(d.history).map((g) => (g.length > 1 ? group(g) : row(g[0])))),
+      origins())));
+}
+
+// The way back to the list and along it, kept apart from whatever moves inside the document.
+export function along() {
+  const here = place();
+  return h('div', { class: 'along', 'data-key': 'along' },
+    h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
+    here && neighbours(here));
+}
+
+function neighbours({ list, at }) {
+  // A list fetched to its end is as long as it is; before that, the count the server gave.
+  const total = list.cursor ? Math.max(list.total || 0, list.ids.length) : list.ids.length;
+  // Not `disabled` at an end of the list: that would take the focus from the button just pressed.
+  const step = (label, key, glyph, by, end) => h('button', {
+    type: 'button', class: 'icon-btn', 'aria-label': label, title: `${label} (${key})`, 'aria-disabled': String(end), onclick: () => walk(by, label),
+  }, icon(glyph, 's'));
+  return h('div', { class: 'along-n', role: 'group', 'aria-label': 'Documents' },
+    step('Previous document', 'P', 'chevron-left', -1, at <= 0),
+    h('span', null, `${at + 1} of ${total}`),
+    step('Next document', 'N', 'chevron-right', 1, at >= list.ids.length - 1 && !list.cursor));
+}
+
+// What the rarer actions are, for the menu that holds them.
+function rarer() {
+  const d = st.doc;
+  if (d.in_trash) {
+    return [can('restore') && { label: 'Restore', icon: 'restore', fn: restore },
+      can('delete_forever') && { label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever }].filter(Boolean);
+  }
+  // Where no page came of it, there is nothing to read again, whatever its status now says.
+  if (!can('rerun') || (!beingRead(d) && pageless(d))) return [];
+  return [{ label: 'File again with AI', hint: 'If the title, date or sender is wrong', icon: 'sparkle', fn: () => rerun('classify', 'Filing again') },
+    { label: 'Read the text again', hint: 'If words are missing or wrong', icon: 'paragraph', fn: () => rerun('text', 'Reading the text again') }];
+}
+
+export function actions() {
+  const d = st.doc;
+  const bin = !d.in_trash && can('trash');
+  const more = rarer().length > 0;
+  if (!can('download') && !bin && !more) return null;
+  return h('div', { class: 'acts-row', 'data-key': 'actions' },
+    can('download') && h('a', { class: 'btn get', href: url('/download'), download: '' }, icon('download', 's'), 'Download'),
+    more && h('button', { type: 'button', class: 'icon-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More actions', title: 'More actions', onclick: (e) => st.ctx.menu(e.currentTarget, rarer()) }, icon('more')),
+    bin && h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move to Trash', title: 'Move to Trash', onclick: single(moveToTrash) }, icon('trash', 's')));
+}
+
+// The main values in one line, which opens all the details. Questions stand under it; a save that failed would be out
+// of sight in the sheet, so it is said here.
+export function summary(open) {
+  const values = ['date', 'sender', 'type', 'person'].map(shown).filter(Boolean);
+  // A title that could not be saved says so under the title itself.
+  const failed = Object.entries(st.drafts).some(([key, draft]) => key !== 'title' && draft.failed);
+  return h('button', { type: 'button', class: 'summary', 'data-key': 'summary', 'aria-haspopup': 'dialog', onclick: open },
+    h('span', { class: 'cut' }, values.join(' · ') || 'No details yet'),
+    failed && h('span', { class: 'flag' }, 'Not saved'),
+    icon('chevron-right', 's'), h('span', { class: 'vh' }, 'All details'));
 }

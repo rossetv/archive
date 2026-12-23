@@ -339,13 +339,6 @@ test.describe('a low window with a mouse', () => {
   });
 });
 
-// A phone closes a menu by a step back in history, which a reload begun meanwhile can collide with.
-async function escapeMenu(page) {
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
-}
-
 test.describe('a file with no pages', () => {
   // It adds a document, which other tests must not see.
   test.use({ ownStandin: true });
@@ -370,21 +363,16 @@ test.describe('a file with no pages', () => {
     await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
     await expect(page.locator('.doc-side .file small')).not.toContainText('page');
 
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
-    // Nothing to divide from leaves no dividing line.
-    await expect(page.getByRole('menu').locator('.m-sep:first-child, .m-sep + .m-sep')).toHaveCount(0);
-    await escapeMenu(page);
+    await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
+    // With nothing to read again there is no menu at all.
+    await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
 
     // Saying it looks right takes its cause away, not the lock.
     expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
     await page.reload();
     await expect(sheet).toContainText('This file has no pages to show');
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /File again|Read the text/ })).toHaveCount(0);
-    await escapeMenu(page);
+    await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
 
     // While it is being read the count is not known, which is not the same as none.
     await page.route(`**/api/documents/${id}`, async (route) => {

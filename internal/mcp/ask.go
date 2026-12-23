@@ -19,7 +19,7 @@ import (
 
 const (
 	// askAfter is how many documents Claude trashes, moves where others read
-	// them, or takes details from, each on its own, before the person is asked.
+	// them, or takes details from, each counted apart, before the person is asked.
 	askAfter  = 10
 	answerFor = 10 * time.Minute
 	// The first protocol on which a question can be put by a server that keeps no session.
@@ -45,8 +45,9 @@ const countedFor = 24 * time.Hour
 
 // tally counts what Claude did since the person last said yes, within countedFor of from.
 type tally struct {
-	trashed, shared, lost int
-	from                  time.Time
+	trashed, shared int
+	lost            []int64 // documents, each once however often it is edited
+	from            time.Time
 }
 
 // counted forgets everyone's stretch that has run out and returns the user's.
@@ -63,7 +64,7 @@ func (g *guard) counted(user int64, now time.Time) tally {
 }
 
 func (g *guard) count(user int64, c tally) {
-	if c.trashed == 0 && c.shared == 0 && c.lost == 0 {
+	if c.trashed == 0 && c.shared == 0 && len(c.lost) == 0 {
 		delete(g.since, user)
 		return
 	}

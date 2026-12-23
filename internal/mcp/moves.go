@@ -51,7 +51,8 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 		return nil, nil, err
 	}
 	was := t.g.counted(t.p.UserID, t.now())
-	now := tally{was.trashed + len(m.trash), was.shared + len(m.shared), was.lost + len(m.lost), was.from}
+	now := tally{was.trashed + len(m.trash), was.shared + len(m.shared),
+		slices.Compact(slices.Sorted(slices.Values(slices.Concat(was.lost, m.lost)))), was.from}
 	done = func() { t.g.count(t.p.UserID, now) }
 	if t.saidYes(ctx, change) {
 		if len(m.trash) > 0 {
@@ -61,14 +62,14 @@ func (t *tools) mayMove(ctx context.Context, tool string, args any, m moves) (re
 			now.shared = 0
 		}
 		if len(m.lost) > 0 {
-			now.lost = 0
+			now.lost = nil
 		}
 		return nil, done, nil
 	}
 	overShared := len(m.shared) > 0 && now.shared > askAfter
 	// A call that brings a question back without a yes to it is asked about again, whatever the count is by now.
 	unsettled := asked(ctx) && len(m.trash)+len(m.shared)+len(m.lost) > 0
-	if m.undoes == "" && !unsettled && !overShared && (len(m.trash) == 0 || now.trashed <= askAfter) && (len(m.lost) == 0 || now.lost <= askAfter) {
+	if m.undoes == "" && !unsettled && !overShared && (len(m.trash) == 0 || now.trashed <= askAfter) && (len(m.lost) == 0 || len(now.lost) <= askAfter) {
 		return nil, done, nil
 	}
 	if !canAsk(ctx) {
@@ -121,7 +122,7 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 	err := errors.Join(
 		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "You can undo this in Activity."),
 		say(m.shared, [2]string{m.how + " ", " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
-		say(m.changed, m.lose, "cleared or replaced details of %d", was.lost, "You can undo this in Activity."))
+		say(m.changed, m.lose, "cleared or replaced details of %d", len(was.lost), "You can undo this in Activity."))
 	return strings.Join(words, " "), err
 }
 
@@ -283,9 +284,12 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	if len(m.moved) > len(m.shared) {
 		details = append(details, "collection")
 	}
-	changes := func(name string, differs bool) {
+	changes := func(name string, differs, loses bool) {
 		if differs {
 			details = append(details, name)
+		}
+		if differs && loses {
+			m.lost = []int64{in.ID}
 		}
 	}
 	for _, f := range []struct {
@@ -293,7 +297,8 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		to   *string
 		was  string
 	}{{"title", in.Title, d.Title}, {"note", in.Note, d.Note}, {"date", in.Date, d.Date}} {
-		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was)
+		// A date put right is everyday work and is not asked about.
+		changes(f.name, f.to != nil && strings.TrimSpace(*f.to) != f.was, f.was != "" && f.name != "date")
 	}
 	for _, f := range []struct {
 		name string
@@ -307,18 +312,20 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if err != nil {
 			return m, err
 		}
-		changes(f.name, to != cmp.Or(f.was, &api.Ref{}).ID)
+		changes(f.name, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
-	tags := slices.ContainsFunc(in.RemoveTags, has)
+	off := slices.DeleteFunc(slices.Clone(in.RemoveTags), func(id int64) bool { return !has(id) })
+	added := false
 	for _, ref := range in.AddTags {
 		tag, err := t.valueID(ctx, "tag", ref)
 		if err != nil {
 			return m, err
 		}
-		tags = tags || !has(tag)
+		added = added || !has(tag)
+		off = slices.DeleteFunc(off, func(id int64) bool { return id == tag })
 	}
-	changes("tags", tags)
+	changes("tags", added || len(off) > 0, len(off) > 0)
 	if len(details) > 0 {
 		m.changed = []int64{in.ID}
 		m.lose = [2]string{"change the " + every(details) + " of ", ""}

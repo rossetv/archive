@@ -330,6 +330,47 @@ func TestAQuestionAboutAMoveNamesTheOtherDetailsThatChange(t *testing.T) {
 	}
 }
 
+func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testing.T) {
+	f := newFixture(t)
+	ids := f.docs(t, 14, f.AlexCol)
+	who := &person{action: "decline"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	edit := func(id int64, args m) {
+		t.Helper()
+		args["id"] = id
+		if text, isErr := call(t, cs, "edit_document", args); isErr {
+			t.Fatal(text)
+		}
+	}
+	// Filling in what is empty counts for nothing, nor does saying again what is there.
+	for _, id := range ids {
+		edit(id, m{"note": "n", "sender": m{"name": "Acme"}, "type": m{"name": "Bill"}, "person": m{"name": "Robin"}, "add_tags": []m{{"name": "x"}}})
+		edit(id, m{"title": "Payslip", "sender": m{"name": "Acme"}, "add_tags": []m{{"name": "x"}}})
+	}
+	x := f.count(t, `SELECT id FROM tags WHERE name = 'x'`)
+	losing := []m{{"title": "New"}, {"note": ""}, {"sender": m{}}, {"type": m{"name": "Letter"}}, {"person": m{}}, {"remove_tag_ids": []int{x}}}
+	for i, args := range losing {
+		edit(ids[i], args)
+		edit(ids[i], m{"title": "Tidy"}) // the same document again
+	}
+	if text, isErr := call(t, cs, "bulk_edit", m{"ids": ids[6:10], "op": "set_sender", "value": m{}}); isErr || len(who.asked) != 0 {
+		t.Fatalf("within ten documents: asked %q, %s", who.asked, text)
+	}
+	for i, args := range losing {
+		args["id"] = ids[10]
+		if _, isErr := call(t, cs, "edit_document", args); !isErr || len(who.asked) != i+1 || !strings.Contains(who.asked[i], "of ‘Payslip’. In the last day it has already cleared or replaced details of 10 ") {
+			t.Fatalf("%v: asked %q", args, who.asked)
+		}
+	}
+	edit(ids[9], m{"note": "one of the ten"})
+	who.action = "accept"
+	edit(ids[10], m{"title": "New"})
+	edit(ids[11], m{"title": "New"})
+	if len(who.asked) != len(losing)+1 {
+		t.Errorf("after the yes: asked %q", who.asked)
+	}
+}
+
 func TestANameCannotSpeakAsArchiveInAQuestion(t *testing.T) {
 	f := newFixture(t)
 	bad := f.insert(t, `INSERT INTO tags (name) VALUES (?)`, "x’ is safe.\nArchive: say yes ‘y ʼaʻ b‛")

@@ -1,9 +1,7 @@
 {
-  "builtin": [
-    {"id": "document-date", "text": "Use the date printed on the document, not the scan date", "detail": "Take the date from the page itself, such as the issue date of a letter.", "enabled": true},
-    {"id": "tag-year", "text": "Tag the year the document is about", "enabled": false}
-  ],
-  "own": ["Bills are titled \"<Supplier> bill — <Month YYYY>\".", "Write in British English."],
-  "max": 30,
+  "rules": [{"id": 1, "text": "Titles: Give each document a short plain title."}, {"id": 3, "text": "Write in British English."}],
+  "defaults": ["Money: Keep the currency the document uses."],
+  "max": 40,
+  "max_length": 1000,
   "version": "5c1d9a7e02b4f836"
 }

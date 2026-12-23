@@ -4,13 +4,18 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/cfaccess"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -34,6 +39,10 @@ type Deps struct {
 	SecLog *seclog.Log
 	// Static is the web shell's files at the site root: index.html, css/, js/.
 	Static fs.FS
+	// DropLimit wraps everything at or under /drop; nil means no limit.
+	DropLimit func(http.Handler) http.Handler
+	// DropReadDeadline is zero outside tests, meaning limits.DropReadDeadline.
+	DropReadDeadline time.Duration
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -57,8 +66,8 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// New builds the handler: every registered route, /healthz, the shell and a
-// JSON 404 for unknown /api paths.
+// New builds the handler: every registered route, /healthz, the shell, a JSON
+// 404 for unknown /api paths and the door in front of /drop.
 func New(d Deps, reg *Registry) http.Handler {
 	s := &Server{auth: d.Auth, settings: d.Settings, verifier: d.Verifier, seclog: d.SecLog, shell: newShellFiles(d.Static), clock: d.Now, mux: http.NewServeMux()}
 	for _, rt := range reg.Routes() {
@@ -72,7 +81,55 @@ func New(d Deps, reg *Registry) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	s.mux.HandleFunc("/", s.fallback)
-	return s.protect(compress(s.mux))
+	return s.protect(dropDoor(d, compress(s.mux)))
+}
+
+// UnderDrop says whether a request is for /drop or anything below it, in any
+// spelling. A router in front of New must send these to it untouched.
+func UnderDrop(u *url.URL) bool {
+	for _, p := range []string{u.Path, path.Clean(u.Path)} {
+		if p == "/drop" || strings.HasPrefix(p, "/drop/") {
+			return true
+		}
+	}
+	return false
+}
+
+// dropDoor lets only POST /drop/{token} through to next, and keeps everything
+// else under /drop from reaching the shell or being redirected to it.
+func dropDoor(d Deps, next http.Handler) http.Handler {
+	deadline := d.DropReadDeadline
+	if deadline == 0 {
+		deadline = limits.DropReadDeadline
+	}
+	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The escaped path is what the mux matches.
+		token, ok := strings.CutPrefix(r.URL.EscapedPath(), "/drop/")
+		switch {
+		case !ok || token == "" || token == "." || token == ".." || strings.Contains(token, "/"):
+			Error(w, http.StatusNotFound, "not found")
+		case r.Method != http.MethodPost:
+			w.Header().Set("Allow", http.MethodPost)
+			Error(w, http.StatusMethodNotAllowed, "method not allowed")
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+	if d.DropLimit != nil {
+		route = d.DropLimit(route)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !UnderDrop(r.URL) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The upload handler gives itself longer once a link is claimed.
+		err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(deadline))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			slog.Error("web: set read deadline", "err", err)
+		}
+		route.ServeHTTP(w, r)
+	})
 }
 
 // fallback answers what no route claimed: a JSON 404 under /api, the shell for

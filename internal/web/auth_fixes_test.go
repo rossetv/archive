@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
@@ -537,5 +538,12 @@ func TestLogWordsNameTheSettingAndTheCount(t *testing.T) {
 		if _, got := logWords(c.e); got != c.want {
 			t.Errorf("%s %v: %q, want %q", c.e.Kind, c.e.Detail, got, c.want)
 		}
+	}
+}
+
+func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
+	e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": "collection gone or not theirs"}}
+	if got, want := logSubject(e, authz.Principal{}), "the collection is gone or not theirs"; got != want {
+		t.Errorf("subject %q, want %q", got, want)
 	}
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/rossetv/archive/internal/seclog"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +11,6 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/classify"
 )
 
 func TestSecurityLogSaysWhichGroupsAPersonGainedAndLost(t *testing.T) {
@@ -163,11 +163,27 @@ func TestSecurityLogSaysWhichRuleChangedToThoseWhoSeeItsCollection(t *testing.T)
 		t.Errorf("who sees one: %q, want %q", got, want)
 	}
 
-	e.ok(t, 200, "PUT", "/api/rules", `{"own":["File boiler papers under Home"]}`)
-	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"version":%q,"builtin":[{"id":%q,"enabled":false}],"own":[]}`, readAs[api.RulesResponse](t, e, "/api/rules").Version, classify.Builtins()[0].ID))
-	want := "removed rule “File boiler papers under Home”; switched off “" + classify.Builtins()[0].Title + "”"
+	e.putRules(t, 200)
+	e.putRules(t, 200, newRules("File boiler papers under Home", "Seeds go outside")...)
+	was := e.rules(t).Rules
+	long := strings.Repeat("a", 90)
+	e.putRules(t, 200, api.FilingRule{ID: was[0].ID, Text: "File boiler papers under Garden"}, api.FilingRule{Text: "New"})
+	want := "added rule “New”; removed rule “Seeds go outside”; changed rule “File boiler papers under Home” to “File boiler papers under Garden”"
 	if got := e.latest(t, 1)[0].Subject; got != want {
 		t.Errorf("filing rules: %q, want %q", got, want)
+	}
+
+	e.putRules(t, 200, newRules(long+" one")...)
+	e.putRules(t, 200, api.FilingRule{ID: e.rules(t).Rules[0].ID, Text: long + " two"})
+	if got, want := e.latest(t, 1)[0].Subject, "changed rule “"+long[:80]+"…”"; got != want {
+		t.Errorf("rules alike once cut: %q, want %q", got, want)
+	}
+}
+
+func TestSecurityLogStillSaysWhatWasSwitched(t *testing.T) {
+	got := logChanges(seclog.Entry{Detail: map[string]any{"switched_on": []any{"“Money”"}, "switched_off": []any{"“Tags”"}}}, authz.Principal{})
+	if want := "switched on “Money”; switched off “Tags”"; got != want {
+		t.Errorf("%q, want %q", got, want)
 	}
 }
 
@@ -181,9 +197,9 @@ func TestSecurityLogSaysThatTheRulesWereReordered(t *testing.T) {
 	if got, want := e.latest(t, 1)[0].Subject, "changed the order of the rules"; got != want {
 		t.Errorf("collection rules: %q, want %q", got, want)
 	}
-	e.ok(t, 200, "PUT", "/api/rules", `{"own":["Boiler papers go home","Seed lists go outside"]}`)
-	version := readAs[api.RulesResponse](t, e, "/api/rules").Version
-	e.ok(t, 200, "PUT", "/api/rules", fmt.Sprintf(`{"version":%q,"own":["Seed lists go outside","Boiler papers go home"]}`, version))
+	e.putRules(t, 200, newRules("Boiler papers go home", "Seed lists go outside")...)
+	list := e.rules(t).Rules
+	e.putRules(t, 200, list[1], list[0])
 	if got, want := e.latest(t, 1)[0].Subject, "changed the order of the rules"; got != want {
 		t.Errorf("filing rules: %q, want %q", got, want)
 	}

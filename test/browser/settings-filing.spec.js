@@ -21,13 +21,12 @@ async function open(page, name, heading) {
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-test('a built-in rule says what the AI is told', async ({ page }) => {
+test('a named rule shows what the AI is told, closed and open', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
-  await expect(page.getByText('Use the date the document is about')).toBeVisible();
-  const rest = page.getByText('If no date can be found', { exact: false });
-  await expect(rest).toBeHidden();
-  await page.getByLabel('More about Document date').click();
-  await expect(rest).toBeVisible();
+  const closed = page.getByRole('button', { name: /^Edit rule \d+: Document date/ });
+  await expect(closed).toContainText('Use the date the document is about');
+  await closed.click();
+  await expect(page.getByRole('textbox', { name: /^Rule \d+$/ })).toHaveValue(/If no date can be found/);
   await noSidewaysScroll(page);
 });
 
@@ -195,13 +194,55 @@ test('moving or deleting a filing rule keeps the keyboard among the rules', asyn
   await expect(at(0, 'Delete rule')).toBeFocused();
 });
 
+test('each button of a filing rule takes the clicks on all of its width', async ({ page }) => {
+  await fakeRules(page, ['a', 'b', 'c'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+  await open(page, 'collections', 'Collections');
+  const buttons = page.locator('.rule').nth(1).getByRole('button');
+  await expect(buttons).toHaveCount(4);
+  await buttons.first().scrollIntoViewIfNeeded();
+  const reached = await buttons.evaluateAll((all) => all.map((b) => {
+    const { left, right, top, height } = b.getBoundingClientRect();
+    return [left + 1, (left + right) / 2, right - 1].map((x) => document.elementFromPoint(x, top + height / 2)?.closest('button')?.ariaLabel);
+  }));
+  expect(reached).toEqual(['Move up', 'Move down', 'Edit rule', 'Delete rule'].map((name) => [name, name, name]));
+});
+
+// On a phone, by tap as well as by key, so that no press meant for a moved rule lands on Discard or Save.
+for (const by of ['tap', 'key']) {
+  test(`a filing rule moved by ${by} keeps its buttons clear of the bars`, async ({ page }, testInfo) => {
+    test.skip(by === 'tap' && !testInfo.project.name.endsWith('phone'), 'a finger');
+    await page.setViewportSize({ width: 390, height: 664 });
+    await fakeRules(page, [...'abcdefghijkl'].map((n) => ({ kind: 'sender', value: `${n}@example.com`, collection: UPLOADER.collection })));
+    await open(page, 'collections', 'Collections');
+    const at = (i, name) => page.locator('.rule').nth(i).getByRole('button', { name });
+    const move = async (from, to, name) => {
+      if (by === 'tap') await at(from, name).tap();
+      else await at(from, name).press('Enter');
+      await expect(page.locator('.rule').nth(to)).toContainText('a@example.com');
+      const reached = await at(to, 'Edit rule').evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return [top + 1, bottom - 1].map((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+      });
+      expect(reached, `${name} from ${from + 1}`).toEqual([true, true]);
+    };
+    for (let i = 0; i < 11; i++) await move(i, i + 1, 'Move down');
+    for (let i = 11; i > 0; i--) await move(i, i - 1, 'Move up');
+  });
+}
+
 test('a change put back leaves nothing to save', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
-  const first = page.getByRole('switch').first();
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
-  await first.click();
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
+  const rule = page.getByRole('textbox', { name: 'Rule 1', exact: true });
+  const was = await rule.inputValue();
+  await rule.fill(`${was} And more.`);
   await expect(bar).toBeVisible();
-  await first.click();
+  await rule.fill(was);
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('button', { name: 'Move rule 1 down' }).press('Enter');
+  await expect(bar).toBeVisible();
+  await page.getByRole('button', { name: 'Move rule 2 up' }).press('Enter');
   await expect(bar).toHaveCount(0);
 });
 
@@ -268,10 +309,12 @@ test('a long rule of your own shows all its words on a narrow screen', async ({ 
   const long = 'Anything from the council about the flat on the corner goes with the household papers, unless it names a person. '.repeat(2).trim();
   await page.route('**/api/rules', async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), own: [long] } });
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, rules: [{ id: body.rules[0].id, text: long }] } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, 'rules', 'Classification rules');
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
   const rule = page.getByRole('textbox', { name: 'Rule 1' });
   await expect(rule).toHaveValue(long);
   await expect.poll(() => rule.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);

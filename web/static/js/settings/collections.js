@@ -91,7 +91,12 @@ export async function collections(c, ctx) {
   const focusRule = (i, ...names) => {
     const acts = c.querySelectorAll('.rule .acts')[i];
     const at = names.map((n) => acts?.querySelector(`[aria-label="${n}"]`)).find((b) => b && !b.disabled);
-    (at || [...c.querySelectorAll('button')].find((b) => b.textContent === 'Add rule'))?.focus();
+    const next = at || [...c.querySelectorAll('button')].find((b) => b.textContent === 'Add rule');
+    if (!next) return;
+    next.focus();
+    // Clear of the app's bar above, by its scroll margin, and of the save bar below.
+    next.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    bar.clear(next);
   };
 
   const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, accepted, onsave);

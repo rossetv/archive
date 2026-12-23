@@ -4,6 +4,8 @@
 
 `/data` must be writable by user 65532. A named volume is; for a folder of your own, run `chown 65532:65532` on it. Reading a large photo or PDF briefly takes up to 450 MB of memory.
 
+Give `/data` its own volume with a size limit, so that uploads cannot fill the rest of the disk. Archive stops taking files when about 1 GB is left.
+
 ## HTTPS
 
 Archive speaks plain HTTP, so put a proxy in front. Uploads go up to 100 MB. Caddy allows that as it is:
@@ -30,6 +32,8 @@ Then fill in two things under **Settings, Sign-in**:
 
 - **Public address**: the exact HTTPS address people use. Passkeys and Claude depend on it.
 - **Trusted proxies**: the one address your proxy connects from, and the header it sets, usually `X-Forwarded-For` (`CF-Connecting-IP` for a Cloudflare tunnel). Until then everyone seems to share one address, and one person's failed sign-ins can block the rest for a minute. Never name a header the proxy passes on untouched: anyone could forge it.
+
+Claude's upload links need no sign-in: the one-time link is the key. If your proxy asks for one, let only `POST /drop/<token>` through without it, and rate-limit that path there as well.
 
 No HTTPS yet? Set up through a tunnel, `ssh -L 8080:localhost:8080 <host>`, at `http://localhost:8080`.
 

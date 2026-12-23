@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -23,61 +24,39 @@ import (
 
 // Local caps: the limits package has none for rules yet.
 const (
-	maxOwnRules        = 30
+	maxRules           = 40
 	maxRuleText        = 1000
 	maxCollectionRules = 100
 	maxCollections     = 200
 	maxNameLen         = 200
 )
 
-func (s *settingsAPI) rulesResponse(ctx context.Context) (api.RulesResponse, error) {
-	off := map[string]bool{}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id FROM builtin_rules WHERE enabled = 0`)
+// storedRules reads the filing rules in their order.
+func storedRules(ctx context.Context, q querier) ([]api.FilingRule, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, text FROM classification_rules ORDER BY position, id`)
 	if err != nil {
-		return api.RulesResponse{}, err
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
+	out := []api.FilingRule{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return api.RulesResponse{}, err
+		var r api.FilingRule
+		if err := rows.Scan(&r.ID, &r.Text); err != nil {
+			return nil, err
 		}
-		off[id] = true
+		out = append(out, r)
 	}
-	if err := rows.Close(); err != nil {
-		return api.RulesResponse{}, err
-	}
-	// Read first: a change made while the rest is read then refuses the next save.
-	version, err := rulesVersion(ctx, s.DB.R)
-	if err != nil {
-		return api.RulesResponse{}, err
-	}
-	out := api.RulesResponse{Builtin: []api.BuiltinRule{}, Own: []string{}, Max: maxOwnRules, Version: version}
-	for _, b := range classify.Builtins() {
-		out.Builtin = append(out.Builtin, api.BuiltinRule{ID: b.ID, Text: b.Title, Detail: b.Text, Enabled: !off[b.ID]})
-	}
-	urows, err := s.DB.R.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
-	if err != nil {
-		return out, err
-	}
-	defer func() { _ = urows.Close() }()
-	for urows.Next() {
-		var t string
-		if err := urows.Scan(&t); err != nil {
-			return out, err
-		}
-		out.Own = append(out.Own, t)
-	}
-	return out, urows.Err()
+	return out, rows.Err()
 }
 
 func (s *settingsAPI) getRules(w http.ResponseWriter, r *http.Request) {
-	out, err := s.rulesResponse(r.Context())
+	rules, err := storedRules(r.Context(), s.DB.R)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, out)
+	JSON(w, http.StatusOK, api.RulesResponse{Rules: rules, Defaults: classify.Defaults(),
+		Max: maxRules, MaxLength: maxRuleText, Version: versionOf(rules)})
 }
 
 func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
@@ -85,52 +64,63 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	if !settingsDecode(w, r, &req) {
 		return
 	}
-	known := map[string]bool{}
-	for _, b := range classify.Builtins() {
-		known[b.ID] = true
-	}
-	for _, t := range req.Builtin {
-		if !known[t.ID] {
-			settingsFail(w, settingsBad("unknown built-in rule"))
-			return
+	next := make([]api.FilingRule, 0, len(req.Rules))
+	for _, rule := range req.Rules {
+		if rule.Text = strings.TrimSpace(rule.Text); rule.Text != "" {
+			next = append(next, rule)
 		}
 	}
-	own := make([]string, 0, len(req.Own))
-	for _, t := range req.Own {
-		if t = strings.TrimSpace(t); t != "" {
-			own = append(own, t)
-		}
-	}
-	if len(own) > maxOwnRules {
+	if len(next) > maxRules {
 		settingsFail(w, settingsBad("too many rules"))
 		return
 	}
-	for _, t := range own {
-		if len(t) > maxRuleText {
+	for _, rule := range next {
+		if utf8.RuneCountInString(rule.Text) > maxRuleText {
 			settingsFail(w, settingsBad("a rule is too long"))
 			return
 		}
 	}
+	ctx := r.Context()
 	detail := map[string]any{"setting": "rules"}
-	err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
-		if err := rulesUnchanged(r.Context(), tx, req.Version, own); err != nil {
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		old, err := storedRules(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if err := filingChanges(r.Context(), tx, detail, req.Builtin, own); err != nil {
-			return err
+		if req.Version != versionOf(old) {
+			return errStale
 		}
-		for _, t := range req.Builtin {
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO builtin_rules (id, enabled) VALUES (?, ?)
-				ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled`, t.ID, t.Enabled); err != nil {
-				return err
+		// A body with no list at all is not a request to empty it.
+		if req.Rules == nil {
+			return settingsBad("invalid request")
+		}
+		unsent := map[int64]bool{}
+		for _, rule := range old {
+			unsent[rule.ID] = true
+		}
+		// Blank ones count too: their ids must be as good as any other's.
+		for _, rule := range req.Rules {
+			if rule.ID == 0 {
+				continue
 			}
+			if !unsent[rule.ID] {
+				return settingsBad("unknown rule")
+			}
+			delete(unsent, rule.ID)
 		}
-		if _, err := tx.ExecContext(r.Context(), `DELETE FROM classification_rules`); err != nil {
+		filingChanges(detail, old, next)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM classification_rules`); err != nil {
 			return err
 		}
-		for i, t := range own {
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO classification_rules (position, text) VALUES (?, ?)`, i, t); err != nil {
-				return err
+		// New ones go in last, so that none takes the id of a rule still to be written.
+		for _, fresh := range []bool{false, true} {
+			for i, rule := range next {
+				if (rule.ID == 0) != fresh {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `INSERT INTO classification_rules (id, position, text) VALUES (NULLIF(?, 0), ?, ?)`, rule.ID, i, rule.Text); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -141,43 +131,6 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, detail)
 	s.getRules(w, r)
-}
-
-// rulesVersion stands for one's own filing rules and the built-in ones switched off.
-func rulesVersion(ctx context.Context, q querier) (string, error) {
-	own, err := column(ctx, q, `SELECT text FROM classification_rules ORDER BY position, id`)
-	if err != nil {
-		return "", err
-	}
-	off, err := column(ctx, q, `SELECT id FROM builtin_rules WHERE enabled = 0 ORDER BY id`)
-	return versionOf([][]string{own, off}), err
-}
-
-// rulesUnchanged refuses a save of the filing rules made from an older read
-// than version, or one without a version that drops a rule of one's own.
-func rulesUnchanged(ctx context.Context, tx *sql.Tx, version string, next []string) error {
-	if version != "" {
-		now, err := rulesVersion(ctx, tx)
-		if err == nil && now != version {
-			err = errStale
-		}
-		return err
-	}
-	stored, err := column(ctx, tx, `SELECT text FROM classification_rules`)
-	if err != nil {
-		return err
-	}
-	sent := map[string]int{}
-	for _, t := range next {
-		sent[t]++
-	}
-	for _, t := range stored {
-		if sent[t] == 0 {
-			return errStale
-		}
-		sent[t]--
-	}
-	return nil
 }
 
 // seesEverything reports whether p views every collection.

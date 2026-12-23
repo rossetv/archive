@@ -219,39 +219,30 @@ type ModelsResponse struct {
 	Models   []Model `json:"models"`
 }
 
-// BuiltinRule is a built-in classification rule.
-type BuiltinRule struct {
-	ID string `json:"id"`
-	// Text is the rule's short title.
+// FilingRule is one classification rule. ID is absent from a new one.
+type FilingRule struct {
+	ID   int64  `json:"id,omitempty"`
 	Text string `json:"text"`
-	// Detail is what the rule tells the AI to do.
-	Detail  string `json:"detail,omitempty"`
-	Enabled bool   `json:"enabled"`
 }
 
-// RulesResponse answers GET /api/rules. Own are the person's plain-language
-// rules in order; Max is how many are allowed.
+// RulesResponse answers GET /api/rules. Rules are in order, a later one winning;
+// Defaults are the wordings the app ships with, to put back.
 type RulesResponse struct {
-	Builtin []BuiltinRule `json:"builtin"`
-	Own     []string      `json:"own"`
-	Max     int           `json:"max"`
+	Rules     []FilingRule `json:"rules"`
+	Defaults  []string     `json:"defaults"`
+	Max       int          `json:"max"`
+	MaxLength int          `json:"max_length"`
 	// Version stands for the rules as read; see RulesRequest.
 	Version string `json:"version"`
 }
 
-// BuiltinToggle switches one built-in rule.
-type BuiltinToggle struct {
-	ID      string `json:"id"`
-	Enabled bool   `json:"enabled"`
-}
-
-// RulesRequest is the body of PUT /api/rules; the answer is RulesResponse.
+// RulesRequest is the body of PUT /api/rules; the answer is RulesResponse. It is
+// the whole list: a stored rule it leaves out is deleted.
 type RulesRequest struct {
-	Builtin []BuiltinToggle `json:"builtin"`
-	Own     []string        `json:"own"`
-	// Version is the one the rules were read with: a PUT naming another is
-	// refused. Without it every rule in Own must still be there.
-	Version string `json:"version,omitempty"`
+	Rules []FilingRule `json:"rules"`
+	// Version is the one the rules were read with: a PUT without it, or naming
+	// another, is refused.
+	Version string `json:"version"`
 }
 
 // Collection is a collection and who sees it (group names).
@@ -507,7 +498,7 @@ type ConnectorRecent struct {
 // LogEntry is one security-log line. Kind is signin, settings, users,
 // upload_links, trash or claude. Subject is who or what was acted on, followed
 // by what changed where the change is to what someone or something may reach,
-// or to the rules that file documents.
+// or to the rules that file documents; for a refused upload it is the reason.
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`

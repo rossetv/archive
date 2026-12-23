@@ -3,14 +3,12 @@ package web
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/seclog"
 )
 
 // settingsRow calls route as Sam, who holds no settings or user permissions;
@@ -130,25 +128,6 @@ func TestMailSendersMayBeAnAddressOrAWholeDomain(t *testing.T) {
 		if c := e.do(e.f.Alex, "PUT", "/api/settings/mail", mail).Code; c != want {
 			t.Errorf("%s: %d, want %d", addr, c, want)
 		}
-	}
-}
-
-func TestSecurityLogFilterPagesOnWhenTwentyPagesHoldNoMatch(t *testing.T) {
-	e := newSettingsEnv(t)
-	ctx := context.Background()
-	if err := seclog.New(e.f.DB).Write(ctx, seclog.SignIn, &e.f.Alex, "192.0.2.1", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.f.DB.W.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 2100)
-		INSERT INTO security_log (at, kind, detail, ip) SELECT 1, 'trash_emptied', '{}', '' FROM n`); err != nil {
-		t.Fatal(err)
-	}
-	var page api.SecurityLogResponse
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/security-log?kind=signin", "")), &page); err != nil || len(page.Entries) != 0 || page.NextCursor == "" {
-		t.Fatalf("first page: %+v %v", page, err)
-	}
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/security-log?kind=signin&cursor="+page.NextCursor, "")), &page); err != nil || len(page.Entries) != 1 {
-		t.Fatalf("next page: %+v %v", page, err)
 	}
 }
 

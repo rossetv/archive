@@ -347,7 +347,8 @@ test('the account menu stays open when a save draws the page again under it', as
     return route.fulfill({ json: {} });
   });
   await page.goto('/#/settings/rules');
-  await page.getByRole('switch').first().click();
+  await page.getByRole('button', { name: /^Edit rule 3: / }).click();
+  await page.getByRole('button', { name: 'Move rule 3 down' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await account(page).click();
   const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
@@ -372,7 +373,7 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
 async function unsavedRule(page) {
   await page.goto('/#/settings/rules');
   await page.getByRole('button', { name: 'Add rule' }).click();
-  await page.getByRole('textbox', { name: 'Rule 1' }).fill('Not saved yet');
+  await page.getByRole('textbox', { name: 'Rule 9' }).fill('Not saved yet');
 }
 
 const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
@@ -388,7 +389,7 @@ test('signing out with unsaved settings asks first, and staying keeps the sessio
   await signOutFromMenu(page);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(leaveQuestion(page)).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveValue('Not saved yet');
+  await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveValue('Not saved yet');
   expect(sent).toEqual([]);
   await signOutFromMenu(page);
   await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
@@ -421,7 +422,7 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
   await expect(account(page)).toHaveAccessibleName(/Sam/);
-  await expect(page.getByRole('textbox', { name: 'Rule 1' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
   expect(native).toEqual([]);
 });

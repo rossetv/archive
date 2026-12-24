@@ -529,6 +529,29 @@ test.describe("the AI's advice", () => {
     await expect(line(row, 'Can’t work')).toBeVisible();
   });
 
+  test('a check that fails after the page was left is not sent again on the way back', async ({ page, standin }) => {
+    const checks = checksOf(page);
+    await open(page);
+    await ai(standin, 'hang');
+    const row = await add(page, REMIND);
+    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await ai(standin, 'error500');
+    await (await answered).finished();
+
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await page.evaluate((to) => { location.hash = to; }, PATH.slice(1));
+    await read;
+    await expect(rows(page).last().getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    expect(checks).toEqual([REMIND]);
+    await ai(standin, 'ok');
+    await rows(page).last().getByRole('button', { name: 'Try again' }).click();
+    await expect(line(rows(page).last(), 'Can’t work')).toBeVisible();
+    expect(checks).toEqual([REMIND, REMIND]);
+  });
+
   test('with a refused key the rule says so and nothing is asked until Try again, which recovers', async ({ page, standin }) => {
     const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
     await ai(standin, 'badkey');

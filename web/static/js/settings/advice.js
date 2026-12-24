@@ -45,7 +45,7 @@ export function noteSaved(list, before, after) {
   const fresh = [...now].filter((t) => !old.has(t));
   // One still waiting for its verdict was just saved all the same.
   const waiting = [...justSaved.get(list) || []].filter(([t]) => now.has(t));
-  justSaved.set(list, new Map([...waiting, ...fresh.map((t) => [t, fresh.length === 1])]));
+  justSaved.set(list, new Map([...waiting, ...fresh.map((t) => [t, { solo: fresh.length === 1 }])]));
 }
 
 async function post(list, text) {
@@ -208,6 +208,9 @@ export function advice(list) {
     const e = entries.get(text);
     if (!e || e.checking) return;
     e.checking = true;
+    // A check costs money: coming back to this one must not send it by itself again.
+    const saved = justSaved.get(list)?.get(text);
+    if (saved) saved.sent = true;
     paintAll();
     if (e.wanted) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
     const { a, status } = await ask(keyOf(text), list, text);
@@ -289,9 +292,10 @@ export function advice(list) {
       for (const a of body.advice) {
         const text = a.text.trim();
         if (entries.has(text)) continue;
-        const wanted = fresh.has(text);
-        const check = ready && (a.due || (wanted && (a.failed || !a.verdict)));
-        const e = { a, wanted, solo: fresh.get(text), good: wanted && !check && a.verdict === 'works' };
+        const saved = fresh.get(text);
+        const wanted = Boolean(saved);
+        const check = ready && (a.due || (wanted && !saved.sent && (a.failed || !a.verdict)));
+        const e = { a, wanted, solo: saved?.solo, good: wanted && !check && a.verdict === 'works' };
         entries.set(text, e);
         if (!check) {
           unfold(text, e);

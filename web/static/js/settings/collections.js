@@ -2,12 +2,14 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
-import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, reload } from './ui.js';
+import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, addCleanup, reload } from './ui.js';
+import { advice, noteSaved } from './advice.js';
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
 // Under the name, for a screen too narrow for the column.
 const seenBy = (r) => r.seen_by.length > 0 && h('div', { class: 'fn t3 seen-by' }, `Seen by ${r.seen_by.join(', ')}`);
+const plain = (rules) => rules.filter((r) => r.kind === 'ai').map((r) => r.value);
 const countCell = (r) => h('td', { class: 'num t2' }, r.documents.toLocaleString('en-GB'),
   r.in_trash > 0 && h('div', { class: 'fn t3 nowrap' }, `${r.in_trash.toLocaleString('en-GB')} in Trash`));
 const seenCell = (r) => h('td', { class: 'hide-phone t2 wraps' }, h('div', { class: 'two-lines' }, r.seen_by.join(', ')));
@@ -38,6 +40,8 @@ export async function collections(c, ctx) {
   const nameOf = (id) => rows.find((x) => x.id === id)?.name.trim() || 'Unnamed collection';
   let colsDirty = false;
   let rulesDirty = false;
+  const advised = advice('collection');
+  addCleanup(advised.stop);
   const bar = savebar(ctx, async () => {
     let part;
     if (colsDirty) {
@@ -57,11 +61,14 @@ export async function collections(c, ctx) {
       part = { saved: 'The collections were saved', rest: 'the rules' };
     }
     if (rulesDirty) {
+      const sent = rules.filter((r) => !r.removed);
       try {
-        await api.put('/api/collection-rules', { version: read.rules, rules: rules.filter((r) => !r.removed).map((r) => ({
+        await api.put('/api/collection-rules', { version: read.rules, rules: sent.map((r) => ({
           kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
         })) });
       } catch (e) { throw Object.assign(e, part); }
+      // A save that lands after the page was left is not news at the next visit.
+      if (c.isConnected) noteSaved('collection', plain(rulesReply.rules), plain(sent));
     }
   }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
   const nameFields = () => c.querySelectorAll('input[aria-label="Collection name"]');
@@ -123,13 +130,24 @@ export async function collections(c, ctx) {
         h('td', { class: 'num' }, !r.documents && !r.in_trash && r.id !== defaultId && h('button', {
           type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${r.name || 'collection'}`, onclick: () => removeCollection(r),
         }, icon('trash', 's')))))))));
-    const ruleRows = rules.map((r, i) => ruleRow(r, i, nameOf(r.collection),
-      r.removed ? 'This person was removed. The rule is dropped the next time the rules are saved.' : neverMatches(r),
-      h('div', { class: 'acts' },
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); focusRule(i - 1, 'Move up', 'Move down'); } }, icon('chevron-up', 's')),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); focusRule(i + 1, 'Move down', 'Move up'); } }, icon('chevron-down', 's')),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; touchRules(); draw(); }) }, icon('edit', 's')),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); focusRule(Math.min(i, rules.length - 1), 'Delete rule'); } }, icon('trash', 's')))));
+    const ruleRows = rules.map((r, i) => {
+      const row = ruleRow(r, i, nameOf(r.collection),
+        r.removed ? 'This person was removed. The rule is dropped the next time the rules are saved.' : neverMatches(r),
+        h('div', { class: 'acts' },
+          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); focusRule(i - 1, 'Move up', 'Move down'); } }, icon('chevron-up', 's')),
+          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); focusRule(i + 1, 'Move down', 'Move up'); } }, icon('chevron-down', 's')),
+          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; touchRules(); draw(); }) }, icon('edit', 's')),
+          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); focusRule(Math.min(i, rules.length - 1), 'Delete rule'); } }, icon('trash', 's'))));
+      if (r.kind === 'ai') {
+        advised.attach(row, r.value, (rewrite) => {
+          rules[i] = { ...r, value: rewrite };
+          touchRules();
+          draw();
+          focusRule(i, 'Edit rule');
+        });
+      }
+      return row;
+    });
     const otherwise = h('div', { class: 'rule otherwise' }, h('span', { class: 'num' }, '—'),
       h('div', { class: 'body t2' }, 'Otherwise → ', select(rows.filter((r) => r.id > 0).map((r) => [r.id, r.name]), defaultId, { 'aria-label': 'Default collection', onchange: (e) => { defaultId = Number(e.target.value); touchCols(); } })));
     c.append(sgroup('Rules', 'Checked from the top; the first that matches decides.',
@@ -138,6 +156,7 @@ export async function collections(c, ctx) {
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();
+  advised.load();
 }
 
 // Somebody who does not see everything could not tell what a change would reach.

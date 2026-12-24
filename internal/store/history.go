@@ -619,6 +619,9 @@ func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name stri
 	defer func() { _ = rs.Close() }()
 	named := func(v notedRef) bool { return db.SameName(v.Name, name) }
 	done := map[int64]bool{}
+	// Whether a value renamed since was given, by its id and name then: many entries
+	// give the same one, and each answer reads every change.
+	since := map[nameRef]bool{}
 	var changed [][2]any
 	for rs.Next() {
 		var doc, id int64
@@ -636,17 +639,21 @@ func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name stri
 		if i < 0 || slices.ContainsFunc(was, named) {
 			continue
 		}
-		l, now := ListFields[field], nameRef{ID: became[i].ID}
-		err := tx.QueryRowContext(ctx, "SELECT name FROM "+l.Table+" WHERE id = ?", now.ID).Scan(&now.Name) //nolint:gosec // tables come from a fixed map
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if err == nil && !db.SameName(now.Name, name) {
-			if renamed, err := led(ctx, tx, l, became[i].Name, now); err != nil {
-				return err
-			} else if renamed {
-				continue
+		gave := nameRef{ID: became[i].ID, Name: became[i].Name}
+		renamed, known := since[gave]
+		if !known {
+			l, now := ListFields[field], nameRef{ID: gave.ID}
+			err := tx.QueryRowContext(ctx, "SELECT name FROM "+l.Table+" WHERE id = ?", now.ID).Scan(&now.Name) //nolint:gosec // tables come from a fixed map
+			if err == nil && !db.SameName(now.Name, name) {
+				renamed, err = led(ctx, tx, l, gave.Name, now)
 			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			since[gave] = renamed
+		}
+		if renamed {
+			continue
 		}
 		done[doc], became[i].Kept = true, true
 		out, err := json.Marshal(became)

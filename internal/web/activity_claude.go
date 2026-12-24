@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
@@ -18,10 +19,12 @@ import (
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
-// The first page of each list is short; the pages after it are longer.
+// The first page of each list is short and holds only recent changes; the pages
+// after it are longer and go on from where it ends.
 const (
-	claudeFirst = 5
-	claudeStep  = 20
+	claudeFirst  = 5
+	claudeStep   = 20
+	claudeRecent = 7 * 24 * time.Hour
 )
 
 // claudeChange is one row of Activity's list of what Claude changed. Undo is
@@ -76,28 +79,24 @@ const claudeMatters = `(h.field IN ('trash', 'restored', 'collection') OR EXISTS
 func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, editsPage int) (matter, edits *claudeChanges, err error) {
 	where, args := claudeScope(p)
 	var read [2][]claudeEntry
-	var from, to [2]int
+	var pages, need [2]int
 	for i, asked := range []int{page, editsPage} {
 		// Bounded so that the arithmetic cannot overflow.
-		if asked = min(max(asked, 0), 1<<20); asked > 0 {
-			from[i] = claudeFirst + (asked-1)*claudeStep
-			to[i] = from[i] + claudeStep
-		} else {
-			to[i] = claudeFirst
-		}
+		pages[i] = min(max(asked, 0), 1<<20)
+		// One past the page tells whether there is an older one.
+		need[i] = claudeFirst + pages[i]*claudeStep + 1
 		keep := claudeMatters
 		if i == 1 {
 			keep = "NOT " + keep
 		}
 		if where != "" {
-			// One past the page tells whether there is an older one.
-			if read[i], err = d.claudeNewest(ctx, where+" AND "+keep, args, to[i]+1); err != nil {
+			if read[i], err = d.claudeNewest(ctx, where+" AND "+keep, args, need[i]); err != nil {
 				return nil, nil, err
 			}
 		}
 	}
 	if p.Admin() {
-		lists, err := d.Taxonomy.Changes(ctx, p, true, to[0]+1)
+		lists, err := d.Taxonomy.Changes(ctx, p, true, need[0])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -110,11 +109,20 @@ func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, edits
 	all := slices.Concat(read[0], read[1])
 	several := slices.ContainsFunc(all, func(c claudeEntry) bool { return c.user != all[0].user })
 	var out [2]*claudeChanges
+	since := time.Now().Add(-claudeRecent).Unix()
 	for i, entries := range read {
-		if len(entries) == 0 && from[i] == 0 {
+		if len(entries) == 0 && pages[i] == 0 {
 			continue
 		}
-		rows, err := d.claudeRows(ctx, p, where, args, entries[min(from[i], len(entries)):min(to[i], len(entries))])
+		from, to := 0, 0
+		for to < min(claudeFirst, len(entries)) && entries[to].at >= since {
+			to++
+		}
+		if pages[i] > 0 {
+			from = to + (pages[i]-1)*claudeStep
+			to = from + claudeStep
+		}
+		rows, err := d.claudeRows(ctx, p, where, args, entries[min(from, len(entries)):min(to, len(entries))])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -123,7 +131,7 @@ func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, edits
 				rows[j].Who = ""
 			}
 		}
-		out[i] = &claudeChanges{Rows: rows, More: len(entries) > to[i]}
+		out[i] = &claudeChanges{Rows: rows, More: len(entries) > to}
 	}
 	return out[0], out[1], nil
 }

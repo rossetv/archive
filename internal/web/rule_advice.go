@@ -266,7 +266,7 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		// A failure that came from asking answers this request too: asking again
 		// would pay twice. A request that never left was no try.
 		var e *ai.Error
-		if f.advice.Asked && f.advice.Failed && !(errors.As(f.err, &e) && e.Unsent) {
+		if f.advice.Asked && f.advice.Failed && (!errors.As(f.err, &e) || !e.Unsent) {
 			break
 		}
 	}

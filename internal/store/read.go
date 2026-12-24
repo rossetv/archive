@@ -578,7 +578,7 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 			}
 			parts = append(parts, verb+l.named(removed, "from"))
 		}
-		// Only an answer that left the people as they were records no difference.
+		// An answer that left the people as they were records no difference.
 		if len(parts) == 0 && field == "person" {
 			if len(n) == 0 {
 				return "Said it is about nobody"
@@ -600,6 +600,16 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Cleared " + field + " (was " + on + ")"
 	}
 	return "Changed " + field + " from " + on + " to " + nn
+}
+
+// TookBackAnswer is what an answer about the people reads as once taken back.
+const TookBackAnswer = "Took back the answer about people"
+
+// SamePeople reports whether an entry of field left the people as they were, so
+// that all it changed is whether a person had chosen them.
+func SamePeople(field string, old, new sql.NullString) bool {
+	o, n := refNames(old), refNames(new)
+	return field == "person" && len(without(n, o)) == 0 && len(without(o, n)) == 0
 }
 
 // longDates writes dates as the pages do; anything else is left as it is.
@@ -656,6 +666,16 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 			e.Who = "Archive"
 		}
 		e.What = describe(e.Kind, h.field, h.old, h.new)
+		// Claude gives no answer of its own: with the mark there before, it took one back.
+		if h.via && SamePeople(h.field, h.old, h.new) {
+			var chosen bool
+			if err := s.db.R.QueryRowContext(ctx, "SELECT was_set IS 1 FROM history WHERE id = ?", h.id).Scan(&chosen); err != nil {
+				return nil, err
+			}
+			if chosen {
+				e.What = TookBackAnswer
+			}
+		}
 		hideCollections(p, h.field, h.old, h.new, &e)
 		out = append(out, e)
 	}

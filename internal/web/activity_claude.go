@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -203,7 +204,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, 
 func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where string, args []any, batches []string, singles []int64) ([]claudeChange, error) {
 	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone, g.each
+		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone, g.each, h.was_set IS 1
 		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
 				'[' || COALESCE(group_concat(CASE WHEN h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL) THEN h.id END), '') || ']' AS open,
 				SUM(h.undone_at IS NOT NULL) AS undone,
@@ -228,7 +229,8 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where str
 		var old, now, moved, was, titled sql.NullString
 		var list, each string
 		var docs, undone int
-		if err := rows.Scan(&id, &batch, &field, &at, &who, &old, &now, &fields, &moved, &was, &titled, &title, &docs, &list, &undone, &each); err != nil {
+		var chosen bool
+		if err := rows.Scan(&id, &batch, &field, &at, &who, &old, &now, &fields, &moved, &was, &titled, &title, &docs, &list, &undone, &each, &chosen); err != nil {
 			return nil, err
 		}
 		var pending []int64
@@ -241,6 +243,8 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where str
 		}
 		if names := strings.Split(fields, ","); len(names) > 1 {
 			what = severalWords(p, names, moved.String, was.String, titled.String, title, docs)
+		} else if docs == 1 && chosen && store.SamePeople(field, old, now) {
+			what = store.TookBackAnswer + onDocument(docs, title)
 		}
 		row := claudeChange{ID: batch, At: settingsTime(at), What: what,
 			Documents: docs, Who: who, Trash: field == "trash", Undone: len(pending) == 0 && undone > 0, Replaced: len(pending) == 0 && undone == 0}

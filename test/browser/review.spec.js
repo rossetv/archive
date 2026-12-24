@@ -1544,3 +1544,48 @@ test('a person added meanwhile is not dropped by the answer on show', async ({ p
   await expect(keep(page)).toHaveText('Alex Example, Robin Sample and Sam Example');
   expect(await named(page, id)).toEqual(['Alex Example', 'Robin Sample', 'Sam Example']);
 });
+
+// Saying who is already there, or that it is nobody, is an answer too: it is sent, so that filing it again keeps it.
+for (const [said, there] of [['Alex Example and Sam Example', ['Alex Example', 'Sam Example']], ['No person', []]]) {
+  test(`“${said}”, which changes nothing, is still sent as the answer and can be undone`, async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    if (there.length) await name(page, standin, id, ...there);
+    await doubts(page, id, [{ field: 'person', why: 'Two owners sign it', guess: null, people: there.map((value) => ({ value })), others: [{ value: 'Tamsin Verrin' }] }]);
+    await page.goto(`/#/review/${id}`);
+    await read_it(page);
+    const lines = async () => (await read(page, id)).history.filter((e) => e.field === 'person').length;
+    const before = await lines();
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${id}`));
+    await button(bar(page), said).click();
+    expect((await sent).postDataJSON()).toMatchObject({ people: there.map((n) => ({ name: n })), seen: { people: there }, confirm: true });
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    expect(await lines()).toBe(before);
+    await button(toast(page), 'Undo').click();
+    await expect.poll(async () => (await read(page, id)).status).toBe('needs');
+    await expect(button(bar(page), said)).toBeVisible();
+    expect(await named(page, id)).toEqual(there);
+  });
+}
+
+test('an answer about people that arrived, its reply lost, is not sent again', async ({ page, standin, expectError }) => {
+  const id = await askWho(page, standin);
+  let cut = true;
+  let patches = 0;
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const patch = route.request().method() === 'PATCH';
+    if (patch) patches++;
+    if (!cut) return route.fallback();
+    if (patch) await route.fetch();
+    else if (!patches) return route.fallback();
+    return route.abort();
+  });
+  // The save and the read after it.
+  expectError(0, `/api/documents/${id}`);
+  expectError(0, `/api/documents/${id}`);
+  await keep(page).click();
+  await expect(toast(page)).toContainText('No answer');
+  cut = false;
+  await keep(page).click();
+  await expect(toast(page)).toContainText('Filed as');
+  expect(patches).toBe(1);
+});

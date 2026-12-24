@@ -365,6 +365,27 @@ test.describe('answering', () => {
     expect((await read(page, samples.certificate)).people.map((p) => p.name)).toEqual(['Sam Example']);
   });
 
+  test('a save in the details takes along an answer naming who is already there', async ({ page, standin, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = samples.certificate;
+    await someoneElseAt(page, standin, id, ['Alex Example']);
+    await page.route(`**/api/documents/${id}/review`, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const who = { field: 'person', why: 'It may be about someone else', guess: null, people: [{ value: 'Alex Example' }], others: [] };
+      await route.fulfill({ response, json: { ...json, doubts: [who, ...json.doubts] } });
+    });
+    await page.goto(`/#/doc/${id}`);
+    await expect(button(page, 'Alex Example')).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(page, 'Alex Example').click();
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    expect((await sent).postDataJSON()).toMatchObject({ people: [{ name: 'Alex Example' }], seen: { people: ['Alex Example'] } });
+  });
+
   test('a person added in the details is not replaced by the one picked before', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.route(`**/api/documents/${samples.certificate}/review`, async (route) => {

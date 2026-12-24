@@ -90,8 +90,9 @@ export function said(title, picks) {
 export function changes(doc, picks) {
   const body = {};
   for (const [field, value] of Object.entries(picks)) {
-    // Naming the collection it is already in answers a rule that may still claim it.
-    if (value === current(doc, field) && !(field === 'collection' && (doc.waiting || doc.fix === 'collection'))) continue;
+    // Who it is about, once answered, is sent though unchanged: filing it again then leaves them be. Naming the
+    // collection it is already in likewise answers a rule that may still claim it.
+    if (value === current(doc, field) && field !== 'person' && !(field === 'collection' && (doc.waiting || doc.fix === 'collection'))) continue;
     if (field === 'title' || field === 'collection') body[field] = value;
     else if (field === 'date') body.date = value || '';
     else if (field === 'person') body.people = namesIn(value).map((name) => ({ name }));
@@ -150,6 +151,8 @@ export async function file(id, picks, seen, lost, filed) {
   // Sent even for a document with no date, which says that it has none.
   if ('date' in picks && !picks.date && !(sent && !before.date)) body.date = '';
   if (sent) {
+    // Sent whether changed or not, so what went through is taken out here.
+    if ('person' in sent && picks.person === current(before, 'person')) delete body.people;
     if (!Object.keys(body).length) return result(before);
     // A correction is made from what went through.
     seen = { ...seen, ...Object.fromEntries(Object.entries(sent).map(([field, value]) => [field, value ?? ''])) };

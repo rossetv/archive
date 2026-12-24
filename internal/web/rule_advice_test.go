@@ -37,6 +37,7 @@ type adviceEnv struct {
 	down    bool
 	refuse  int  // the status every call is answered with, when not 0
 	clash   bool // the verdict is about another rule
+	rewrite string
 	release chan struct{}
 	entered chan struct{}
 	stop    context.CancelFunc
@@ -44,7 +45,7 @@ type adviceEnv struct {
 
 func newAdviceEnv(t *testing.T) *adviceEnv {
 	t.Helper()
-	e := &adviceEnv{settingsEnv: newSettingsEnv(t), entered: make(chan struct{}, 16)}
+	e := &adviceEnv{settingsEnv: newSettingsEnv(t), entered: make(chan struct{}, 16), rewrite: "Bills: Note the due date."}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
 			_, _ = w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
@@ -53,7 +54,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 		body, _ := io.ReadAll(r.Body)
 		e.mu.Lock()
 		e.sent = append(e.sent, string(body))
-		down, refuse, clash, release := e.down, e.refuse, e.clash, e.release
+		down, refuse, clash, release, rewrite := e.down, e.refuse, e.clash, e.release, e.rewrite
 		e.mu.Unlock()
 		e.entered <- struct{}{}
 		if release != nil {
@@ -73,7 +74,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
 			return
 		}
-		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":"Bills: Note the due date.","note":"","about_another":` + strconv.FormatBool(clash) + `}`)
+		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":` + strconv.Quote(rewrite) + `,"note":"","about_another":` + strconv.FormatBool(clash) + `}`)
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -536,6 +537,21 @@ func TestRuleAdviceOfARuleRemovedDuringItsCheckIsForgotten(t *testing.T) {
 	var n int
 	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("rows left %d, %v", n, err)
+	}
+}
+
+func TestRuleAdviceRecheckKeepsTheSuggestionAlreadyShown(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	shown := e.check(t, "filing", reminderRule).Rewrite
+	if _, err := e.f.DB.W.Exec(`UPDATE rule_advice SET abilities = 0, tried = 0`); err != nil {
+		t.Fatal(err)
+	}
+	e.rewrite = "Bills: Record when payment is due."
+	e.check(t, "filing", reminderRule)
+	e.putRules(t, 200, newRules(shown)...)
+	if a := e.advice(t, "filing").Advice[0]; a.Verdict != string(rulecheck.Works) {
+		t.Errorf("the suggestion taken is not vouched for: %+v", a)
 	}
 }
 

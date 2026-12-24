@@ -53,12 +53,22 @@ func plainRules(ctx context.Context, q querier, list rulecheck.List) ([]string, 
 	return out, rows.Err()
 }
 
+var errStillStored = errors.New("web: the rule is still stored")
+
 // pruneAdvice forgets the advice on rules that are no longer stored. What led to
-// it stands whether or not this works.
-func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List) {
+// it stands whether or not this works. It forgets nothing while a rule of
+// unless, given trimmed, is stored: a suggestion an earlier check of it made may
+// still be on screen.
+func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List, unless ...string) {
 	ctx = context.WithoutCancel(ctx)
-	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) { return plainRules(ctx, tx, list) })
-	if err != nil {
+	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) {
+		rules, err := plainRules(ctx, tx, list)
+		if slices.ContainsFunc(rules, func(rule string) bool { return slices.Contains(unless, strings.TrimSpace(rule)) }) {
+			return nil, errStillStored
+		}
+		return rules, err
+	})
+	if err != nil && !errors.Is(err, errStillStored) {
 		slog.Error("web: prune rule advice", "list", list, "err", err)
 	}
 }
@@ -314,7 +324,7 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
 		// The rule may have been removed while the AI was thinking.
-		s.pruneAdvice(ctx, key.list)
+		s.pruneAdvice(ctx, key.list, key.text)
 		s.note(ctx, providers[choice.Provider], f.err)
 	}
 }

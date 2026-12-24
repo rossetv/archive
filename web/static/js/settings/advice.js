@@ -23,6 +23,7 @@ const BUSY_WAIT = 2000;
 // Longer than the server gives a check.
 const CHECK_LIMIT = 90_000;
 
+const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
 const failure = (a) => (a.fault === 'busy' ? BUSY : UNANSWERED);
 
 // Both outlive a visit: a save draws the page anew, and a check may still be running then.
@@ -75,7 +76,11 @@ export function advice(list) {
     const e = entries.get(text);
     if (!e) return { kind: '' };
     const { a } = e;
-    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && (ready || down) };
+    if (TONE[a.verdict]) {
+      // A warning still due is redone unasked, unless the AI refuses. A press keeps its button while it runs.
+      const retry = (ready || down) && (a.failed || (a.due && (down || halted) && (e.wanted || !e.checking)));
+      return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry, none: !ready && !down && (a.failed || a.due) };
+    }
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
     // Its old verdict asks nothing of anybody, even when redoing it failed.
@@ -113,7 +118,7 @@ export function advice(list) {
     return run(text);
   };
 
-  const nodes = (slot, { kind, a, open: isOpen, retry: again }) => {
+  const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
     if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
@@ -133,10 +138,11 @@ export function advice(list) {
       h('div', { class: 'adv', id, hidden: !isOpen },
         h('p', null, a.reason),
         a.rewrite && [h('div', { class: 'adv-k' }, 'Suggested rule'), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+        none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
           a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, 'Use this rule'),
           !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
-          // The verdict in view is an old one, whose redoing failed.
+          // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
     ];
   };

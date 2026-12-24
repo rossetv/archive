@@ -749,4 +749,32 @@ test.describe("the AI's advice", () => {
     await expect(page.locator('.adv-line')).toHaveCount(0);
     await expect(page.getByRole('status').filter({ hasText: 'not checked' })).toHaveCount(0);
   });
+
+  test('a stale warning offers Try again while the AI refuses, and says why not when none is set', async ({ page }) => {
+    const four = (await texts(page)).slice(0, 4);
+    const stale = { text: four[3], verdict: 'improve', reason: 'An old reason.', due: true };
+    let list;
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: list }));
+    await page.route('**/api/rule-advice/check', (route) => {
+      const { text } = route.request().postDataJSON();
+      route.fulfill({ json: { text, verdict: '', due: true, failed: true, fault: 'key' } });
+    });
+    const row = rows(page).nth(3);
+    const retry = row.getByRole('button', { name: 'Try again' });
+    const reopen = async (answer) => {
+      list = answer;
+      await page.goto('about:blank');
+      await open(page);
+      await line(row, 'Could be better').click();
+    };
+    await reopen({ ready: false, not_working: true, advice: [stale] });
+    await expect(retry).toBeVisible();
+    // Refused during this visit, with this rule still waiting its turn.
+    await reopen({ ready: true, advice: [...four.slice(0, 3).map((text) => ({ text, verdict: '', due: true })), stale] });
+    await expect(retry).toBeVisible();
+    await reopen({ ready: false, not_working: false, advice: [stale] });
+    await expect(row.getByText('Not checked again: no AI is set up.')).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
+    await expect(retry).toHaveCount(0);
+  });
 });

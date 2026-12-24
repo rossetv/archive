@@ -11,10 +11,11 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
-// Edits, deletions, merges, typing again and undos in any order: once all is
-// undone, every document holds exactly what it began with.
+// Edits, renames, deletions, merges, typing again and undos in any order: once
+// all is undone, every document holds exactly what it began with. Most seeds
+// fail nothing whatever is broken; these each fail without some safeguard.
 func TestUndoingEverythingGivesEachDocumentWhatItBeganWith(t *testing.T) {
-	for seed := range uint64(40) {
+	for _, seed := range []uint64{36, 72, 94, 109, 134, 223, 494, 855, 1147, 1578} {
 		for _, k := range listKinds {
 			t.Run(fmt.Sprintf("%s %d", k.kind, seed), func(t *testing.T) {
 				t.Parallel()
@@ -65,15 +66,22 @@ func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 		}
 	}
 
+	const open = `action <> 'undo' AND (c.undone_at IS NULL
+		OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))`
 	entries := func() []string { return column("SELECT id FROM history WHERE undone_at IS NULL ORDER BY id DESC") }
 	// Undoing an edit while a merge of what it took off stands gives the name
 	// merged into, which undoing that merge does not turn back. So those wait.
 	ready := func() []string {
-		return column(`SELECT id FROM history WHERE undone_at IS NULL AND instr(COALESCE(old, ''), '"now":') = 0 ORDER BY id DESC`)
+		return column(`SELECT id FROM history WHERE undone_at IS NULL AND (instr(COALESCE(old, ''), '"now":') = 0
+			OR NOT EXISTS (SELECT 1 FROM value_changes c WHERE ` + open + `)) ORDER BY id DESC`)
 	}
 	batches := func() []string {
-		return column(`SELECT batch FROM value_changes c WHERE action <> 'undo' AND (undone_at IS NULL
-			OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL)) ORDER BY id DESC`)
+		return column(`SELECT batch FROM value_changes c WHERE ` + open + ` ORDER BY id DESC`)
+	}
+	// Undoing a removal on one document gives the value that has the name now,
+	// so none is renamed to a name whose removal stands.
+	removed := func(name string) bool {
+		return len(column(`SELECT batch FROM value_changes c WHERE action <> 'rename' AND old_name = ? AND `+open, name)) > 0
 	}
 	undoEntry := func(id string) error {
 		var n int64
@@ -96,7 +104,7 @@ func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 			return id, name
 		}
 		doc := docs[r.IntN(len(docs))]
-		switch op := r.IntN(6); {
+		switch op := r.IntN(7); {
 		case op == 0:
 			name := names[r.IntN(len(names))]
 			edit(doc, k.add(name))
@@ -120,6 +128,12 @@ func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 			if from != into {
 				err := s.Merge(ctx, admin, k.kind, from, into)
 				note("merge %s (%d) into %s (%d): %v", a, from, b, into, err)
+			}
+		case op == 6 && len(ids) > 0:
+			id, name := value()
+			if to := append(names, "Fay", "Gus")[r.IntN(len(names)+2)]; !removed(to) {
+				_, _, err := s.Rename(ctx, admin, k.kind, id, to)
+				note("rename %s (%d) to %s: %v", name, id, to, err)
 			}
 		case op == 4:
 			if open := ready(); len(open) > 0 {

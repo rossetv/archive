@@ -705,6 +705,19 @@ test.describe("the AI's advice", () => {
     await expect(waiting).toHaveCSS('outline-style', 'none');
   });
 
+  test('a finished line that holds the keyboard after Try again shows it', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'error500');
+    const row = await add(page, 'Garden: Tag garden club papers.');
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await ai(standin, 'ok');
+    await row.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    const finished = row.locator('.body > [tabindex="-1"]');
+    await expect(finished).toBeFocused();
+    await expect(finished).not.toHaveCSS('outline-style', 'none');
+  });
+
   test('a rule with no verdict says Not checked yet, and one just saved waits for its turn', async ({ page, standin }) => {
     const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
     const { version, rules } = await rulesOf(page);

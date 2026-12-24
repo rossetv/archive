@@ -42,6 +42,6 @@ export function answerButtons(data, q, { collections, pick, other, small }) {
   return [
     ...all.map((v) => (v === now ? main(shown(field, v), (e) => pick(v, e), v) : chip(shown(field, v), v))),
     !all.length ? main(ADD[field] || 'Type a name…', other) : chip(OTHER[field] || 'Something else…', null, true, other),
-    (field === 'date' || !now) && chip(`No ${field}`, null, true),
+    (field === 'date' || field === 'person' || !now) && chip(`No ${field}`, null, true),
   ];
 }

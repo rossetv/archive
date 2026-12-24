@@ -1520,7 +1520,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…', 'No person']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();
@@ -1533,6 +1533,16 @@ test('one of several people chosen is left alone on the document', async ({ page
   await button(bar(page), 'Sam Example').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect(await named(page, id)).toEqual(['Sam Example']);
+});
+
+test('“No person” empties a named document and can be undone', async ({ page, standin }) => {
+  const id = await askWho(page, standin);
+  await button(bar(page), 'No person').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await named(page, id)).toEqual([]);
+  await button(toast(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('needs');
+  expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
 });
 
 test('a person added meanwhile is not dropped by the answer on show', async ({ page, standin, expectError }) => {

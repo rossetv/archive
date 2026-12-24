@@ -31,10 +31,15 @@ func heicConfig(f *os.File) (cfg image.Config, err error) {
 }
 
 func heicDecode(f *os.File) (img image.Image, err error) {
+	var p3 bool
 	err = readHEIC(f, func(file, _ []byte) (err error) {
+		p3 = isDisplayP3(file)
 		img, err = heic.Decode(bytes.NewReader(file))
 		return err
 	})
+	if rgb, ok := img.(*image.NRGBA); ok && p3 {
+		p3ToSRGB(rgb)
+	}
 	return img, err
 }
 

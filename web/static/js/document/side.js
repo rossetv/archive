@@ -46,8 +46,10 @@ export function unsaved(key, what = 'Not saved') {
     return saved;
   };
   const kind = SET_KEY.exec(key)?.[2];
-  const box = () => find(`[data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
-    || (kind ? addButton(kind) : find(`[data-field="${key}"]`));
+  // A person's or tag's key holds the name, which may have a quote in it.
+  const at = CSS.escape(key);
+  const box = () => find(`[data-key="${at}"] .edit, .doc-head [data-field="${at}"], [data-key="note"] [data-field="${at}"]`)
+    || (kind ? addButton(kind) : find(`[data-field="${at}"]`));
   const said = d.send ? what : `${what}: ${d.failed}`;
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, !d.doubt ? said : kind ? `“${d.value}”: ${DOUBT}` : DOUBT),

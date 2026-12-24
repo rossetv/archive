@@ -105,17 +105,28 @@ function drop(ask, field) {
   ask.hand.delete(field);
 }
 
+// Whether this name was on the document and is no longer: renamed, merged, deleted or taken off, so that sending it
+// could make it anew.
+function gone(old, now, field, name) {
+  const on = (doc) => (field === 'person' ? doc.people : ['sender', 'type'].includes(field) && doc[field] ? [doc[field]] : []);
+  const was = on(old).find((ref) => sameName(ref.name, name));
+  return !!was && !on(now).some((ref) => ref.id === was.id && sameName(ref.name, was.name));
+}
+
 // Asks anew. An answer to a value that someone else has changed goes back into its box, to be given again over what
 // the document now says; one that no box can hold, such as several people's names, is told of.
 function renew(mine, ask, data) {
   const lost = [];
+  const left = [];
   let back;
   for (const [field, answer] of Object.entries(answers(ask))) {
     const still = data?.doubts.some((q) => q.field === field);
     if (still && current(ask.data.doc, field) === current(data.doc, field)) continue;
     drop(ask, field);
     if (data && says(data.doc, field, answer)) continue;
-    if (still && answer && field !== 'collection' && !(field === 'person' && namesIn(answer).length > 1)) {
+    const again = still && answer && field !== 'collection' && !(field === 'person' && namesIn(answer).length > 1);
+    if (again && gone(ask.data.doc, data.doc, field, answer)) left.push(`“${answer}”`);
+    else if (again) {
       ask.open.add(field);
       ask.typed[field] = answer;
       back ??= field;
@@ -130,6 +141,10 @@ function renew(mine, ask, data) {
   // A phone shows one question: turned to the answer given back, unless a box is open on the one shown.
   if (back && !ask.open.has(data.doubts[ask.at].field)) ask.at = data.doubts.findIndex((q) => q.field === back);
   if (lost.length) mine.ctx.toast(`${CHANGED} Your answer was ${lost.join(', ')}.`, { kind: 'bad' });
+  if (left.length) {
+    const [are, answers] = left.length > 1 ? ['are', 'answers were'] : ['is', 'answer was'];
+    mine.ctx.toast(`${left.join(' and ')} ${are} no longer on this document, so your ${answers} dropped.`, { kind: 'bad' });
+  }
 }
 
 // A save of this page's own has brought doc. was holds, for each field it set, the answer held when it was sent:
@@ -216,7 +231,8 @@ function unfinished(d) {
     // Someone else's doing: nothing is written over it unless the person says so.
     ask.filed = true;
     renew(mine, ask, { ...ask.data, doc: d });
-    ask.failed = CHANGED;
+    if (Object.keys(answers(ask)).length) ask.failed = CHANGED;
+    else if (!ask.open.size) return false;
   } else if (!ask.failed && !ask.open.size) {
     queueMicrotask(() => { if (st === mine && mine.ask === ask && !mine.confirming) send(ask); });
   }

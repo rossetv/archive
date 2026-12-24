@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // blockedByAI is ai_blocked for a document whose AI call could not be made or
@@ -110,11 +112,14 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 			}
 		}
 		for _, o := range d.Others {
-			i := slices.IndexFunc(doubt.People, func(c api.Candidate) bool { return strings.EqualFold(c.Value, o.Value) })
+			same := func(c api.Candidate) bool { return db.SameName(db.Straight(c.Value), db.Straight(o.Value)) }
+			i, j := slices.IndexFunc(doubt.People, same), slices.IndexFunc(doubt.Others, same)
 			switch {
 			case i >= 0:
 				doubt.People[i].Printed = cmp.Or(doubt.People[i].Printed, o.Printed)
-			case !strings.EqualFold(o.Value, current[field]):
+			case j >= 0:
+				doubt.Others[j].Printed = cmp.Or(doubt.Others[j].Printed, o.Printed)
+			case !same(api.Candidate{Value: current[field]}):
 				doubt.Others = append(doubt.Others, api.Candidate{Value: o.Value, Printed: o.Printed})
 			}
 		}
@@ -161,23 +166,68 @@ func (s *Store) locate(ctx context.Context, id int64, out *api.ReviewResponse) e
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	fold := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	for rows.Next() {
 		var page int
 		var text string
 		if err := rows.Scan(&page, &text); err != nil {
 			return err
 		}
-		text = fold(text)
+		on := spell(text)
 		for _, c := range all {
 			if c.Printed == "" {
 				c.Printed = c.Value
 			}
 			// One or two letters are found anywhere and show nothing.
-			if c.Page == 0 && len(fold(c.Printed)) > 2 && strings.Contains(text, fold(c.Printed)) {
-				c.Page = page
+			if want := spell(c.Printed).folded; c.Page == 0 && len(want) > 2 {
+				// The mark is searched for as the page spells it.
+				if found, ok := on.find(want); ok {
+					c.Page, c.Printed = page, found
+				}
 			}
 		}
 	}
 	return rows.Err()
+}
+
+// spelt is a text with its spaces made single, the form it is compared in, and
+// where in the text each rune of that form stands.
+type spelt struct {
+	text, folded string
+	at           []int
+}
+
+func spell(s string) spelt {
+	words := strings.Fields(s)
+	out := spelt{text: strings.Join(words, " ")}
+	folded := make([]string, len(words))
+	start := 0
+	for i, w := range words {
+		folded[i] = strings.ToLower(db.Straight(w))
+		if i > 0 {
+			out.at = append(out.at, start-1)
+		}
+		// db.Straight only drops runes from the end of a word.
+		n := utf8.RuneCountInString(folded[i])
+		for j := range w {
+			if n == 0 {
+				break
+			}
+			out.at, n = append(out.at, start+j), n-1
+		}
+		start += len(w) + 1
+	}
+	out.folded = strings.Join(folded, " ")
+	return out
+}
+
+// find returns the part of the text that reads as want, itself a folded form.
+func (s spelt) find(want string) (string, bool) {
+	i := strings.Index(s.folded, want)
+	if i < 0 {
+		return "", false
+	}
+	first := utf8.RuneCountInString(s.folded[:i])
+	last := s.at[first+utf8.RuneCountInString(want)-1]
+	_, size := utf8.DecodeRuneInString(s.text[last:])
+	return s.text[s.at[first] : last+size], true
 }

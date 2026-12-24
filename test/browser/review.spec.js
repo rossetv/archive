@@ -1520,7 +1520,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…', 'No person']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();
@@ -1533,6 +1533,55 @@ test('one of several people chosen is left alone on the document', async ({ page
   await button(bar(page), 'Sam Example').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect(await named(page, id)).toEqual(['Sam Example']);
+});
+
+test('“No person” empties a named document and can be undone', async ({ page, standin }) => {
+  const id = await askWho(page, standin);
+  await button(bar(page), 'No person').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await named(page, id)).toEqual([]);
+  await button(toast(page), 'Undo').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('needs');
+  // Undo takes back one change at a request, the status before the names.
+  await expect.poll(() => named(page, id)).toEqual(['Alex Example', 'Sam Example']);
+});
+
+test('ten long names leave Skip on screen on a small phone', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const [id] = await waiting(page, standin, 1);
+  const names = ['Alexandra', 'Benjamin', 'Charlotte', 'Dominic', 'Eleanor', 'Frederick', 'Gwendolyn', 'Harrison', 'Isabella', 'Jonathan'].map((n) => `${n} Example-Sampleworthy`);
+  await name(page, standin, id, ...names);
+  await doubts(page, id, [{ field: 'person', why: 'Ten owners sign it', guess: null, people: names.map((value) => ({ value })), others: [] }]);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Ten owners sign it');
+  const skip = button(bar(page), 'Skip');
+  await expect.poll(async () => {
+    const [outer, inner] = [await bar(page).boundingBox(), await skip.boundingBox()];
+    return inner.y >= outer.y && inner.y + inner.height <= outer.y + outer.height;
+  }).toBe(true);
+});
+
+// Two stored people who differ only in an apostrophe cannot be made through the API, so the server is stood in for.
+test('a lost swap of spellings inside two names is not taken for saved', async ({ page }) => {
+  await page.goto('/');
+  const said = await page.evaluate(async () => {
+    const { file } = await window.appModule('review/step.js');
+    const doc = { id: 1, status: 'needs', actions: ['edit'], people: [{ name: "O'Brien" }, { name: 'Sam' }], title: 't', date: '', collection: { id: 1 }, history: [] };
+    const real = window.fetch;
+    window.fetch = async (url, options) => {
+      // The save is lost on the way; meanwhile someone else has filed the document as it was.
+      if (options?.method === 'PATCH') { doc.status = 'ready'; throw new TypeError('lost'); }
+      const body = String(url).includes('/api/values/')
+        ? { values: ["O'Brien", 'O’Brien', 'Sam'].filter((n) => n === new URL(url, location.href).searchParams.get('q')).map((name) => ({ name })) }
+        : doc;
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      await file(1, { person: 'O’Brien\nSam' }, { person: "O'Brien\nSam" });
+      return 'saved';
+    } catch { return 'not saved'; } finally { window.fetch = real; }
+  });
+  expect(said).toBe('not saved');
 });
 
 test('a person added meanwhile is not dropped by the answer on show', async ({ page, standin, expectError }) => {

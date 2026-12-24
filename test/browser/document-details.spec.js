@@ -398,6 +398,20 @@ test.describe('filing again', () => {
   });
 });
 
+test('discarding a name with a quote in it keeps the keyboard', async ({ page, samples, expectError }) => {
+  const path = `/api/documents/${samples.bill}`;
+  await open(page, samples.bill, WIDE);
+  await page.route(`**${path}`, (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback()));
+  expectError(0, path);
+  const add = side(page).getByRole('button', { name: 'Add person' });
+  await add.click();
+  const box = side(page).getByRole('combobox', { name: 'New person' });
+  await box.fill('Sam "Sammy" Example');
+  await box.press('Enter');
+  await side(page).getByRole('button', { name: 'Discard' }).press('Enter');
+  await expect(add).toBeFocused();
+});
+
 test('a note half typed when the document turns out to be gone is said back and not sent', async ({ page, samples, expectError }) => {
   const path = `/api/documents/${samples.bill}`;
   await open(page, samples.bill, NARROW);

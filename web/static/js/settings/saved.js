@@ -62,7 +62,8 @@ export function follow(y, loaded, rows) {
       stop();
       return;
     }
-    const settled = (row) => row.querySelector('.adv-line') && !row.querySelector('.spinner');
+    // A row may end with no line at all, so only a check still running is waited for.
+    const settled = (row) => !row.querySelector('.spinner');
     // Its verdict may still be on the way, and opens taller than the line that waits for it.
     const settle = () => {
       if (!several) reveal(fresh[0]);

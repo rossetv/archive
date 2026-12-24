@@ -135,3 +135,25 @@ test("after saving several rules the first that can't work is shown, unless the 
   await expect(rows.last()).toBeInViewport();
   await expect(rows.first()).not.toBeInViewport();
 });
+
+test('a rule that ends with nothing to say does not stop the one that can’t work being shown', async ({ page, expectError }) => {
+  const rows = page.locator('.rules-list .rule');
+  const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+  const GONE = 'Boat: Tag boat papers.';
+  await page.route('**/api/rule-advice/check', (route) => (route.request().postDataJSON().text === GONE
+    ? route.fulfill({ status: 404, json: {} })
+    : route.continue()));
+  expectError(404, '/api/rule-advice/check');
+  await open(page, 'rules', 'Classification rules');
+  const n = (await rows.count()) + 1;
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
+  await field(1).fill(FIRST);
+  await field(1).press('Enter');
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await field(n).fill(GONE);
+  await field(n).press('Enter');
+  // Saved from the foot of the list, with the rule that can't work far above.
+  await expect(rows.first()).not.toBeInViewport();
+  await save(page);
+  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
+});

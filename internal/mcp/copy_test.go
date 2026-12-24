@@ -281,13 +281,14 @@ func TestAHEICWhoseConversionFailsSaysWhatToDo(t *testing.T) {
 	if err := f.Deps.Heavy.Acquire(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	cs := f.session(t, f.Sam)
 	// Taken away while the copy waits for its turn at the photos, so that the
 	// converter cannot open the file.
-	time.AfterFunc(500*time.Millisecond, func() {
+	time.AfterFunc(2*time.Second, func() {
 		_ = os.Chmod(original, 0)
 		f.Deps.Heavy.Release()
 	})
-	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
 	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "takes HEIC") || len(d.bodies) != 0 {
 		t.Fatalf("%v %s", isErr, text)
 	}
@@ -325,8 +326,9 @@ func TestACopyWithTooLittleTimeLeftAfterItsTurnSendsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.AfterFunc(200*time.Millisecond, release)
-	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	cs := f.session(t, f.Sam)
+	time.AfterFunc(500*time.Millisecond, release)
+	text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
 	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "same link") || len(d.bodies) != 0 || f.copyLog(t) != "" {
 		t.Fatalf("%v %s, sent %q", isErr, text, d.bodies)
 	}

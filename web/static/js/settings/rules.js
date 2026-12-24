@@ -5,12 +5,18 @@ import { loadStyles } from '../shell.js';
 import { openMenu } from '../menu.js';
 import { say, sgroup, head, savebar, addCleanup, reload } from './ui.js';
 import { reorder } from './reorder.js';
+import { keptPlace, follow } from './saved.js';
 import { advice, noteSaved } from './advice.js';
 
 // A short name and a colon at the start, such as "Money: When a title …".
 const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
+// The words a save made new, for the page drawn after it.
+let fresh = [];
 
 export async function rules(c, ctx) {
+  const y = keptPlace();
+  const saved = y === null ? [] : fresh;
+  fresh = [];
   const [r] = await Promise.all([api.get('/api/rules'), loadStyles('settings/rules')]);
   const list = r.rules.map((x) => ({ ...x }));
   const was = new Map(r.rules.map((x) => [x.id, x.text]));
@@ -24,7 +30,10 @@ export async function rules(c, ctx) {
     const rules = sent();
     await api.put('/api/rules', { version: r.version, rules });
     // A save that lands after the page was left is not news at the next visit.
-    if (c.isConnected) noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
+    if (!c.isConnected) return;
+    noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
+    const old = new Set(r.rules.map((x) => x.text.trim()));
+    fresh = rules.map((x) => x.text.trim()).filter((t) => !old.has(t));
   }, () => reload(ctx), sent);
   // The bar shows itself at any mark, and an empty rule is no change yet.
   const mark = () => { if (document.querySelector('.savebar:not(.leaving)') || JSON.stringify(sent()) !== before) bar.mark(); };
@@ -164,5 +173,6 @@ export async function rules(c, ctx) {
     if (list.length) reorder(group.querySelector('.card'), { onMove: (from, to) => { shift(from, to); mark(); } });
   };
   draw();
-  advised.load();
+  const loaded = advised.load();
+  if (y !== null) addCleanup(follow(y, loaded, () => [...c.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
 }

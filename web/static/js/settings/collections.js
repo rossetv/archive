@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, addCleanup, reload } from './ui.js';
 import { advice, noteSaved } from './advice.js';
+import { keptPlace, follow } from './saved.js';
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
@@ -17,7 +18,13 @@ const seenCell = (r) => h('td', { class: 'hide-phone t2 wraps' }, h('div', { cla
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';
 const NO_VIEW = 'Your groups don’t let you view files, so you can’t change what is here. Someone who can view every collection can.';
 
+// The plain-language rules a save made new, for the page drawn after it.
+let fresh = [];
+
 export async function collections(c, ctx) {
+  const y = keptPlace();
+  const saved = y === null ? [] : fresh;
+  fresh = [];
   const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules')]);
   if (!(ctx.can('view') && ctx.me().all_collections)) {
     readOnly(c, ctx, cols, rulesReply.rules);
@@ -68,7 +75,11 @@ export async function collections(c, ctx) {
         })) });
       } catch (e) { throw Object.assign(e, part); }
       // A save that lands after the page was left is not news at the next visit.
-      if (c.isConnected) noteSaved('collection', plain(rulesReply.rules), plain(sent));
+      if (c.isConnected) {
+        noteSaved('collection', plain(rulesReply.rules), plain(sent));
+        const old = new Set(plain(rulesReply.rules).map((t) => t.trim()));
+        fresh = plain(sent).map((t) => t.trim()).filter((t) => !old.has(t));
+      }
     }
   }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
   const nameFields = () => c.querySelectorAll('input[aria-label="Collection name"]');
@@ -156,7 +167,9 @@ export async function collections(c, ctx) {
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();
-  advised.load();
+  const loaded = advised.load();
+  const isNew = (i) => rules[i]?.kind === 'ai' && saved.includes(rules[i].value.trim());
+  if (y !== null) addCleanup(follow(y, loaded, () => [...c.querySelectorAll('.rule:not(.otherwise)')].filter((_, i) => isNew(i))));
 }
 
 // Somebody who does not see everything could not tell what a change would reach.

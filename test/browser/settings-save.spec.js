@@ -1,0 +1,104 @@
+const { test, expect } = require('./support/fixtures');
+
+test.use({ ownStandin: true });
+
+// Both are found wanting by the stand-in's AI, so their advice opens by itself.
+const FIRST = 'Bills: Remind me a week before a bill is due.';
+const SECOND = 'Identifier: Add the policy number as an identifier.';
+const THIRD = 'Documents I scanned last week';
+
+const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
+const scrolled = (page) => page.evaluate(() => Math.round(scrollY));
+
+// Saves, and waits for the advice the page drawn anew reads.
+async function save(page) {
+  const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await read;
+  await expect(bar(page)).toHaveCount(0);
+}
+
+// Holds every check until the function returned is called.
+async function holdChecks(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rule-advice/check', async (route) => { await held; await route.continue(); });
+  return release;
+}
+
+const shownWithVerdict = async (row) => {
+  await expect(row.locator('.adv p').first()).toBeInViewport();
+  await expect(row.getByRole('button', { name: 'Keep mine' })).toBeInViewport();
+};
+
+async function open(page, at, title) {
+  // A scroll still gliding would not show where it ends.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: page.viewportSize().width, height: 600 });
+  await page.goto(`/#/settings/${at}`);
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
+test('saving classification rules keeps the place, shows the new rule with its verdict, and leaves alone someone who moved on', async ({ page }) => {
+  const rows = page.locator('.rules-list .rule');
+  const add = async (text) => {
+    const n = (await rows.count()) + 1;
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    const field = page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+    await field.fill(text);
+    await field.press('Enter');
+    await save(page);
+    return rows.nth(n - 1);
+  };
+  await open(page, 'rules', 'Classification rules');
+  await shownWithVerdict(await add(FIRST));
+
+  // No rule's words change.
+  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
+  await page.getByRole('button', { name: 'Delete rule 1', exact: true }).click();
+  await page.evaluate(() => scrollTo(0, 150));
+  await save(page);
+  await expect(rows.last().locator('.adv-line')).toBeAttached();
+  await expect.poll(() => scrolled(page)).toBe(150);
+
+  const release = await holdChecks(page);
+  const row = await add(SECOND);
+  await expect(row.getByText('Checking this rule…')).toBeInViewport();
+  await page.keyboard.press('Home');
+  await expect.poll(() => scrolled(page)).toBe(0);
+  release();
+  await expect(row.getByRole('button', { name: 'Keep mine' })).toBeAttached();
+  await expect(row).toHaveClass(/has-warn/);
+  expect(await scrolled(page)).toBe(0);
+});
+
+test('saving collection rules shows the new rule with its verdict, and leaves alone someone who moved on', async ({ page, standin }) => {
+  const { version } = await (await page.request.get('/api/collection-rules')).json();
+  const { default_id: id } = await (await page.request.get('/api/collections')).json();
+  const put = await page.request.put('/api/collection-rules', {
+    headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin },
+    data: { version, rules: Array.from({ length: 12 }, (_, i) => ({ kind: 'sender', value: `*@club${i}.example`, collection_id: id })) },
+  });
+  expect(put.ok()).toBe(true);
+  const rows = page.locator('.rule:not(.otherwise)');
+  const add = async (text) => {
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add rule' });
+    await dialog.getByRole('combobox', { name: 'Kind' }).selectOption('ai');
+    await dialog.getByRole('textbox', { name: 'Value' }).fill(text);
+    await dialog.getByRole('button', { name: 'Save rule' }).click();
+    await save(page);
+    return rows.last();
+  };
+  await open(page, 'collections', 'Collections');
+  await shownWithVerdict(await add(THIRD));
+
+  const release = await holdChecks(page);
+  const row = await add(FIRST);
+  await expect(row.getByText('Checking this rule…')).toBeInViewport();
+  await page.keyboard.press('Home');
+  await expect.poll(() => scrolled(page)).toBe(0);
+  release();
+  await expect(row.getByRole('button', { name: 'Keep mine' })).toBeAttached();
+  expect(await scrolled(page)).toBe(0);
+});

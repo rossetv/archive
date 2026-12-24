@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { waiting as spinner } from './router.js';
 import { addCleanup, failed, reload } from './settings/ui.js';
+import { restorePlace } from './settings/saved.js';
 
 export { canLeave, destroy } from './settings/ui.js';
 
@@ -95,5 +96,6 @@ export async function render(root, params, ctx) {
     content.replaceChildren(failed(e));
   } finally {
     if (loading) loading.remove();
+    restorePlace(content.isConnected);
   }
 }

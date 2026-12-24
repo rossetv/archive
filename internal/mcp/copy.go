@@ -15,6 +15,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/handover"
@@ -88,6 +89,17 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		return nil, err
 	}
 	defer release()
+	// The rights of the start of the call may be long past by now.
+	now, err := (&auth.Service{DB: t.DB}).PrincipalFor(ctx, t.p.UserID)
+	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) || err == nil && !now.Has(authz.Download) {
+		return nil, store.ErrForbidden
+	}
+	if err != nil {
+		return nil, err
+	}
+	now.ViaClaude = t.p.ViaClaude
+	fresh := *t
+	fresh.p, t = now, &fresh
 	doc, err := t.Store.Get(ctx, t.p, in.ID)
 	if err != nil {
 		return nil, err

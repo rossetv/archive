@@ -147,6 +147,19 @@ func TestCopyNeedsTheRightToDownload(t *testing.T) {
 	}
 }
 
+func TestCopyGoesByTheRightsHeldWhenItsTurnComes(t *testing.T) {
+	f, d := copyFixture(t)
+	cs := f.session(t, f.Sam) // acts with the rights Sam has now
+	f.exec(t, `UPDATE documents SET collection_id = ?, owner_id = ? WHERE id = ?`, f.AlexCol, f.Alex.UserID, f.SamDoc)
+	f.exec(t, `UPDATE documents SET collection_id = ? WHERE id = ?`, f.SamCol, f.AlexDoc)
+	hidden, hiddenErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	f.exec(t, `UPDATE groups SET perms = perms & ~?`, authz.Download)
+	barred, barredErr := call(t, cs, "copy_document_to_app", copyArgs(f.AlexDoc, budgetLink))
+	if !hiddenErr || hidden != "not found" || !barredErr || barred != "not allowed for this account" || len(d.bodies) != 0 {
+		t.Fatalf("%q / %q, sent %q", hidden, barred, d.bodies)
+	}
+}
+
 func TestCopyRefusesADocumentInTheTrash(t *testing.T) {
 	f, d := copyFixture(t)
 	f.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, f.SamDoc)

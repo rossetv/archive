@@ -3,9 +3,10 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { fold } from '../common.js';
-import { plural, holdHere, head, notice, failed, dialog, submitter, leaveRows } from './ui.js';
+import { addCleanup, plural, holdHere, head, notice, failed, dialog, submitter, leaveRows } from './ui.js';
 
 const TAX_KINDS = [['sender', 'Senders'], ['type', 'Types'], ['tag', 'Tags'], ['person', 'People']];
+const MANY = { sender: 'senders', type: 'types', tag: 'tags', person: 'people' };
 let taxKind = 'sender';
 
 export async function taxonomy(c, ctx) {
@@ -20,6 +21,12 @@ export async function taxonomy(c, ctx) {
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
   const full = ctx.me().all_collections;
   let drawn = 0;
+  const picked = new Set();
+  let anchor = null; // the last row ticked by itself, where a range starts
+  let bar = null;
+  let gone = false;
+  const drop = () => { bar?.remove(); bar = null; };
+  addCleanup(() => { gone = true; drop(); });
   const draw = async () => {
     const mine = ++drawn;
     const kind = taxKind;
@@ -30,31 +37,86 @@ export async function taxonomy(c, ctx) {
     } catch (e) {
       error = e;
     }
-    if (mine !== drawn) return;
+    if (mine !== drawn || gone) return;
+    let shown = [];
+    let all = null;
+    const act = (op) => taxDialog(ctx, kind, op, values.filter((v) => picked.has(v.id)), values, async () => {
+      picked.clear();
+      await draw();
+      // The bar went with the keyboard's place on it. Not the search box: that would raise a phone's keyboard.
+      if ([document.body, document.getElementById('page')].includes(document.activeElement)) (c.querySelector('.tax .check') || c.querySelector('[aria-selected="true"]'))?.focus({ preventScroll: true });
+    });
+    const clear = () => { picked.clear(); mark(); all.focus({ preventScroll: true }); };
+    // Ticks change on the rows as they are: drawing them again would lose the focus.
+    const mark = () => {
+      for (const box of table.querySelectorAll('[data-pick]')) box.setAttribute('aria-checked', String(picked.has(Number(box.dataset.pick))));
+      all?.setAttribute('aria-checked', String(shown.length > 0 && shown.every((v) => picked.has(v.id))));
+      if (!picked.size) return drop();
+      if (!bar) {
+        bar = h('div', { class: 'savebar glass tax-bar', role: 'region', 'aria-label': 'Selection' },
+          h('span', { class: 'msg', role: 'status' }),
+          h('button', { type: 'button', class: 'btn ghost small', onclick: clear }, 'Clear'),
+          h('button', { type: 'button', class: 'btn small', onclick: () => act('merge') }, 'Merge into…'),
+          h('button', { type: 'button', class: 'btn danger small', onclick: () => act('delete') }, 'Delete'));
+        ctx.barHost.append(bar);
+      }
+      bar.querySelector('.msg').textContent = `${picked.size.toLocaleString('en-GB')} selected`;
+    };
+    const tick = (id, range) => {
+      const ids = shown.map((v) => v.id);
+      const from = ids.indexOf(anchor);
+      const to = ids.indexOf(id);
+      const on = !picked.has(id);
+      const reach = range && from >= 0 ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [id];
+      for (const x of reach) {
+        if (on) picked.add(x);
+        else picked.delete(x);
+      }
+      anchor = id;
+      mark();
+    };
+    const tickAll = () => {
+      const on = !shown.every((v) => picked.has(v.id));
+      picked.clear();
+      if (on) shown.forEach((v) => picked.add(v.id));
+      mark();
+    };
+    const box = (label, attrs) => h('button', {
+      type: 'button', class: 'check', role: 'checkbox', 'aria-checked': 'false', 'aria-label': label,
+      // Shift would select the words between the two clicks.
+      onmousedown: (e) => { if (e.shiftKey) e.preventDefault(); }, ...attrs,
+    }, icon('check', 's'));
     const table = h('div', { class: 'card tax' });
     const paint = () => {
       if (error) {
         table.replaceChildren(failed(error, draw));
+        drop();
         return;
       }
       // Somebody who does not see every collection is not shown what is used on the rest.
       const empty = full ? 'Nothing here yet.' : 'Names show here when they are used only on documents you can see. Someone who can view every collection sees all of them.';
-      const shown = values.filter((v) => fold(v.name).includes(fold(find)));
+      shown = values.filter((v) => fold(v.name).includes(fold(find)));
+      // What cannot be seen is not acted on.
+      const here = new Set(shown.map((v) => v.id));
+      for (const id of picked) if (!here.has(id)) picked.delete(id);
+      all = full && shown.length ? box('Select all shown', { onclick: tickAll }) : null;
       table.replaceChildren(h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
+        h('thead', null, h('tr', null, full && h('th', { class: 'tick' }, all), h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
         h('tbody', null, shown.length ? shown.map((v) => h('tr', { 'data-row': v.id },
+          full && h('td', { class: 'tick' }, box(`Select ${v.name}`, { 'data-pick': v.id, onclick: (e) => tick(v.id, e.shiftKey) })),
           h('td', null, v.name), h('td', { class: 'num t2 nowrap' }, v.count.toLocaleString('en-GB'), !full && ' you can see'),
           h('td', { class: 'num nowrap' }, h('button', {
             type: 'button', class: 'icon-btn small', 'aria-label': `Actions for ${v.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
             onclick: (e) => ctx.menu(e.currentTarget, [
-              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, kind, 'rename', v, values, draw) },
+              { label: 'Rename', icon: 'edit', fn: () => taxDialog(ctx, kind, 'rename', [v], values, draw) },
               ...(full ? [
-                { label: 'Merge into…', icon: 'link', fn: () => taxDialog(ctx, kind, 'merge', v, values, draw) },
+                { label: 'Merge into…', icon: 'link', fn: () => taxDialog(ctx, kind, 'merge', [v], values, draw) },
                 { sep: true },
-                { label: 'Delete', icon: 'trash', danger: true, fn: () => taxDialog(ctx, kind, 'delete', v, values, draw) },
+                { label: 'Delete', icon: 'trash', danger: true, fn: () => taxDialog(ctx, kind, 'delete', [v], values, draw) },
               ] : []),
             ]),
-          }, icon('more', 's'))))) : h('tr', null, h('td', { class: 't2', colspan: '3' }, find ? 'Nothing matches.' : empty)))));
+          }, icon('more', 's'))))) : h('tr', null, h('td', { class: 't2', colspan: full ? '4' : '3' }, find ? 'Nothing matches.' : empty)))));
+      mark();
     };
     const search = h('input', { class: 'field compact find', type: 'search', placeholder: 'Find', 'aria-label': 'Find', value: find });
     search.addEventListener('input', () => { find = search.value; paint(); });
@@ -64,6 +126,8 @@ export async function taxonomy(c, ctx) {
         type: 'button', role: 'tab', 'aria-selected': String(taxKind === k), onclick: (e) => {
           taxKind = k;
           find = '';
+          picked.clear();
+          drop();
           for (const tab of e.currentTarget.parentNode.children) tab.setAttribute('aria-selected', String(tab === e.currentTarget));
           holdHere();
           leaveRows(c);
@@ -76,17 +140,32 @@ export async function taxonomy(c, ctx) {
   await draw();
 }
 
-function taxDialog(ctx, kind, op, v, values, draw) {
-  const base = `/api/taxonomy/${kind}/${v.id}`;
+// vs: the values to change, more than one only for a merge or a delete.
+function taxDialog(ctx, kind, op, vs, values, draw) {
+  const [v] = vs;
+  const many = vs.length > 1;
+  const list = `/api/taxonomy/${kind}`;
+  const base = `${list}/${v.id}`;
+  const count = `${vs.length.toLocaleString('en-GB')} ${MANY[kind]}`;
+  const NAMED = 10;
+  const names = many && h('p', { class: 't2 names' }, vs.slice(0, NAMED).map((x) => x.name).join(', '),
+    vs.length > NAMED && ` and ${(vs.length - NAMED).toLocaleString('en-GB')} more`);
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
-  // ready() runs once the person can see what the change will do.
-  const showImpact = (text, ready) => api.get(base + '/impact').then((i) => {
+  let asked = 0;
+  // ready() runs once the person can see what the change will do. Only the last one asked for is shown.
+  const showImpact = (text, ready, ids = vs.map((x) => x.id)) => {
+    const mine = ++asked;
+    return (many ? api.post(`${list}/impact`, { ids }) : api.get(`${base}/impact`)).then((i) => {
+      if (mine === asked) paintImpact(i, text, ready);
+    }).catch((e) => { if (mine === asked) impactBox.replaceChildren(notice(e.message)); });
+  };
+  const paintImpact = (i, text, ready) => {
     const shown = i.samples.slice(0, 3);
     const more = i.documents + (i.in_trash || 0) - shown.length;
     impactBox.replaceChildren(h('p', null, text(i)), shown.length > 0 ? h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))) : '',
       shown.length > 0 && more > 0 ? h('p', { class: 'fn t3' }, `and ${more.toLocaleString('en-GB')} more`) : '');
     ready?.();
-  }).catch((e) => impactBox.replaceChildren(notice(e.message)));
+  };
   const docs = (n) => plural(n, 'document', 'documents');
   const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
   // Those in Trash change too.
@@ -111,11 +190,12 @@ function taxDialog(ctx, kind, op, v, values, draw) {
       return { body: [name, impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'merge') {
-    dialog(ctx, { title: `Merge “${v.name}”`, desc: 'Every document moves to the one you keep. This one is deleted.' }, (close) => {
+    dialog(ctx, { title: many ? `Merge ${count}` : `Merge “${v.name}”`, desc: `Every document moves to the one you keep. ${many ? 'The others are' : 'This one is'} deleted.` }, (close) => {
       let into = null;
       let seen = false;
       const { note, btn } = submitter('Merge', async () => {
-        await api.post(base + '/merge', { into_id: into.id });
+        if (!many) await api.post(base + '/merge', { into_id: into.id });
+        else await api.post(`${list}/merge`, { ids: moving(), into_id: into.id });
         return done(close, 'Merged');
       });
       // Its label holds a name of any length.
@@ -124,9 +204,21 @@ function taxDialog(ctx, kind, op, v, values, draw) {
         btn.disabled = !(seen && into);
         btn.textContent = into ? `Merge into “${into.name}”` : 'Merge';
       };
-      ready();
-      showImpact((i) => `${affected(i)} will move.`, () => { seen = true; ready(); });
-      const others = values.filter((x) => x.id !== v.id);
+      // One of those selected may be the one to keep.
+      const moving = () => vs.map((x) => x.id).filter((id) => id !== into?.id);
+      let told = '';
+      const choose = (x) => {
+        into = x;
+        if (told !== String(moving())) {
+          told = String(moving());
+          seen = false;
+          showImpact((i) => `${affected(i)} will move.`, () => { seen = true; ready(); }, moving());
+        }
+        ready();
+      };
+      choose(null);
+      // Those selected come first: one of them is most often the one to keep.
+      const others = many ? [...vs, ...values.filter((x) => !vs.includes(x))] : values.filter((x) => x.id !== v.id);
       // Enter chooses; only the button merges.
       const enter = (pick) => (e) => {
         if (e.key !== 'Enter') return;
@@ -134,11 +226,10 @@ function taxDialog(ctx, kind, op, v, values, draw) {
         const x = pick();
         if (!x) return;
         choices[others.indexOf(x)].querySelector('input').checked = true;
-        into = x;
-        ready();
+        choose(x);
       };
       const choices = others.map((x) => h('label', { class: 'pick' },
-        h('input', { type: 'radio', name: 'into', onchange: () => { into = x; ready(); }, onkeydown: enter(() => x) }),
+        h('input', { type: 'radio', name: 'into', onchange: () => choose(x), onkeydown: enter(() => x) }),
         h('span', null, x.name), h('span', { class: 't3' }, x.count.toLocaleString('en-GB'))));
       // Always there, so that a screen reader hears it fill.
       const none = h('p', { class: 't2 none', role: 'status' }, others.length ? '' : 'There is nothing to merge into.');
@@ -153,19 +244,23 @@ function taxDialog(ctx, kind, op, v, values, draw) {
           others.forEach((x, i) => {
             choices[i].hidden = !fold(x.name).includes(q);
             // What cannot be seen is not chosen.
-            if (choices[i].hidden && into === x) { choices[i].querySelector('input').checked = false; into = null; ready(); }
+            if (choices[i].hidden && into === x) { choices[i].querySelector('input').checked = false; choose(null); }
           });
           if (others.length) none.textContent = choices.some((el) => !el.hidden) ? '' : 'Nothing matches.';
         },
       });
-      return { body: [search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
+      return { body: [names, search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else {
-    dialog(ctx, { title: `Delete “${v.name}”?`, desc: 'It is cleared from its documents; they keep their other details.' }, (close) => {
-      const { note, btn } = submitter('Delete', async () => { await api.del(base); return done(close, 'Deleted'); }, { danger: true });
+    dialog(ctx, { title: many ? `Delete ${count}?` : `Delete “${v.name}”?`, desc: `${many ? 'They are cleared from their' : 'It is cleared from its'} documents, which keep their other details.` }, (close) => {
+      const { note, btn } = submitter('Delete', async () => {
+        if (!many) await api.del(base);
+        else await api.post(`${list}/delete`, { ids: vs.map((x) => x.id) });
+        return done(close, 'Deleted');
+      }, { danger: true });
       btn.disabled = true;
-      showImpact((i) => `${affected(i)} will lose this ${kind}.`, () => { btn.disabled = false; });
-      return { body: [impactBox, note], foot: [cancel(close), btn] };
+      showImpact((i) => `${affected(i)} will lose ${many ? `these ${MANY[kind]}` : `this ${kind}`}.`, () => { btn.disabled = false; });
+      return { body: [names, impactBox, note], foot: [cancel(close), btn] };
     });
   }
 }

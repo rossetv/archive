@@ -486,3 +486,79 @@ test('collections that got no answer leave the rules typed, and say they were no
   await page.clock.runFor(61_000);
   await expect(page.locator('.savebar')).toContainText(/the rules were not sent/i);
 });
+
+// Five senders made up, with what the page sends about several at once.
+async function severalSenders(page) {
+  let values = ['Acme', 'Acme Ltd', 'Borough', 'Council', 'Dentist'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  const sent = [];
+  await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
+  await page.route(/\/api\/taxonomy\/sender\/(impact|merge|delete)$/, (route) => {
+    const op = route.request().url().split('/').pop();
+    const body = route.request().postDataJSON();
+    if (op === 'impact') return route.fulfill({ json: { id: 0, name: '', documents: body.ids.length, samples: ['A letter'] } });
+    sent.push([op, body]);
+    values = values.filter((v) => !body.ids.includes(v.id));
+    return op === 'merge' ? route.fulfill({ json: values[0] }) : route.fulfill({ status: 204 });
+  });
+  await open(page, 'taxonomy', 'Tags, types and senders');
+  return sent;
+}
+
+test('all the senders found are selected and deleted at once, and no others', async ({ page }) => {
+  const sent = await severalSenders(page);
+  const bar = page.getByRole('region', { name: 'Selection' });
+  await page.getByRole('checkbox', { name: 'Select Dentist' }).click();
+  await expect(bar).toContainText('1 selected');
+  // Hidden by the search, Dentist is no longer selected.
+  await page.getByRole('searchbox', { name: 'Find', exact: true }).fill('acme');
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Select all shown' }).click();
+  await expect(bar).toContainText('2 selected');
+  await noSidewaysScroll(page);
+  await bar.getByRole('button', { name: 'Delete' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete 2 senders?' });
+  await expect(dialog).toContainText('Acme, Acme Ltd');
+  await expect(dialog).toContainText('2 documents will lose these senders.');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Nothing matches.' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Senders/ })).toBeFocused();
+  expect(sent).toEqual([['delete', { ids: [1, 2] }]]);
+});
+
+test('several senders are merged into one of those selected', async ({ page }) => {
+  const sent = await severalSenders(page);
+  const bar = page.getByRole('region', { name: 'Selection' });
+  await page.getByRole('checkbox', { name: 'Select Acme', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Select Borough' }).click({ modifiers: ['Shift'] });
+  await expect(bar).toContainText('3 selected');
+  await bar.getByRole('button', { name: 'Merge into…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Merge 3 senders' });
+  await expect(dialog).toContainText('3 documents will move.');
+  await expect(dialog.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled();
+  await dialog.getByRole('radio', { name: /^Acme Ltd/ }).click();
+  await expect(dialog).toContainText('2 documents will move.');
+  await dialog.getByRole('button', { name: 'Merge into “Acme Ltd”' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Select Acme Ltd' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Select all shown' })).toBeFocused();
+  expect(sent).toEqual([['merge', { ids: [1, 3], into_id: 2 }]]);
+});
+
+test('a selection ends with its tab and its page', async ({ page }) => {
+  await severalSenders(page);
+  const bar = page.getByRole('region', { name: 'Selection' });
+  const first = page.getByRole('checkbox', { name: 'Select Acme', exact: true });
+  await first.click();
+  await page.getByRole('tab', { name: /^Tags/ }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Senders/ }).click();
+  await expect(first).not.toBeChecked();
+  await first.click();
+  await expect(bar).toBeVisible();
+  await page.goto('/#/settings/rules');
+  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+});

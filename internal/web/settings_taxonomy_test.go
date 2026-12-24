@@ -124,3 +124,29 @@ func TestACollectionsTrashRefusalOffersOnlyWhatTheCallerCanDo(t *testing.T) {
 		})
 	}
 }
+
+func TestChangingSeveralValuesAtOnce(t *testing.T) {
+	e := newSettingsEnv(t)
+	if _, err := e.f.DB.W.Exec(`INSERT INTO tags (id, name) VALUES (90, 'Energy'), (91, 'Power'), (92, 'Utilities'), (93, 'Old')`); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{"impact": `{"ids":[90]}`, "delete": `{"ids":[90]}`, "merge": `{"ids":[90],"into_id":92}`} {
+		if rec := e.do(e.f.Alex, "POST", "/api/taxonomy/tag/"+path, body); rec.Code != 409 || !strings.Contains(rec.Body.String(), "every collection") {
+			t.Errorf("%s by someone who does not see everything: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	e.seeAll(t)
+	e.ok(t, 400, "POST", "/api/taxonomy/tag/delete", `{"ids":[]}`)
+	e.ok(t, 400, "POST", "/api/taxonomy/tag/merge", `{"ids":[90,92],"into_id":92}`)
+	if out := e.ok(t, 409, "POST", "/api/taxonomy/tag/delete", `{"ids":[90,999]}`); !strings.Contains(out, "nothing was changed") {
+		t.Error(out)
+	}
+	if out := e.ok(t, 200, "POST", "/api/taxonomy/tag/merge", `{"ids":[91,90,90],"into_id":92}`); !strings.Contains(out, `"name":"Utilities"`) {
+		t.Error(out)
+	}
+	e.ok(t, 204, "POST", "/api/taxonomy/tag/delete", `{"ids":[92,93]}`)
+	var logged int
+	if err := e.f.DB.R.QueryRow(`SELECT COUNT(*) FROM security_log WHERE detail LIKE '%"setting":"taxonomy"%'`).Scan(&logged); err != nil || logged != 4 {
+		t.Errorf("%d security log lines, want one for each value (%v)", logged, err)
+	}
+}

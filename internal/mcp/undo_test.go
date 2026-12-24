@@ -525,3 +525,36 @@ func TestAnUndoQuestionNamesThePeopleTheDocumentWillHave(t *testing.T) {
 		})
 	}
 }
+
+// An answer that left the people as they were changes no name, only who may.
+func TestAnUndoQuestionAboutAnAnswerSaysThePeopleStayAsTheyAre(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.named(t, f.AlexDoc, "Alex Example", "Sam Example")
+	f.insert(t, `UPDATE documents SET status = 'needs_look', step = 'retry', doubt = 1, reason = 'unsure' WHERE id = ?`, f.AlexDoc)
+	people := []string{"Alex Example", "Sam Example"}
+	if _, err := f.Deps.Store.Edit(ctx, byPerson(f.Alex), f.AlexDoc, api.PatchRequest{Confirm: true, Seen: &api.Seen{People: &people},
+		People: &[]api.SetRef{{Name: people[0]}, {Name: people[1]}}}); err != nil {
+		t.Fatal(err)
+	}
+	last := func() (entry int64) {
+		t.Helper()
+		if err := f.DB.R.QueryRow(`SELECT MAX(id) FROM history WHERE field = 'person'`).Scan(&entry); err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	_, asks := f.refusing(t)
+	if got := asks("undo", m{"history_id": last()}); !strings.Contains(got, ": its people stay as they are, and the AI may name them again.") {
+		t.Errorf("asked %q", got)
+	}
+	// Claude took it back for someone else: undoing that gives the answer again.
+	other := byPerson(f.Sam)
+	other.ViaClaude, other.Collections = true, f.Alex.Collections
+	if _, _, err := f.Deps.Store.UndoAsOne(ctx, other, last()); err != nil {
+		t.Fatal(err)
+	}
+	if got := asks("undo", m{"history_id": last()}); !strings.Contains(got, ": its people stay as they are, and the AI may not change them.") {
+		t.Errorf("asked %q", got)
+	}
+}

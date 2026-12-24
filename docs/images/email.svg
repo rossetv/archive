@@ -1,87 +1,154 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 516" width="820" height="516" role="img" aria-label="An email with an attachment is filed when your mail provider confirms who sent it and the sender is on your list. Otherwise it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:14s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,1.8%{opacity:0;transform:translate(210px,160px)}2.9%{opacity:1;transform:translate(210px,160px)}7.1%{opacity:1;transform:translate(210px,190px)}8.6%,100%{opacity:0;transform:translate(210px,190px)}}
-@keyframes k1{0%,7.1%{opacity:0}9.6%,15.7%{opacity:1}18.6%,100%{opacity:0}}
-@keyframes k2{0%,14.6%{opacity:0;transform:translate(210px,264px)}15.7%{opacity:1;transform:translate(210px,264px)}21.4%{opacity:1;transform:translate(210px,306px)}22.9%,100%{opacity:0;transform:translate(210px,306px)}}
-@keyframes k3{0%,21.4%{opacity:0}23.9%,30%{opacity:1}32.9%,100%{opacity:0}}
-@keyframes k4{0%,28.9%{opacity:0;transform:translate(210px,380px)}30%{opacity:1;transform:translate(210px,380px)}35.7%{opacity:1;transform:translate(210px,422px)}37.1%,100%{opacity:0;transform:translate(210px,422px)}}
-@keyframes k5{0%,35.7%{opacity:0}38.2%,47.1%{opacity:1}50%,100%{opacity:0}}
-@keyframes k6{0%,51.8%{opacity:0;transform:translate(210px,160px)}52.9%{opacity:1;transform:translate(210px,160px)}57.1%{opacity:1;transform:translate(210px,190px)}58.6%,100%{opacity:0;transform:translate(210px,190px)}}
-@keyframes k7{0%,57.1%{opacity:0}59.6%,62.9%{opacity:1}65.7%,100%{opacity:0}}
-@keyframes k8{0%,61.8%{opacity:0;transform:translate(210px,264px)}62.9%{opacity:1;transform:translate(210px,264px)}67.1%{opacity:1;transform:translate(210px,306px)}68.6%,100%{opacity:0;transform:translate(210px,306px)}}
-@keyframes k9{0%,67.1%{opacity:0}69.6%,72.9%{opacity:1}75.7%,100%{opacity:0}}
-@keyframes k10{0%,71.8%{opacity:0;transform:translate(388px,344px)}72.9%{opacity:1;transform:translate(388px,344px)}78.6%{opacity:1;transform:translate(478px,344px)}80%,100%{opacity:0;transform:translate(478px,344px)}}
-@keyframes k11{0%,78.6%{opacity:0}81.1%,94.3%{opacity:1}97.1%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="516" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="250.3">What happens to an email</text>
-<text x="32" y="70" class="b quiet" textLength="429.5">Archive looks in the mailbox every 10 minutes, or as often as you set.</text>
-<rect x="32" y="100" width="356" height="60" rx="10" class="box"/>
-<path transform="translate(45 110)" d="M2 4.5h16v11H2zM2 5.5l8 6 8-6" class="ico"/>
-<text x="74" y="125" class="h3 ink" textLength="191.7">An email with an attachment</text>
-<text x="74" y="145" class="s quiet" textLength="147.9">PDF, JPEG, PNG or HEIC</text>
-<path d="M210,160L210,190" class="line"/>
-<path d="M214,184.2L210,190L206,184.2" class="line"/>
-<rect x="32" y="192" width="356" height="72" rx="10" class="box"/>
-<path transform="translate(45 199)" d="M4.500 9h11v8h-11zM7 9V6a3 3 0 0 1 6 0v3" class="ico"/>
-<text x="74" y="214" class="h3 ink" textLength="123.9">Is the sender real?</text>
-<text x="74" y="234" class="s quiet" textLength="176.7">your mail provider confirms it</text>
-<text x="74" y="252" class="s quiet" textLength="139">(SPF, DKIM or DMARC)</text>
-<path d="M210,264L210,306" class="line"/>
-<path d="M214,300.2L210,306L206,300.2" class="line"/>
-<text x="222" y="290" class="l ok" textLength="20.4">yes</text>
-<rect x="32" y="308" width="356" height="72" rx="10" class="box"/>
-<path transform="translate(45 315)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="74" y="330" class="h3 ink" textLength="173.1">Is the sender on your list?</text>
-<text x="74" y="350" class="s quiet" textLength="195.8">one address, or *@example.com</text>
-<text x="74" y="368" class="s quiet" textLength="111">for everyone there</text>
-<path d="M210,380L210,422" class="line"/>
-<path d="M214,416.2L210,422L206,416.2" class="line"/>
-<text x="222" y="406" class="l ok" textLength="20.4">yes</text>
-<rect x="32" y="424" width="356" height="60" rx="10" class="good"/>
-<path transform="translate(45 434)" d="M4 10.500l4 4 8-9" class="icog"/>
-<text x="74" y="449" class="h3 ink" textLength="32.5">Filed</text>
-<text x="74" y="469" class="s quiet" textLength="274.6">as the Archive user you chose for that sender</text>
-<path d="M388,228L478,228" class="line"/>
-<path d="M472.2,224L478,228L472.2,232" class="line"/>
-<text x="422" y="220" class="l quiet" text-anchor="middle" textLength="14.7">no</text>
-<path d="M388,344L478,344" class="line"/>
-<path d="M472.2,340L478,344L472.2,348" class="line"/>
-<text x="422" y="336" class="l quiet" text-anchor="middle" textLength="14.7">no</text>
-<rect x="480" y="192" width="308" height="292" rx="12" class="card"/>
-<path transform="translate(500 212)" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM8 7v6M12 7v6" class="ico"/>
-<text x="530" y="227" class="h2 ink" textLength="107.6">Held, not filed</text>
-<text x="500" y="254" class="s quiet" textLength="205.2">It waits under Activity for up to 30</text>
-<text x="500" y="272" class="s quiet" textLength="147.2">days. An admin decides:</text>
-<rect x="500" y="300" width="268" height="60" rx="10" class="box"/>
-<path transform="translate(513 310)" d="M4 10.500l4 4 8-9" class="icog"/>
-<text x="542" y="325" class="h3 ink" textLength="60.1">File once</text>
-<text x="542" y="345" class="s quiet" textLength="105.4">just this message</text>
-<rect x="500" y="368" width="268" height="60" rx="10" class="box"/>
-<path transform="translate(513 378)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="542" y="393" class="h3 ink" textLength="87.2">Allow sender</text>
-<text x="542" y="413" class="s quiet" textLength="169.4">this message and later ones</text>
-<text x="500" y="461" class="s quiet" textLength="189.2">Or Discard, which files nothing.</text>
-<rect x="700" y="182" width="37.4" height="20" rx="10" class="tag amberb"/>
-<text x="708" y="196" class="l amber" textLength="21.4">you</text>
-<circle r="5" class="dot an" style="animation-name:k0"/>
-<rect x="32" y="192" width="356" height="72" rx="10" class="lit an" style="animation-name:k1"/>
-<circle r="5" class="dot an" style="animation-name:k2"/>
-<rect x="32" y="308" width="356" height="72" rx="10" class="lit an" style="animation-name:k3"/>
-<circle r="5" class="dot an" style="animation-name:k4"/>
-<rect x="32" y="424" width="356" height="60" rx="10" class="lit an" style="animation-name:k5"/>
-<circle r="5" class="dot an" style="animation-name:k6"/>
-<rect x="32" y="192" width="356" height="72" rx="10" class="lit an" style="animation-name:k7"/>
-<circle r="5" class="dot an" style="animation-name:k8"/>
-<rect x="32" y="308" width="356" height="72" rx="10" class="lit an" style="animation-name:k9"/>
-<circle r="5" class="dot an" style="animation-name:k10"/>
-<rect x="480" y="192" width="308" height="292" rx="12" class="lit an" style="animation-name:k11"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="502" viewBox="0 0 830 502" role="img" aria-label="An email arrives. If your mail provider confirms the sender, and the sender is on your list, it is filed. If not, it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:19s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}8.95%{opacity:1}10.53%{opacity:0}95.79%{opacity:0}97.37%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}10.53%{opacity:0}12.11%{opacity:1}37.37%{opacity:1}38.95%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}41.05%{opacity:0}42.63%{opacity:1}61.58%{opacity:1}63.16%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:0}65.26%{opacity:0}66.84%{opacity:1}94.21%{opacity:1}95.79%{opacity:0}100%{opacity:0}}@keyframes k4{0%{opacity:0}11.05%{opacity:0}12.63%{opacity:1}15.26%{opacity:1}16.84%{opacity:0}100%{opacity:0}}@keyframes k5{0%{opacity:0;transform:translate(219px,150px)}13.42%{opacity:0;transform:translate(219px,150px)}14.74%{opacity:1;transform:translate(219px,150px)}18.42%{opacity:1;transform:translate(219px,200px)}19.74%{opacity:0;transform:translate(219px,200px)}100%{opacity:0;transform:translate(219px,200px)}}@keyframes k6{0%{opacity:0}17.89%{opacity:0}19.47%{opacity:1}22.11%{opacity:1}23.68%{opacity:0}100%{opacity:0}}@keyframes k7{0%{opacity:0;transform:translate(219px,262px)}20.79%{opacity:0;transform:translate(219px,262px)}22.11%{opacity:1;transform:translate(219px,262px)}25.79%{opacity:1;transform:translate(219px,312px)}27.11%{opacity:0;transform:translate(219px,312px)}100%{opacity:0;transform:translate(219px,312px)}}@keyframes k8{0%{opacity:0}25.26%{opacity:0}26.84%{opacity:1}29.47%{opacity:1}31.05%{opacity:0}100%{opacity:0}}@keyframes k9{0%{opacity:0;transform:translate(219px,374px)}27.63%{opacity:0;transform:translate(219px,374px)}28.95%{opacity:1;transform:translate(219px,374px)}32.63%{opacity:1;transform:translate(219px,424px)}33.95%{opacity:0;transform:translate(219px,424px)}100%{opacity:0;transform:translate(219px,424px)}}@keyframes k10{0%{opacity:0}32.11%{opacity:0}33.68%{opacity:1}36.84%{opacity:1}38.42%{opacity:0}100%{opacity:0}}@keyframes k11{0%{opacity:0}41.58%{opacity:0}43.16%{opacity:1}44.74%{opacity:1}46.32%{opacity:0}100%{opacity:0}}@keyframes k12{0%{opacity:0;transform:translate(219px,150px)}42.89%{opacity:0;transform:translate(219px,150px)}44.21%{opacity:1;transform:translate(219px,150px)}47.89%{opacity:1;transform:translate(219px,200px)}49.21%{opacity:0;transform:translate(219px,200px)}100%{opacity:0;transform:translate(219px,200px)}}@keyframes k13{0%{opacity:0}47.37%{opacity:0}48.95%{opacity:1}52.11%{opacity:1}53.68%{opacity:0}100%{opacity:0}}@keyframes k14{0%{opacity:0;transform:translate(400px,231px)}50.79%{opacity:0;transform:translate(400px,231px)}52.11%{opacity:1;transform:translate(400px,231px)}56.32%{opacity:1;transform:translate(494px,231px)}57.63%{opacity:0;transform:translate(494px,231px)}100%{opacity:0;transform:translate(494px,231px)}}@keyframes k15{0%{opacity:0}55.79%{opacity:0}57.37%{opacity:1}61.05%{opacity:1}62.63%{opacity:0}100%{opacity:0}}@keyframes k16{0%{opacity:0}65.79%{opacity:0}67.37%{opacity:1}68.42%{opacity:1}70%{opacity:0}100%{opacity:0}}@keyframes k17{0%{opacity:0;transform:translate(219px,150px)}66.58%{opacity:0;transform:translate(219px,150px)}67.89%{opacity:1;transform:translate(219px,150px)}70.53%{opacity:1;transform:translate(219px,200px)}71.84%{opacity:0;transform:translate(219px,200px)}100%{opacity:0;transform:translate(219px,200px)}}@keyframes k18{0%{opacity:0;transform:translate(219px,262px)}70.79%{opacity:0;transform:translate(219px,262px)}72.11%{opacity:1;transform:translate(219px,262px)}74.74%{opacity:1;transform:translate(219px,312px)}76.05%{opacity:0;transform:translate(219px,312px)}100%{opacity:0;transform:translate(219px,312px)}}@keyframes k19{0%{opacity:0}74.21%{opacity:0}75.79%{opacity:1}77.37%{opacity:1}78.95%{opacity:0}100%{opacity:0}}@keyframes k20{0%{opacity:0;transform:translate(400px,343px)}76.05%{opacity:0;transform:translate(400px,343px)}77.37%{opacity:1;transform:translate(400px,343px)}81.05%{opacity:1;transform:translate(494px,343px)}82.37%{opacity:0;transform:translate(494px,343px)}100%{opacity:0;transform:translate(494px,343px)}}@keyframes k21{0%{opacity:0}82.11%{opacity:0}83.68%{opacity:1}87.89%{opacity:1}89.47%{opacity:0}100%{opacity:0}}@keyframes k22{0%{opacity:0;transform:translate(734px,396px)}78.16%{opacity:0;transform:translate(734px,396px)}79.47%{opacity:1;transform:translate(734px,396px)}84.21%{opacity:1;transform:translate(700px,366px)}87.89%{opacity:1;transform:translate(700px,366px)}89.21%{opacity:0;transform:translate(700px,366px)}100%{opacity:0;transform:translate(700px,366px)}}@keyframes k23{0%{opacity:0;transform:translate(494px,447px)}85%{opacity:0;transform:translate(494px,447px)}86.32%{opacity:1;transform:translate(494px,447px)}90%{opacity:1;transform:translate(400px,447px)}91.32%{opacity:0;transform:translate(400px,447px)}100%{opacity:0;transform:translate(400px,447px)}}@keyframes k24{0%{opacity:0}89.47%{opacity:0}91.05%{opacity:1}93.68%{opacity:1}95.26%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="501" rx="14" class="page"/>
+<text x="24" y="40" textLength="264.05" class="f-title c-ink">What happens to an email</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="452.88" class="f-sub c-quiet">Archive looks in the mailbox every 10 minutes, or as often as you set.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="261.93" class="f-sub c-ok">From someone on your list: it files itself.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="267.19" class="f-sub c-bad">Nobody can confirm the sender: it waits.</text>
+</g>
+<g class="a off" style="animation-name:k3" >
+<text x="24" y="63" textLength="339.2" class="f-sub c-you">Someone new: an admin allows them, and it is filed.</text>
+</g>
+<rect x="24" y="97.5" width="390" height="62" rx="10" class="shade" />
+<rect x="24" y="96" width="390" height="62" rx="10" class="card" />
+<rect x="36" y="110" width="34" height="34" rx="9.52" class="b-you" />
+<g transform="translate(42.12 116.12) scale(0.91)" class="i s-white"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M3.6 7.2l8.4 6.2 8.4-6.2"/></g>
+<text x="80" y="123.5" textLength="179.67" class="f-b c-ink">An email with an attachment</text>
+<text x="80" y="140" textLength="138.03" class="f-s c-quiet">PDF, JPEG, PNG or HEIC</text>
+<rect x="24" y="193.5" width="390" height="78" rx="10" class="shade" />
+<rect x="24" y="192" width="390" height="78" rx="10" class="card" />
+<rect x="36" y="214" width="34" height="34" rx="9.52" class="b-net" />
+<g transform="translate(42.12 220.12) scale(0.91)" class="i s-white"><path d="M12 3l7.6 2.8v5.6c0 4.6-3 7.8-7.6 9.6-4.6-1.8-7.6-5-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.5-4.7"/></g>
+<text x="80" y="219.5" textLength="116.24" class="f-b c-ink">Is the sender real?</text>
+<text x="80" y="236" textLength="165.19" class="f-s c-quiet">your mail provider confirms it</text>
+<text x="80" y="252" textLength="129.7" class="f-s c-quiet">(SPF, DKIM or DMARC)</text>
+<rect x="24" y="305.5" width="390" height="78" rx="10" class="shade" />
+<rect x="24" y="304" width="390" height="78" rx="10" class="card" />
+<rect x="36" y="326" width="34" height="34" rx="9.52" class="b-net" />
+<g transform="translate(42.12 332.12) scale(0.91)" class="i s-white"><circle cx="9" cy="8.4" r="3.5"/><path d="M2.8 19.6c.6-3.8 3-5.6 6.2-5.6s5.6 1.8 6.2 5.6M15.6 5.2a3.5 3.5 0 0 1 0 6.4M17.8 14.6c1.9.8 3 2.5 3.4 5"/></g>
+<text x="80" y="331.5" textLength="162.41" class="f-b c-ink">Is the sender on your list?</text>
+<text x="80" y="348" textLength="182.79" class="f-s c-quiet">one address, or *@example.com</text>
+<text x="80" y="364" textLength="103.73" class="f-s c-quiet">for everyone there</text>
+<rect x="24" y="417.5" width="390" height="62" rx="10" class="shade" />
+<rect x="24" y="416" width="390" height="62" rx="10" class="t-ok" />
+<rect x="36" y="430" width="34" height="34" rx="9.52" class="b-ok" />
+<g transform="translate(42.12 436.12) scale(0.91)" class="i s-white"><path d="M5 12.6l4.6 4.6L19 7.4"/></g>
+<text x="80" y="443.5" textLength="30.48" class="f-b c-ink">Filed</text>
+<text x="80" y="460" textLength="256.68" class="f-s c-quiet">as the Archive user you chose for that sender</text>
+<path d="M219,158L219,192" class="ln"/>
+<path d="M215.4 187.2L219 192L222.6 187.2" class="ln"/>
+<path d="M219,270L219,304" class="ln"/>
+<path d="M215.4 299.2L219 304L222.6 299.2" class="ln"/>
+<path d="M219,382L219,416" class="ln"/>
+<path d="M215.4 411.2L219 416L222.6 411.2" class="ln"/>
+<text x="251" y="291" textLength="20.41" class="f-sb c-ok">yes</text>
+<text x="251" y="403" textLength="20.41" class="f-sb c-ok">yes</text>
+<path d="M414,231L480,231" class="ln"/>
+<path d="M475.2 234.6L480 231L475.2 227.4" class="ln"/>
+<path d="M414,343L480,343" class="ln"/>
+<path d="M475.2 346.6L480 343L475.2 339.4" class="ln"/>
+<text x="447" y="223" text-anchor="middle" textLength="14.67" class="f-sb c-bad">no</text>
+<text x="447" y="335" text-anchor="middle" textLength="14.67" class="f-sb c-bad">no</text>
+<rect x="480" y="192" width="326" height="286" rx="14" class="t-you" />
+<rect x="496" y="218" width="34" height="34" rx="9.52" class="b-ar" />
+<g transform="translate(502.12 224.12) scale(0.91)" class="i s-white"><circle cx="12" cy="12" r="8.8"/><path d="M9.8 8.8v6.4M14.2 8.8v6.4"/></g>
+<text x="540" y="232" textLength="101.73" class="f-h c-ink">Held, not filed</text>
+<text x="540" y="249" textLength="180.86" class="f-s c-quiet">under Activity, for up to 30 days</text>
+<rect x="496" y="269.5" width="294" height="58" rx="10" class="shade" />
+<rect x="496" y="268" width="294" height="58" rx="10" class="card" />
+<rect x="508" y="282" width="30" height="30" rx="8.4" class="b-ok" />
+<g transform="translate(513.4 287.4) scale(0.8)" class="i s-white"><path d="M5 12.6l4.6 4.6L19 7.4"/></g>
+<text x="548" y="293.5" textLength="56.41" class="f-b c-ink">File once</text>
+<text x="548" y="310" textLength="98.49" class="f-s c-quiet">just this message</text>
+<rect x="496" y="335.5" width="294" height="58" rx="10" class="shade" />
+<rect x="496" y="334" width="294" height="58" rx="10" class="card" />
+<rect x="508" y="348" width="30" height="30" rx="8.4" class="b-you" />
+<g transform="translate(513.4 353.4) scale(0.8)" class="i s-white"><circle cx="12" cy="8" r="4"/><path d="M4.6 20.4c.8-4.2 3.6-6.2 7.4-6.2s6.6 2 7.4 6.2"/></g>
+<text x="548" y="359.5" textLength="81.69" class="f-b c-ink">Allow sender</text>
+<text x="548" y="376" textLength="158.27" class="f-s c-quiet">this message and later ones</text>
+<rect x="496" y="401.5" width="294" height="58" rx="10" class="shade" />
+<rect x="496" y="400" width="294" height="58" rx="10" class="card" />
+<rect x="508" y="414" width="30" height="30" rx="8.4" class="b-net" />
+<g transform="translate(513.4 419.4) scale(0.8)" class="i s-white"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></g>
+<text x="548" y="425.5" textLength="48.41" class="f-b c-ink">Discard</text>
+<text x="548" y="442" textLength="69.64" class="f-s c-quiet">files nothing</text>
+<path d="M480,447L414,447" class="ln"/>
+<path d="M418.8 443.4L414 447L418.8 450.6" class="ln"/>
+<text x="447" y="439" text-anchor="middle" textLength="18.46" class="f-sb c-ok">file</text>
+<g class="a off" style="animation-name:k4" >
+<rect x="23" y="95" width="392" height="64" rx="12" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k5" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#1f883d"/></g>
+</g>
+<g class="a off" style="animation-name:k6" >
+<rect x="23" y="191" width="392" height="80" rx="12" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k7" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#1f883d"/></g>
+</g>
+<g class="a off" style="animation-name:k8" >
+<rect x="23" y="303" width="392" height="80" rx="12" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k9" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#1f883d"/></g>
+</g>
+<g class="a off" style="animation-name:k10" >
+<rect x="23" y="415" width="392" height="64" rx="12" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k11" >
+<rect x="23" y="95" width="392" height="64" rx="12" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k12" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#cf222e"/></g>
+</g>
+<g class="a off" style="animation-name:k13" >
+<rect x="23" y="191" width="392" height="80" rx="12" class="ring l-bad" />
+</g>
+<g class="a off" style="animation-name:k14" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#cf222e"/></g>
+</g>
+<g class="a off" style="animation-name:k15" >
+<rect x="487" y="209" width="312" height="50" rx="12" class="ring l-bad" />
+</g>
+<g class="a off" style="animation-name:k16" >
+<rect x="23" y="95" width="392" height="64" rx="12" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k17" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#0969da"/></g>
+</g>
+<g class="a off" style="animation-name:k18" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#0969da"/></g>
+</g>
+<g class="a off" style="animation-name:k19" >
+<rect x="23" y="303" width="392" height="80" rx="12" class="ring l-bad" />
+</g>
+<g class="a off" style="animation-name:k20" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#0969da"/></g>
+</g>
+<g class="a off" style="animation-name:k21" >
+<rect x="495" y="333" width="296" height="60" rx="12" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k22" >
+<path d="M0 0l0 17 4.3-3.9 2.9 6.5 3.1-1.4-2.9-6.3 5.8-.5z" fill="#1f2328" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>
+</g>
+<g class="a off" style="animation-name:k23" >
+<g transform="translate(-24 -16) scale(0.8)" ><rect x="0" y="0" width="60" height="40" rx="4" fill="#fbf3e0" stroke="#d8c294"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19" stroke="#d8c294" fill="none" stroke-width="1.3"/><path d="M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" fill="#fffaf0" stroke="#d8c294" stroke-width="1.3" stroke-linejoin="round"/><circle cx="30" cy="22" r="5" fill="#0969da"/></g>
+</g>
+<g class="a off" style="animation-name:k24" >
+<rect x="23" y="415" width="392" height="64" rx="12" class="ring l-ok" />
+</g>
+<rect x="496" y="181" width="138.83" height="22" rx="11" class="on-page" />
+<text x="565.42" y="196.2" text-anchor="middle" textLength="104.83" class="f-sb c-you">An admin decides</text>
 </svg>

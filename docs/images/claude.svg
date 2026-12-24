@@ -1,100 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 462" width="820" height="462" role="img" aria-label="Ask: you ask Claude a question, Claude searches Archive, and answers with a link to the document. Send a file: you attach it, Claude asks Archive for a one-time link that takes one file for about 15 minutes, and Archive files it as yours."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:16s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,1.9%{opacity:0}4.1%,8.8%{opacity:1}11.3%,100%{opacity:0}}
-@keyframes k1{0%,7.8%{opacity:0;transform:translate(212px,190px)}8.8%{opacity:1;transform:translate(212px,190px)}13.1%{opacity:1;transform:translate(235.33333333333334px,190px)}14.4%,100%{opacity:0;transform:translate(235.33333333333334px,190px)}}
-@keyframes k2{0%,13.1%{opacity:0}15.3%,20%{opacity:1}22.5%,100%{opacity:0}}
-@keyframes k3{0%,19.1%{opacity:0;transform:translate(397.33333333333337px,190px)}20%{opacity:1;transform:translate(397.33333333333337px,190px)}24.4%{opacity:1;transform:translate(420.6666666666667px,190px)}25.6%,100%{opacity:0;transform:translate(420.6666666666667px,190px)}}
-@keyframes k4{0%,24.4%{opacity:0}26.6%,31.3%{opacity:1}33.8%,100%{opacity:0}}
-@keyframes k5{0%,30.3%{opacity:0;transform:translate(582.6666666666667px,190px)}31.3%{opacity:1;transform:translate(582.6666666666667px,190px)}35.6%{opacity:1;transform:translate(606px,190px)}36.9%,100%{opacity:0;transform:translate(606px,190px)}}
-@keyframes k6{0%,35.6%{opacity:0}37.8%,42.5%{opacity:1}45%,100%{opacity:0}}
-@keyframes k7{0%,51.9%{opacity:0}54.1%,58.8%{opacity:1}61.3%,100%{opacity:0}}
-@keyframes k8{0%,57.8%{opacity:0;transform:translate(212px,366px)}58.8%{opacity:1;transform:translate(212px,366px)}63.1%{opacity:1;transform:translate(235.33333333333334px,366px)}64.4%,100%{opacity:0;transform:translate(235.33333333333334px,366px)}}
-@keyframes k9{0%,63.1%{opacity:0}65.3%,70%{opacity:1}72.5%,100%{opacity:0}}
-@keyframes k10{0%,69.1%{opacity:0;transform:translate(397.33333333333337px,366px)}70%{opacity:1;transform:translate(397.33333333333337px,366px)}74.4%{opacity:1;transform:translate(420.6666666666667px,366px)}75.6%,100%{opacity:0;transform:translate(420.6666666666667px,366px)}}
-@keyframes k11{0%,74.4%{opacity:0}76.6%,81.3%{opacity:1}83.8%,100%{opacity:0}}
-@keyframes k12{0%,80.3%{opacity:0;transform:translate(582.6666666666667px,366px)}81.3%{opacity:1;transform:translate(582.6666666666667px,366px)}85.6%{opacity:1;transform:translate(606px,366px)}86.9%,100%{opacity:0;transform:translate(606px,366px)}}
-@keyframes k13{0%,85.6%{opacity:0}87.8%,92.5%{opacity:1}95%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="462" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="233.3">Claude and your archive</text>
-<text x="32" y="70" class="b quiet" textLength="372.9">Claude acts as you: it sees and changes only what you may.</text>
-<rect x="32" y="94" width="756" height="160" rx="12" class="card"/>
-<text x="52" y="126" class="h2 ink" textLength="28.8">Ask</text>
-<rect x="52" y="144" width="160" height="92" rx="10" class="box"/>
-<path transform="translate(65 152)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="94" y="167" class="h3 ink" textLength="25.1">You</text>
-<text x="94" y="187" class="s quiet" textLength="95.5">“When does my</text>
-<text x="94" y="205" class="s quiet" textLength="81.7">car insurance</text>
-<text x="94" y="223" class="s quiet" textLength="35.2">end?”</text>
-<path d="M212,190L235.33333333333334,190" class="line"/>
-<path d="M229.6,186L235.33333333333334,190L229.6,194" class="line"/>
-<rect x="237.3" y="144" width="160" height="92" rx="10" class="box"/>
-<path transform="translate(250.3 161)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="icoa"/>
-<text x="279.3" y="176" class="h3 ink" textLength="47.2">Claude</text>
-<text x="279.3" y="196" class="s quiet" textLength="52.3">looks for</text>
-<text x="279.3" y="214" class="s quiet" textLength="59.1">the policy</text>
-<path d="M397.33333333333337,190L420.6666666666667,190" class="line"/>
-<path d="M414.9,186L420.6666666666667,190L414.9,194" class="line"/>
-<rect x="422.7" y="144" width="160" height="92" rx="10" class="box"/>
-<path transform="translate(435.7 161)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="ico"/>
-<text x="464.7" y="176" class="h3 ink" textLength="51.1">Archive</text>
-<text x="464.7" y="196" class="s quiet" textLength="43.1">gives it</text>
-<text x="464.7" y="214" class="s quiet" textLength="53.3">the page</text>
-<path d="M582.6666666666667,190L606.0000000000001,190" class="line"/>
-<path d="M600.2,186L606.0000000000001,190L600.2,194" class="line"/>
-<rect x="608" y="144" width="160" height="92" rx="10" class="good"/>
-<path transform="translate(621 161)" d="M4 10.500l4 4 8-9" class="icog"/>
-<text x="650" y="176" class="h3 ink" textLength="77.8">The answer</text>
-<text x="650" y="196" class="s quiet" textLength="76.2">with a link to</text>
-<text x="650" y="214" class="s quiet" textLength="84.1">the document</text>
-<rect x="32" y="270" width="756" height="160" rx="12" class="card"/>
-<text x="52" y="302" class="h2 ink" textLength="79.8">Send a file</text>
-<rect x="52" y="320" width="160" height="92" rx="10" class="box"/>
-<path transform="translate(65 337)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="94" y="352" class="h3 ink" textLength="25.1">You</text>
-<text x="94" y="372" class="s quiet" textLength="85.4">attach it: “add</text>
-<text x="94" y="390" class="s quiet" textLength="92.6">this to Archive”</text>
-<path d="M212,366L235.33333333333334,366" class="line"/>
-<path d="M229.6,362L235.33333333333334,366L229.6,370" class="line"/>
-<rect x="237.3" y="320" width="160" height="92" rx="10" class="box"/>
-<path transform="translate(250.3 337)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="icoa"/>
-<text x="279.3" y="352" class="h3 ink" textLength="47.2">Claude</text>
-<text x="279.3" y="372" class="s quiet" textLength="65.9">asks for an</text>
-<text x="279.3" y="390" class="s quiet" textLength="65.6">upload link</text>
-<path d="M397.33333333333337,366L420.6666666666667,366" class="line"/>
-<path d="M414.9,362L420.6666666666667,366L414.9,370" class="line"/>
-<rect x="422.7" y="320" width="160" height="92" rx="10" class="hot"/>
-<path transform="translate(435.7 337)" d="M7 13a4 4 0 1 1 3.500-5.900L18 7v3h-2v2.500h-3V10h-2.200A4 4 0 0 1 7 13zM6.500 9h.01" class="icoa"/>
-<text x="464.7" y="352" class="h3 ink" textLength="91">One-time link</text>
-<text x="464.7" y="372" class="s quiet" textLength="86.5">one file, about</text>
-<text x="464.7" y="390" class="s quiet" textLength="65.5">15 minutes</text>
-<path d="M582.6666666666667,366L606.0000000000001,366" class="line"/>
-<path d="M600.2,362L606.0000000000001,366L600.2,370" class="line"/>
-<rect x="608" y="320" width="160" height="92" rx="10" class="good"/>
-<path transform="translate(621 337)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icog"/>
-<text x="650" y="352" class="h3 ink" textLength="51.1">Archive</text>
-<text x="650" y="372" class="s quiet" textLength="88.5">reads and files</text>
-<text x="650" y="390" class="s quiet" textLength="62.1">it as yours</text>
-<rect x="52" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k0"/>
-<circle r="5" class="dot an" style="animation-name:k1"/>
-<rect x="237.3" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k2"/>
-<circle r="5" class="dot an" style="animation-name:k3"/>
-<rect x="422.7" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k4"/>
-<circle r="5" class="dot an" style="animation-name:k5"/>
-<rect x="608" y="144" width="160" height="92" rx="10" class="lit an" style="animation-name:k6"/>
-<rect x="52" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k7"/>
-<circle r="5" class="dot an" style="animation-name:k8"/>
-<rect x="237.3" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k9"/>
-<circle r="5" class="dot an" style="animation-name:k10"/>
-<rect x="422.7" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k11"/>
-<circle r="5" class="dot an" style="animation-name:k12"/>
-<rect x="608" y="320" width="160" height="92" rx="10" class="lit an" style="animation-name:k13"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="540" viewBox="0 0 830 540" role="img" aria-label="Ask: when does my car insurance end? Claude searches Archive, finds the policy and answers with a link to it. Send a file: Claude asks for a one-time link that takes one file for about 15 minutes, and Archive reads it and files it as yours."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:18s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}9.44%{opacity:1}11.11%{opacity:0}94.44%{opacity:0}96.11%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}11.11%{opacity:0}12.78%{opacity:1}46.11%{opacity:1}47.78%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}50%{opacity:0}51.67%{opacity:1}92.78%{opacity:1}94.44%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}13.33%{opacity:0;transform:translateY(7px)}15.83%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k4{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}34.44%{opacity:0;transform:translateY(7px)}36.94%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k5{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}36.67%{opacity:0;transform:translateY(7px)}39.17%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k6{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}38.89%{opacity:0;transform:translateY(7px)}41.39%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k7{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}27.78%{opacity:0;transform:none}30.28%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k8{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}27.78%{opacity:0;transform:none}30.28%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k9{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}15.56%{opacity:0;transform:none}18.06%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k10{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}31.11%{opacity:0;transform:none}33.61%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k11{0%,18.78%{opacity:0;stroke-dashoffset:1}18.89%{opacity:1;stroke-dashoffset:1}22.22%{opacity:1;stroke-dashoffset:0}25%{opacity:1;stroke-dashoffset:0}27.22%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%{opacity:0;transform:translate(446px,131px)}17.5%{opacity:0;transform:translate(446px,131px)}18.89%{opacity:1;transform:translate(446px,131px)}22.22%{opacity:1;transform:translate(500px,131px)}23.61%{opacity:0;transform:translate(500px,131px)}100%{opacity:0;transform:translate(500px,131px)}}@keyframes k13{0%,32.11%{opacity:0;stroke-dashoffset:1}32.22%{opacity:1;stroke-dashoffset:1}35.56%{opacity:1;stroke-dashoffset:0}38.33%{opacity:1;stroke-dashoffset:0}40.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k14{0%{opacity:0;transform:translate(500px,218px)}30.83%{opacity:0;transform:translate(500px,218px)}32.22%{opacity:1;transform:translate(500px,218px)}35.56%{opacity:1;transform:translate(446px,218px)}36.94%{opacity:0;transform:translate(446px,218px)}100%{opacity:0;transform:translate(446px,218px)}}@keyframes k15{0%{opacity:0}21.67%{opacity:0}22.5%{opacity:1}24.72%{opacity:1}25.56%{opacity:0}100%{opacity:0}}@keyframes k16{0%{opacity:0}25%{opacity:0}25.83%{opacity:1}30.28%{opacity:1}31.11%{opacity:0}100%{opacity:0}}@keyframes k17{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}51.67%{opacity:0;transform:translateY(7px)}54.17%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k18{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}53.89%{opacity:0;transform:translateY(7px)}56.39%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k19{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}58.89%{opacity:0;transform:translateY(7px)}61.39%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k20{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}62.22%{opacity:0;transform:none}64.72%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k21{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}62.22%{opacity:0;transform:translateY(7px)}64.72%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k22{0%{opacity:1;transform:scaleX(.72)}8.89%{opacity:1;transform:scaleX(.72)}11.11%{opacity:0;transform:scaleX(1)}62.22%{opacity:0;transform:scaleX(1)}64.44%{opacity:1;transform:scaleX(1)}77.78%{opacity:1;transform:scaleX(.72)}100%{opacity:1;transform:scaleX(.72)}}@keyframes k23{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:none}64.44%{opacity:0;transform:none}66.94%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k24{0%{opacity:0;transform:translate(340px,404px)}67.5%{opacity:0;transform:translate(340px,404px)}68.89%{opacity:1;transform:translate(340px,404px)}76.67%{opacity:1;transform:translate(570px,404px)}78.06%{opacity:0;transform:translate(570px,404px)}100%{opacity:0;transform:translate(570px,404px)}}@keyframes k25{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.39%{opacity:0;transform:translateY(7px)}78.89%{opacity:0;transform:translateY(7px)}81.39%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k26{0%{opacity:0}78.89%{opacity:0}80.56%{opacity:1}89.44%{opacity:1}91.11%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style><defs><linearGradient id="lg" x1=".22" y1="-.1" x2=".78" y2="1.1"><stop offset=".62" stop-color="#f3f0e8"/><stop offset=".62" stop-color="#f0b04a"/></linearGradient></defs>
+<rect x=".5" y=".5" width="829" height="539" rx="14" class="page"/>
+<text x="24" y="40" textLength="246.21" class="f-title c-ink">Claude and your archive</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="392.65" class="f-sub c-quiet">Claude acts as you: it sees and changes only what you may.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="345.12" class="f-sub c-cl">Ask: the answer comes with the document it is from.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="210.91" class="f-sub c-ar">Send a file: one link, for one file.</text>
+</g>
+<rect x="24" y="92" width="782" height="206" rx="14" class="t-net" />
+<g class="a" style="animation-name:k3" >
+<rect x="198.17" y="114" width="247.83" height="34" rx="17" class="b-you" />
+<text x="322.08" y="135.6" text-anchor="middle" textLength="207.83" class="f-p c-white">When does my car insurance end?</text>
+</g>
+<g class="a" style="animation-name:k4" >
+<rect x="40" y="170" width="28" height="28" rx="7.84" class="b-cl" />
+<g transform="translate(45.04 175.04) scale(0.75)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<rect x="80" y="165.5" width="366" height="112" rx="10" class="shade" />
+<rect x="80" y="164" width="366" height="112" rx="10" class="card" />
+<text x="96" y="188" textLength="114.8" class="f-b c-ink">On 30 September.</text>
+</g>
+<g class="a" style="animation-name:k5" >
+<text x="96" y="210" textLength="252.53" class="f-p c-quiet">Page 2 of your policy says it renews itself.</text>
+</g>
+<g class="a" style="animation-name:k6" >
+<rect x="96" y="234" width="156.06" height="24" rx="12" class="t-ar" />
+<g transform="translate(106 239) scale(0.58)" class="i s-ar"><path d="M6 3h8l4.4 4.4V21H6zM13.6 3v5h4.8M9 12.4h6.4M9 16.2h4.4"/></g>
+<text x="126" y="250.2" textLength="108.06" class="f-sb c-ar">Motor policy 2026</text>
+</g>
+<rect x="500" y="113.5" width="290" height="168" rx="10" class="shade" />
+<rect x="500" y="112" width="290" height="168" rx="10" class="t-ar" />
+<rect x="514" y="126" width="30" height="30" rx="8.1" fill="url(#lg)" stroke="#d9a94f"/>
+<text x="554" y="139" textLength="54.98" class="f-h c-ink">Archive</text>
+<text x="554" y="155" textLength="172.13" class="f-s c-quiet">looks through your documents</text>
+<rect x="514" y="170" width="262" height="28" rx="7" class="card" />
+<g transform="translate(523 174.5) scale(0.4)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#1f883d"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="548" y="188.5" textLength="81.9" class="f-p c-ink">Boiler service</text>
+<rect x="514" y="204" width="262" height="28" rx="7" class="card" />
+<g class="a" style="animation-name:k7" >
+<rect x="514" y="204" width="262" height="28" rx="7" class="t-ok" />
+</g>
+<g transform="translate(523 208.5) scale(0.4)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#0969da"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="548" y="222.5" textLength="115.77" class="f-b c-ink">Motor policy 2026</text>
+<g class="a" style="animation-name:k8" >
+<g transform="translate(752 210) scale(0.67)" class="i s-ok"><path d="M5 12.6l4.6 4.6L19 7.4"/></g>
+</g>
+<rect x="514" y="238" width="262" height="28" rx="7" class="card" />
+<g transform="translate(523 242.5) scale(0.4)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#8250df"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="548" y="256.5" textLength="102.9" class="f-p c-ink">Council tax 2026</text>
+<g class="a" style="animation-name:k9" >
+<path d="M446,131L500,131" class="ln"/>
+<path d="M495.2 134.6L500 131L495.2 127.4" class="ln"/>
+</g>
+<g class="a" style="animation-name:k10" >
+<path d="M500,218L446,218" class="ln"/>
+<path d="M450.8 214.4L446 218L450.8 221.6" class="ln"/>
+</g>
+<path d="M446,131L500,131" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k11"/>
+<g class="a off" style="animation-name:k12" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<path d="M500,218L446,218" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k13"/>
+<g class="a off" style="animation-name:k14" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k15" >
+<rect x="514" y="170" width="262" height="28" rx="7" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k16" >
+<rect x="514" y="204" width="262" height="28" rx="7" class="ring l-ok" />
+</g>
+<rect x="24" y="336" width="782" height="180" rx="14" class="t-net" />
+<g class="a" style="animation-name:k17" >
+<rect x="118" y="359.5" width="206" height="46" rx="10" class="shade" />
+<rect x="118" y="358" width="206" height="46" rx="10" class="card" />
+<g transform="translate(130 364) scale(0.7)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#d8453b"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="166" y="379" textLength="123.01" class="f-sb c-ink">boiler-guarantee.pdf</text>
+<text x="166" y="395" textLength="45.52" class="f-s c-quiet">your file</text>
+</g>
+<g class="a" style="animation-name:k18" >
+<rect x="169.56" y="414" width="154.44" height="34" rx="17" class="b-you" />
+<text x="246.78" y="435.6" text-anchor="middle" textLength="114.44" class="f-p c-white">Add this to Archive</text>
+</g>
+<g class="a" style="animation-name:k19" >
+<rect x="40" y="464" width="24" height="24" rx="6.72" class="b-cl" />
+<g transform="translate(44.32 468.32) scale(0.64)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="76" y="481" textLength="159.75" class="f-b c-ink">Asking for an upload link.</text>
+</g>
+<g class="a" style="animation-name:k20" >
+<path d="M324,431L366,431" class="ln"/>
+<path d="M361.2 434.6L366 431L361.2 427.4" class="ln"/>
+</g>
+<g class="a" style="animation-name:k21" >
+<path d="M372 366h180a6 6 0 0 1 6 6v36a9 9 0 0 0 0 18v54a6 6 0 0 1-6 6H372a6 6 0 0 1-6-6v-54a9 9 0 0 0 0-18v-36a6 6 0 0 1 6-6z" class="t-ar"/><path d="M380 417H544" class="ln l-ar dash"/>
+<rect x="378" y="377" width="28" height="28" rx="7.84" class="b-ar" />
+<g transform="translate(383.04 382.04) scale(0.75)" class="i s-white"><path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7L12.2 6.1M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1.3-1.3"/></g>
+<text x="416" y="396" textLength="85.32" class="f-b c-ink">One-time link</text>
+<text x="380" y="441" textLength="41.52" class="f-s c-quiet">one file</text>
+<text x="447" y="441" textLength="97" class="f-s c-quiet">about 15 minutes</text>
+<rect x="380" y="456" width="164" height="8" rx="4" class="soft" />
+</g>
+<g transform="translate(380 456)">
+<g class="a" style="animation-name:k22" >
+<rect x="0" y="0" width="164" height="8" rx="4" class="b-ar" />
+</g>
+</g>
+<g class="a" style="animation-name:k23" >
+<path d="M558,431L600,431" class="ln"/>
+<path d="M595.2 434.6L600 431L595.2 427.4" class="ln"/>
+</g>
+<g class="a off" style="animation-name:k24" >
+<g transform="translate(0 0) scale(0.8)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#d8453b"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+</g>
+<rect x="600" y="367.5" width="190" height="120" rx="10" class="shade" />
+<rect x="600" y="366" width="190" height="120" rx="10" class="t-ok" />
+<rect x="614" y="379" width="28" height="28" rx="7.56" fill="url(#lg)" stroke="#d9a94f"/>
+<text x="652" y="398" textLength="54.98" class="f-h c-ink">Archive</text>
+<g class="a" style="animation-name:k25" >
+<g transform="translate(616 422) scale(0.95)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#d8453b"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="660" y="436" textLength="104.28" class="f-b c-ink">Boiler guarantee</text>
+<text x="660" y="454" textLength="81.12" class="f-s c-quiet">read, and filed</text>
+<text x="660" y="470" textLength="47.38" class="f-s c-quiet">as yours</text>
+</g>
+<g class="a off" style="animation-name:k26" >
+<rect x="599" y="365" width="192" height="122" rx="12" class="ring l-ok" />
+</g>
+<rect x="40" y="81" width="56.01" height="22" rx="11" class="on-page" />
+<text x="68" y="96.2" text-anchor="middle" textLength="22.01" class="f-sb c-net">Ask</text>
+<rect x="40" y="325" width="95.82" height="22" rx="11" class="on-page" />
+<text x="87.91" y="340.2" text-anchor="middle" textLength="61.82" class="f-sb c-net">Send a file</text>
 </svg>

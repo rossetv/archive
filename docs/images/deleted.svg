@@ -1,48 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 326" width="820" height="326" role="img" aria-label="A deleted document stays in the Trash for 30 days and can be restored. Then it leaves Archive and its file waits in the orphans folder for 30 more days. After that it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:12s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,2.9%{opacity:0;transform:translate(34px,133px)}4.2%{opacity:1;transform:translate(34px,133px)}33.3%{opacity:1;transform:translate(312px,133px)}35%,100%{opacity:0;transform:translate(312px,133px)}}
-@keyframes k1{0%,4.2%{opacity:0}7.1%,33.3%{opacity:1}36.7%,100%{opacity:0}}
-@keyframes k2{0%,34.6%{opacity:0;transform:translate(322px,133px)}35.8%{opacity:1;transform:translate(322px,133px)}65%{opacity:1;transform:translate(600px,133px)}66.7%,100%{opacity:0;transform:translate(600px,133px)}}
-@keyframes k3{0%,35.8%{opacity:0}38.7%,65%{opacity:1}68.3%,100%{opacity:0}}
-@keyframes k4{0%,66.7%{opacity:0}69.6%,87.5%{opacity:1}90.8%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="326" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="390.2">A deleted document takes 60 days to go</text>
-<text x="32" y="70" class="b quiet" textLength="284.1">So a mistake can be put right for two months.</text>
-<text x="32" y="118" class="l quiet" textLength="33.7">Day 0</text>
-<text x="320" y="118" class="l quiet" textLength="41.5">Day 30</text>
-<text x="608" y="118" class="l quiet" textLength="41.7">Day 60</text>
-<rect x="32" y="128" width="280" height="10" rx="5" class="bar1"/>
-<rect x="320" y="128" width="280" height="10" rx="5" class="bar2"/>
-<rect x="608" y="128" width="180" height="10" rx="5" class="rule"/>
-<rect x="32" y="154" width="280" height="84" rx="10" class="box"/>
-<path transform="translate(45 167)" d="M3.500 5.500h13M8 5.500v-2h4v2M5 5.500l.8 12h8.400l.8-12M8.500 9v5M11.500 9v5" class="icoa"/>
-<text x="74" y="182" class="h3 ink" textLength="79.4">In the Trash</text>
-<text x="74" y="202" class="s quiet" textLength="180.6">anyone allowed to can restore</text>
-<text x="74" y="220" class="s quiet" textLength="99.6">it with one press</text>
-<rect x="320" y="154" width="280" height="84" rx="10" class="box"/>
-<path transform="translate(333 167)" d="M2 5.500a1 1 0 0 1 1-1h4.500l2 2H17a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" class="ico"/>
-<text x="362" y="182" class="h3 ink" textLength="88">File set aside</text>
-<text x="362" y="202" class="s quiet" textLength="193">gone from Archive; the file itself</text>
-<text x="362" y="220" class="s quiet" textLength="102.3">waits in orphans/</text>
-<rect x="608" y="154" width="180" height="84" rx="10" class="box"/>
-<text x="624" y="182" class="h3 ink" textLength="35.4">Gone</text>
-<text x="624" y="202" class="s quiet" textLength="85.1">except in your</text>
-<text x="624" y="220" class="s quiet" textLength="79.7">own backups</text>
-<path d="M172,238L172,264Q172,274 182,274L450,274Q460,274 460,264L460,240" class="line dash"/>
-<path d="M456,245.8L460,240L464,245.8" class="line "/>
-<text x="190" y="295" class="s quiet" textLength="350">“Delete for good” or “Empty Trash” skips the first 30 days</text>
-<circle r="5" class="dot an" style="animation-name:k0"/>
-<rect x="32" y="154" width="280" height="84" rx="10" class="lit an" style="animation-name:k1"/>
-<circle r="5" class="dot an" style="animation-name:k2"/>
-<rect x="320" y="154" width="280" height="84" rx="10" class="lit an" style="animation-name:k3"/>
-<rect x="608" y="154" width="180" height="84" rx="10" class="lit an" style="animation-name:k4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="436" viewBox="0 0 830 436" role="img" aria-label="A deleted document stays in the Trash for 30 days, where anyone allowed to can restore it. Then its file is set aside in orphans/ for 30 more. After 60 days it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:18s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}9.44%{opacity:1}11.11%{opacity:0}94.44%{opacity:0}96.11%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}11.11%{opacity:0}12.78%{opacity:1}53.89%{opacity:1}55.56%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}58.89%{opacity:0}60.56%{opacity:1}92.78%{opacity:1}94.44%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:none}11.67%{opacity:0;transform:translate(0px,-34px)}13.33%{opacity:0;transform:translate(0px,-34px)}15.56%{opacity:1;transform:translate(0px,-34px)}19.44%{opacity:1;transform:none}31.11%{opacity:1;transform:none}33.33%{opacity:0;transform:none}96.67%{opacity:0;transform:none}99.44%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k4{0%{opacity:1;transform:none}8.89%{opacity:1;transform:none}11.11%{opacity:0;transform:translate(0px,-24px)}32.78%{opacity:0;transform:translate(0px,-24px)}35%{opacity:1;transform:translate(0px,-24px)}37.78%{opacity:1;transform:none}50%{opacity:1;transform:none}52.22%{opacity:0;transform:none}66.67%{opacity:0;transform:translate(0px,-24px)}68.89%{opacity:1;transform:translate(0px,-24px)}71.67%{opacity:1;transform:none}86.67%{opacity:1;transform:none}88.89%{opacity:0;transform:none}96.67%{opacity:0;transform:none}99.44%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k5{0%{opacity:0}52.22%{opacity:0}53.89%{opacity:1}56.11%{opacity:1}57.78%{opacity:0}100%{opacity:0}}@keyframes k6{0%{opacity:0}88.89%{opacity:0}90.56%{opacity:1}92.78%{opacity:1}94.44%{opacity:0}100%{opacity:0}}@keyframes k7{0%{opacity:0;transform:scaleX(0)}19.33%{opacity:0;transform:scaleX(0)}19.44%{opacity:1;transform:scaleX(0)}32.78%{opacity:1;transform:scaleX(1)}53.33%{opacity:1;transform:scaleX(1)}55.56%{opacity:0;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}@keyframes k8{0%{opacity:0;transform:scaleX(0)}32.67%{opacity:0;transform:scaleX(0)}32.78%{opacity:1;transform:scaleX(0)}50%{opacity:1;transform:scaleX(1)}53.33%{opacity:1;transform:scaleX(1)}55.56%{opacity:0;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}@keyframes k9{0%{opacity:0;transform:scaleX(0)}69.89%{opacity:0;transform:scaleX(0)}70%{opacity:1;transform:scaleX(0)}86.67%{opacity:1;transform:scaleX(1)}92.22%{opacity:1;transform:scaleX(1)}94.44%{opacity:0;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}@keyframes k10{0%,61%{opacity:0;stroke-dashoffset:1}61.11%{opacity:1;stroke-dashoffset:1}68.33%{opacity:1;stroke-dashoffset:0}71.11%{opacity:1;stroke-dashoffset:0}73.33%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%{opacity:0;transform:translate(46px,368px)}59.72%{opacity:0;transform:translate(46px,368px)}61.11%{opacity:1;transform:translate(46px,368px)}61.66%{opacity:1;transform:translate(46px,390px)}61.82%{opacity:1;transform:translate(48px,396px)}61.98%{opacity:1;transform:translate(54px,398px)}67.47%{opacity:1;transform:translate(273px,398px)}67.62%{opacity:1;transform:translate(279px,396px)}67.78%{opacity:1;transform:translate(281px,390px)}68.33%{opacity:1;transform:translate(281px,368px)}69.72%{opacity:0;transform:translate(281px,368px)}100%{opacity:0;transform:translate(281px,368px)}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="435" rx="14" class="page"/>
+<text x="24" y="40" textLength="411.5" class="f-title c-ink">A deleted document takes 60 days to go</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="195.94" class="f-sub c-quiet">So a mistake can be put right.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="344.99" class="f-sub c-ar">Delete: 30 days in the Trash, then 30 days set aside.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="230.94" class="f-sub c-bad">Delete for good: straight to day 30.</text>
+</g>
+<rect x="24" y="96" width="246" height="206" rx="14" class="t-ar" />
+<text x="147" y="268" text-anchor="middle" textLength="134.11" class="f-p c-quiet">anyone allowed to can</text>
+<text x="147" y="285" text-anchor="middle" textLength="146.03" class="f-p c-quiet">restore it with one press</text>
+<rect x="292" y="96" width="246" height="206" rx="14" class="t-net" />
+<text x="415" y="268" text-anchor="middle" textLength="159.8" class="f-p c-quiet">gone from Archive; the file</text>
+<text x="415" y="285" text-anchor="middle" textLength="135.5" class="f-p c-quiet">itself waits in orphans/</text>
+<rect x="560" y="96" width="246" height="206" rx="14" class="t-bad" />
+<text x="683" y="268" text-anchor="middle" textLength="85.1" class="f-p c-quiet">except in your</text>
+<text x="683" y="285" text-anchor="middle" textLength="79.71" class="f-p c-quiet">own backups</text>
+<path d="M270,190L292,190" class="ln"/>
+<path d="M287.2 193.6L292 190L287.2 186.4" class="ln"/>
+<path d="M538,190L560,190" class="ln"/>
+<path d="M555.2 193.6L560 190L555.2 186.4" class="ln"/>
+<ellipse cx="147" cy="172" rx="35" ry="7" fill="#5d6772"/>
+<g class="a" style="animation-name:k3" >
+<g transform="translate(128 134) scale(1.05)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#0969da"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+</g>
+<path d="M112 172c0 4 15 8 35 8s35-4 35-8l-5 66c-1 5-12 8-30 8s-29-3-30-8z" fill="#8995a1" stroke="#6b7682"/><path d="M130 189l2.500 46M147 191v46M164 189l-2.500 46" stroke="#6b7682" stroke-width="3" stroke-linecap="round"/><path d="M112 172c0 4 15 8 35 8s35-4 35-8" fill="none" stroke="#b9c2cb" stroke-width="4" stroke-linecap="round"/>
+<path d="M368 150a6 6 0 0 1 6-6h28l9 10h45a6 6 0 0 1 6 6v78a6 6 0 0 1-6 6h-82a6 6 0 0 1-6-6z" fill="#c48a1e"/>
+<g class="a" style="animation-name:k4" >
+<g transform="translate(396 136) scale(1.05)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#0969da"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+</g>
+<path d="M362 182a5 5 0 0 1 5-5h96a5 5 0 0 1 5 5l-5 58a5 5 0 0 1-5 4h-86a5 5 0 0 1-5-4z" fill="#f0b04a" stroke="#c48a1e"/>
+<path d="M656 134h38l16 16v70a5 5 0 0 1-5 5h-49a5 5 0 0 1-5-5v-81a5 5 0 0 1 5-5zM694 134v11a5 5 0 0 0 5 5h11" class="ln l-bad dash"/><path d="M663 170h34M663 183h34M663 196h22" class="ln l-bad" opacity=".5"/>
+<g class="a off" style="animation-name:k5" >
+<rect x="559" y="95" width="248" height="208" rx="14" class="ring l-bad" />
+</g>
+<g class="a off" style="animation-name:k6" >
+<rect x="559" y="95" width="248" height="208" rx="14" class="ring l-bad" />
+</g>
+<path d="M36 336H549" stroke-width="6" stroke-linecap="round" class="track"/><path d="M549 336H794" class="track dash" stroke-width="2"/>
+<g transform="translate(36 333)">
+<g class="a off" style="animation-name:k7" >
+<rect width="245" height="6" rx="3" class="b-ar"/>
+</g>
+</g>
+<g transform="translate(281 333)">
+<g class="a off" style="animation-name:k8" >
+<rect width="268" height="6" rx="3" class="b-net"/>
+</g>
+</g>
+<g transform="translate(281 333)">
+<g class="a off" style="animation-name:k9" >
+<rect width="268" height="6" rx="3" class="b-net"/>
+</g>
+</g>
+<circle cx="36" cy="336" r="6" class="card" stroke-width="2"/>
+<text x="30" y="360" textLength="33.71" class="f-sb c-ink">Day 0</text>
+<circle cx="281" cy="336" r="6" class="card" stroke-width="2"/>
+<text x="281" y="360" text-anchor="middle" textLength="41.53" class="f-sb c-ink">Day 30</text>
+<circle cx="549" cy="336" r="6" class="card" stroke-width="2"/>
+<text x="549" y="360" text-anchor="middle" textLength="41.72" class="f-sb c-ink">Day 60</text>
+<path d="M46,368L46,390Q46,398 54,398L273,398Q281,398 281,390L281,368" class="ln dash"/>
+<path d="M284.6 372.8L281 368L277.4 372.8" class="ln"/>
+<text x="297" y="402" textLength="353.28" class="f-p c-quiet">“Delete for good” and “Empty Trash” skip the first 30 days</text>
+<path d="M46,368L46,390Q46,398 54,398L273,398Q281,398 281,390L281,368" pathLength="1" stroke-dasharray="1 1" class="a off hot l-bad" style="animation-name:k10"/>
+<g class="a off" style="animation-name:k11" >
+<circle r="9" class="b-bad halo"/><circle r="4.5" class="b-bad"/>
+</g>
+<rect x="40" y="85" width="103.56" height="22" rx="11" class="on-page" />
+<text x="91.78" y="100.2" text-anchor="middle" textLength="69.56" class="f-sb c-ar">In the Trash</text>
+<rect x="308" y="85" width="111.26" height="22" rx="11" class="on-page" />
+<text x="363.63" y="100.2" text-anchor="middle" textLength="77.26" class="f-sb c-net">File set aside</text>
+<rect x="576" y="85" width="64.83" height="22" rx="11" class="on-page" />
+<text x="608.42" y="100.2" text-anchor="middle" textLength="30.83" class="f-sb c-bad">Gone</text>
 </svg>

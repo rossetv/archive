@@ -788,7 +788,13 @@ async function offer(field, typed) {
 const sheet = () => $('.rv-sheet:not(.leaving)');
 // How much of the foot of the page the bar covers.
 const barHeight = () => (beside() ? 0 : $('.rv-bar').offsetHeight);
-const measure = () => document.body.style.setProperty('--rv-bar', barHeight() + 'px');
+function measure() {
+  const bar = $('.rv-bar');
+  // Answers that would push the actions out of the bar get a scroller of their own instead.
+  bar.classList.remove('tall');
+  bar.classList.toggle('tall', bar.scrollHeight > bar.clientHeight);
+  document.body.style.setProperty('--rv-bar', barHeight() + 'px');
+}
 
 function progress() {
   const n = docsIn(open());

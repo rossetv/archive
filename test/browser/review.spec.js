@@ -1545,6 +1545,21 @@ test('“No person” empties a named document and can be undone', async ({ page
   expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
 });
 
+test('ten long names leave Skip on screen on a small phone', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const [id] = await waiting(page, standin, 1);
+  const names = ['Alexandra', 'Benjamin', 'Charlotte', 'Dominic', 'Eleanor', 'Frederick', 'Gwendolyn', 'Harrison', 'Isabella', 'Jonathan'].map((n) => `${n} Example-Sampleworthy`);
+  await name(page, standin, id, ...names);
+  await doubts(page, id, [{ field: 'person', why: 'Ten owners sign it', guess: null, people: names.map((value) => ({ value })), others: [] }]);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Ten owners sign it');
+  const skip = button(bar(page), 'Skip');
+  await expect.poll(async () => {
+    const [outer, inner] = [await bar(page).boundingBox(), await skip.boundingBox()];
+    return inner.y >= outer.y && inner.y + inner.height <= outer.y + outer.height;
+  }).toBe(true);
+});
+
 test('a person added meanwhile is not dropped by the answer on show', async ({ page, standin, expectError }) => {
   const id = await askWho(page, standin);
   expectError(409, `/api/documents/${id}`);

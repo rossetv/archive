@@ -2,7 +2,7 @@
 
 ![Ask: Claude searches Archive and answers with a link to the document. Send a file: Claude asks for a one-time link that takes one file for about 15 minutes, and Archive files it as yours.](images/claude.svg)
 
-Claude can search, read, look at pages, edit, tag, trash, restore and undo. It cannot change settings or users, empty the Trash or delete a document for good. A document can name several people: Claude sees them all, and can add or remove them.
+Claude can search, read, look at pages, edit, tag, trash, restore and undo, and [copy a document to another app](#copy-to-another-app) that the server lists. It cannot change settings or users, empty the Trash or delete a document for good. A document can name several people: Claude sees them all, and can add or remove them.
 
 ## Connect
 

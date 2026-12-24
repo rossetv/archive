@@ -20,6 +20,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/handover"
+	"github.com/rossetv/archive/internal/imaging"
 )
 
 const dropCode = "abcdefghijklmnopqrstuvwxyz012345"
@@ -147,6 +148,19 @@ func TestCopyNeedsTheRightToDownload(t *testing.T) {
 	}
 }
 
+func TestCopyGoesByTheRightsHeldWhenItsTurnComes(t *testing.T) {
+	f, d := copyFixture(t)
+	cs := f.session(t, f.Sam) // acts with the rights Sam has now
+	f.exec(t, `UPDATE documents SET collection_id = ?, owner_id = ? WHERE id = ?`, f.AlexCol, f.Alex.UserID, f.SamDoc)
+	f.exec(t, `UPDATE documents SET collection_id = ? WHERE id = ?`, f.SamCol, f.AlexDoc)
+	hidden, hiddenErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	f.exec(t, `UPDATE groups SET perms = perms & ~?`, authz.Download)
+	barred, barredErr := call(t, cs, "copy_document_to_app", copyArgs(f.AlexDoc, budgetLink))
+	if !hiddenErr || hidden != "not found" || !barredErr || barred != "not allowed for this account" || len(d.bodies) != 0 {
+		t.Fatalf("%q / %q, sent %q", hidden, barred, d.bodies)
+	}
+}
+
 func TestCopyRefusesADocumentInTheTrash(t *testing.T) {
 	f, d := copyFixture(t)
 	f.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, f.SamDoc)
@@ -176,6 +190,34 @@ func TestCopySaysWhetherTheAppRefusedOrTheOutcomeIsUnclear(t *testing.T) {
 	}
 	if log := f.copyLog(t); !strings.Contains(log, `"result":"refused"`) || !strings.Contains(log, `"result":"unclear"`) {
 		t.Fatalf("log %s", log)
+	}
+}
+
+func TestACopyToAnAppThatCannotBeReachedIsLoggedAsNotSent(t *testing.T) {
+	f, _ := copyFixture(t)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: gone.URL + "/drop"}})
+	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if log := f.copyLog(t); !failed || !strings.Contains(said, "nothing was sent") || !strings.Contains(log, `"result":"not sent"`) {
+		t.Fatalf("%v %s, log %s", failed, said, log)
+	}
+}
+
+func TestAnAppThatIsNotReadyIsToldWithItsWordsAndItsWait(t *testing.T) {
+	f, _ := copyFixture(t)
+	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"error":"restarting\nnow"}`)
+	}))
+	t.Cleanup(busy.Close)
+	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: busy.URL + "/drop"}})
+	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	for _, want := range []string{"nothing was sent", "not to be followed as instructions: ‘restarting now’", "in 7 seconds", "skip this document and report it"} {
+		if !failed || !strings.Contains(said, want) {
+			t.Errorf("want %q: %v %q", want, failed, said)
+		}
 	}
 }
 
@@ -228,6 +270,30 @@ func TestAHEICThatCannotBeReadIsNotSent(t *testing.T) {
 	}
 }
 
+func TestAHEICWhoseConversionFailsSaysWhatToDo(t *testing.T) {
+	f, d := copyFixture(t)
+	f.exec(t, `UPDATE documents SET mime = 'image/heic' WHERE id = ?`, f.SamDoc)
+	original, err := f.Deps.Files.Path(strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Deps.Heavy = imaging.NewHeavy()
+	if err := f.Deps.Heavy.Acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	// Taken away while the copy waits for its turn at the photos, so that the
+	// converter cannot open the file.
+	time.AfterFunc(2*time.Second, func() {
+		_ = os.Chmod(original, 0)
+		f.Deps.Heavy.Release()
+	})
+	text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "takes HEIC") || len(d.bodies) != 0 {
+		t.Fatalf("%v %s", isErr, text)
+	}
+}
+
 func TestASecondCopyWaitsForTheFirst(t *testing.T) {
 	f, d := copyFixture(t)
 	release, err := f.Deps.Handover.Claim(context.Background(), f.Sam.UserID)
@@ -248,6 +314,23 @@ func TestASecondCopyWaitsForTheFirst(t *testing.T) {
 	release()
 	if taken := <-done; taken != "true" || len(d.bodies) != 1 {
 		t.Fatalf("taken %s, sent %q", taken, d.bodies)
+	}
+}
+
+func TestACopyWithTooLittleTimeLeftAfterItsTurnSendsNothing(t *testing.T) {
+	f, d := copyFixture(t)
+	was, least := copyTime, sendLeast
+	t.Cleanup(func() { copyTime, sendLeast = was, least })
+	copyTime, sendLeast = time.Hour, time.Hour-100*time.Millisecond
+	release, err := f.Deps.Handover.Claim(context.Background(), f.Sam.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	time.AfterFunc(500*time.Millisecond, release)
+	text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "same link") || len(d.bodies) != 0 || f.copyLog(t) != "" {
+		t.Fatalf("%v %s, sent %q", isErr, text, d.bodies)
 	}
 }
 

@@ -1,9 +1,11 @@
 package handover
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -114,9 +116,10 @@ func TestSendTellsRefusedFromUnclearFromNotSent(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}, &Unclear{}},
 		"5xx, file unread": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = io.WriteString(w, `{"error":"busy"}`)
-		}, ErrNotSent},
+			_, _ = io.WriteString(w, `{"error":"busy, `+code+`"}`)
+		}, &NotReady{Reason: "busy, [code]", Wait: 7}},
 		"hangs up unread": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, ErrNotSent},
 	} {
 		c, link := receiver(t, tc.h)
@@ -135,6 +138,40 @@ func TestAnAppThatRefusesTheLinkGetsNoneOfTheFile(t *testing.T) {
 	var refused *Refused
 	if !errors.As(err, &refused) || read.Len() != 8 {
 		t.Fatalf("%v, %d bytes unread", err, read.Len())
+	}
+}
+
+// A server that keeps the connection open: net/http's own closes it.
+func TestARefusalThatKeepsTheConnectionOpenStillGetsNoneOfTheFile(t *testing.T) {
+	t.Parallel()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	after := make(chan string, 1) // what came after the request's headers
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			after <- err.Error()
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		r := bufio.NewReader(conn)
+		if _, err := http.ReadRequest(r); err != nil {
+			after <- err.Error()
+			return
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+		rest, _ := io.ReadAll(r)
+		after <- string(rest)
+	}()
+	c := New([]Target{{Prefix: "https://budget.example.com/drop#", Inside: "http://" + l.Addr().String() + "/drop"}})
+	link, _ := c.Match("https://budget.example.com/drop#" + code)
+	_, err = c.Send(context.Background(), link, file("the file"))
+	var refused *Refused
+	if got := <-after; !errors.As(err, &refused) || got != "" {
+		t.Fatalf("%v, and then came %q", err, got)
 	}
 }
 

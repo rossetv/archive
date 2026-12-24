@@ -665,4 +665,16 @@ test.describe("the AI's advice", () => {
     await expect(line(row, 'Can’t work')).toBeVisible();
     await expect(row).toHaveClass(/has-bad/);
   });
+
+  test('Try again by key draws no ring round the line that waits, and the keyboard stays with the rule', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'error500');
+    const row = await add(page, REMIND);
+    await ai(standin, 'hang');
+    await row.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    const waiting = row.locator('.body > [tabindex="-1"]');
+    await expect(waiting).toBeFocused();
+    await expect(waiting).toHaveCSS('outline-style', 'none');
+  });
 });

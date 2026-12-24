@@ -45,6 +45,8 @@
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }
 .adv-retry { color: var(--colour-accent); }
+/* Holds the keyboard only while there is nothing in it to hold it, and a ring round a line of words reads as a box to fill. */
+.rule .body > [tabindex='-1']:focus { outline: none; }
 /* A sentence that may wrap has its icon beside the first line. */
 div.adv-line { align-items: flex-start; }
 /* The one button among them is as tall as a finger, with its words in the middle. */

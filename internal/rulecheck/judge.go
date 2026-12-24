@@ -69,7 +69,7 @@ var schema = json.RawMessage(`{
 // system is the instructions for judging a rule of list. It holds nothing that
 // changes from day to day.
 func system(list List) string {
-	about := `The rule is one of the classification rules, which tell the filing step how to fill in the details. They are given in order; where two disagree, the lower (later) one wins.`
+	about := `The rule is one of the classification rules, which tell the filing step how to fill in the details. They are given in order; where two disagree, the lower (later) one wins. A classification rule has no say over collections: the filing step never sees the names of collections, and only the household's collection rules, a separate list under Settings, Collections, decide which collection a document is in. So a rule that asks to put documents in a collection is "broken", and the reason says that collections are chosen by the rules under Settings, Collections. Its rewrite may ask for something the step can set instead, such as a tag, only if that keeps what the rule selects; the rewrite then names no collection and the note says that it does not put documents in one. The word "collection" in another sense is no fault.`
 	if list == Collection {
 		about = `The rule is one of the plain-language collection rules. Each describes which documents belong in one collection, which is chosen beside the rule, so the rule need not name it. The filing step only decides whether a document matches: a collection rule cannot make it do anything else. Rules are tried from the top and the first that matches decides.`
 	}
@@ -83,7 +83,7 @@ What the filing step sets, for one document at a time:
 - up to %d tags
 - up to %d people
 - one note: a single line of up to %d characters
-- which collections the document belongs to, by matching the household's collection rules
+- which of the household's collection rules the document matches. A document is in one collection, chosen by the first rule that matches
 - how confident it is and what it doubts, which asks a person to look
 There are no other fields and no custom fields.
 

@@ -31,7 +31,7 @@ type provider struct {
 	during func()
 }
 
-func (p *provider) client(t *testing.T) *ai.Client {
+func (p *provider) client(t *testing.T, opts ...ai.Option) *ai.Client {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -48,7 +48,7 @@ func (p *provider) client(t *testing.T) *ai.Client {
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(s.Close)
-	return ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	return ai.New(ai.Anthropic, "test-key-not-real", append(opts, ai.WithBaseURL(s.URL))...)
 }
 
 func open(t *testing.T) *db.DB {
@@ -313,6 +313,37 @@ func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	}
 	if a := one(t, d, reminder[0]); !a.Due {
 		t.Errorf("no longer due: %+v", a)
+	}
+}
+
+// thenCancel cancels once an answer has been read to its end.
+type thenCancel struct{ cancel context.CancelFunc }
+
+func (c thenCancel) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		resp.Body = cancelBody{resp.Body, c.cancel}
+	}
+	return resp, err
+}
+
+type cancelBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func TestAnAnswerThatArrivedIsKeptThoughCancelled(t *testing.T) {
+	d, p := open(t), &provider{answer: broken()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := p.client(t, ai.WithHTTPClient(&http.Client{Transport: thenCancel{cancel}}))
+	if a, err := Check(ctx, d, c, "m", Filing, reminder, 0); err != nil || a.Verdict != Broken {
+		t.Errorf("%+v, %v", a, err)
 	}
 }
 

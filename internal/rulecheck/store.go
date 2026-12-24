@@ -121,7 +121,7 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	}
 	j, asked := Judge(ctx, c, model, list, rules, i)
 	// Stopped from outside, the attempt says nothing of the provider.
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if asked != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return a, ctx.Err()
 	}
 	// An attempt that ran out of time must still be recorded.

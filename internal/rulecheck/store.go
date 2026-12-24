@@ -150,8 +150,10 @@ func record(ctx context.Context, d *db.DB, list List, rules []string, text strin
 			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, reason = excluded.reason,
 				rewrite = excluded.rewrite, note = excluded.note,
 				-- A kept rule is not asked about again for its list, so a keep found
-				-- with the same abilities was said while this check ran.
-				kept = CASE WHEN excluded.verdict = 'works' OR rule_advice.abilities < excluded.abilities THEN 0 ELSE rule_advice.kept END,
+				-- with the same abilities was said while this check ran. Said of a warning,
+				-- it does not cover finding that the rule cannot work.
+				kept = CASE WHEN excluded.verdict = 'works' OR rule_advice.abilities < excluded.abilities
+					OR (excluded.verdict = 'broken' AND rule_advice.verdict = 'improve') THEN 0 ELSE rule_advice.kept END,
 				abilities = excluded.abilities, tried = excluded.tried, judged_in = excluded.judged_in,
 				tried_in = excluded.tried_in, at = excluded.at`,
 			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {

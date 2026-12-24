@@ -288,6 +288,21 @@ func TestKeepMineSaidDuringARecheckStands(t *testing.T) {
 	}
 }
 
+func TestKeepMineDoesNotCoverAWorseVerdict(t *testing.T) {
+	d, p := open(t), &provider{answer: Judgement{Verdict: Improve, Reason: "Vague.", AboutAnother: true}}
+	c := p.client(t)
+	check(t, d, c, []string{reminder[0], "The other rule."})
+	p.answer = broken()
+	p.during = func() {
+		if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+			t.Errorf("keep = %v, %v", kept, err)
+		}
+	}
+	if a := check(t, d, c, []string{reminder[0], "The other rule, edited."}); a.Kept || a.Verdict != Broken {
+		t.Errorf("%+v", a)
+	}
+}
+
 func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	d := open(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -1,82 +1,153 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 480" width="820" height="480" role="img" aria-label="Three Access applications on one hostname. Web app at archive.example.com with your allow policy, for people. MCP at archive.example.com/mcp with your allow policy and Managed OAuth, for Claude. Upload links at archive.example.com/drop with a Bypass policy, for files Claude sends. Archive checks the Access token at the first two and the one-time link at the third."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:12s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,2.1%{opacity:0;transform:translate(208px,186px)}3.3%{opacity:1;transform:translate(208px,186px)}10%{opacity:1;transform:translate(260px,186px)}11.7%,100%{opacity:0;transform:translate(260px,186px)}}
-@keyframes k1{0%,10%{opacity:0}12.9%,20%{opacity:1}23.3%,100%{opacity:0}}
-@keyframes k2{0%,18.8%{opacity:0;transform:translate(576px,186px)}20%{opacity:1;transform:translate(576px,186px)}26.7%{opacity:1;transform:translate(642px,186px)}28.3%,100%{opacity:0;transform:translate(642px,186px)}}
-@keyframes k3{0%,32.9%{opacity:0;transform:translate(208px,288px)}34.2%{opacity:1;transform:translate(208px,288px)}40.8%{opacity:1;transform:translate(260px,288px)}42.5%,100%{opacity:0;transform:translate(260px,288px)}}
-@keyframes k4{0%,40.8%{opacity:0}43.8%,50.8%{opacity:1}54.2%,100%{opacity:0}}
-@keyframes k5{0%,49.6%{opacity:0;transform:translate(576px,288px)}50.8%{opacity:1;transform:translate(576px,288px)}57.5%{opacity:1;transform:translate(642px,288px)}59.2%,100%{opacity:0;transform:translate(642px,288px)}}
-@keyframes k6{0%,63.8%{opacity:0;transform:translate(208px,390px)}65%{opacity:1;transform:translate(208px,390px)}71.7%{opacity:1;transform:translate(260px,390px)}73.3%,100%{opacity:0;transform:translate(260px,390px)}}
-@keyframes k7{0%,71.7%{opacity:0}74.6%,81.7%{opacity:1}85%,100%{opacity:0}}
-@keyframes k8{0%,80.4%{opacity:0;transform:translate(576px,390px)}81.7%{opacity:1;transform:translate(576px,390px)}88.3%{opacity:1;transform:translate(642px,390px)}90%,100%{opacity:0;transform:translate(642px,390px)}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="480" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="377.4">Three doors, three Access applications</text>
-<text x="32" y="70" class="b quiet" textLength="484.5">Each path on your hostname gets its own application in Cloudflare Zero Trust.</text>
-<text x="32" y="112" class="l quiet" textLength="68.8">Who comes</text>
-<text x="262" y="112" class="l quiet" textLength="110.9">Access application</text>
-<rect x="246" y="124" width="346" height="328" rx="14" class="zone"/>
-<rect x="32" y="140" width="176" height="92" rx="10" class="box"/>
-<path transform="translate(45 166)" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM2 10h16M10 2c5 4.500 5 11.500 0 16M10 2c-5 4.500-5 11.500 0 16" class="ico"/>
-<text x="74" y="181" class="h3 ink" textLength="46">People</text>
-<text x="74" y="201" class="s quiet" textLength="88.3">with a browser</text>
-<path d="M208,186L260,186" class="line"/>
-<path d="M254.2,182L260,186L254.2,190" class="line"/>
-<rect x="262" y="140" width="314" height="92" rx="10" class="box"/>
-<text x="278" y="167" class="h3 ink" textLength="58.9">Web app</text>
-<text x="278" y="190" class="m amber" textLength="143">archive.example.com</text>
-<text x="278" y="214" class="s quiet" textLength="100.7">your allow policy</text>
-<path d="M576,186L642,186" class="line"/>
-<path d="M636.2,182L642,186L636.2,190" class="line"/>
-<rect x="32" y="242" width="176" height="92" rx="10" class="box"/>
-<path transform="translate(45 268)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="ico"/>
-<text x="74" y="283" class="h3 ink" textLength="47.2">Claude</text>
-<text x="74" y="303" class="s quiet" textLength="104.7">reading and filing</text>
-<path d="M208,288L260,288" class="line"/>
-<path d="M254.2,284L260,288L254.2,292" class="line"/>
-<rect x="262" y="242" width="314" height="92" rx="10" class="box"/>
-<text x="278" y="269" class="h3 ink" textLength="31.6">MCP</text>
-<text x="278" y="292" class="m amber" textLength="173.1">archive.example.com/mcp</text>
-<text x="278" y="316" class="s quiet" textLength="213.3">your allow policy + Managed OAuth</text>
-<path d="M576,288L642,288" class="line"/>
-<path d="M636.2,284L642,288L636.2,292" class="line"/>
-<rect x="32" y="344" width="176" height="92" rx="10" class="box"/>
-<path transform="translate(45 361)" d="M10 13V3M6 7l4-4 4 4M3 13v4h14v-4" class="ico"/>
-<text x="74" y="376" class="h3 ink" textLength="58.5">Claude’s</text>
-<text x="74" y="394" class="h3 ink" textLength="57.3">sandbox</text>
-<text x="74" y="414" class="s quiet" textLength="95.9">sending one file</text>
-<path d="M208,390L260,390" class="line"/>
-<path d="M254.2,386L260,390L254.2,394" class="line"/>
-<rect x="262" y="344" width="314" height="92" rx="10" class="some"/>
-<text x="278" y="371" class="h3 ink" textLength="82.8">Upload links</text>
-<text x="278" y="394" class="m amber" textLength="180.6">archive.example.com/drop</text>
-<text x="278" y="418" class="s quiet" textLength="156.1">Bypass: the link is the key</text>
-<path d="M576,390L642,390" class="line"/>
-<path d="M636.2,386L642,390L636.2,394" class="line"/>
-<rect x="644" y="140" width="144" height="296" rx="10" class="hot"/>
-<path transform="translate(657 223)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icoa"/>
-<text x="686" y="238" class="h3 ink" textLength="51.1">Archive</text>
-<text x="686" y="258" class="s quiet" textLength="65.9">checks the</text>
-<text x="686" y="276" class="s quiet" textLength="80.6">Access token</text>
-<text x="686" y="294" class="s quiet" textLength="62.3">at the first</text>
-<text x="686" y="312" class="s quiet" textLength="63.9">two doors,</text>
-<text x="686" y="330" class="s quiet" textLength="70.1">and the link</text>
-<text x="686" y="348" class="s quiet" textLength="66.4">at the third</text>
-<circle r="5" class="dot an" style="animation-name:k0"/>
-<rect x="262" y="140" width="314" height="92" rx="10" class="lit an" style="animation-name:k1"/>
-<circle r="5" class="dot an" style="animation-name:k2"/>
-<circle r="5" class="dot an" style="animation-name:k3"/>
-<rect x="262" y="242" width="314" height="92" rx="10" class="lit an" style="animation-name:k4"/>
-<circle r="5" class="dot an" style="animation-name:k5"/>
-<circle r="5" class="dot an" style="animation-name:k6"/>
-<rect x="262" y="344" width="314" height="92" rx="10" class="lit an" style="animation-name:k7"/>
-<circle r="5" class="dot an" style="animation-name:k8"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="480" viewBox="0 0 830 480" role="img" aria-label="Three Access applications on one hostname. Web app: archive.example.com with your allow policy, for people. MCP: archive.example.com/mcp with your allow policy and Managed OAuth, for Claude. Upload links: archive.example.com/drop with a Bypass policy, for files Claude sends. Archive checks the Access token at the first two doors and the one-time link at the third."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:18s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}9.44%{opacity:1}11.11%{opacity:0}94.44%{opacity:0}96.11%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}11.11%{opacity:0}12.78%{opacity:1}35%{opacity:1}36.67%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}38.89%{opacity:0}40.56%{opacity:1}62.78%{opacity:1}64.44%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:0}66.67%{opacity:0}68.33%{opacity:1}92.78%{opacity:1}94.44%{opacity:0}100%{opacity:0}}@keyframes k4{0%{opacity:1;transform:scaleX(1)}19.44%{opacity:1;transform:scaleX(1)}21.67%{opacity:1;transform:scaleX(.22)}28.33%{opacity:1;transform:scaleX(.22)}30.56%{opacity:1;transform:scaleX(1)}100%{opacity:1;transform:scaleX(1)}}@keyframes k5{0%{opacity:0}11.67%{opacity:0}13.33%{opacity:1}16.67%{opacity:1}18.33%{opacity:0}100%{opacity:0}}@keyframes k6{0%,16%{opacity:0;stroke-dashoffset:1}16.11%{opacity:1;stroke-dashoffset:1}20%{opacity:1;stroke-dashoffset:0}22.78%{opacity:1;stroke-dashoffset:0}25%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k7{0%{opacity:0;transform:translate(180px,168px)}14.72%{opacity:0;transform:translate(180px,168px)}16.11%{opacity:1;transform:translate(180px,168px)}20%{opacity:1;transform:translate(232px,168px)}21.39%{opacity:0;transform:translate(232px,168px)}100%{opacity:0;transform:translate(232px,168px)}}@keyframes k8{0%{opacity:0}19.44%{opacity:0}21.11%{opacity:1}25.56%{opacity:1}27.22%{opacity:0}100%{opacity:0}}@keyframes k9{0%,26%{opacity:0;stroke-dashoffset:1}26.11%{opacity:1;stroke-dashoffset:1}30%{opacity:1;stroke-dashoffset:0}32.78%{opacity:1;stroke-dashoffset:0}35%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k10{0%{opacity:0;transform:translate(596px,168px)}24.72%{opacity:0;transform:translate(596px,168px)}26.11%{opacity:1;transform:translate(596px,168px)}30%{opacity:1;transform:translate(650px,168px)}31.39%{opacity:0;transform:translate(650px,168px)}100%{opacity:0;transform:translate(650px,168px)}}@keyframes k11{0%{opacity:0}29.44%{opacity:0}31.11%{opacity:1}34.44%{opacity:1}36.11%{opacity:0}100%{opacity:0}}@keyframes k12{0%{opacity:1;transform:scaleX(1)}47.22%{opacity:1;transform:scaleX(1)}49.44%{opacity:1;transform:scaleX(.22)}56.11%{opacity:1;transform:scaleX(.22)}58.33%{opacity:1;transform:scaleX(1)}100%{opacity:1;transform:scaleX(1)}}@keyframes k13{0%{opacity:0}39.44%{opacity:0}41.11%{opacity:1}44.44%{opacity:1}46.11%{opacity:0}100%{opacity:0}}@keyframes k14{0%,43.78%{opacity:0;stroke-dashoffset:1}43.89%{opacity:1;stroke-dashoffset:1}47.78%{opacity:1;stroke-dashoffset:0}50.56%{opacity:1;stroke-dashoffset:0}52.78%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%{opacity:0;transform:translate(180px,276px)}42.5%{opacity:0;transform:translate(180px,276px)}43.89%{opacity:1;transform:translate(180px,276px)}47.78%{opacity:1;transform:translate(232px,276px)}49.17%{opacity:0;transform:translate(232px,276px)}100%{opacity:0;transform:translate(232px,276px)}}@keyframes k16{0%{opacity:0}47.22%{opacity:0}48.89%{opacity:1}53.33%{opacity:1}55%{opacity:0}100%{opacity:0}}@keyframes k17{0%,53.78%{opacity:0;stroke-dashoffset:1}53.89%{opacity:1;stroke-dashoffset:1}57.78%{opacity:1;stroke-dashoffset:0}60.56%{opacity:1;stroke-dashoffset:0}62.78%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%{opacity:0;transform:translate(596px,276px)}52.5%{opacity:0;transform:translate(596px,276px)}53.89%{opacity:1;transform:translate(596px,276px)}57.78%{opacity:1;transform:translate(650px,276px)}59.17%{opacity:0;transform:translate(650px,276px)}100%{opacity:0;transform:translate(650px,276px)}}@keyframes k19{0%{opacity:0}57.22%{opacity:0}58.89%{opacity:1}62.22%{opacity:1}63.89%{opacity:0}100%{opacity:0}}@keyframes k20{0%{opacity:1;transform:scaleX(1)}75%{opacity:1;transform:scaleX(1)}77.22%{opacity:1;transform:scaleX(.22)}83.89%{opacity:1;transform:scaleX(.22)}86.11%{opacity:1;transform:scaleX(1)}100%{opacity:1;transform:scaleX(1)}}@keyframes k21{0%{opacity:0}67.22%{opacity:0}68.89%{opacity:1}72.22%{opacity:1}73.89%{opacity:0}100%{opacity:0}}@keyframes k22{0%,71.56%{opacity:0;stroke-dashoffset:1}71.67%{opacity:1;stroke-dashoffset:1}75.56%{opacity:1;stroke-dashoffset:0}78.33%{opacity:1;stroke-dashoffset:0}80.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k23{0%{opacity:0;transform:translate(180px,384px)}70.28%{opacity:0;transform:translate(180px,384px)}71.67%{opacity:1;transform:translate(180px,384px)}75.56%{opacity:1;transform:translate(232px,384px)}76.94%{opacity:0;transform:translate(232px,384px)}100%{opacity:0;transform:translate(232px,384px)}}@keyframes k24{0%{opacity:0}75%{opacity:0}76.67%{opacity:1}81.11%{opacity:1}82.78%{opacity:0}100%{opacity:0}}@keyframes k25{0%,81.56%{opacity:0;stroke-dashoffset:1}81.67%{opacity:1;stroke-dashoffset:1}85.56%{opacity:1;stroke-dashoffset:0}88.33%{opacity:1;stroke-dashoffset:0}90.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k26{0%{opacity:0;transform:translate(596px,384px)}80.28%{opacity:0;transform:translate(596px,384px)}81.67%{opacity:1;transform:translate(596px,384px)}85.56%{opacity:1;transform:translate(650px,384px)}86.94%{opacity:0;transform:translate(650px,384px)}100%{opacity:0;transform:translate(650px,384px)}}@keyframes k27{0%{opacity:0}85%{opacity:0}86.67%{opacity:1}90%{opacity:1}91.67%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style><defs><linearGradient id="lg" x1=".22" y1="-.1" x2=".78" y2="1.1"><stop offset=".62" stop-color="#f3f0e8"/><stop offset=".62" stop-color="#f0b04a"/></linearGradient></defs>
+<rect x=".5" y=".5" width="829" height="479" rx="14" class="page"/>
+<text x="24" y="40" textLength="398.26" class="f-title c-ink">Three doors, three Access applications</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="510.86" class="f-sub c-quiet">Each path on your hostname gets its own application in Cloudflare Zero Trust.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="238.97" class="f-sub c-you">You: Cloudflare checks who you are.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="324.68" class="f-sub c-cl">Claude: signs in as you, through Managed OAuth.</text>
+</g>
+<g class="a off" style="animation-name:k3" >
+<text x="24" y="63" textLength="355.76" class="f-sub c-ar">A file: no sign-in, because the one-time link is the key.</text>
+</g>
+<rect x="216" y="96" width="396" height="360" rx="14" class="t-net" />
+<rect x="24" y="131.5" width="156" height="76" rx="10" class="shade" />
+<rect x="24" y="130" width="156" height="76" rx="10" class="t-you" />
+<rect x="36" y="154" width="28" height="28" rx="7.84" class="b-you" />
+<g transform="translate(41.04 159.04) scale(0.75)" class="i s-white"><rect x="5" y="4.8" width="14" height="10.4" rx="1.8"/><path d="M2.8 19h18.4"/></g>
+<text x="74" y="164.5" textLength="43.13" class="f-b c-ink">People</text>
+<text x="74" y="181" textLength="82.49" class="f-s c-quiet">with a browser</text>
+<path d="M180,168L232,168" class="ln"/>
+<path d="M227.2 171.6L232 168L227.2 164.4" class="ln"/>
+<rect x="232" y="123.5" width="364" height="92" rx="10" class="shade" />
+<rect x="232" y="122" width="364" height="92" rx="10" class="card" />
+<rect x="248" y="137" width="42" height="62" rx="4" class="b-you" />
+<rect x="252" y="141" width="34" height="58" rx="1.5" fill="#ffe9b0"/>
+<g transform="translate(252 141)">
+<g class="a" style="animation-name:k4" >
+<rect width="34" height="58" rx="1.5" fill="#b98a4b" stroke="#8a6330"/><rect x="6" y="7" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><rect x="6" y="32" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><circle cx="29" cy="29" r="2" fill="#ffe08a"/>
+</g>
+</g>
+<text x="306" y="152" textLength="63.06" class="f-h c-ink">Web app</text>
+<text x="306" y="174" textLength="142.99" class="f-m c-you">archive.example.com</text>
+<text x="306" y="195" textLength="94.18" class="f-s c-quiet">your allow policy</text>
+<path d="M596,168L650,168" class="ln"/>
+<path d="M645.2 171.6L650 168L645.2 164.4" class="ln"/>
+<g class="a off" style="animation-name:k5" >
+<rect x="23" y="129" width="158" height="78" rx="12" class="ring l-you" />
+</g>
+<path d="M180,168L232,168" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k6"/>
+<g class="a off" style="animation-name:k7" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k8" >
+<rect x="231" y="121" width="366" height="94" rx="12" class="ring l-you" />
+</g>
+<path d="M596,168L650,168" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k9"/>
+<g class="a off" style="animation-name:k10" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k11" >
+<rect x="649" y="95" width="158" height="362" rx="14" class="ring l-you" />
+</g>
+<rect x="24" y="239.5" width="156" height="76" rx="10" class="shade" />
+<rect x="24" y="238" width="156" height="76" rx="10" class="t-cl" />
+<rect x="36" y="262" width="28" height="28" rx="7.84" class="b-cl" />
+<g transform="translate(41.04 267.04) scale(0.75)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="74" y="272.5" textLength="44.18" class="f-b c-ink">Claude</text>
+<text x="74" y="289" textLength="97.89" class="f-s c-quiet">reading and filing</text>
+<path d="M180,276L232,276" class="ln"/>
+<path d="M227.2 279.6L232 276L227.2 272.4" class="ln"/>
+<rect x="232" y="231.5" width="364" height="92" rx="10" class="shade" />
+<rect x="232" y="230" width="364" height="92" rx="10" class="card" />
+<rect x="248" y="245" width="42" height="62" rx="4" class="b-cl" />
+<rect x="252" y="249" width="34" height="58" rx="1.5" fill="#ffe9b0"/>
+<g transform="translate(252 249)">
+<g class="a" style="animation-name:k12" >
+<rect width="34" height="58" rx="1.5" fill="#b98a4b" stroke="#8a6330"/><rect x="6" y="7" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><rect x="6" y="32" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><circle cx="29" cy="29" r="2" fill="#ffe08a"/>
+</g>
+</g>
+<text x="306" y="260" textLength="33.87" class="f-h c-ink">MCP</text>
+<text x="306" y="282" textLength="173.09" class="f-m c-cl">archive.example.com/mcp</text>
+<text x="306" y="303" textLength="199.2" class="f-s c-quiet">your allow policy + Managed OAuth</text>
+<path d="M596,276L650,276" class="ln"/>
+<path d="M645.2 279.6L650 276L645.2 272.4" class="ln"/>
+<g class="a off" style="animation-name:k13" >
+<rect x="23" y="237" width="158" height="78" rx="12" class="ring l-cl" />
+</g>
+<path d="M180,276L232,276" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k14"/>
+<g class="a off" style="animation-name:k15" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<g class="a off" style="animation-name:k16" >
+<rect x="231" y="229" width="366" height="94" rx="12" class="ring l-cl" />
+</g>
+<path d="M596,276L650,276" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k17"/>
+<g class="a off" style="animation-name:k18" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<g class="a off" style="animation-name:k19" >
+<rect x="649" y="95" width="158" height="362" rx="14" class="ring l-cl" />
+</g>
+<rect x="24" y="347.5" width="156" height="76" rx="10" class="shade" />
+<rect x="24" y="346" width="156" height="76" rx="10" class="t-cl" />
+<rect x="36" y="370" width="28" height="28" rx="7.84" class="b-cl" />
+<g transform="translate(41.04 375.04) scale(0.75)" class="i s-white"><path d="M12 15.5V4M7.6 8.2L12 3.8l4.4 4.4M4 14.5V20h16v-5.5"/></g>
+<text x="74" y="372.5" textLength="32.26" class="f-b c-ink">A file</text>
+<text x="74" y="389" textLength="78.2" class="f-s c-quiet">from Claude’s</text>
+<text x="74" y="405" textLength="47.74" class="f-s c-quiet">sandbox</text>
+<path d="M180,384L232,384" class="ln"/>
+<path d="M227.2 387.6L232 384L227.2 380.4" class="ln"/>
+<rect x="232" y="338" width="364" height="92" rx="10" class="card dash" />
+<rect x="248" y="353" width="42" height="62" rx="4" class="b-ar" />
+<rect x="252" y="357" width="34" height="58" rx="1.5" fill="#ffe9b0"/>
+<g transform="translate(252 357)">
+<g class="a" style="animation-name:k20" >
+<rect width="34" height="58" rx="1.5" fill="#b98a4b" stroke="#8a6330"/><rect x="6" y="7" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><rect x="6" y="32" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><circle cx="29" cy="29" r="2" fill="#ffe08a"/>
+</g>
+</g>
+<text x="306" y="368" textLength="88.81" class="f-h c-ink">Upload links</text>
+<text x="306" y="390" textLength="180.62" class="f-m c-ar">archive.example.com/drop</text>
+<text x="306" y="411" textLength="146.02" class="f-s c-quiet">Bypass: the link is the key</text>
+<path d="M596,384L650,384" class="ln"/>
+<path d="M645.2 387.6L650 384L645.2 380.4" class="ln"/>
+<g class="a off" style="animation-name:k21" >
+<rect x="23" y="345" width="158" height="78" rx="12" class="ring l-cl" />
+</g>
+<path d="M180,384L232,384" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k22"/>
+<g class="a off" style="animation-name:k23" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k24" >
+<rect x="231" y="337" width="366" height="94" rx="12" class="ring l-ar" />
+</g>
+<path d="M596,384L650,384" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k25"/>
+<g class="a off" style="animation-name:k26" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k27" >
+<rect x="649" y="95" width="158" height="362" rx="14" class="ring l-ar" />
+</g>
+<rect x="650" y="96" width="156" height="360" rx="14" class="t-ar" />
+<rect x="705" y="130" width="46" height="46" rx="12.42" fill="url(#lg)" stroke="#d9a94f"/>
+<text x="728" y="202" text-anchor="middle" textLength="54.98" class="f-h c-ink">Archive</text>
+<g transform="translate(716 222) scale(1)" class="i s-ar"><path d="M12 3l7.6 2.8v5.6c0 4.6-3 7.8-7.6 9.6-4.6-1.8-7.6-5-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.5-4.7"/></g>
+<text x="728" y="264" text-anchor="middle" textLength="105.4" class="f-s c-quiet">checks the Access</text>
+<text x="728" y="280" text-anchor="middle" textLength="93.16" class="f-s c-quiet">token at the first</text>
+<text x="728" y="296" text-anchor="middle" textLength="56.17" class="f-s c-quiet">two doors</text>
+<g transform="translate(716 336) scale(1)" class="i s-ar"><path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7L12.2 6.1M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1.3-1.3"/></g>
+<text x="728" y="378" text-anchor="middle" textLength="97.01" class="f-s c-quiet">and the one-time</text>
+<text x="728" y="394" text-anchor="middle" textLength="85.05" class="f-s c-quiet">link at the third</text>
+<rect x="232" y="85" width="140.94" height="22" rx="11" class="on-page" />
+<text x="302.47" y="100.2" text-anchor="middle" textLength="106.94" class="f-sb c-net">Cloudflare Access</text>
 </svg>

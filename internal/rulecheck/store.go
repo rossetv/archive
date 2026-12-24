@@ -126,14 +126,14 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	}
 	// An attempt that ran out of time must still be recorded.
 	ctx = context.WithoutCancel(ctx)
-	if err := record(ctx, d, list, text, in, j, asked == nil); err != nil {
+	if err := record(ctx, d, list, rules, text, in, j, asked == nil); err != nil {
 		return a, err
 	}
 	a, err = stored(ctx, d, list, text, in)
 	return a, errors.Join(asked, err)
 }
 
-func record(ctx context.Context, d *db.DB, list List, text string, in []byte, j Judgement, judged bool) error {
+func record(ctx context.Context, d *db.DB, list List, rules []string, text string, in []byte, j Judgement, judged bool) error {
 	now := time.Now().Unix()
 	var judgedIn []byte
 	if j.AboutAnother {
@@ -157,7 +157,8 @@ func record(ctx context.Context, d *db.DB, list List, text string, in []byte, j 
 			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {
 			return err
 		}
-		if j.Rewrite == "" {
+		// Words that are already a rule of the list get a verdict of their own.
+		if j.Rewrite == "" || slices.ContainsFunc(rules, func(rule string) bool { return strings.TrimSpace(rule) == j.Rewrite }) {
 			return nil
 		}
 		// The check that wrote a suggestion vouches for it, so taking it costs no

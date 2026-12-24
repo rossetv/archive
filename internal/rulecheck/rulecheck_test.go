@@ -127,6 +127,14 @@ func TestASuggestionNeverReplacesACheckOfItsOwnWords(t *testing.T) {
 	}
 }
 
+func TestASuggestionThatIsAnotherRuleIsNotVouched(t *testing.T) {
+	d, p := open(t), &provider{answer: broken()}
+	check(t, d, p.client(t), []string{reminder[0], " " + suggested})
+	if a := one(t, d, suggested); a.Verdict != "" || !a.Due {
+		t.Errorf("a rule never judged: %+v", a)
+	}
+}
+
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
 	// A library seeded before the People rule was reworded still holds this.

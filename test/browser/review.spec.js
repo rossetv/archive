@@ -1560,6 +1560,29 @@ test('ten long names leave Skip on screen on a small phone', async ({ page, stan
   }).toBe(true);
 });
 
+// Two stored people who differ only in an apostrophe cannot be made through the API, so the server is stood in for.
+test('a lost swap of spellings inside two names is not taken for saved', async ({ page }) => {
+  await page.goto('/');
+  const said = await page.evaluate(async () => {
+    const { file } = await window.appModule('review/step.js');
+    const doc = { id: 1, status: 'needs', actions: ['edit'], people: [{ name: "O'Brien" }, { name: 'Sam' }], title: 't', date: '', collection: { id: 1 }, history: [] };
+    const real = window.fetch;
+    window.fetch = async (url, options) => {
+      // The save is lost on the way; meanwhile someone else has filed the document as it was.
+      if (options?.method === 'PATCH') { doc.status = 'ready'; throw new TypeError('lost'); }
+      const body = String(url).includes('/api/values/')
+        ? { values: ["O'Brien", 'O’Brien', 'Sam'].filter((n) => n === new URL(url, location.href).searchParams.get('q')).map((name) => ({ name })) }
+        : doc;
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      await file(1, { person: 'O’Brien\nSam' }, { person: "O'Brien\nSam" });
+      return 'saved';
+    } catch { return 'not saved'; } finally { window.fetch = real; }
+  });
+  expect(said).toBe('not saved');
+});
+
 test('a person added meanwhile is not dropped by the answer on show', async ({ page, standin, expectError }) => {
   const id = await askWho(page, standin);
   expectError(409, `/api/documents/${id}`);

@@ -109,11 +109,17 @@ const alike = (field, a, b, strict) => (field === 'title' || typeof a !== 'strin
 async function twins(picks, names, known) {
   const strict = new Set(known);
   for (const field of ['sender', 'type', 'person']) {
-    const to = picks[field];
-    if (!to || !names.some((was) => was[field] && sameName(was[field], to) && !spelled(was[field], to))) continue;
-    // Unread, it is taken to be there: better said unsaved than saved.
-    const stored = await api.get(`/api/values/${field}?q=${encodeURIComponent(to)}`).catch(() => null);
-    if (!stored || stored.values.some((v) => spelled(v.name, to))) strict.add(field);
+    // Name by name: several are stored apart, and only one that is written anew is in question.
+    for (const to of namesIn(picks[field])) {
+      const anew = names.some((was) => {
+        const old = namesIn(was[field]);
+        return old.some((name) => sameName(name, to)) && !old.some((name) => spelled(name, to));
+      });
+      if (!anew) continue;
+      // Unread, it is taken to be there: better said unsaved than saved.
+      const stored = await api.get(`/api/values/${field}?q=${encodeURIComponent(to)}`).catch(() => null);
+      if (!stored || stored.values.some((v) => spelled(v.name, to))) strict.add(field);
+    }
   }
   return strict;
 }

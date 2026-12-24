@@ -71,7 +71,7 @@ func answer(t *testing.T, br *bufio.Reader) int {
 
 func TestADropBodyThatStopsArrivingIsGivenUp(t *testing.T) {
 	srv := dropServer(t)
-	for _, line := range []string{"POST /drop/tok", "PUT /drop/tok", "GET /drop/a/b"} {
+	for _, line := range []string{"POST /drop/tok", "PUT /drop/tok", "GET /drop/a/b", "POST /drop"} {
 		t.Run(line, func(t *testing.T) {
 			t.Parallel()
 			c, br := dial(t, srv)
@@ -115,7 +115,8 @@ func TestOnlyAPostToALinkAddressReachesTheUpload(t *testing.T) {
 		{"GET", "/drop/tok", 405},
 		{"HEAD", "/drop/tok", 405},
 		{"OPTIONS", "/drop/tok", 405},
-		{"GET", "/drop", 404},
+		{"POST", "/drop", 200},
+		{"GET", "/drop", 405},
 		{"POST", "/drop/", 404},
 		{"GET", "/drop/a/b", 404},
 		{"POST", "//drop/tok", 404},

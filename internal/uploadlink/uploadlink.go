@@ -1,7 +1,8 @@
-// Package uploadlink issues one-time upload links and serves POST /drop/{token}.
+// Package uploadlink issues one-time upload links and serves POST /drop, with
+// the token in the X-Upload-Token header, and POST /drop/{token}.
 //
-// The token in the URL is the only credential: the route takes no cookie and
-// no bearer token. Tokens are random, stored only as a SHA-256 hash, and never
+// The token is the only credential: the routes take no cookie and no bearer
+// token. Tokens are random, stored only as a SHA-256 hash, and never
 // logged.
 package uploadlink
 
@@ -52,6 +53,9 @@ type Service struct {
 	running atomic.Int32 // uploads under way
 }
 
+// TokenHeader carries the token of a file sent to /drop.
+const TokenHeader = "X-Upload-Token" //nolint:gosec // a header's name
+
 // claimWait bounds the wait for the database's writer to take a link.
 const claimWait = time.Minute
 
@@ -78,6 +82,9 @@ type Link struct {
 	ExpiresAt time.Time
 }
 
+// tokenBytes is how many random bytes a token is made of.
+const tokenBytes = 32
+
 func hash(token string) []byte {
 	h := sha256.Sum256([]byte(token))
 	return h[:]
@@ -85,7 +92,7 @@ func hash(token string) []byte {
 
 // Create issues a link for userID that works once until limits.UploadLinkTTL passes.
 func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, error) {
-	raw := make([]byte, 32)
+	raw := make([]byte, tokenBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Link{}, err
 	}
@@ -246,7 +253,7 @@ func (s *Service) release(token string, ours bool) bool {
 	return err == nil
 }
 
-// Handler serves POST /drop/{token}. Mount it at that pattern.
+// Handler serves POST /drop and POST /drop/{token}. Mount it at both patterns.
 func (s *Service) Handler() http.Handler {
 	return http.HandlerFunc(s.serve)
 }
@@ -263,15 +270,30 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	reply(w, status, map[string]string{"error": msg})
 }
 
+// tokenFrom gives the request's token. A token in the header belongs to /drop
+// alone, so that no request can name two links.
+func tokenFrom(r *http.Request) (string, bool) {
+	sent := r.Header.Values(TokenHeader)
+	if token := r.PathValue("token"); token != "" {
+		return token, len(sent) == 0
+	}
+	if len(sent) != 1 || len(sent[0]) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
+		return "", false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(sent[0])
+	return sent[0], err == nil
+}
+
 func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		fail(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
-	token := r.PathValue("token")
-	if token == "" {
-		token = strings.TrimPrefix(r.URL.Path, "/drop/")
+	token, ok := tokenFrom(r)
+	if !ok {
+		s.dead(w, r)
+		return
 	}
 	max := s.MaxBytes
 	if max <= 0 {

@@ -430,8 +430,15 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 		t.Errorf("named: %s", named.Instructions)
 	}
 	bare := ok[uploadOut](t, cs, "create_upload_link", m{})
-	if !strings.Contains(bare.Instructions, bare.URL+"?filename=") {
+	if !strings.Contains(bare.Instructions, "'https://archive.example.com/drop?filename=NAME.EXT'") {
 		t.Errorf("unnamed link's command sends no name: %s", bare.Instructions)
+	}
+}
+
+func TestALinkOfTheOldKindCarriesItsCodeInTheAddress(t *testing.T) {
+	link, command := linkAndCommand("https://archive.example.com/", "CODE", "scan.pdf", false)
+	if link != "https://archive.example.com/drop/CODE" || !strings.HasSuffix(command, " --data-binary @FILE '"+link+"'") || strings.Contains(command, "X-Upload-Token") {
+		t.Fatalf("%s: %s", link, command)
 	}
 }
 

@@ -54,6 +54,7 @@ func testRoutes() *Registry {
 		r.Handle("GET", "/api/admin", authz.ManageSettings, func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
 		r.Handle("GET", "/api/missing", 0, func(w http.ResponseWriter, _ *http.Request) { Fail(w, fmt.Errorf("x: %w", store.ErrNotFound)) })
 		r.HandlePublic("POST", "/api/open", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
+		r.HandlePublic("POST", "/drop", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
 		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
 	}})
 }

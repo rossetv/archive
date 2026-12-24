@@ -514,8 +514,17 @@ func TestUploadLinkNamesTheDropAddress(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out.URL, "https://archive.example.com/drop/") || !strings.Contains(out.Instructions, out.URL) {
+	token, ok := strings.CutPrefix(out.URL, "https://archive.example.com/drop#")
+	if !ok || len(token) != 43 {
 		t.Fatalf("bad link %+v", out)
+	}
+	for _, want := range []string{
+		`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: ` + token + `' --data-binary @FILE 'https://archive.example.com/drop'`,
+		"without that header, is refused",
+	} {
+		if !strings.Contains(out.Instructions, want) {
+			t.Errorf("the instructions lack %q: %s", want, out.Instructions)
+		}
 	}
 }
 
@@ -540,8 +549,8 @@ func TestUploadLinkIsLoggedWithoutItsToken(t *testing.T) {
 	if d["actor"] != "Claude" || d["expires_at"] != out.ExpiresAt || d["max_bytes"] == nil {
 		t.Fatalf("detail %v", d)
 	}
-	token := strings.TrimPrefix(out.URL, "https://archive.example.com/drop/")
-	if b, _ := json.Marshal(d); strings.Contains(string(b), token) {
+	_, token, ok := strings.Cut(out.URL, "#")
+	if b, _ := json.Marshal(d); !ok || strings.Contains(string(b), token) {
 		t.Fatal("the token was logged")
 	}
 }

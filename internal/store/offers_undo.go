@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 
@@ -55,4 +56,33 @@ func (s *Store) stillOpen(ctx context.Context, p authz.Principal, entries []int6
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// ListAfterUndo is the list the entry's document would have in the entry's field,
+// one of ListFields, were the entry undone now, as history records a list.
+func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int64) (out sql.NullString, err error) {
+	tx, err := s.db.R.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var doc int64
+	var field string
+	var old, new sql.NullString
+	if err := tx.QueryRowContext(ctx, "SELECT document_id, field, old, new FROM history WHERE id = ?", entry).Scan(&doc, &field, &old, &new); err != nil {
+		return out, err
+	}
+	e, l := s.newEditor(ctx, tx, p, ""), ListFields[field]
+	if old, err = e.ownList(l, doc, old, new); err != nil {
+		return out, err
+	}
+	var list []nameRef
+	if err := json.Unmarshal([]byte(old.String), &list); err != nil {
+		return old, nil //nolint:nilerr // shown as recorded: its undo is refused
+	}
+	if list, err = e.followList(l, doc, list); err != nil {
+		return out, err
+	}
+	b, err := json.Marshal(list)
+	return sql.NullString{String: string(b), Valid: true}, err
 }

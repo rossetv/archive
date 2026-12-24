@@ -7,6 +7,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 // byPerson is p acting in the app and not through Claude.
@@ -430,5 +431,97 @@ func TestAQuestionAboutUndoingAnEditOfSeveralNamesEveryDetail(t *testing.T) {
 	call(t, dial(t, f.serve(t), "alex-token", who.options()), "undo", m{"batch": "several"})
 	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "they get back their earlier title, note, date, sender and tags.") {
 		t.Errorf("asked %q", who.asked)
+	}
+}
+
+// An undo of a list takes off what the entry gave and puts back what it took off,
+// so the question words that list and not the one the entry replaced.
+func TestAnUndoQuestionNamesThePeopleTheDocumentWillHave(t *testing.T) {
+	ctx := context.Background()
+	robin := func(map[string]int64) api.PatchRequest {
+		return api.PatchRequest{People: &[]api.SetRef{{Name: "Robin Example"}}}
+	}
+	// personEdit makes the edit and returns the id of its history entry.
+	personEdit := func(t *testing.T, f *fixture, r api.PatchRequest) (entry int64) {
+		t.Helper()
+		if _, err := f.Deps.Store.Edit(ctx, byPerson(f.Alex), f.AlexDoc, r); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.DB.R.QueryRow(`SELECT MAX(id) FROM history WHERE field = 'person'`).Scan(&entry); err != nil {
+			t.Fatal(err)
+		}
+		return entry
+	}
+	for name, c := range map[string]struct {
+		has []string
+		// deleted is deleted in Settings before the edit, and the deletion undone after it.
+		deleted string
+		edit    func(ids map[string]int64) api.PatchRequest
+		since   func(t *testing.T, f *fixture, ids map[string]int64)
+		want    []string // none: the people are cleared
+	}{
+		"nothing since": {[]string{"Alex Example"}, "", robin, nil, []string{"Alex Example"}},
+		"to nobody":     {nil, "", robin, nil, nil},
+		"one merged away since": {[]string{"Alex Example", "Kim Example"}, "", func(ids map[string]int64) api.PatchRequest {
+			return api.PatchRequest{RemovePeople: []int64{ids["Alex Example"]}}
+		}, func(t *testing.T, f *fixture, ids map[string]int64) {
+			other := f.docs(t, 1, f.AlexCol)[0]
+			pat := f.named(t, other, "Pat Example")[0]
+			f.insert(t, `INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`, other, ids["Alex Example"])
+			if err := f.Deps.Taxonomy.Merge(ctx, byPerson(f.Alex), taxonomy.Person, ids["Alex Example"], pat); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"Kim Example", "Pat Example"}},
+		"one put back in Settings since": {[]string{"Alex Example", "Sam Example"}, "Sam Example", robin, nil, []string{"Alex Example", "Sam Example"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ids := map[string]int64{}
+			for i, id := range f.named(t, f.AlexDoc, c.has...) {
+				ids[c.has[i]] = id
+			}
+			var batch string
+			if c.deleted != "" {
+				if err := f.Deps.Taxonomy.Delete(ctx, byPerson(f.Alex), taxonomy.Person, ids[c.deleted]); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.DB.R.QueryRow(`SELECT batch FROM value_changes WHERE action = 'delete'`).Scan(&batch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entry := personEdit(t, f, c.edit(ids))
+			if c.since != nil {
+				c.since(t, f, ids)
+			}
+			if batch != "" {
+				if _, err := f.Deps.Taxonomy.Undo(ctx, byPerson(f.Alex), batch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, asks := f.refusing(t)
+			words := asks("undo", m{"history_id": entry})
+			if len(c.want) == 0 {
+				if !strings.Contains(words, "its people are cleared.") {
+					t.Errorf("asked %q", words)
+				}
+				return
+			}
+			_, back, _ := strings.Cut(words, "its people go back to ")
+			for _, who := range c.want {
+				if !strings.Contains(back, who) {
+					t.Errorf("asked %q, without %q", words, who)
+				}
+			}
+			if got := strings.Count(back, " Example"); got != len(c.want) {
+				t.Errorf("asked %q, want %d people", words, len(c.want))
+			}
+			// What was asked about is what the undo then does.
+			if _, err := f.Deps.Store.Undo(ctx, byPerson(f.Alex), entry); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.namedOn(t, f.AlexDoc); got != strings.Join(c.want, ", ") {
+				t.Errorf("the undo left %q, want %q", got, c.want)
+			}
+		})
 	}
 }

@@ -232,11 +232,18 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 				fields = append(fields, detailName(h.field))
 				break
 			}
-			was, err := t.oldWords(ctx, h.field, h.old)
+			_, list := store.ListFields[h.field]
+			back := h.old
+			var err error
+			if list {
+				if back, err = t.Store.ListAfterUndo(ctx, t.p, h.id); err != nil {
+					return "", err
+				}
+			}
+			was, err := t.oldWords(ctx, h.field, back)
 			if err != nil {
 				return "", err
 			}
-			_, list := store.ListFields[h.field]
 			if was != "" {
 				parts = append(parts, "its "+detailName(h.field)+pick(list, " go", " goes")+" back to "+was)
 			} else {

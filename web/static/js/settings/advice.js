@@ -34,7 +34,11 @@ let ids = 0;
 // Told as a save succeeds, so that the page drawn next checks the rules whose words are new.
 export function noteSaved(list, before, after) {
   const old = new Set(before.map((t) => t.trim()));
-  justSaved.set(list, new Set(after.map((t) => t.trim()).filter((t) => t && !old.has(t))));
+  const now = new Set(after.map((t) => t.trim()).filter(Boolean));
+  const fresh = [...now].filter((t) => !old.has(t));
+  // One still waiting for its verdict was just saved all the same.
+  const waiting = [...justSaved.get(list) || []].filter(([t]) => now.has(t));
+  justSaved.set(list, new Map([...waiting, ...fresh.map((t) => [t, fresh.length === 1])]));
 }
 
 async function post(list, text) {
@@ -67,8 +71,6 @@ export function advice(list) {
   // An AI is set up, and was last heard to refuse or has a key that cannot be used.
   let down = false;
   let open = null;
-  // The one rule just saved, whose advice opens by itself.
-  let solo = null;
   let halted = false;
   let stopped = false;
 
@@ -161,12 +163,24 @@ export function advice(list) {
     if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
   }
 
+  // A rule saved on its own opens its first verdict by itself, unless other advice is open.
+  const unfold = (text, e) => {
+    if (!e.solo || !TONE[e.a.verdict]) return;
+    e.solo = false;
+    if (!e.a.kept && open === null) open = text;
+  };
+  // A rule stops being just saved once a page still in view has said what became of it.
+  const settle = (text) => { if (!stopped) justSaved.get(list)?.delete(text); };
+
   // Starts no more checks. A rule just saved says that it was not checked; the others stay quiet.
   const halt = () => {
     halted = true;
     for (const text of queue.splice(0)) {
       const e = entries.get(text);
-      if (e?.wanted) e.a = { ...e.a, failed: true };
+      if (e?.wanted) {
+        e.a = { ...e.a, failed: true };
+        settle(text);
+      }
     }
   };
 
@@ -197,11 +211,9 @@ export function advice(list) {
       e.a = { ...e.a, failed: true, fault: 'busy' };
     }
     if (stopped) return;
+    settle(text);
     const v = e.a.verdict;
-    if (text === solo && TONE[v] && !e.a.kept) {
-      open = text;
-      solo = null;
-    }
+    unfold(text, e);
     paintAll();
     if (entries.get(text) !== e) return;
     if (e.a.failed) { if (v !== 'works') say(ready || down ? failure(e.a) : NO_AI); }
@@ -239,8 +251,7 @@ export function advice(list) {
       return { words(now) { slot.text = now.trim(); paint(slot); } };
     },
     async load() {
-      const fresh = justSaved.get(list) || new Set();
-      justSaved.delete(list);
+      const fresh = justSaved.get(list) || new Map();
       let body;
       // Without advice the rules work as they did: a refusal or a failure says nothing.
       try { body = await api.get(`/api/rule-advice?list=${list}`); } catch { return; }
@@ -248,16 +259,17 @@ export function advice(list) {
       ready = body.ready;
       down = body.not_working;
       stamp = JSON.stringify(body.advice.map((a) => a.text));
-      if (fresh.size === 1) [solo] = fresh;
       const due = [];
       for (const a of body.advice) {
         const text = a.text.trim();
         if (entries.has(text)) continue;
         const wanted = fresh.has(text);
         const check = ready && (a.due || (wanted && (a.failed || !a.verdict)));
-        entries.set(text, { a, wanted, good: wanted && !check && a.verdict === 'works' });
+        const e = { a, wanted, solo: fresh.get(text), good: wanted && !check && a.verdict === 'works' };
+        entries.set(text, e);
         if (!check) {
-          if (text === solo && TONE[a.verdict] && !a.kept) open = text;
+          unfold(text, e);
+          settle(text);
         } else if (wanted) queue.push(text);
         else due.push(text);
       }

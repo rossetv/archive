@@ -777,4 +777,29 @@ test.describe("the AI's advice", () => {
     await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
     await expect(retry).toHaveCount(0);
   });
+
+  test('a second save during a check keeps both rules just saved', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'hang');
+    const first = await add(page, 'Garden: Tag garden club papers.');
+    await expect(first.getByText('Checking this rule…')).toBeVisible();
+    const second = await add(page, 'Boat: Tag boat papers.');
+    await ai(standin, 'ok');
+    for (const row of [first, second]) await expect(row.getByText('This rule looks good')).toBeVisible();
+  });
+
+  test('a verdict that lands late opens nothing over advice already open', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Identifier: Add the policy number as an identifier.' }] } })).ok()).toBe(true);
+    await open(page);
+    const warned = line(rows(page).nth(rules.length), 'Could be better');
+    await expect(warned).toBeVisible();
+    await ai(standin, 'hang');
+    const row = await add(page, REMIND);
+    await warned.click();
+    await ai(standin, 'ok');
+    await expect(line(row, 'Can’t work')).toHaveAttribute('aria-expanded', 'false');
+    await expect(warned).toHaveAttribute('aria-expanded', 'true');
+  });
 });

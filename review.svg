@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="642" viewBox="0 0 830 642" role="img" aria-label="Review on a phone, where long names scroll and Skip stays, and a document page that drops an answer whose name was changed"><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.off{opacity:0}.play{animation:0.5s linear infinite}
+
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="641" rx="14" class="page"/>
+<text x="24" y="100" textLength="155.5" class="f-head c-ink">In Review, on a phone</text>
+<text x="24" y="119" textLength="263.9" class="f-small c-quiet">The answers scroll; Skip and Back stay in view.</text>
+<rect x="24" y="134" width="300" height="484" rx="30" class="tint-grey"/>
+<rect x="142" y="150" width="12" height="4" rx="2" class="solid-grey"/>
+<rect x="159" y="150" width="12" height="4" rx="2" class="on-edge"/>
+<rect x="176" y="150" width="12" height="4" rx="2" class="on-edge"/>
+<rect x="193" y="150" width="12" height="4" rx="2" class="on-edge"/>
+<text x="174" y="171" text-anchor="middle" textLength="29.7" class="f-small c-quiet">4 left</text>
+<g class="icon s-ink" transform="translate(40 151) scale(0.75)"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></g>
+<g class="icon s-quiet" transform="translate(294 153) scale(.6)"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/></g>
+<rect x="38" y="184" width="272" height="120" rx="4" class="card"/>
+<text x="56" y="208" textLength="94.5" class="f-bold c-ink">Example Water</text>
+<rect x="56" y="220" width="150" height="4" rx="2" class="on-edge"/>
+<rect x="56" y="231" width="190" height="4" rx="2" class="on-edge"/>
+<rect x="56" y="242" width="170" height="4" rx="2" class="on-edge"/>
+<rect x="34" y="266" width="280" height="342" rx="24" class="card"/>
+<text x="50" y="293" xml:space="preserve" textLength="215" class="f-small c-ink"><tspan class="c-ink">Invoice from Example Water</tspan><tspan class="c-quiet"> · Examp…</tspan></text>
+<text x="50" y="312" xml:space="preserve" textLength="184" class="f-small c-ink"><tspan class="c-yellow">Person</tspan><tspan class="c-quiet">  Ten people share the bill</tspan></text>
+<text x="50" y="337" textLength="115.8" class="f-head c-ink">Who is it about?</text>
+<rect x="42" y="356" width="264" height="190" rx="12" class="card marked"/>
+<clipPath id="c"><rect x="43" y="357" width="262" height="188" rx="11"/></clipPath><g clip-path="url(#c)"><path d="M50 357h238v9a14 14 0 0 1-14 14H64a14 14 0 0 1-14-14z" class="chip-grey"/></g>
+<rect x="50" y="388" width="238" height="40" rx="14" class="chip-grey"/>
+<text x="62" y="412.5" textLength="193.1" class="f-text c-ink">Isabella Example-Sampleworthy</text>
+<rect x="50" y="436" width="238" height="40" rx="14" class="chip-grey"/>
+<text x="62" y="460.5" textLength="203" class="f-text c-ink">Jonathan Example-Sampleworthy</text>
+<rect x="50" y="492" width="118" height="44" rx="14" class="card"/>
+<text x="109" y="518.5" text-anchor="middle" textLength="95.5" class="f-text c-quiet">Someone else…</text>
+<rect x="178" y="492" width="110" height="44" rx="14" class="tint-blue marked"/>
+<text x="233" y="520.5" text-anchor="middle" textLength="62.6" class="f-text c-ink">No person</text>
+<rect x="296" y="456" width="4" height="82" rx="2" class="solid-grey"/>
+<rect x="42" y="562" width="264" height="38" rx="12" class="card marked"/>
+<g class="icon s-ink" transform="translate(51 572) scale(0.75)"><path d="M14.5 6l-6 6 6 6"/></g>
+<text x="288" y="586" text-anchor="end" textLength="27.7" class="f-bold c-ink">Skip</text>
+<text x="372" y="100" textLength="176.9" class="f-head c-ink">On the document’s page</text>
+<text x="372" y="119" textLength="362.9" class="f-small c-quiet">You picked “Alex Example”. Then someone renamed that person.</text>
+<rect x="372" y="134" width="434" height="392" rx="14" class="tint-grey"/>
+<circle cx="394" cy="157" r="4" class="solid-yellow"/>
+<text x="406" y="161.5" textLength="73.6" class="f-bold c-ink">2 questions</text>
+<rect x="384" y="182" width="410" height="194" rx="10" class="card marked"/>
+<circle cx="407" cy="204.5" r="9" class="chip-grey"/>
+<text x="407" y="209" text-anchor="middle" textLength="5.6" class="f-small c-ink">1</text>
+<text x="424" y="209" textLength="101.4" class="f-bold c-ink">Who is it about?</text>
+<text x="424" y="227" textLength="172.7" class="f-small c-quiet">It may be about someone else.</text>
+<rect x="398" y="238" width="382" height="30" rx="8" class="chip-grey main"/>
+<text x="410" y="257.5" textLength="115" class="f-text c-ink">Alexandra Example</text>
+<rect x="398" y="274" width="382" height="30" rx="8" class="chip-grey"/>
+<text x="410" y="293.5" textLength="81.3" class="f-text c-ink">Sam Example</text>
+<text x="410" y="326" textLength="95.5" class="f-text c-quiet">Someone else…</text>
+<rect x="398" y="339" width="134" height="28" rx="8" class="tint-blue marked"/>
+<text x="410" y="357.5" textLength="62.6" class="f-text c-quiet">No person</text>
+<circle cx="407" cy="399.5" r="9" class="chip-grey"/>
+<text x="407" y="404" text-anchor="middle" textLength="7.2" class="f-small c-ink">2</text>
+<text x="424" y="404" textLength="153" class="f-bold c-ink">What kind of paper is it?</text>
+<text x="424" y="422" textLength="118.5" class="f-small c-quiet">It may be a reminder.</text>
+<rect x="398" y="433" width="382" height="30" rx="8" class="chip-grey main"/>
+<text x="410" y="452.5" textLength="42.7" class="f-text c-ink">Invoice</text>
+<text x="410" y="483" textLength="103.7" class="f-text c-quiet">Something else…</text>
+<text x="398" y="512" textLength="78.8" class="f-small c-quiet">Keep it as it is</text>
+<text x="506" y="512" textLength="40" class="f-small c-quiet">Review</text>
+<rect x="372" y="556" width="434" height="62" rx="16" class="tint-blue marked"/>
+<circle cx="394" cy="587" r="4" class="solid-red"/>
+<text x="410" y="583.5" textLength="277.8" class="f-text c-ink">“Alex Example” is no longer on this document,</text>
+<text x="410" y="601.5" textLength="177.1" class="f-text c-ink">so your answer was dropped.</text>
+<style>.on-edge{fill:var(--edge)}.chip-grey{fill:var(--grey-edge);fill-opacity:.45}.main{stroke:var(--yellow-ink);stroke-width:1.3}</style>
+<text x="24" y="40" textLength="163.6" class="f-title c-ink">Who is it about?</text>
+<text x="24" y="63" textLength="580.6" class="f-sub c-quiet">The question with many long names, and with a name that changed while you answered.</text>
+<rect x="214.9" y="345" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="224.9" y="360.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="232.9" y="481" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="242.9" y="496.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="90.9" y="551" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="100.9" y="566.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="702.9" y="171" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="712.9" y="186.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="478.9" y="328" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="488.9" y="343.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="545" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="560.2" textLength="24.2" class="f-label c-blue">new</text>
+</svg>

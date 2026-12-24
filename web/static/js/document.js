@@ -3,7 +3,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { st, setState, url, settle } from './document/state.js';
+import { st, setState, url, settle, SETS, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
@@ -100,7 +100,7 @@ function lossOf(drafts) {
   if (drafts.some(([, d]) => d.doubt)) return LEFT_IN_DOUBT;
   const failed = drafts.filter(([, d]) => d.failed);
   const lost = failed.length ? failed : drafts;
-  const names = [...new Set(lost.map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
+  const names = [...new Set(lost.map(([key]) => SETS[SET_KEY.exec(key)?.[2]]?.list ?? key))];
   const one = lost.length === 1;
   const what = `Your ${one ? 'change' : 'changes'} to the ${new Intl.ListFormat('en-GB').format(names)}`;
   if (failed.length) return `${what} ${one ? 'was' : 'were'} not saved. If you leave, ${one ? 'it is' : 'they are'} lost.`;

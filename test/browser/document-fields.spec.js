@@ -333,6 +333,25 @@ test('a second person is added beside the first and stays, and is not named twic
   expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
 });
 
+test('the question about leaving calls people being added and removed "people"', async ({ page, standin }) => {
+  await page.clock.install();
+  const { id } = await open(page, standin);
+  await namePeople(page, standin, id, 'Sam Example');
+  await page.reload();
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Remove person Sam Example' }).click();
+  await panel.getByRole('button', { name: 'Add person' }).click();
+  const box = page.getByRole('combobox', { name: 'New person' });
+  await box.fill('Robin Sample');
+  await box.press('Enter');
+  await closeDetails(page);
+  await page.locator('.along a[href="#/library"]').click();
+  await page.clock.runFor(5000);
+  await expect(leaveQuestion(page)).toContainText('Your changes to the people are still being saved.');
+  release();
+});
+
 test('a person removed comes back with Undo, and the others stay', async ({ page, standin }) => {
   const { id } = await open(page, standin);
   await namePeople(page, standin, id, 'Alex Example', 'Sam Example');

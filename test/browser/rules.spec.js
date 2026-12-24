@@ -802,4 +802,25 @@ test.describe("the AI's advice", () => {
     await expect(line(row, 'Can’t work')).toHaveAttribute('aria-expanded', 'false');
     await expect(warned).toHaveAttribute('aria-expanded', 'true');
   });
+
+  test('opening a page announces nothing, and a rule just saved is announced by its number', async ({ page, standin }) => {
+    await page.addInitScript(() => {
+      window.said = [];
+      new MutationObserver((changes) => changes.forEach((c) => {
+        if (c.target.getAttribute?.('role') === 'status') c.addedNodes.forEach((n) => window.said.push(n.textContent));
+      })).observe(document, { childList: true, subtree: true });
+    });
+    const said = () => page.evaluate(() => window.said.join('\n'));
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Identifier: Add the policy number as an identifier.' }] } })).ok()).toBe(true);
+    await open(page);
+    await expect(line(rows(page).last(), 'Could be better')).toBeVisible();
+    expect(await said()).toBe('');
+
+    const n = rules.length + 2;
+    await add(page, REMIND);
+    await expect.poll(said).toContain(`Rule ${n}: Can’t work.`);
+    expect(await said()).toContain(`Checking rule ${n}…`);
+  });
 });

@@ -184,12 +184,21 @@ export function advice(list) {
     }
   };
 
+  // The one name a rule has on both pages is its number. One edited away meanwhile has none.
+  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num').textContent;
+  // Only what was saved or tried again is announced, not what a page checks as it opens.
+  const tell = (text, words) => {
+    if (!entries.get(text)?.wanted) return;
+    const n = numberOf(text);
+    say(`${n ? `Rule ${n}` : 'Your rule'}: ${words}`);
+  };
+
   async function run(text) {
     const e = entries.get(text);
     if (!e || e.checking) return;
     e.checking = true;
     paintAll();
-    say(CHECKING);
+    if (e.wanted) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
     const { a, status } = await ask(keyOf(text), list, text);
     e.checking = false;
     if (a) {
@@ -216,9 +225,9 @@ export function advice(list) {
     unfold(text, e);
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) { if (v !== 'works') say(ready || down ? failure(e.a) : NO_AI); }
-    else if (TONE[v] && !e.a.kept) say(`${LABEL[v]}. ${e.a.reason}`);
-    else if (e.good) say(GOOD);
+    if (e.a.failed) { if (v !== 'works') tell(text, ready || down ? failure(e.a) : NO_AI); }
+    else if (TONE[v] && !e.a.kept) tell(text, `${LABEL[v]}. ${e.a.reason}`);
+    else if (e.good) tell(text, GOOD);
   }
 
   // The AI answers again: the rules still due are checked as on opening the page.

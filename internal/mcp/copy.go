@@ -186,7 +186,7 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 	case errors.As(err, &unready):
 		return nil, badInput(notReady(link.Host(), unready))
 	}
-	return nil, badInput(link.Host() + " could not be reached or was not ready, so nothing was sent. Try again later, with a new link if this one has run out")
+	return nil, badInput(link.Host() + " could not be reached or was not ready, so nothing was sent. Try again later with the same link")
 }
 
 // claim waits for this person's turn to copy, and gives it up when the caller

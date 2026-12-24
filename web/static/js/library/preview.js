@@ -18,7 +18,8 @@ export function markShown() {
   for (const row of T.main.querySelectorAll('.entry[data-id]')) row.classList.toggle('current', Number(row.dataset.id) === id);
 }
 
-// The previewed page. A redraw of the same page keeps it as it is; another page replaces it once loaded.
+// The previewed page. A redraw of the same page keeps it as it is; another starts without it,
+// as pictures blend into the paper and two pages would be read through each other.
 function sheet(box, src, alt, d) {
   const old = box.querySelector('.paper.shot');
   if (old?.dataset.src === src) {
@@ -28,11 +29,6 @@ function sheet(box, src, alt, d) {
     return old;
   }
   const el = h('div', { class: 'paper shot', 'data-src': src, 'data-alt': alt });
-  const before = old?.querySelector('img.ready');
-  if (before) {
-    before.alt = '';
-    el.append(before);
-  }
   // The row's picture of the first page, where it has one already, stands in until the page has come.
   const had = d && T.main.querySelector(`.entry[data-id="${d.id}"] .thumb.has-image img`);
   if (had) {

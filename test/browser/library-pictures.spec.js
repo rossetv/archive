@@ -223,6 +223,38 @@ test.describe('the preview as its window grows', () => {
   });
 });
 
+test.describe('the preview as another document is chosen', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  for (const [name, small] of [['its small picture', true], ['blank paper', false]]) {
+    test(`shows ${name} and nothing of the one before until its page comes`, async ({ page }) => {
+      const picture = { contentType: 'image/png', body: PNG };
+      let held;
+      await madeUp(page, 2);
+      await page.route(/\/thumb/, (route) => route.fulfill(small ? picture : { status: 204 }));
+      await page.route(/\/1000\/pages\//, (route) => route.fulfill(picture));
+      await page.route(/\/1001\/pages\//, (route) => { held = route; });
+      await page.goto('/#/library');
+      if (small) await expect(page.locator('#results .thumb.has-image')).toHaveCount(2);
+      const preview = page.getByRole('complementary', { name: 'Preview' });
+      // A picture fading in counts as shown.
+      const shown = () => preview.locator('.paper.shot img').evaluateAll(async (all) => {
+        await Promise.allSettled(all.flatMap((i) => i.getAnimations()).map((a) => a.finished));
+        return all.filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]);
+      });
+      await expect(preview.getByRole('img', { name: 'Page 1 of Letter 0' })).toBeVisible();
+
+      await page.locator('#results .entry[data-id="1001"]').click();
+      await expect(preview.getByRole('heading', { name: 'Letter 1' })).toBeVisible();
+      await expect.poll(() => Boolean(held)).toBe(true);
+      expect(await shown()).toEqual(small ? ['/api/documents/1001/thumb'] : []);
+
+      await held.fulfill(picture);
+      await expect.poll(shown).toEqual(['/api/documents/1001/pages/1']);
+    });
+  }
+});
+
 test('a list that arrives once nobody is signed in is not drawn', async ({ page }) => {
   await pictures(page);
   const { answer } = await madeUp(page, 3);

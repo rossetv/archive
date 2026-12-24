@@ -579,8 +579,12 @@ func TestPruneAdviceReadsTheRulesAsItPrunes(t *testing.T) {
 	<-holding
 	waited := e.f.DB.W.Stats().WaitCount
 	wg.Go(func() { s.pruneAdvice(ctx, rulecheck.Filing) })
-	for e.f.DB.W.Stats().WaitCount == waited {
-		time.Sleep(time.Millisecond)
+	for deadline := time.Now().Add(5 * time.Second); e.f.DB.W.Stats().WaitCount == waited; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(release)
+			wg.Wait()
+			t.Fatal("the pruning never queued for the writer")
+		}
 	}
 	close(release)
 	wg.Wait()

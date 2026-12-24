@@ -64,9 +64,16 @@ func advice(text string, r row, found bool, in []byte) Advice {
 	return a
 }
 
-// shipped reports whether text is one of the rules Archive ships with, which
-// work without asking.
-func shipped(text string) bool { return slices.Contains(classify.Defaults(), text) }
+// oldPeopleRule is the People rule as it first shipped, which libraries still
+// hold. It is not among the defaults, which are offered to be added.
+const oldPeopleRule = "People: The person is the individual the document is mainly about or issued to, such as the policy holder, " +
+	"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named."
+
+// shipped reports whether text is one of the rules Archive ships or shipped
+// with, which work without asking.
+func shipped(text string) bool {
+	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text)
+}
 
 // stored is the advice on text in the list that hashes to in.
 func stored(ctx context.Context, d *db.DB, list List, text string, in []byte) (Advice, error) {

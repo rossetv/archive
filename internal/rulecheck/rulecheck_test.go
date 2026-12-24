@@ -129,10 +129,13 @@ func TestASuggestionNeverReplacesACheckOfItsOwnWords(t *testing.T) {
 
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
-	for i := range classify.Defaults() {
-		a, err := Check(context.Background(), d, nil, "m", Filing, classify.Defaults(), i)
+	// A library seeded before the People rule was reworded still holds this.
+	rules := append(classify.Defaults(), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
+		"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.")
+	for i := range rules {
+		a, err := Check(context.Background(), d, nil, "m", Filing, rules, i)
 		if err != nil || a.Verdict != Works || a.Due {
-			t.Errorf("default %d: %+v, %v", i, a, err)
+			t.Errorf("shipped %d: %+v, %v", i, a, err)
 		}
 	}
 }

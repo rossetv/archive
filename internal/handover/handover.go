@@ -98,6 +98,7 @@ func (*Unclear) Error() string { return "the app may have taken the file" }
 
 // Refused is an app's answer that it did not take the file.
 type Refused struct {
+	Status int
 	Reason string // the app's own words, empty when it gave none
 	Wait   int    // seconds until the link can be tried again, 0 when it did not say
 }
@@ -215,7 +216,7 @@ func (c *Client) Send(ctx context.Context, link Link, f File) (answer string, er
 		}
 		return "", ErrNotSent
 	}
-	return "", &Refused{Reason: reason, Wait: wait}
+	return "", &Refused{Status: res.StatusCode, Reason: reason, Wait: wait}
 }
 
 // content is a file on its way out. It notes when the first of it is asked for,

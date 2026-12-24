@@ -28,6 +28,7 @@ const (
 type drop struct {
 	mu     sync.Mutex
 	status int
+	silent bool // answers with no words
 	names  []string
 	bodies [][]byte
 }
@@ -40,7 +41,7 @@ func (d *drop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(d.status)
 	if d.status == http.StatusOK {
 		_, _ = io.WriteString(w, `{"ok":true}`)
-	} else if d.status != http.StatusBadGateway {
+	} else if d.status != http.StatusBadGateway && !d.silent {
 		_, _ = io.WriteString(w, `{"error":"it’s full"}`)
 	}
 }
@@ -250,5 +251,27 @@ func TestTheCopyToolIsThereOnlyWithAnAppToCopyTo(t *testing.T) {
 	with, _ := copyFixture(t)
 	if has(newFixture(t)) || !has(with) {
 		t.Fatal("registered without an app, or not with one")
+	}
+}
+
+func TestCopyTellsTheNextStepByWhyTheAppRefused(t *testing.T) {
+	f, d := copyFixture(t)
+	cs := f.session(t, f.Sam)
+	const newLink, skip = "get one new link", "skip this file"
+	for status, want := range map[int]string{
+		http.StatusConflict: skip, http.StatusRequestEntityTooLarge: skip,
+		http.StatusUnsupportedMediaType: skip, http.StatusUnprocessableEntity: skip,
+		http.StatusNotFound: newLink, http.StatusForbidden: "once more at most", http.StatusFound: "once more at most",
+	} {
+		d.status = status
+		said, failed := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+		if !failed || !strings.Contains(said, want) || strings.Contains(said, newLink) != (want == newLink) || !strings.Contains(said, "‘it's full’") {
+			t.Errorf("%d: %q", status, said)
+		}
+	}
+	d.status = http.StatusBadRequest
+	d.silent = true
+	if said, _ := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink)); !strings.Contains(said, "gave no reason") {
+		t.Errorf("with no words: %q", said)
 	}
 }

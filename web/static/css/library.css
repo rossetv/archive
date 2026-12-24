@@ -75,6 +75,8 @@
 
 /* A very long sender gives way before the collection is squeezed to nothing and leaves its dot behind. */
 .lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }
+/* Several names can be longer than the row, and are cut before the sender is. */
+.lib .entry .meta > .several:not(.sep) { flex-shrink: 100; min-width: 6ch; }
 
 /* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
    of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */

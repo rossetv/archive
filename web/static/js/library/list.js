@@ -110,8 +110,10 @@ export function entry(d, tile = false, inMonth = false) {
   // Each name on its own, so that a right-to-left one does not reorder what stands beside it.
   const named = (name, cls) => h('span', { class: cls }, h('bdi', null, name));
   const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name);
+  // The Household alone says nothing; beside somebody else it is one of the names.
+  const people = d.people.length === 1 && d.people[0].name === 'Household' ? [] : d.people;
   const who = busy ? [] : [
-    d.person && d.person.name !== 'Household' && named(d.person.name),
+    people.length > 0 && h('span', { class: ['who', people.length > 1 && 'several'] }, people.flatMap((p, i) => [i ? ', ' : null, h('bdi', null, p.name)])),
     M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
   const ready = !busy && d.status !== 'needs';

@@ -1,89 +1,150 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 450" width="820" height="450" role="img" aria-label="People and Claude reach Archive through your HTTPS proxy. Archive is one container on port 8080, keeps everything in the /data volume, and calls out to your AI provider and your IMAP mailbox."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:12s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,1.3%{opacity:0;transform:translate(200px,181px)}2.5%{opacity:1;transform:translate(200px,181px)}4.4%{opacity:1;transform:translate(216px,181px)}7.3%{opacity:1;transform:translate(216px,206px)}10.8%{opacity:1;transform:translate(246px,206px)}12.5%,100%{opacity:0;transform:translate(246px,206px)}}
-@keyframes k1{0%,11.3%{opacity:0;transform:translate(398px,226px)}12.5%{opacity:1;transform:translate(398px,226px)}16.7%{opacity:1;transform:translate(420px,226px)}18.3%,100%{opacity:0;transform:translate(420px,226px)}}
-@keyframes k2{0%,16.7%{opacity:0}19.6%,28.3%{opacity:1}31.7%,100%{opacity:0}}
-@keyframes k3{0%,18.8%{opacity:0;transform:translate(497px,272px)}20%{opacity:1;transform:translate(497px,272px)}26.7%{opacity:1;transform:translate(497px,322px)}28.3%,100%{opacity:0;transform:translate(497px,322px)}}
-@keyframes k4{0%,26.7%{opacity:0}29.6%,35%{opacity:1}38.3%,100%{opacity:0}}
-@keyframes k5{0%,35.4%{opacity:0;transform:translate(200px,273px)}36.7%{opacity:1;transform:translate(200px,273px)}38.5%{opacity:1;transform:translate(216px,273px)}41.6%{opacity:1;transform:translate(216px,246px)}45%{opacity:1;transform:translate(246px,246px)}46.7%,100%{opacity:0;transform:translate(246px,246px)}}
-@keyframes k6{0%,45.4%{opacity:0;transform:translate(398px,226px)}46.7%{opacity:1;transform:translate(398px,226px)}50.8%{opacity:1;transform:translate(420px,226px)}52.5%,100%{opacity:0;transform:translate(420px,226px)}}
-@keyframes k7{0%,50.8%{opacity:0}53.8%,60%{opacity:1}63.3%,100%{opacity:0}}
-@keyframes k8{0%,65.4%{opacity:0;transform:translate(572px,206px)}66.7%{opacity:1;transform:translate(572px,206px)}70.4%{opacity:1;transform:translate(604px,206px)}73.4%{opacity:1;transform:translate(604px,181px)}75%{opacity:1;transform:translate(618px,181px)}76.7%,100%{opacity:0;transform:translate(618px,181px)}}
-@keyframes k9{0%,76.3%{opacity:0;transform:translate(572px,246px)}77.5%{opacity:1;transform:translate(572px,246px)}81.2%{opacity:1;transform:translate(604px,246px)}84.2%{opacity:1;transform:translate(604px,273px)}85.8%{opacity:1;transform:translate(618px,273px)}87.5%,100%{opacity:0;transform:translate(618px,273px)}}
-@keyframes k10{0%,65%{opacity:0}67.9%,86.7%{opacity:1}90%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="450" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="180.4">What talks to what</text>
-<text x="32" y="70" class="b quiet" textLength="428.6">You run the part in the middle. Only the proxy is open to the internet.</text>
-<rect x="232" y="96" width="356" height="322" rx="14" class="zone"/>
-<text x="248" y="126" class="h2 ink" textLength="87.7">Your server</text>
-<rect x="32" y="144" width="168" height="74" rx="10" class="box"/>
-<path transform="translate(45 152)" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM2 10h16M10 2c5 4.500 5 11.500 0 16M10 2c-5 4.500-5 11.500 0 16" class="ico"/>
-<text x="74" y="167" class="h3 ink" textLength="46">People</text>
-<text x="74" y="187" class="s quiet" textLength="83.6">on a laptop or</text>
-<text x="74" y="205" class="s quiet" textLength="48.6">a phone</text>
-<rect x="32" y="236" width="168" height="74" rx="10" class="box"/>
-<path transform="translate(45 244)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="ico"/>
-<text x="74" y="259" class="h3 ink" textLength="47.2">Claude</text>
-<text x="74" y="279" class="s quiet" textLength="100.3">from Anthropic’s</text>
-<text x="74" y="297" class="s quiet" textLength="33.4">cloud</text>
-<rect x="248" y="180" width="150" height="92" rx="10" class="box"/>
-<path transform="translate(261 188)" d="M4.500 9h11v8h-11zM7 9V6a3 3 0 0 1 6 0v3" class="ico"/>
-<text x="290" y="203" class="h3 ink" textLength="38.3">Proxy</text>
-<text x="290" y="223" class="s quiet" textLength="62.7">HTTPS for</text>
-<text x="290" y="241" class="s quiet" textLength="26.7">your</text>
-<text x="290" y="259" class="s quiet" textLength="59.7">hostname</text>
-<rect x="422" y="180" width="150" height="92" rx="10" class="hot"/>
-<path transform="translate(435 197)" d="M3 6l7-3.500L17 6v8l-7 3.500L3 14zM3 6l7 3.500L17 6M10 9.500v8" class="icoa"/>
-<text x="464" y="212" class="h3 ink" textLength="51.1">Archive</text>
-<text x="464" y="232" class="s quiet" textLength="85.9">one container,</text>
-<text x="464" y="250" class="s quiet" textLength="61.4">port 8080</text>
-<rect x="422" y="324" width="150" height="74" rx="10" class="box"/>
-<path transform="translate(435 332)" d="M3.500 5c0-1.400 2.900-2.500 6.500-2.500s6.500 1.100 6.500 2.500-2.900 2.500-6.500 2.500S3.500 6.400 3.500 5zM3.500 5v10c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500V5M3.500 10c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500" class="ico"/>
-<text x="464" y="347" class="h3 ink" textLength="34.4">/data</text>
-<text x="464" y="367" class="s quiet" textLength="63.9">everything</text>
-<text x="464" y="385" class="s quiet" textLength="47.3">it keeps</text>
-<rect x="620" y="144" width="168" height="74" rx="10" class="box"/>
-<path transform="translate(633 152)" d="M10 2l1.9 6.1L18 10l-6.1 1.9L10 18l-1.9-6.1L2 10l6.1-1.9z" class="ico"/>
-<text x="662" y="167" class="h3 ink" textLength="73.9">AI provider</text>
-<text x="662" y="187" class="s quiet" textLength="62.7">Anthropic,</text>
-<text x="662" y="205" class="s quiet" textLength="92.1">OpenAI or both</text>
-<rect x="620" y="236" width="168" height="74" rx="10" class="box"/>
-<path transform="translate(633 244)" d="M2 4.5h16v11H2zM2 5.5l8 6 8-6" class="ico"/>
-<text x="662" y="259" class="h3 ink" textLength="52.3">Mailbox</text>
-<text x="662" y="279" class="s quiet" textLength="100.7">over IMAP, if you</text>
-<text x="662" y="297" class="s quiet" textLength="57.2">use email</text>
-<path d="M200,181L208,181Q216,181 216,191L216,196Q216,206 226,206L246,206" class="line"/>
-<path d="M240.2,202L246,206L240.2,210" class="line"/>
-<path d="M200,273L208,273Q216,273 216,263L216,256Q216,246 226,246L246,246" class="line"/>
-<path d="M240.2,242L246,246L240.2,250" class="line"/>
-<path d="M398,226L420,226" class="line"/>
-<path d="M414.2,222L420,226L414.2,230" class="line"/>
-<path d="M497,272L497,322" class="line"/>
-<path d="M501,316.2L497,322L493,316.2" class="line"/>
-<path d="M572,206L594,206Q604,206 604,196L604,191Q604,181 611,181L618,181" class="line"/>
-<path d="M612.2,177L618,181L612.2,185" class="line"/>
-<path d="M572,246L594,246Q604,246 604,256L604,263Q604,273 611,273L618,273" class="line"/>
-<path d="M612.2,269L618,273L612.2,277" class="line"/>
-<text x="252" y="354" class="s quiet" textLength="88">The one folder</text>
-<text x="252" y="372" class="s quiet" textLength="67.5">to back up.</text>
-<circle r="5" class="dot an" style="animation-name:k0"/>
-<circle r="5" class="dot an" style="animation-name:k1"/>
-<rect x="422" y="180" width="150" height="92" rx="10" class="lit an" style="animation-name:k2"/>
-<circle r="5" class="dot an" style="animation-name:k3"/>
-<rect x="422" y="324" width="150" height="74" rx="10" class="lit an" style="animation-name:k4"/>
-<circle r="5" class="dot an" style="animation-name:k5"/>
-<circle r="5" class="dot an" style="animation-name:k6"/>
-<rect x="422" y="180" width="150" height="92" rx="10" class="lit an" style="animation-name:k7"/>
-<circle r="5" class="dot an" style="animation-name:k8"/>
-<circle r="5" class="dot an" style="animation-name:k9"/>
-<rect x="422" y="180" width="150" height="92" rx="10" class="lit an" style="animation-name:k10"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="452" viewBox="0 0 830 452" role="img" aria-label="People and Claude reach Archive through your HTTPS proxy. Archive is one container on port 8080, keeps everything in the /data folder, and calls out to your AI provider and mailbox."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:18s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}9.44%{opacity:1}11.11%{opacity:0}94.44%{opacity:0}96.11%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}11.11%{opacity:0}12.78%{opacity:1}36.11%{opacity:1}37.78%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}40%{opacity:0}41.67%{opacity:1}62.78%{opacity:1}64.44%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:0}66.67%{opacity:0}68.33%{opacity:1}92.78%{opacity:1}94.44%{opacity:0}100%{opacity:0}}@keyframes k4{0%{opacity:0}11.67%{opacity:0}13.33%{opacity:1}16.11%{opacity:1}17.78%{opacity:0}100%{opacity:0}}@keyframes k5{0%,16%{opacity:0;stroke-dashoffset:1}16.11%{opacity:1;stroke-dashoffset:1}20%{opacity:1;stroke-dashoffset:0}22.78%{opacity:1;stroke-dashoffset:0}25%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k6{0%{opacity:0;transform:translate(190px,175px)}14.72%{opacity:0;transform:translate(190px,175px)}16.11%{opacity:1;transform:translate(190px,175px)}20%{opacity:1;transform:translate(244px,175px)}21.39%{opacity:0;transform:translate(244px,175px)}100%{opacity:0;transform:translate(244px,175px)}}@keyframes k7{0%{opacity:0}19.44%{opacity:0}21.11%{opacity:1}23.89%{opacity:1}25.56%{opacity:0}100%{opacity:0}}@keyframes k8{0%,23.78%{opacity:0;stroke-dashoffset:1}23.89%{opacity:1;stroke-dashoffset:1}26.67%{opacity:1;stroke-dashoffset:0}29.44%{opacity:1;stroke-dashoffset:0}31.67%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k9{0%{opacity:0;transform:translate(374px,190px)}22.5%{opacity:0;transform:translate(374px,190px)}23.89%{opacity:1;transform:translate(374px,190px)}26.67%{opacity:1;transform:translate(412px,190px)}28.06%{opacity:0;transform:translate(412px,190px)}100%{opacity:0;transform:translate(412px,190px)}}@keyframes k10{0%{opacity:0}26.11%{opacity:0}27.78%{opacity:1}33.33%{opacity:1}35%{opacity:0}100%{opacity:0}}@keyframes k11{0%,27.67%{opacity:0;stroke-dashoffset:1}27.78%{opacity:1;stroke-dashoffset:1}30.56%{opacity:1;stroke-dashoffset:0}33.33%{opacity:1;stroke-dashoffset:0}35.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%{opacity:0;transform:translate(499px,258px)}26.39%{opacity:0;transform:translate(499px,258px)}27.78%{opacity:1;transform:translate(499px,258px)}30.56%{opacity:1;transform:translate(499px,308px)}31.94%{opacity:0;transform:translate(499px,308px)}100%{opacity:0;transform:translate(499px,308px)}}@keyframes k13{0%{opacity:0}30%{opacity:0}31.67%{opacity:1}33.89%{opacity:1}35.56%{opacity:0}100%{opacity:0}}@keyframes k14{0%{opacity:0}40.56%{opacity:0}42.22%{opacity:1}45%{opacity:1}46.67%{opacity:0}100%{opacity:0}}@keyframes k15{0%,44.89%{opacity:0;stroke-dashoffset:1}45%{opacity:1;stroke-dashoffset:1}48.89%{opacity:1;stroke-dashoffset:0}51.67%{opacity:1;stroke-dashoffset:0}53.89%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k16{0%{opacity:0;transform:translate(190px,303px)}43.61%{opacity:0;transform:translate(190px,303px)}45%{opacity:1;transform:translate(190px,303px)}48.89%{opacity:1;transform:translate(244px,303px)}50.28%{opacity:0;transform:translate(244px,303px)}100%{opacity:0;transform:translate(244px,303px)}}@keyframes k17{0%{opacity:0}48.33%{opacity:0}50%{opacity:1}52.78%{opacity:1}54.44%{opacity:0}100%{opacity:0}}@keyframes k18{0%,52.67%{opacity:0;stroke-dashoffset:1}52.78%{opacity:1;stroke-dashoffset:1}55.56%{opacity:1;stroke-dashoffset:0}58.33%{opacity:1;stroke-dashoffset:0}60.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%{opacity:0;transform:translate(374px,190px)}51.39%{opacity:0;transform:translate(374px,190px)}52.78%{opacity:1;transform:translate(374px,190px)}55.56%{opacity:1;transform:translate(412px,190px)}56.94%{opacity:0;transform:translate(412px,190px)}100%{opacity:0;transform:translate(412px,190px)}}@keyframes k20{0%{opacity:0}55%{opacity:0}56.67%{opacity:1}62.22%{opacity:1}63.89%{opacity:0}100%{opacity:0}}@keyframes k21{0%,56.56%{opacity:0;stroke-dashoffset:1}56.67%{opacity:1;stroke-dashoffset:1}59.44%{opacity:1;stroke-dashoffset:0}62.22%{opacity:1;stroke-dashoffset:0}64.44%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k22{0%{opacity:0;transform:translate(499px,258px)}55.28%{opacity:0;transform:translate(499px,258px)}56.67%{opacity:1;transform:translate(499px,258px)}59.44%{opacity:1;transform:translate(499px,308px)}60.83%{opacity:0;transform:translate(499px,308px)}100%{opacity:0;transform:translate(499px,308px)}}@keyframes k23{0%{opacity:0}58.89%{opacity:0}60.56%{opacity:1}62.78%{opacity:1}64.44%{opacity:0}100%{opacity:0}}@keyframes k24{0%{opacity:0}67.22%{opacity:0}68.89%{opacity:1}89.44%{opacity:1}91.11%{opacity:0}100%{opacity:0}}@keyframes k25{0%,69.89%{opacity:0;stroke-dashoffset:1}70%{opacity:1;stroke-dashoffset:1}73.89%{opacity:1;stroke-dashoffset:0}76.67%{opacity:1;stroke-dashoffset:0}78.89%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k26{0%{opacity:0;transform:translate(586px,175px)}68.61%{opacity:0;transform:translate(586px,175px)}70%{opacity:1;transform:translate(586px,175px)}73.89%{opacity:1;transform:translate(640px,175px)}75.28%{opacity:0;transform:translate(640px,175px)}100%{opacity:0;transform:translate(640px,175px)}}@keyframes k27{0%{opacity:0}73.33%{opacity:0}75%{opacity:1}78.33%{opacity:1}80%{opacity:0}100%{opacity:0}}@keyframes k28{0%,81%{opacity:0;stroke-dashoffset:1}81.11%{opacity:1;stroke-dashoffset:1}85.56%{opacity:1;stroke-dashoffset:0}88.33%{opacity:1;stroke-dashoffset:0}90.56%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k29{0%{opacity:0;transform:translate(586px,220px)}79.72%{opacity:0;transform:translate(586px,220px)}81.11%{opacity:1;transform:translate(586px,220px)}81.93%{opacity:1;transform:translate(610px,220px)}82.15%{opacity:1;transform:translate(616px,222px)}82.36%{opacity:1;transform:translate(618px,228px)}84.65%{opacity:1;transform:translate(618px,295px)}84.86%{opacity:1;transform:translate(620px,301px)}85.08%{opacity:1;transform:translate(626px,303px)}85.56%{opacity:1;transform:translate(640px,303px)}86.94%{opacity:0;transform:translate(640px,303px)}100%{opacity:0;transform:translate(640px,303px)}}@keyframes k30{0%{opacity:0}85%{opacity:0}86.67%{opacity:1}90.56%{opacity:1}92.22%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style><defs><linearGradient id="lg" x1=".22" y1="-.1" x2=".78" y2="1.1"><stop offset=".62" stop-color="#f3f0e8"/><stop offset=".62" stop-color="#f0b04a"/></linearGradient></defs>
+<rect x=".5" y=".5" width="829" height="451" rx="14" class="page"/>
+<text x="24" y="40" textLength="190.54" class="f-title c-ink">What talks to what</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="451.62" class="f-sub c-quiet">You run the part in the middle. Only the proxy is open to the internet.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="341.53" class="f-sub c-you">You open Archive: the proxy lets you in over HTTPS.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="230.43" class="f-sub c-cl">Claude comes in by the same door.</text>
+</g>
+<g class="a off" style="animation-name:k3" >
+<text x="24" y="63" textLength="333.07" class="f-sub c-ai">Archive itself calls the AI provider and the mailbox.</text>
+</g>
+<rect x="24" y="135.5" width="166" height="82" rx="10" class="shade" />
+<rect x="24" y="134" width="166" height="82" rx="10" class="t-you" />
+<rect x="36" y="160" width="30" height="30" rx="8.4" class="b-you" />
+<g transform="translate(41.4 165.4) scale(0.8)" class="i s-white"><rect x="5" y="4.8" width="14" height="10.4" rx="1.8"/><path d="M2.8 19h18.4"/></g>
+<text x="76" y="163.5" textLength="43.13" class="f-b c-ink">People</text>
+<text x="76" y="180" textLength="78.16" class="f-s c-quiet">on a laptop or</text>
+<text x="76" y="196" textLength="45.33" class="f-s c-quiet">a phone</text>
+<rect x="24" y="263.5" width="166" height="82" rx="10" class="shade" />
+<rect x="24" y="262" width="166" height="82" rx="10" class="t-cl" />
+<rect x="36" y="288" width="30" height="30" rx="8.4" class="b-cl" />
+<g transform="translate(41.4 293.4) scale(0.8)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="76" y="291.5" textLength="44.18" class="f-b c-ink">Claude</text>
+<text x="76" y="308" textLength="93.72" class="f-s c-quiet">from Anthropic’s</text>
+<text x="76" y="324" textLength="31.21" class="f-s c-quiet">cloud</text>
+<rect x="228" y="96" width="374" height="332" rx="14" class="t-net" />
+<rect x="244" y="123.5" width="130" height="234" rx="10" class="shade" />
+<rect x="244" y="122" width="130" height="234" rx="10" class="card" />
+<rect x="286" y="150" width="46" height="46" rx="12.88" class="b-net" />
+<g transform="translate(294.28 158.28) scale(1.23)" class="i s-white"><path d="M12 3l7.6 2.8v5.6c0 4.6-3 7.8-7.6 9.6-4.6-1.8-7.6-5-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.5-4.7"/></g>
+<text x="309" y="224" text-anchor="middle" textLength="41.23" class="f-h c-ink">Proxy</text>
+<text x="309" y="246" text-anchor="middle" textLength="86.82" class="f-s c-quiet">HTTPS for your</text>
+<text x="309" y="262" text-anchor="middle" textLength="55.65" class="f-s c-quiet">hostname</text>
+<g transform="translate(300 282) scale(0.75)" class="i s-ok"><rect x="5" y="10.6" width="14" height="9.8" rx="2.2"/><path d="M8.2 10.4V7.6a3.8 3.8 0 0 1 7.6 0v2.8M12 14.4v2.2"/></g>
+<text x="309" y="320" text-anchor="middle" textLength="82.76" class="f-s c-quiet">Caddy, nginx…</text>
+<rect x="412" y="123.5" width="174" height="136" rx="10" class="shade" />
+<rect x="412" y="122" width="174" height="136" rx="10" class="t-ar" />
+<rect x="476" y="138" width="46" height="46" rx="12.42" fill="url(#lg)" stroke="#d9a94f"/>
+<text x="499" y="210" text-anchor="middle" textLength="54.98" class="f-h c-ink">Archive</text>
+<text x="499" y="230" text-anchor="middle" textLength="80.3" class="f-s c-quiet">one container,</text>
+<text x="499" y="246" text-anchor="middle" textLength="57.28" class="f-s c-quiet">port 8080</text>
+<path d="M374,190L412,190" class="ln"/>
+<path d="M407.2 193.6L412 190L407.2 186.4" class="ln"/>
+<path d="M499,258L499,308" class="ln"/>
+<path d="M495.4 303.2L499 308L502.6 303.2" class="ln"/>
+<path d="M412 306a6 6 0 0 1 6-6h42l8 8h112a6 6 0 0 1 6 6v36H412z" fill="#d79a30"/>
+<rect x="412" y="312" width="174" height="100" rx="8" fill="#ffd68a" stroke="#c48a1e"/>
+<text x="499" y="346" text-anchor="middle" textLength="39.13" class="f-mb c-pink">/data</text>
+<text x="499" y="368" text-anchor="middle" textLength="110.88" class="f-s c-pquiet">everything it keeps:</text>
+<text x="499" y="384" text-anchor="middle" textLength="142.01" class="f-s c-pquiet">the one folder to back up</text>
+<path d="M190,175L244,175" class="ln"/>
+<path d="M239.2 178.6L244 175L239.2 171.4" class="ln"/>
+<path d="M190,303L244,303" class="ln"/>
+<path d="M239.2 306.6L244 303L239.2 299.4" class="ln"/>
+<rect x="640" y="135.5" width="166" height="82" rx="10" class="shade" />
+<rect x="640" y="134" width="166" height="82" rx="10" class="t-ai" />
+<rect x="652" y="160" width="30" height="30" rx="8.4" class="b-ai" />
+<g transform="translate(657.4 165.4) scale(0.8)" class="i s-white"><path d="M11 4l1.9 5.6 5.6 1.9-5.6 1.9L11 19l-1.9-5.6L3.5 11.5l5.6-1.9zM18.8 3.4v4M16.8 5.4h4"/></g>
+<text x="692" y="163.5" textLength="69.33" class="f-b c-ink">AI provider</text>
+<text x="692" y="180" textLength="58.56" class="f-s c-quiet">Anthropic,</text>
+<text x="692" y="196" textLength="86.03" class="f-s c-quiet">OpenAI or both</text>
+<rect x="640" y="262" width="166" height="82" rx="10" class="card dash" />
+<rect x="652" y="288" width="30" height="30" rx="8.4" class="b-net" />
+<g transform="translate(657.4 293.4) scale(0.8)" class="i s-white"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M3.6 7.2l8.4 6.2 8.4-6.2"/></g>
+<text x="692" y="291.5" textLength="49.01" class="f-b c-ink">Mailbox</text>
+<text x="692" y="308" textLength="70.41" class="f-s c-quiet">over IMAP, if</text>
+<text x="692" y="324" textLength="77.18" class="f-s c-quiet">you use email</text>
+<path d="M586,175L640,175" class="ln"/>
+<path d="M635.2 178.6L640 175L635.2 171.4" class="ln"/>
+<path d="M586,220L610,220Q618,220 618,228L618,295Q618,303 626,303L640,303" class="ln dash"/>
+<path d="M635.2 306.6L640 303L635.2 299.4" class="ln"/>
+<g class="a off" style="animation-name:k4" >
+<rect x="23" y="133" width="168" height="84" rx="12" class="ring l-you" />
+</g>
+<path d="M190,175L244,175" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k5"/>
+<g class="a off" style="animation-name:k6" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k7" >
+<rect x="243" y="121" width="132" height="236" rx="12" class="ring l-you" />
+</g>
+<path d="M374,190L412,190" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k8"/>
+<g class="a off" style="animation-name:k9" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k10" >
+<rect x="411" y="121" width="176" height="138" rx="12" class="ring l-you" />
+</g>
+<path d="M499,258L499,308" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k11"/>
+<g class="a off" style="animation-name:k12" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k13" >
+<rect x="411" y="299" width="176" height="114" rx="8" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k14" >
+<rect x="23" y="261" width="168" height="84" rx="12" class="ring l-cl" />
+</g>
+<path d="M190,303L244,303" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k15"/>
+<g class="a off" style="animation-name:k16" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<g class="a off" style="animation-name:k17" >
+<rect x="243" y="121" width="132" height="236" rx="12" class="ring l-cl" />
+</g>
+<path d="M374,190L412,190" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k18"/>
+<g class="a off" style="animation-name:k19" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<g class="a off" style="animation-name:k20" >
+<rect x="411" y="121" width="176" height="138" rx="12" class="ring l-cl" />
+</g>
+<path d="M499,258L499,308" pathLength="1" stroke-dasharray="1 1" class="a off hot l-cl" style="animation-name:k21"/>
+<g class="a off" style="animation-name:k22" >
+<circle r="9" class="b-cl halo"/><circle r="4.5" class="b-cl"/>
+</g>
+<g class="a off" style="animation-name:k23" >
+<rect x="411" y="299" width="176" height="114" rx="8" class="ring l-cl" />
+</g>
+<g class="a off" style="animation-name:k24" >
+<rect x="411" y="121" width="176" height="138" rx="12" class="ring l-ar" />
+</g>
+<path d="M586,175L640,175" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ai" style="animation-name:k25"/>
+<g class="a off" style="animation-name:k26" >
+<circle r="9" class="b-ai halo"/><circle r="4.5" class="b-ai"/>
+</g>
+<g class="a off" style="animation-name:k27" >
+<rect x="639" y="133" width="168" height="84" rx="12" class="ring l-ai" />
+</g>
+<path d="M586,220L610,220Q618,220 618,228L618,295Q618,303 626,303L640,303" pathLength="1" stroke-dasharray="1 1" class="a off hot l-net" style="animation-name:k28"/>
+<g class="a off" style="animation-name:k29" >
+<circle r="9" class="b-net halo"/><circle r="4.5" class="b-net"/>
+</g>
+<g class="a off" style="animation-name:k30" >
+<rect x="639" y="261" width="168" height="84" rx="12" class="ring l-net" />
+</g>
+<rect x="244" y="85" width="101.54" height="22" rx="11" class="on-page" />
+<text x="294.77" y="100.2" text-anchor="middle" textLength="67.54" class="f-sb c-net">Your server</text>
 </svg>

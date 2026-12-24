@@ -1,65 +1,152 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 416" width="820" height="416" role="img" aria-label="If nobody finished the first setup, restart Archive and its log shows a new setup link. If any admin can sign in, ask them for a recovery link. If not, run the recover command on the server and open the link it prints."><style>svg{--bg:#faf8f3;--card:#ffffff;--box:#fbf9f4;--edge:#ddd8cc;--ink:#1e1c18;--quiet:#5e584e;--line:#8d8678;--amber:#8a5300;--glow:#d18a17;--wash:#fdf3df;--ok:#16683f;--okw:#eaf6ef;--bad:#a82a1e;--badw:#fcefec;--paper:#fffefa;--mark:#fbe3ab}@media(prefers-color-scheme:dark){svg{--bg:#111114;--card:#1a1a1f;--box:#222228;--edge:#3b3b44;--ink:#f4f2ec;--quiet:#b1aea6;--line:#8b8992;--amber:#f0b04a;--glow:#f0b04a;--wash:#2c2314;--ok:#5ccb93;--okw:#15271e;--bad:#ff8170;--badw:#2e1a18;--paper:#f3f0e8;--mark:#f7d88f}}
-.h1{font:650 21px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h2{font:650 16px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.h3{font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.b{font:400 13.5px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.s{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font:500 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.l{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.ink{fill:var(--ink)}.quiet{fill:var(--quiet)}.amber{fill:var(--amber)}.ok{fill:var(--ok)}.bad{fill:var(--bad)}.pink{fill:#1e1c18}.pquiet{fill:#5e584e}
-.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--edge)}.box{fill:var(--box);stroke:var(--edge)}.some{fill:none;stroke:var(--line);stroke-dasharray:5 4}.hot{fill:var(--wash);stroke:var(--glow)}.good{fill:var(--okw);stroke:var(--ok)}.wrong{fill:var(--badw);stroke:var(--bad)}.zone{fill:var(--card);stroke:var(--edge)}
-.paper{fill:var(--paper);stroke:var(--edge)}.mark{fill:var(--mark)}.rule{fill:var(--edge)}.bar1{fill:var(--glow)}.bar2{fill:var(--line)}
-.tag{fill:var(--card)}.amberb{stroke:var(--glow)}.quietb{stroke:var(--edge)}.okb{stroke:var(--ok)}
-.line{fill:none;stroke:var(--line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
-.ico,.icoa,.icog,.icob{fill:none;stroke:var(--quiet);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.icoa{stroke:var(--amber)}.icog{stroke:var(--ok)}.icob{stroke:var(--bad)}
-.numc{fill:var(--wash);stroke:var(--glow)}.dot{fill:var(--glow);opacity:0}.lit{fill:none;stroke:var(--glow);stroke-width:2;opacity:0}
-.an{animation-duration:12s;animation-timing-function:linear;animation-iteration-count:infinite}
-@keyframes k0{0%,3.8%{opacity:0;transform:translate(197px,160px)}5%{opacity:1;transform:translate(197px,160px)}13.3%{opacity:1;transform:translate(197px,206px)}15%,100%{opacity:0;transform:translate(197px,206px)}}
-@keyframes k1{0%,13.3%{opacity:0}16.3%,23.3%{opacity:1}26.7%,100%{opacity:0}}
-@keyframes k2{0%,22.1%{opacity:0;transform:translate(197px,272px)}23.3%{opacity:1;transform:translate(197px,272px)}31.7%{opacity:1;transform:translate(197px,318px)}33.3%,100%{opacity:0;transform:translate(197px,318px)}}
-@keyframes k3{0%,31.7%{opacity:0}34.6%,43.3%{opacity:1}46.7%,100%{opacity:0}}
-@keyframes k4{0%,42.1%{opacity:0;transform:translate(362px,352px)}43.3%{opacity:1;transform:translate(362px,352px)}51.7%{opacity:1;transform:translate(456px,352px)}53.3%,100%{opacity:0;transform:translate(456px,352px)}}
-@keyframes k5{0%,51.7%{opacity:0}54.6%,70.8%{opacity:1}74.2%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.an{animation:none}}</style>
-<rect width="820" height="416" rx="16" class="bg"/>
-<text x="32" y="46" class="h1 ink" textLength="118.1">Locked out?</text>
-<text x="32" y="70" class="b quiet" textLength="199">Two questions lead you back in.</text>
-<rect x="32" y="96" width="330" height="64" rx="10" class="box"/>
-<path transform="translate(45 118)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="74" y="133" class="h3 ink" textLength="221.7">Did anyone finish the first setup?</text>
-<path d="M362,128L456,128" class="line"/>
-<path d="M450.2,124L456,128L450.2,132" class="line"/>
-<text x="406" y="120" class="l quiet" text-anchor="middle" textLength="14.7">no</text>
-<rect x="458" y="96" width="330" height="64" rx="10" class="box"/>
-<path transform="translate(471 108)" d="M2 3.500h16v13H2zM5 7l3 3-3 3M10 13h4" class="ico"/>
-<text x="500" y="123" class="h3 ink" textLength="104">Restart Archive</text>
-<text x="500" y="143" class="s quiet" textLength="179.6">its log shows a new setup link</text>
-<path d="M197,160L197,206" class="line"/>
-<path d="M201,200.2L197,206L193,200.2" class="line"/>
-<text x="209" y="188" class="l ok" textLength="20.4">yes</text>
-<rect x="32" y="208" width="330" height="64" rx="10" class="box"/>
-<path transform="translate(45 230)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="74" y="245" class="h3 ink" textLength="154.3">Can any admin sign in?</text>
-<path d="M362,240L456,240" class="line"/>
-<path d="M450.2,236L456,240L450.2,244" class="line"/>
-<text x="406" y="232" class="l ok" text-anchor="middle" textLength="20.4">yes</text>
-<rect x="458" y="208" width="330" height="64" rx="10" class="box"/>
-<path transform="translate(471 220)" d="M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3.5 17.5c.6-3.6 3.2-5 6.5-5s5.900 1.400 6.500 5" class="ico"/>
-<text x="500" y="235" class="h3 ink" textLength="187.7">Ask them for a recovery link</text>
-<text x="500" y="255" class="s quiet" textLength="235.3">Settings, Users and groups, your name</text>
-<path d="M197,272L197,318" class="line"/>
-<path d="M201,312.2L197,318L193,312.2" class="line"/>
-<text x="209" y="300" class="l quiet" textLength="14.7">no</text>
-<rect x="32" y="320" width="330" height="64" rx="10" class="hot"/>
-<path transform="translate(45 332)" d="M2 3.500h16v13H2zM5 7l3 3-3 3M10 13h4" class="icoa"/>
-<text x="74" y="347" class="h3 ink" textLength="176.7">Run the recover command</text>
-<text x="74" y="367" class="s quiet" textLength="182.3">on the server, as shown below</text>
-<path d="M362,352L456,352" class="line"/>
-<path d="M450.2,348L456,352L450.2,356" class="line"/>
-<rect x="458" y="320" width="330" height="64" rx="10" class="good"/>
-<path transform="translate(471 332)" d="M7 13a4 4 0 1 1 3.500-5.900L18 7v3h-2v2.500h-3V10h-2.200A4 4 0 0 1 7 13zM6.500 9h.01" class="icog"/>
-<text x="500" y="347" class="h3 ink" textLength="89.1">Open the link</text>
-<text x="500" y="367" class="s quiet" textLength="213.1">it works once; fix your sign-in there</text>
-<path d="M623,272L623,318" class="line"/>
-<path d="M627,312.2L623,318L619,312.2" class="line"/>
-<circle r="5" class="dot an" style="animation-name:k0"/>
-<rect x="32" y="208" width="330" height="64" rx="10" class="lit an" style="animation-name:k1"/>
-<circle r="5" class="dot an" style="animation-name:k2"/>
-<rect x="32" y="320" width="330" height="64" rx="10" class="lit an" style="animation-name:k3"/>
-<circle r="5" class="dot an" style="animation-name:k4"/>
-<rect x="458" y="320" width="330" height="64" rx="10" class="lit an" style="animation-name:k5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="462" viewBox="0 0 830 462" role="img" aria-label="If nobody finished the first setup, restart Archive and its log shows a new setup link. If any admin can sign in, ask them for a recovery link. If not, run the recover command on the server. Then open the link: it works once."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:19s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%{opacity:1}8.95%{opacity:1}10.53%{opacity:0}96.84%{opacity:0}98.42%{opacity:1}100%{opacity:1}}@keyframes k1{0%{opacity:0}10.53%{opacity:0}12.11%{opacity:1}33.16%{opacity:1}34.74%{opacity:0}100%{opacity:0}}@keyframes k2{0%{opacity:0}36.84%{opacity:0}38.42%{opacity:1}61.58%{opacity:1}63.16%{opacity:0}100%{opacity:0}}@keyframes k3{0%{opacity:0}65.26%{opacity:0}66.84%{opacity:1}95.26%{opacity:1}96.84%{opacity:0}100%{opacity:0}}@keyframes k4{0%{opacity:1;transform:none}8.42%{opacity:1;transform:none}10.53%{opacity:0;transform:none}10.79%{opacity:0;transform:none}77.89%{opacity:0;transform:none}79.47%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k5{0%{opacity:1;transform:scaleX(1)}26.32%{opacity:1;transform:scaleX(1)}28.42%{opacity:1;transform:scaleX(.22)}34.74%{opacity:1;transform:scaleX(.22)}36.84%{opacity:1;transform:scaleX(1)}54.74%{opacity:1;transform:scaleX(1)}56.84%{opacity:1;transform:scaleX(.22)}63.16%{opacity:1;transform:scaleX(.22)}65.26%{opacity:1;transform:scaleX(1)}88.42%{opacity:1;transform:scaleX(1)}90.53%{opacity:1;transform:scaleX(.22)}96.84%{opacity:1;transform:scaleX(.22)}98.95%{opacity:1;transform:scaleX(1)}100%{opacity:1;transform:scaleX(1)}}@keyframes k6{0%{opacity:0}11.05%{opacity:0}12.63%{opacity:1}14.21%{opacity:1}15.79%{opacity:0}100%{opacity:0}}@keyframes k7{0%,14.63%{opacity:0;stroke-dashoffset:1}14.74%{opacity:1;stroke-dashoffset:1}17.89%{opacity:1;stroke-dashoffset:0}20.53%{opacity:1;stroke-dashoffset:0}22.63%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%{opacity:0;transform:translate(340px,131px)}13.42%{opacity:0;transform:translate(340px,131px)}14.74%{opacity:1;transform:translate(340px,131px)}17.89%{opacity:1;transform:translate(410px,131px)}19.21%{opacity:0;transform:translate(410px,131px)}100%{opacity:0;transform:translate(410px,131px)}}@keyframes k9{0%{opacity:0}17.37%{opacity:0}18.95%{opacity:1}21.58%{opacity:1}23.16%{opacity:0}100%{opacity:0}}@keyframes k10{0%,21.47%{opacity:0;stroke-dashoffset:1}21.58%{opacity:1;stroke-dashoffset:1}26.84%{opacity:1;stroke-dashoffset:0}29.47%{opacity:1;stroke-dashoffset:0}31.58%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%{opacity:0;transform:translate(766px,131px)}20.26%{opacity:0;transform:translate(766px,131px)}21.58%{opacity:1;transform:translate(766px,131px)}21.91%{opacity:1;transform:translate(784px,131px)}22.02%{opacity:1;transform:translate(790px,133px)}22.14%{opacity:1;transform:translate(792px,139px)}26.28%{opacity:1;transform:translate(792px,367px)}26.4%{opacity:1;transform:translate(790px,373px)}26.51%{opacity:1;transform:translate(784px,375px)}26.84%{opacity:1;transform:translate(766px,375px)}28.16%{opacity:0;transform:translate(766px,375px)}100%{opacity:0;transform:translate(766px,375px)}}@keyframes k12{0%{opacity:0}26.84%{opacity:0}28.42%{opacity:1}32.63%{opacity:1}34.21%{opacity:0}100%{opacity:0}}@keyframes k13{0%{opacity:0}37.37%{opacity:0}38.95%{opacity:1}40.53%{opacity:1}42.11%{opacity:0}100%{opacity:0}}@keyframes k14{0%,40.42%{opacity:0;stroke-dashoffset:1}40.53%{opacity:1;stroke-dashoffset:1}43.16%{opacity:1;stroke-dashoffset:0}45.79%{opacity:1;stroke-dashoffset:0}47.89%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%{opacity:0;transform:translate(182px,166px)}39.21%{opacity:0;transform:translate(182px,166px)}40.53%{opacity:1;transform:translate(182px,166px)}43.16%{opacity:1;transform:translate(182px,204px)}44.47%{opacity:0;transform:translate(182px,204px)}100%{opacity:0;transform:translate(182px,204px)}}@keyframes k16{0%{opacity:0}42.63%{opacity:0}44.21%{opacity:1}45.79%{opacity:1}47.37%{opacity:0}100%{opacity:0}}@keyframes k17{0%,45.68%{opacity:0;stroke-dashoffset:1}45.79%{opacity:1;stroke-dashoffset:1}48.42%{opacity:1;stroke-dashoffset:0}51.05%{opacity:1;stroke-dashoffset:0}53.16%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%{opacity:0;transform:translate(340px,239px)}44.47%{opacity:0;transform:translate(340px,239px)}45.79%{opacity:1;transform:translate(340px,239px)}48.42%{opacity:1;transform:translate(410px,239px)}49.74%{opacity:0;transform:translate(410px,239px)}100%{opacity:0;transform:translate(410px,239px)}}@keyframes k19{0%{opacity:0}47.89%{opacity:0}49.47%{opacity:1}52.11%{opacity:1}53.68%{opacity:0}100%{opacity:0}}@keyframes k20{0%,51.47%{opacity:0;stroke-dashoffset:1}51.58%{opacity:1;stroke-dashoffset:1}55.26%{opacity:1;stroke-dashoffset:0}57.89%{opacity:1;stroke-dashoffset:0}60%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k21{0%{opacity:0;transform:translate(766px,239px)}50.26%{opacity:0;transform:translate(766px,239px)}51.58%{opacity:1;transform:translate(766px,239px)}51.94%{opacity:1;transform:translate(784px,239px)}52.07%{opacity:1;transform:translate(790px,241px)}52.2%{opacity:1;transform:translate(792px,247px)}54.64%{opacity:1;transform:translate(792px,367px)}54.77%{opacity:1;transform:translate(790px,373px)}54.9%{opacity:1;transform:translate(784px,375px)}55.26%{opacity:1;transform:translate(766px,375px)}56.58%{opacity:0;transform:translate(766px,375px)}100%{opacity:0;transform:translate(766px,375px)}}@keyframes k22{0%{opacity:0}55.26%{opacity:0}56.84%{opacity:1}61.05%{opacity:1}62.63%{opacity:0}100%{opacity:0}}@keyframes k23{0%{opacity:0}65.79%{opacity:0}67.37%{opacity:1}67.89%{opacity:1}69.47%{opacity:0}100%{opacity:0}}@keyframes k24{0%,67.79%{opacity:0;stroke-dashoffset:1}67.89%{opacity:1;stroke-dashoffset:1}70.53%{opacity:1;stroke-dashoffset:0}73.16%{opacity:1;stroke-dashoffset:0}75.26%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k25{0%{opacity:0;transform:translate(182px,166px)}66.58%{opacity:0;transform:translate(182px,166px)}67.89%{opacity:1;transform:translate(182px,166px)}70.53%{opacity:1;transform:translate(182px,204px)}71.84%{opacity:0;transform:translate(182px,204px)}100%{opacity:0;transform:translate(182px,204px)}}@keyframes k26{0%{opacity:0}70%{opacity:0}71.58%{opacity:1}72.63%{opacity:1}74.21%{opacity:0}100%{opacity:0}}@keyframes k27{0%,72.53%{opacity:0;stroke-dashoffset:1}72.63%{opacity:1;stroke-dashoffset:1}75.26%{opacity:1;stroke-dashoffset:0}77.89%{opacity:1;stroke-dashoffset:0}80%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k28{0%{opacity:0;transform:translate(182px,274px)}71.32%{opacity:0;transform:translate(182px,274px)}72.63%{opacity:1;transform:translate(182px,274px)}75.26%{opacity:1;transform:translate(182px,312px)}76.58%{opacity:0;transform:translate(182px,312px)}100%{opacity:0;transform:translate(182px,312px)}}@keyframes k29{0%{opacity:0}74.74%{opacity:0}76.32%{opacity:1}83.68%{opacity:1}85.26%{opacity:0}100%{opacity:0}}@keyframes k30{0%,84.11%{opacity:0;stroke-dashoffset:1}84.21%{opacity:1;stroke-dashoffset:1}88.42%{opacity:1;stroke-dashoffset:0}91.05%{opacity:1;stroke-dashoffset:0}93.16%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k31{0%{opacity:0;transform:translate(340px,375px)}82.89%{opacity:0;transform:translate(340px,375px)}84.21%{opacity:1;transform:translate(340px,375px)}88.42%{opacity:1;transform:translate(410px,375px)}89.74%{opacity:0;transform:translate(410px,375px)}100%{opacity:0;transform:translate(410px,375px)}}@keyframes k32{0%{opacity:0}88.42%{opacity:0}90%{opacity:1}94.74%{opacity:1}96.32%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="461" rx="14" class="page"/>
+<text x="24" y="40" textLength="124.73" class="f-title c-ink">Locked out?</text>
+<g class="a" style="animation-name:k0" >
+<text x="24" y="63" textLength="350.3" class="f-sub c-quiet">Two questions lead you to a link that lets you back in.</text>
+</g>
+<g class="a off" style="animation-name:k1" >
+<text x="24" y="63" textLength="261.62" class="f-sub c-net">A new install nobody finished: restart it.</text>
+</g>
+<g class="a off" style="animation-name:k2" >
+<text x="24" y="63" textLength="235.35" class="f-sub c-you">An admin can still sign in: ask them.</text>
+</g>
+<g class="a off" style="animation-name:k3" >
+<text x="24" y="63" textLength="300.08" class="f-sub c-ar">Nobody can: run one command on the server.</text>
+</g>
+<rect x="24" y="97.5" width="316" height="70" rx="10" class="shade" />
+<rect x="24" y="96" width="316" height="70" rx="10" class="card" />
+<rect x="36" y="113" width="36" height="36" rx="10.08" class="b-ar" />
+<g transform="translate(42.48 119.48) scale(0.96)" class="i s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1.1.6-1.6 1.2-1.6 2.5M12 18.4v.1"/></g>
+<text x="82" y="135.5" textLength="208.01" class="f-b c-ink">Did anyone finish the first setup?</text>
+<rect x="24" y="205.5" width="316" height="70" rx="10" class="shade" />
+<rect x="24" y="204" width="316" height="70" rx="10" class="card" />
+<rect x="36" y="221" width="36" height="36" rx="10.08" class="b-ar" />
+<g transform="translate(42.48 227.48) scale(0.96)" class="i s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1.1.6-1.6 1.2-1.6 2.5M12 18.4v.1"/></g>
+<text x="82" y="243.5" textLength="144.63" class="f-b c-ink">Can any admin sign in?</text>
+<rect x="410" y="97.5" width="356" height="70" rx="10" class="shade" />
+<rect x="410" y="96" width="356" height="70" rx="10" class="card" />
+<rect x="422" y="113" width="36" height="36" rx="10.08" class="b-net" />
+<g transform="translate(428.48 119.48) scale(0.96)" class="i s-white"><path d="M20 5v5h-5M19.6 10A8 8 0 1 0 20 14"/></g>
+<text x="468" y="127.5" textLength="97.57" class="f-b c-ink">Restart Archive</text>
+<text x="468" y="144" textLength="167.88" class="f-s c-quiet">its log shows a new setup link</text>
+<rect x="410" y="205.5" width="356" height="70" rx="10" class="shade" />
+<rect x="410" y="204" width="356" height="70" rx="10" class="card" />
+<rect x="422" y="221" width="36" height="36" rx="10.08" class="b-you" />
+<g transform="translate(428.48 227.48) scale(0.96)" class="i s-white"><circle cx="9" cy="8.4" r="3.5"/><path d="M2.8 19.6c.6-3.8 3-5.6 6.2-5.6s5.6 1.8 6.2 5.6M15.6 5.2a3.5 3.5 0 0 1 0 6.4M17.8 14.6c1.9.8 3 2.5 3.4 5"/></g>
+<text x="468" y="235.5" textLength="176.09" class="f-b c-ink">Ask them for a recovery link</text>
+<text x="468" y="252" textLength="219.76" class="f-s c-quiet">Settings, Users and groups, your name</text>
+<path d="M340,131L410,131" class="ln"/>
+<path d="M405.2 134.6L410 131L405.2 127.4" class="ln"/>
+<text x="375" y="123" text-anchor="middle" textLength="14.67" class="f-sb c-quiet">no</text>
+<path d="M182,166L182,204" class="ln"/>
+<path d="M178.4 199.2L182 204L185.6 199.2" class="ln"/>
+<text x="194" y="190" textLength="20.41" class="f-sb c-ok">yes</text>
+<path d="M340,239L410,239" class="ln"/>
+<path d="M405.2 242.6L410 239L405.2 235.4" class="ln"/>
+<text x="375" y="231" text-anchor="middle" textLength="20.41" class="f-sb c-ok">yes</text>
+<path d="M182,274L182,312" class="ln"/>
+<path d="M178.4 307.2L182 312L185.6 307.2" class="ln"/>
+<text x="194" y="298" textLength="14.67" class="f-sb c-quiet">no</text>
+<rect x="24" y="312" width="316" height="126" rx="10" class="card" />
+<path d="M24 336H340" class="rule"/>
+<circle cx="40" cy="324" r="4.5" fill="#ff5f57"/><circle cx="54" cy="324" r="4.5" fill="#febc2e"/><circle cx="68" cy="324" r="4.5" fill="#28c840"/>
+<text x="182" y="328" text-anchor="middle" textLength="74.58" class="f-s c-quiet">on the server</text>
+<text x="38" y="360" textLength="173.09" class="f-m c-ink">$ docker exec archive \</text>
+<text x="62" y="378" textLength="120.41" class="f-m c-ink">/archive recover</text>
+<g class="a" style="animation-name:k4" >
+<text x="38" y="404" textLength="225.77" class="f-m c-ar">one-time link, good for 1 hour</text>
+<text x="38" y="423" textLength="218.24" class="f-m c-quiet">https://archive.example.com/…</text>
+</g>
+<rect x="410" y="312" width="356" height="126" rx="14" class="t-ok" />
+<g transform="translate(432 344)">
+<rect x="0" y="0" width="42" height="62" rx="4" class="b-ok" />
+<rect x="4" y="4" width="34" height="58" rx="1.5" fill="#ffe9b0"/>
+<g transform="translate(4 4)">
+<g class="a" style="animation-name:k5" >
+<rect width="34" height="58" rx="1.5" fill="#b98a4b" stroke="#8a6330"/><rect x="6" y="7" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><rect x="6" y="32" width="22" height="18" rx="2" fill="none" stroke="#8a6330"/><circle cx="29" cy="29" r="2" fill="#ffe08a"/>
+</g>
+</g>
+</g>
+<text x="494" y="366" textLength="95.49" class="f-h c-ink">Open the link</text>
+<text x="494" y="386" textLength="135.45" class="f-p c-quiet">It works once. Fix your</text>
+<text x="494" y="404" textLength="80.89" class="f-p c-quiet">sign-in there.</text>
+<path d="M340,375L410,375" class="ln"/>
+<path d="M405.2 378.6L410 375L405.2 371.4" class="ln"/>
+<path d="M766,131L784,131Q792,131 792,139L792,367Q792,375 784,375L766,375" class="ln"/>
+<path d="M770.8 371.4L766 375L770.8 378.6" class="ln"/>
+<path d="M766,239L792,239" class="ln"/>
+<g class="a off" style="animation-name:k6" >
+<rect x="23" y="95" width="318" height="72" rx="12" class="ring l-ar" />
+</g>
+<path d="M340,131L410,131" pathLength="1" stroke-dasharray="1 1" class="a off hot l-net" style="animation-name:k7"/>
+<g class="a off" style="animation-name:k8" >
+<circle r="9" class="b-net halo"/><circle r="4.5" class="b-net"/>
+</g>
+<g class="a off" style="animation-name:k9" >
+<rect x="409" y="95" width="358" height="72" rx="12" class="ring l-net" />
+</g>
+<path d="M766,131L784,131Q792,131 792,139L792,367Q792,375 784,375L766,375" pathLength="1" stroke-dasharray="1 1" class="a off hot l-net" style="animation-name:k10"/>
+<g class="a off" style="animation-name:k11" >
+<circle r="9" class="b-net halo"/><circle r="4.5" class="b-net"/>
+</g>
+<g class="a off" style="animation-name:k12" >
+<rect x="409" y="311" width="358" height="128" rx="14" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k13" >
+<rect x="23" y="95" width="318" height="72" rx="12" class="ring l-ar" />
+</g>
+<path d="M182,166L182,204" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k14"/>
+<g class="a off" style="animation-name:k15" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k16" >
+<rect x="23" y="203" width="318" height="72" rx="12" class="ring l-ar" />
+</g>
+<path d="M340,239L410,239" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k17"/>
+<g class="a off" style="animation-name:k18" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k19" >
+<rect x="409" y="203" width="358" height="72" rx="12" class="ring l-you" />
+</g>
+<path d="M766,239L784,239Q792,239 792,247L792,367Q792,375 784,375L766,375" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k20"/>
+<g class="a off" style="animation-name:k21" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k22" >
+<rect x="409" y="311" width="358" height="128" rx="14" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k23" >
+<rect x="23" y="95" width="318" height="72" rx="12" class="ring l-ar" />
+</g>
+<path d="M182,166L182,204" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k24"/>
+<g class="a off" style="animation-name:k25" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k26" >
+<rect x="23" y="203" width="318" height="72" rx="12" class="ring l-ar" />
+</g>
+<path d="M182,274L182,312" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k27"/>
+<g class="a off" style="animation-name:k28" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k29" >
+<rect x="23" y="311" width="318" height="128" rx="11" class="ring l-ar" />
+</g>
+<path d="M340,375L410,375" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k30"/>
+<g class="a off" style="animation-name:k31" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k32" >
+<rect x="409" y="311" width="358" height="128" rx="14" class="ring l-ok" />
+</g>
+<rect x="426" y="301" width="123.45" height="22" rx="11" class="on-page" />
+<text x="487.72" y="316.2" text-anchor="middle" textLength="89.45" class="f-sb c-ok">You are back in</text>
 </svg>

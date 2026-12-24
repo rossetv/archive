@@ -3,7 +3,7 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { st, setState, url, settle } from './document/state.js';
+import { st, setState, url, settle, SETS, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
@@ -31,7 +31,7 @@ export async function render(root, params, ctx) {
   // Where the reader stood when they left this entry of the history, or reloaded it.
   const left = history.state?.spot;
   const spot = left?.id === params.id && left.page === page ? left : null;
-  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
+  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, addingPerson: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;
   // Where the reader was is in the address: the browser is not to move them as well.
   ownScroll(true);
@@ -100,7 +100,7 @@ function lossOf(drafts) {
   if (drafts.some(([, d]) => d.doubt)) return LEFT_IN_DOUBT;
   const failed = drafts.filter(([, d]) => d.failed);
   const lost = failed.length ? failed : drafts;
-  const names = [...new Set(lost.map(([key]) => (/^(un)?tag:/.test(key) ? 'tags' : key)))];
+  const names = [...new Set(lost.map(([key]) => SETS[SET_KEY.exec(key)?.[2]]?.list ?? key))];
   const one = lost.length === 1;
   const what = `Your ${one ? 'change' : 'changes'} to the ${new Intl.ListFormat('en-GB').format(names)}`;
   if (failed.length) return `${what} ${one ? 'was' : 'were'} not saved. If you leave, ${one ? 'it is' : 'they are'} lost.`;
@@ -168,7 +168,7 @@ function missing(problem) {
   endPages();
   // What was typed and not saved goes with the page, so the person's own words are said back.
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
-  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
+  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !/^un(tag|person):/.test(key)).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
   // Nothing is left to save to, so closing the sheet must not hand a box over.
   fields(st, ':is(input, textarea)').forEach((el) => { el.dataset.done = 'true'; });

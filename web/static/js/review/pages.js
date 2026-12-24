@@ -71,7 +71,7 @@ const percent = (n) => `${n * 100}%`;
 
 // One box for each candidate of any doubt that says where it stands.
 function boxes(doubts, page) {
-  return doubts.flatMap((q) => [q.guess, ...(q.others || [])]
+  return doubts.flatMap((q) => [q.guess, ...(q.people || []), ...(q.others || [])]
     .filter((c) => c?.box && c.page === page)
     .map((c) => h('span', {
       class: 'rv-mark', 'data-field': q.field, 'data-value': c.value,
@@ -112,7 +112,7 @@ function figure(doc, n, doubts, eager) {
 
 // The page the first doubt is about.
 export function doubtPage(q) {
-  return q.page || q.guess?.page || q.others?.find((c) => c.page)?.page || 1;
+  return q.page || q.guess?.page || [...(q.people || []), ...(q.others || [])].find((c) => c.page)?.page || 1;
 }
 
 export function pagesOf(doc, doubts) {
@@ -132,9 +132,11 @@ export function fan(rows) {
 
 // Outlines the candidates of this doubt and fills the one meant; value undefined means none is.
 export function mark(sheet, field, value) {
+  // Several people are meant a line each.
+  const meant = value?.split('\n');
   for (const m of sheet.querySelectorAll('.rv-mark')) {
     m.classList.toggle('shown', m.dataset.field === field);
-    m.classList.toggle('cur', m.dataset.field === field && m.dataset.value === value);
+    m.classList.toggle('cur', m.dataset.field === field && !!meant?.includes(m.dataset.value));
   }
 }
 

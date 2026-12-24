@@ -211,6 +211,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy,
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Verifier: verifier,
+		Stopping: stopping,
 		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
 		Restart:  a.Pipeline.RestartStopped,
 		Reindex: func(ctx context.Context) (bool, int) {

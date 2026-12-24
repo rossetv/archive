@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -422,7 +421,7 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		name string
 		to   *api.SetRef
 		was  *api.Ref
-	}{{"sender", in.Sender, d.Sender}, {"type", in.Type, d.Type}, {"person", in.Person, d.Person}} {
+	}{{"sender", in.Sender, d.Sender}, {"type", in.Type, d.Type}} {
 		if f.to == nil {
 			continue
 		}
@@ -438,35 +437,46 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 			}
 			detail = f.name + " to " + called
 		}
-		changes(detail, f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
-	}
-	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
-	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
-	var on, adding []string
-	for _, ref := range in.AddTags {
-		tag, name, err := t.picked(ctx, "tag", ref)
-		if err != nil {
-			return m, err
+		var was int64
+		if f.was != nil {
+			was = f.was.ID
 		}
-		if !has(tag) && !slices.ContainsFunc(adding, func(n string) bool { return db.SameName(n, name) }) {
-			called, err := t.called(ctx, "tag", tag, name)
+		changes(detail, was, to != was, f.was != nil)
+	}
+	for _, l := range []struct {
+		kind, many string
+		has        []api.Ref
+		add        []api.SetRef
+		remove     []int64
+	}{{"tag", "tags", d.Tags, in.AddTags, in.RemoveTags}, {"person", "people", d.People, in.AddPeople, in.RemovePeople}} {
+		has := func(id int64) bool { return slices.ContainsFunc(l.has, func(r api.Ref) bool { return r.ID == id }) }
+		off := slices.DeleteFunc(slices.Clone(l.has), func(r api.Ref) bool { return !slices.Contains(l.remove, r.ID) })
+		var on, adding []string
+		for _, ref := range l.add {
+			id, name, err := t.picked(ctx, l.kind, ref)
 			if err != nil {
 				return m, err
 			}
-			adding, on = append(adding, name), append(on, called)
+			if !has(id) && !slices.ContainsFunc(adding, func(n string) bool { return db.SameName(n, name) }) {
+				called, err := t.called(ctx, l.kind, id, name)
+				if err != nil {
+					return m, err
+				}
+				adding, on = append(adding, name), append(on, called)
+			}
+			off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == id })
 		}
-		off = slices.DeleteFunc(off, func(r api.Ref) bool { return r.ID == tag })
-	}
-	var gone []string
-	for _, r := range off {
-		called, err := t.called(ctx, "tag", r.ID, r.Name)
-		if err != nil {
-			return m, err
+		var gone []string
+		for _, r := range off {
+			called, err := t.called(ctx, l.kind, r.ID, r.Name)
+			if err != nil {
+				return m, err
+			}
+			gone = append(gone, called)
 		}
-		gone = append(gone, called)
+		changes(pick(len(on) == 1, l.kind, l.many)+" "+few(on)+" added", nil, len(on) > 0, false)
+		changes(pick(len(gone) == 1, l.kind, l.many)+" "+few(gone)+" taken off", off, len(gone) > 0, true)
 	}
-	changes(pick(len(on) == 1, "tag ", "tags ")+few(on)+" added", nil, len(on) > 0, false)
-	changes(pick(len(gone) == 1, "tag ", "tags ")+few(gone)+" taken off", off, len(gone) > 0, true)
 	if len(details) > 0 {
 		m.changed = []int64{in.ID}
 		m.lose = [2]string{"change ", ": " + strings.Join(details, ", ")}
@@ -474,13 +484,16 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	return m, nil
 }
 
-// losing is the moves of a bulk edit that takes off a tag, or clears or replaces
-// a sender, type or person already set. Filling in what was empty loses nothing.
+// losing is the moves of a bulk edit that takes off a tag or a person, or clears
+// or replaces a sender or type already set. Filling in what was empty loses nothing.
 func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	if !t.p.Has(authz.Edit) || in.Value == nil {
 		return m, nil
 	}
 	_, kind, _ := strings.Cut(in.Op, "_")
+	if kind == "people" {
+		kind = "person"
+	}
 	id, name := in.Value.ID, strings.TrimSpace(in.Value.Name)
 	switch {
 	case id != 0:
@@ -503,10 +516,16 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	if err != nil {
 		return m, err
 	}
+	removes := strings.HasPrefix(in.Op, "remove_")
 	switch {
-	case in.Op == "remove_tag":
-		m.lose = [2]string{"take the tag " + called + " off "}
-		also = "EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id AND dt.tag_id = ?)"
+	case removes:
+		m.lose = [2]string{"take the " + kind + " " + called + " off "}
+		field := "tags"
+		if kind == "person" {
+			field = kind
+		}
+		l := store.ListFields[field]
+		also = "EXISTS (SELECT 1 FROM " + l.Join + " j WHERE j.document_id = d.id AND j." + l.Column + " = ?)"
 	case name == "":
 		m.lose = [2]string{"clear the " + kind + " of "}
 	default:
@@ -515,7 +534,7 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)
 	m.changed = m.lost
-	if err != nil || in.Op == "remove_tag" || len(docs) == 0 {
+	if err != nil || removes || len(docs) == 0 {
 		return m, err
 	}
 	list, err := json.Marshal(m.lost)

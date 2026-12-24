@@ -103,7 +103,7 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 // also returns the collection rules the candidates came from, which the answer
 // must be resolved against: a rule saved while the model worked has no id in it.
 func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.Input, set collections.Set, err error) {
-	in = classify.Input{Filename: d.filename, SetByPerson: d.bits}
+	in = classify.Input{Filename: d.filename, SetByPerson: d.bits, Now: p.Now()}
 	// Only the pages the prompt shows.
 	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
 		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)
@@ -137,7 +137,7 @@ func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.I
 	}{
 		{`SELECT x.name, COUNT(d.id) FROM senders x JOIN documents d ON d.sender_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Senders},
 		{`SELECT x.name, COUNT(d.id) FROM types x JOIN documents d ON d.type_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Types},
-		{`SELECT x.name, COUNT(d.id) FROM people x JOIN documents d ON d.person_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.People},
+		{`SELECT x.name, COUNT(d.id) FROM people x JOIN document_people dp ON dp.person_id = x.id JOIN documents d ON d.id = dp.document_id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.People},
 		{`SELECT x.name, COUNT(d.id) FROM tags x JOIN document_tags dt ON dt.tag_id = x.id JOIN documents d ON d.id = dt.document_id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Tags},
 	} {
 		if *k.into, err = p.names(ctx, k.query, append(slices.Clone(args), namesPerKind)); err != nil {
@@ -205,14 +205,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 	}
 	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
 		var cur struct {
-			title, note              string
-			date                     sql.NullString
-			sender, typ, person, col sql.NullInt64
-			bits                     int64
-			awaiting                 bool
+			title, note      string
+			date             sql.NullString
+			sender, typ, col sql.NullInt64
+			bits             int64
+			awaiting         bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person, awaiting_rules
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.awaiting)
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, awaiting_rules
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.col, &cur.bits, &cur.awaiting)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -277,7 +277,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}{
 			{classify.FieldSender, "sender", taxonomy.Sender, "senders", "sender_id", cur.sender, res.Sender},
 			{classify.FieldType, "type", taxonomy.Type, "types", "type_id", cur.typ, res.Type},
-			{classify.FieldPerson, "person", taxonomy.Person, "people", "person_id", cur.person, res.Person},
 		} {
 			if allowed&f.bit != 0 {
 				if err := a.setRef(f.field, f.kind, f.table, f.col, f.cur, f.name); err != nil {
@@ -286,7 +285,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		if allowed&classify.FieldTags != 0 {
-			if err := a.setTags(res.Tags); err != nil {
+			if err := a.setList(taxonomy.Tag, "tags", res.Tags); err != nil {
+				return err
+			}
+		}
+		if allowed&classify.FieldPerson != 0 {
+			if err := a.setList(taxonomy.Person, "person", res.People); err != nil {
 				return err
 			}
 		}
@@ -468,7 +472,7 @@ func (a *applier) name(table string, id sql.NullInt64) (string, error) {
 	return n, err
 }
 
-// setRef points a sender, type or person column at the named value, creating
+// setRef points a sender or type column at the named value, creating
 // it when new. A name the taxonomy refuses is skipped.
 func (a *applier) setRef(field, kind, table, col string, cur sql.NullInt64, name string) error {
 	id, err := taxonomy.Upsert(a.ctx, a.tx, kind, name)
@@ -511,10 +515,10 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64, waiting bool) e
 	return a.set("collection", "collection_id", target, oldJ, string(newJ))
 }
 
-func (a *applier) tags() ([]ref, error) {
-	//nolint:gosec // a fixed collation name
-	rows, err := a.tx.QueryContext(a.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id)
+func (a *applier) list(l store.ListField) ([]ref, error) {
+	//nolint:gosec // names come from a fixed map, and the collation is a constant
+	rows, err := a.tx.QueryContext(a.ctx, "SELECT v.id, v.name FROM "+l.Join+" j JOIN "+l.Table+" v ON v.id = j."+l.Column+
+		" WHERE j.document_id = ? ORDER BY v.name COLLATE "+db.Natural+", v.id", a.id)
 	if err != nil {
 		return nil, err
 	}
@@ -530,15 +534,18 @@ func (a *applier) tags() ([]ref, error) {
 	return out, errors.Join(rows.Err(), rows.Close())
 }
 
-// setTags replaces the document's tags with the named ones.
-func (a *applier) setTags(names []string) error {
-	old, err := a.tags()
+// setList replaces the document's values of a list field with the named ones.
+// Names the taxonomy refuses are skipped, and when it refuses all of them the
+// document keeps what it has.
+func (a *applier) setList(kind, field string, names []string) error {
+	l := store.ListFields[field]
+	old, err := a.list(l)
 	if err != nil {
 		return err
 	}
 	next := []ref{}
 	for _, n := range names {
-		id, err := taxonomy.Upsert(a.ctx, a.tx, taxonomy.Tag, n)
+		id, err := taxonomy.Upsert(a.ctx, a.tx, kind, n)
 		if errors.Is(err, taxonomy.ErrBadName) {
 			continue
 		}
@@ -549,23 +556,26 @@ func (a *applier) setTags(names []string) error {
 			next = append(next, ref{ID: id, Name: n})
 		}
 	}
+	if len(next) == 0 {
+		return nil
+	}
 	if len(next) == len(old) && !slices.ContainsFunc(next, func(r ref) bool {
 		return !slices.ContainsFunc(old, func(o ref) bool { return o.ID == r.ID })
 	}) {
 		return nil
 	}
-	if _, err := a.tx.ExecContext(a.ctx, "DELETE FROM document_tags WHERE document_id = ?", a.id); err != nil {
+	if _, err := a.tx.ExecContext(a.ctx, "DELETE FROM "+l.Join+" WHERE document_id = ?", a.id); err != nil { //nolint:gosec // names come from a fixed map
 		return err
 	}
-	for _, t := range next {
-		if _, err := a.tx.ExecContext(a.ctx, "INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)", a.id, t.ID); err != nil {
+	for _, v := range next {
+		if _, err := a.tx.ExecContext(a.ctx, "INSERT INTO "+l.Join+" (document_id, "+l.Column+") VALUES (?, ?)", a.id, v.ID); err != nil { //nolint:gosec // names come from a fixed map
 			return err
 		}
 	}
-	if next, err = a.tags(); err != nil {
+	if next, err = a.list(l); err != nil {
 		return err
 	}
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
-	return a.log("tags", string(oldJ), string(newJ))
+	return a.log(field, string(oldJ), string(newJ))
 }

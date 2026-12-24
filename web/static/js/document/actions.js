@@ -155,7 +155,7 @@ const wroteNothing = (mine) => { if (st === mine) setPill(mine.pending ? 'saving
 
 // The values of a document as its page shows them.
 const seenIn = (d) => ({
-  title: d.title || '', date: d.date || '', sender: d.sender?.name || '', type: d.type?.name || '', person: d.person?.name || '',
+  title: d.title || '', date: d.date || '', sender: d.sender?.name || '', type: d.type?.name || '', people: d.people.map((p) => p.name),
   collection: d.collection.id,
 });
 

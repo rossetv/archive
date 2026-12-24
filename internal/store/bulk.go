@@ -27,31 +27,37 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 			return r, invalid("add_tag needs a value")
 		}
 		r.AddTags = []api.SetRef{*v}
-	case "remove_tag":
+	case "add_people":
 		if !named {
-			return r, invalid("remove_tag needs a value")
+			return r, invalid("add_people needs a value")
+		}
+		r.AddPeople = []api.SetRef{*v}
+	case "remove_tag", "remove_people":
+		if !named {
+			return r, invalid("%s needs a value", req.Op)
+		}
+		list, into := "tags", &r.RemoveTags
+		if req.Op == "remove_people" {
+			list, into = "person", &r.RemovePeople
 		}
 		id := v.ID
 		if id == 0 {
 			var err error
-			id, err = db.Named(e.ctx, e.tx, "tags", v.Name, 0)
+			id, err = db.Named(e.ctx, e.tx, ListFields[list].Table, v.Name, 0)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return r, err
 			}
 		}
-		r.RemoveTags = []int64{id}
-	case "set_type", "set_sender", "set_person":
+		*into = []int64{id}
+	case "set_type", "set_sender":
 		ref := &api.SetRef{}
 		if v != nil {
 			ref = v
 		}
-		switch req.Op {
-		case "set_type":
+		if req.Op == "set_type" {
 			r.Type = ref
-		case "set_sender":
+		} else {
 			r.Sender = ref
-		default:
-			r.Person = ref
 		}
 	case "set_collection":
 		if v == nil || v.ID == 0 {

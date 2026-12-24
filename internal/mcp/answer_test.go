@@ -178,10 +178,12 @@ func TestReplacingOrClearingDetailsOnManyDocumentsIsAskedAbout(t *testing.T) {
 		args m
 		says string
 	}{
-		"tag taken off":   {`INSERT INTO document_tags (document_id, tag_id) SELECT id, 900 FROM documents WHERE title = 'Payslip'`, m{"op": "remove_tag", "value": m{"name": "keep"}}, "take the tag ‘keep’ off 11 documents"},
-		"sender cleared":  {`UPDATE documents SET sender_id = 900 WHERE title = 'Payslip'`, m{"op": "set_sender", "value": m{}}, "clear the sender of 11 documents"},
-		"type replaced":   {`UPDATE documents SET type_id = 900 WHERE title = 'Payslip'`, m{"op": "set_type", "value": m{"name": "other"}}, "change the type of 11 documents to ‘other’"},
-		"person replaced": {`UPDATE documents SET person_id = 900 WHERE title = 'Payslip'`, m{"op": "set_person", "value": m{"name": "other"}}, "change the person of 11 documents to ‘other’"},
+		"tag taken off":    {`INSERT INTO document_tags (document_id, tag_id) SELECT id, 900 FROM documents WHERE title = 'Payslip'`, m{"op": "remove_tag", "value": m{"name": "keep"}}, "take the tag ‘keep’ off 11 documents"},
+		"sender cleared":   {`UPDATE documents SET sender_id = 900 WHERE title = 'Payslip'`, m{"op": "set_sender", "value": m{}}, "clear the sender of 11 documents"},
+		"type replaced":    {`UPDATE documents SET type_id = 900 WHERE title = 'Payslip'`, m{"op": "set_type", "value": m{"name": "other"}}, "change the type of 11 documents to ‘other’"},
+		"person taken off": {`INSERT OR IGNORE INTO document_people SELECT id, 900 FROM documents WHERE title = 'Payslip'`, m{"op": "remove_people", "value": m{"name": "keep"}}, "take the person ‘keep’ off 11 documents"},
+		"one of two people taken off": {`INSERT INTO people (id, name) VALUES (901, 'beside'); INSERT OR IGNORE INTO document_people SELECT id, 900 FROM documents WHERE title = 'Payslip'; INSERT INTO document_people SELECT id, 901 FROM documents WHERE title = 'Payslip'`,
+			m{"op": "remove_people", "value": m{"name": "beside"}}, "take the person ‘beside’ off 11 documents"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

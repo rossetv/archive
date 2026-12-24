@@ -590,6 +590,23 @@ func TestUndoingAListChangeFromADocumentsHistoryFindsATagMadeAgain(t *testing.T)
 	want(t, d, "1:Acme:bills 2:Acme:target,tax 3:Acme: 4:Zed:target")
 }
 
+// An undo in Settings leaves no entry of its own, so undoing an edit made
+// between the two must not take what it put back.
+func TestATagPutBackInSettingsStaysWhenALaterEditIsUndone(t *testing.T) {
+	s, d := setup(t)
+	st := store.New(d)
+	batch := remove(t, s, taxonomy.Tag, 1)
+	doc, err := st.Edit(ctx, editor, 1, api.PatchRequest{AddTags: []api.SetRef{{ID: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo(t, s, admin, batch)
+	if _, err := st.Undo(ctx, editor, doc.History[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	want(t, d, "1:Acme:bills 2:Acme:bills,tax 3:Acme: 4:Zed:bills")
+}
+
 // lists is every sender and tag name, and what each document carries.
 func lists(t *testing.T, d *db.DB) string {
 	t.Helper()

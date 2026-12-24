@@ -307,19 +307,35 @@ export function markMore(el) {
   check();
 }
 
+// What a document can name several of: one is added to the ticked documents or taken off them in the same way.
+const LISTS = {
+  tag: { label: 'Tag', icon: 'tag', add: 'add_tag', remove: 'remove_tag' },
+  person: { label: 'Person', icon: 'user', add: 'add_people', remove: 'remove_people' },
+};
+
+function listActions(kind, n) {
+  const of = LISTS[kind];
+  const add = (id, name) => bulk({ op: of.add, value: { id } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
+  const create = (name) => bulk({ op: of.add, value: { name } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
+  const remove = (id, name) => bulk({ op: of.remove, value: { id } }, (c) => `${of.label} “${name}” removed from ${docs(c)}`);
+  return {
+    add,
+    findAdd: () => finder(kind, `Add a ${kind} to ${docs(n)}`, add, create),
+    findRemove: () => finder(kind, `Remove a ${kind} from ${docs(n)}`, remove),
+  };
+}
+
 function tagMenu(e) {
   const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
-  const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
-  const newTag = (name) => bulk({ op: 'add_tag', value: { name } }, (n) => `Tag “${name}” added to ${docs(n)}`);
-  const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
+  const { add, findAdd, findRemove } = listActions('tag', n);
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
     { title: `Add a tag to ${docs(n)}` },
-    { label: 'Find or add a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag, newTag) },
-    ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
+    { label: 'Find or add a tag…', icon: 'search', fn: findAdd },
+    ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => add(Number(t.value), t.name) })),
     { sep: true },
-    { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
+    { label: 'Remove a tag…', icon: 'close', fn: findRemove },
   ], marker);
   markMore(marker.parentElement);
 }
@@ -346,7 +362,7 @@ function finder(kind, heading, choose, create, none) {
     if (mine !== latest) return;
     const fresh = create && typed && !values.some((v) => sameName(v.name, typed));
     put(results, none && !typed && hit('close', `No ${kind}`, null, none),
-      values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
+      values.map((v) => hit(LISTS[kind]?.icon || 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
     markMore(results);
@@ -360,11 +376,13 @@ function finder(kind, heading, choose, create, none) {
 
 function setMenu(e) {
   const n = sendable().length;
-  const items = [['type', 'Type'], ['sender', 'Sender'], ['person', 'Person']].map(([kind, label]) => ({ label: label + '…', fn: () => {
+  const items = [['type', 'Type'], ['sender', 'Sender']].map(([kind, label]) => ({ label: label + '…', fn: () => {
     const set = (value, name) => bulk({ op: `set_${kind}`, value }, (c) => `${label} set to “${name}” for ${docs(c)}`);
     const clear = () => bulk({ op: `set_${kind}`, value: {} }, (c) => `${label} cleared for ${docs(c)}`);
     finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
   } }));
+  const person = listActions('person', n);
+  items.push({ label: 'Add person…', fn: person.findAdd }, { label: 'Remove person…', fn: person.findRemove });
   const cols = M.ctx.me().collections || [];
   if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });
   M.ctx.menu(e.currentTarget, items);

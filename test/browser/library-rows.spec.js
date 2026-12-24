@@ -40,6 +40,20 @@ test('a tile keeps the whole text of a line it cuts within reach', async ({ page
   await expect(row(page, first.id).getByTitle(`18 Nov 2026 · ${name}`, { exact: true })).toBeVisible();
 });
 
+test('a row names everyone on its document and grows no taller for long names', async ({ page }) => {
+  const [first] = docs;
+  const doc = { ...first, status: 'ready', sender: { id: 1, name: 'Northwind' } };
+  await patch(page, { ...doc, people: [{ id: 1, name: 'Alex Example' }] });
+  const one = (await row(page, first.id).boundingBox()).height;
+  const names = ['Alexandra Example-Featherstonehaugh '.repeat(3).trim(), 'Sam Example'];
+  await patch(page, { ...doc, people: names.map((name, i) => ({ id: i + 1, name })) });
+  const who = row(page, first.id).locator('.meta > .who:not(.sep)');
+  await expect(who).toHaveText(names.join(', '));
+  // Cut with the row's own ellipsis, inside its line.
+  expect(await who.evaluate((el) => el.scrollWidth > el.clientWidth && el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1)).toBe(true);
+  expect((await row(page, first.id).boundingBox()).height).toBe(one);
+});
+
 test('a touch screen shows no tick box until selecting', async ({ page, hasTouch }) => {
   test.skip(!hasTouch, 'with a mouse the box shows on hover');
   await page.getByRole('button', { name: 'Grid' }).click();

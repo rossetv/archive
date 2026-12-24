@@ -29,7 +29,7 @@ type DocumentRow struct {
 	Date       string `json:"date,omitempty"`
 	Sender     *Ref   `json:"sender,omitempty"`
 	Type       *Ref   `json:"type,omitempty"`
-	Person     *Ref   `json:"person,omitempty"`
+	People     []Ref  `json:"people"`
 	Collection Ref    `json:"collection"`
 	Tags       []Ref  `json:"tags"`
 	Pages      int    `json:"pages"`

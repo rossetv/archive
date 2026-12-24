@@ -314,7 +314,7 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 		return "Took " + them + " out of the Trash"
 	case "collection":
 		return "Moved " + them + " to " + collectionWords(p, value)
-	case "tags":
+	case "tags", "person":
 		var before, after []struct{ Name string }
 		_ = json.Unmarshal([]byte(old), &before)
 		_ = json.Unmarshal([]byte(now), &after)
@@ -323,6 +323,12 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 		}
 		added, removed := missing(after, before), missing(before, after)
 		switch {
+		case field == "person" && len(added) == 1 && len(removed) == 0:
+			return "Added " + inQuotes(added[0].Name) + " to people" + onDocument(docs, title)
+		case field == "person" && len(removed) == 1 && len(added) == 0:
+			return "Removed " + inQuotes(removed[0].Name) + " from people" + onDocument(docs, title)
+		case field == "person":
+			return "Changed people" + onDocument(docs, title)
 		case len(added) == 1 && len(removed) == 0:
 			return "Added tag " + inQuotes(added[0].Name) + onDocument(docs, title)
 		case len(removed) == 1 && len(added) == 0:
@@ -373,9 +379,13 @@ func collectionWords(p authz.Principal, to historyValue) string {
 func severalWords(p authz.Principal, fields []string, moved, was, titled, title string, docs int) string {
 	var names []string
 	for _, f := range []string{"title", "date", "sender", "type", "person", "note", "tags"} {
-		if slices.Contains(fields, f) {
-			names = append(names, f)
+		if !slices.Contains(fields, f) {
+			continue
 		}
+		if f == "person" {
+			f = "people"
+		}
+		names = append(names, f)
 	}
 	list := names[len(names)-1]
 	if len(names) > 1 {

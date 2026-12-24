@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, viaText } from '../common.js';
-import { longDate, plural } from './step.js';
+import { current, longDate, plural, shown } from './step.js';
 import { DOUBT } from './pile.js';
 
 const sheetHead = (title, close) => h('div', { class: 'panel-head' }, h('h2', null, title),
@@ -86,7 +86,7 @@ export function details(ctx, doc, field) {
     sheetHead(title, () => box.close()),
     h('div', { class: 'panel-body' }, h('div', null,
       row('date', 'Date', doc.date && longDate(doc.date)), row('sender', 'Sender', doc.sender?.name), row('type', 'Type', doc.type?.name),
-      row('person', 'Person', doc.person?.name), collection && row('collection', 'Collection', collection.name),
+      row('person', doc.people.length > 1 ? 'People' : 'Person', doc.people.length && shown('person', current(doc, 'person'))), collection && row('collection', 'Collection', collection.name),
       row('tags', 'Tags', doc.tags.map((t) => t.name).join(', ')),
       row('', 'File', `${doc.file} · ${plural(doc.pages, 'page')}`), row('', 'Came in', `${viaText(doc.via)}, ${fmtDate(doc.added_at)}`))),
     h('div', { class: 'panel-foot' }, h('a', { class: 'btn', href: '#/doc/' + doc.id }, 'Open the document')));

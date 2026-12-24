@@ -64,12 +64,16 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		return strings.Join(w, " ")
 	}
 	err := r.app.DB.Write(r.t.Context(), func(tx *sql.Tx) error {
-		ins, err := tx.Prepare(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, person_id, status, filename, mime, sha256, pages, source, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', 'x.pdf', 'application/pdf', ?, 2, 'upload', ?, ?) RETURNING id`)
+		ins, err := tx.Prepare(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, status, filename, mime, sha256, pages, source, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 'ready', 'x.pdf', 'application/pdf', ?, 2, 'upload', ?, ?) RETURNING id`)
 		if err != nil {
 			return err
 		}
 		tag, err := tx.Prepare(`INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`)
+		if err != nil {
+			return err
+		}
+		person, err := tx.Prepare(`INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -80,8 +84,11 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 			title := fmt.Sprintf("%s %d", perfWords[rng.Intn(len(perfWords))], i)
 			var id int64
 			err := ins.QueryRow(collections[i%len(collections)], owner.ID, title, day.Format("2006-01-02"),
-				senders[rng.Intn(len(senders))], types[rng.Intn(len(types))], people[rng.Intn(len(people))], sha, day.Unix(), day.Unix()).Scan(&id)
+				senders[rng.Intn(len(senders))], types[rng.Intn(len(types))], sha, day.Unix(), day.Unix()).Scan(&id)
 			if err != nil {
+				return err
+			}
+			if _, err := person.Exec(id, people[rng.Intn(len(people))]); err != nil {
 				return err
 			}
 			picked := map[int64]bool{}

@@ -25,7 +25,8 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 	case FacetType:
 		names, value = "types", "d.type_id"
 	case FacetPerson:
-		names, value = "people", "d.person_id"
+		names, value = "people", "dp.person_id"
+		from += " JOIN document_people dp ON dp.document_id = d.id"
 	case FacetCollection:
 		names, value = "collections", "d.collection_id"
 		if !p.AllCollections {

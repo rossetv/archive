@@ -56,7 +56,7 @@ const (
 const capsText = "In an hour you may make 60 list changes (undos included), move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
 
 // instructions are what a Claude that has never seen Archive works from.
-const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date, sender, type, person, tags and note, kept in collections. You see only what the signed-in person may see. " +
+const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date, sender, type, people, tags and note, kept in collections. A document may name several people. You see only what the signed-in person may see. " +
 	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. " +
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
 	"Change documents with edit_document, or bulk_edit for many. Changes answer with a batch: to undo one, pass it to undo, or read the history (get_documents with include_history) and pass a history_id. " +
@@ -96,12 +96,12 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 		Instructions: instructions,
 	})
 	t := &tools{Deps: d, p: p, g: g}
-	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, sender, type, person, tags, note or date. Plurals and reference numbers typed with other spacing are found. Filters narrow the search. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
-	add(t, s, "list_documents", "List documents", "List documents with filters, newest first by default. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
+	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, sender, type, people, tags, note or date. Plurals and reference numbers typed with other spacing are found. Filters narrow the search; a document may name several people, and person_ids finds those that name any of the people asked for. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
+	add(t, s, "list_documents", "List documents", "List documents with filters, newest first by default. A document may name several people, and person_ids finds those that name any of the people asked for. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
 	add(t, s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(t, s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
-	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, person, collection, note or tags. Your edits count as set by a person, so a later re-classify keeps them. Set sender, type or person to an empty object to clear it."+farReaching, destructive, t.edit)
-	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, set_type, set_sender, set_person (value), set_collection (value.id), trash. Put all the documents of one change in one call. To clear a sender, type or person, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
+	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, collection, note, tags or people. A document may name several people: add_people and remove_people change who, and leave the others. Your edits count as set by a person, so a later re-classify keeps them. Set sender or type to an empty object to clear it."+farReaching, destructive, t.edit)
+	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, add_people, remove_people, set_type, set_sender (value), set_collection (value.id), trash. A document may name several people: add_people and remove_people leave the others. Put all the documents of one change in one call. To clear a sender or type, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
 	add(t, s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept, and a document that is already filed stays in its collection.", destructive, t.rerun)
 	add(t, s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. For several documents use bulk_edit with op trash, once. A person must empty the Trash; you cannot."+farReaching, destructive, t.trash)
 	add(t, s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash."+farReaching, idempotent, t.restore)
@@ -194,7 +194,7 @@ type filterIn struct {
 	Senders     []int64  `json:"sender_ids,omitempty" jsonschema:"documents from any of these senders"`
 	Types       []int64  `json:"type_ids,omitempty" jsonschema:"documents of any of these types"`
 	Tags        []int64  `json:"tag_ids,omitempty" jsonschema:"documents having every one of these tags"`
-	People      []int64  `json:"person_ids,omitempty" jsonschema:"documents about any of these people"`
+	People      []int64  `json:"person_ids,omitempty" jsonschema:"documents that name any of these people, alone or with others"`
 	Collections []int64  `json:"collection_ids,omitempty" jsonschema:"documents in any of these collections"`
 	Statuses    []string `json:"statuses,omitempty" jsonschema:"ready, processing (still being filed) or needs (needs a look)"`
 	NoDate      bool     `json:"no_date,omitempty" jsonschema:"only documents with no date"`
@@ -397,16 +397,16 @@ func (t *tools) listed(ctx context.Context, f query.Filter, asked, def, cursor s
 }
 
 type meaningRow struct {
-	ID      int64   `json:"id"`
-	Title   string  `json:"title"`
-	Date    string  `json:"date,omitempty"`
-	Sender  string  `json:"sender,omitempty"`
-	Type    string  `json:"type,omitempty"`
-	Person  string  `json:"person,omitempty"`
-	Page    int     `json:"page"`
-	Score   float32 `json:"score"`
-	Snippet string  `json:"snippet"`
-	URL     string  `json:"url,omitempty"`
+	ID      int64    `json:"id"`
+	Title   string   `json:"title"`
+	Date    string   `json:"date,omitempty"`
+	Sender  string   `json:"sender,omitempty"`
+	Type    string   `json:"type,omitempty"`
+	People  []string `json:"people,omitempty"`
+	Page    int      `json:"page"`
+	Score   float32  `json:"score"`
+	Snippet string   `json:"snippet"`
+	URL     string   `json:"url,omitempty"`
 }
 
 type meaningOut struct {
@@ -472,8 +472,8 @@ func (t *tools) meaning(ctx context.Context, f query.Filter, in searchIn) (any, 
 		if d.Type != nil {
 			row.Type = d.Type.Name
 		}
-		if d.Person != nil {
-			row.Person = d.Person.Name
+		for _, p := range d.People {
+			row.People = append(row.People, p.Name)
 		}
 		if pt, err := t.Store.PageText(ctx, t.p, d.ID, row.Page); err == nil {
 			row.Snippet = mark.wrap(around(pt.Text, words))
@@ -787,14 +787,20 @@ type editIn struct {
 	Date       *string      `json:"date,omitempty" jsonschema:"YYYY-MM-DD, or empty to clear"`
 	Sender     *api.SetRef  `json:"sender,omitempty" jsonschema:"an existing value by id, or by name (created if new)"`
 	Type       *api.SetRef  `json:"type,omitempty" jsonschema:"an existing value by id, or by name (created if new)"`
-	Person     *api.SetRef  `json:"person,omitempty" jsonschema:"who it is about: an existing value by id, or by name (created if new)"`
+	Person     any          `json:"person,omitempty" jsonschema:"refused: use add_people and remove_people"`
 	Collection *int64       `json:"collection_id,omitempty" jsonschema:"the collection to move it to"`
 	Note       *string      `json:"note,omitempty" jsonschema:"the new note; it replaces the old one"`
 	AddTags    []api.SetRef `json:"add_tags,omitempty" jsonschema:"tags to add, each by id or by name (created if new)"`
 	RemoveTags []int64      `json:"remove_tag_ids,omitempty" jsonschema:"ids of tags to take off"`
+	AddPeople  []api.SetRef `json:"add_people,omitempty" jsonschema:"people it is about, to add, each by id or by name (created if new)"`
+	// A whole-set edit would drop the people Claude was never shown, so there is none.
+	RemovePeople []int64 `json:"remove_people,omitempty" jsonschema:"ids of people to take off"`
 }
 
 func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
+	if in.Person != nil {
+		return nil, badInput("person is no longer accepted: a document may name several people, so use add_people and remove_people")
+	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	mv, err := t.editing(ctx, in)
@@ -810,7 +816,7 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 		return nil, err
 	}
 	d, batch, err := t.Store.EditAsOne(ctx, t.p, in.ID, api.PatchRequest{
-		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, Person: in.Person,
+		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, AddPeople: in.AddPeople, RemovePeople: in.RemovePeople,
 		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags,
 	})
 	if err != nil {
@@ -994,10 +1000,13 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 type bulkIn struct {
 	IDs   []int64     `json:"ids" jsonschema:"document ids"`
 	Op    string      `json:"op" jsonschema:"what to do to them"`
-	Value *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, set_type, set_sender and set_person: an existing value by id, or by name (created if new); for remove_tag: the tag; for set_collection: the collection's id; not used by trash"`
+	Value *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, add_people, set_type and set_sender: an existing value by id, or by name (created if new); for remove_tag and remove_people: the tag or person; for set_collection: the collection's id; not used by trash"`
 }
 
-var bulkOps = []any{"add_tag", "remove_tag", "set_type", "set_sender", "set_person", "set_collection", "trash"}
+var bulkOps = []any{"add_tag", "remove_tag", "add_people", "remove_people", "set_type", "set_sender", "set_collection", "trash"}
+
+// refusedOp passes the schema only so that the refusal can say what to use.
+const refusedOp = "set_person"
 
 // skipped is an asked-for document that was left as it was, and why. A hidden
 // document and a missing one must read the same.
@@ -1017,11 +1026,14 @@ type bulkOut struct {
 }
 
 func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
+	if in.Op == refusedOp {
+		return nil, badInput(refusedOp + " is no longer accepted: a document may name several people, so use add_people or remove_people")
+	}
 	if !slices.Contains(bulkOps, any(in.Op)) {
 		return nil, badInput("unknown op")
 	}
 	// The store reads no value as "clear it", which must be asked for in so many words.
-	if in.Value == nil && slices.Contains([]string{"set_type", "set_sender", "set_person"}, in.Op) {
+	if in.Value == nil && slices.Contains([]string{"set_type", "set_sender"}, in.Op) {
 		return nil, badInput(in.Op + " needs a value; to clear it on purpose, pass value {}")
 	}
 	t.g.mu.Lock()
@@ -1035,7 +1047,7 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 			mv, err = t.trashing(ctx, in.IDs)
 		case in.Op == "set_collection" && in.Value != nil:
 			mv, err = t.refiling(ctx, in.IDs, in.Value.ID)
-		case slices.Contains([]string{"remove_tag", "set_type", "set_sender", "set_person"}, in.Op):
+		case slices.Contains([]string{"remove_tag", "remove_people", "set_type", "set_sender"}, in.Op):
 			mv, err = t.losing(ctx, in)
 		}
 		if err != nil {
@@ -1051,15 +1063,15 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 		return nil, err
 	}
 	done()
-	if in.Op == "remove_tag" && r.Count == 0 {
-		if seen, err := t.seesTag(ctx, *in.Value); err != nil {
+	if kind, removes := map[string]string{"remove_tag": "tag", "remove_people": "person"}[in.Op]; removes && r.Count == 0 {
+		if seen, err := t.seesListed(ctx, kind, *in.Value); err != nil {
 			return nil, err
 		} else if !seen {
-			tag := "that tag"
+			what := "that " + kind
 			if in.Value.ID == 0 {
-				tag = "a tag called " + in.Value.Name
+				what = "a " + kind + " called " + in.Value.Name
 			}
-			return nil, badInput("None of these documents has " + tag + "; see list_filter_values")
+			return nil, badInput("None of these documents has " + what + "; see list_filter_values")
 		}
 	}
 	// The change is made: a failure to explain it must not lose the batch id.
@@ -1070,13 +1082,17 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	return bulkOut{r, left}, nil
 }
 
-// seesTag reports whether the tag is on a document the person can see, or is
-// one an administrator may know of. A hidden tag and a missing one read the same.
-func (t *tools) seesTag(ctx context.Context, ref api.SetRef) (bool, error) {
+// seesListed reports whether the tag or person is on a document the person can see, or is
+// one an administrator may know of. A hidden one and a missing one read the same.
+func (t *tools) seesListed(ctx context.Context, kind string, ref api.SetRef) (bool, error) {
+	l := store.ListFields["tags"]
+	if kind == "person" {
+		l = store.ListFields["person"]
+	}
 	want := ref.ID
 	if want == 0 {
 		var err error
-		if want, err = db.Named(ctx, t.DB.R, "tags", ref.Name, 0); errors.Is(err, sql.ErrNoRows) {
+		if want, err = db.Named(ctx, t.DB.R, l.Table, ref.Name, 0); errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		} else if err != nil {
 			return false, err
@@ -1085,15 +1101,15 @@ func (t *tools) seesTag(ctx context.Context, ref api.SetRef) (bool, error) {
 	live, args := authz.Visible(t.p, "d", authz.Live)
 	var id int64
 	var seen bool
-	err := t.DB.R.QueryRowContext(ctx, "SELECT x.id, EXISTS (SELECT 1 FROM document_tags dt JOIN documents d ON d.id = dt.document_id WHERE dt.tag_id = x.id AND "+ //nolint:gosec // fixed fragments, values travel as arguments
-		live+") FROM tags x WHERE x.id = ?", append(args, want)...).Scan(&id, &seen)
+	err := t.DB.R.QueryRowContext(ctx, "SELECT x.id, EXISTS (SELECT 1 FROM "+l.Join+" j JOIN documents d ON d.id = j.document_id WHERE j."+l.Column+" = x.id AND "+ //nolint:gosec // fixed fragments, values travel as arguments
+		live+") FROM "+l.Table+" x WHERE x.id = ?", append(args, want)...).Scan(&id, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil || seen || !t.p.Admin() {
 		return seen, err
 	}
-	values, err := t.Taxonomy.List(ctx, t.p, "tag")
+	values, err := t.Taxonomy.List(ctx, t.p, kind)
 	return slices.ContainsFunc(values, func(v taxonomy.Value) bool { return v.ID == id }), err
 }
 

@@ -562,3 +562,102 @@ test('a selection ends with its tab and its page', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
   await expect(bar).toHaveCount(0);
 });
+
+test.describe("the AI's advice on collection rules", () => {
+  test.use({ ownStandin: true });
+
+  const SCHOOL = { kind: 'sender', value: '*@school.example' };
+  const SCANNED = 'Documents I scanned last week';
+  const rows = (page) => page.locator('.rule:not(.otherwise)');
+  const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
+
+  // The checks the page has asked for.
+  function checksOf(page) {
+    const texts = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/rule-advice/check')) texts.push(r.postDataJSON().text); });
+    return texts;
+  }
+
+  async function store(page, standin, rules) {
+    const { version } = await (await page.request.get('/api/collection-rules')).json();
+    const { default_id: id } = await (await page.request.get('/api/collections')).json();
+    const put = await page.request.put('/api/collection-rules', {
+      headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin },
+      data: { version, rules: rules.map((r) => ({ ...r, collection_id: id })) },
+    });
+    expect(put.ok()).toBe(true);
+  }
+
+  // Saves, and waits for the advice the page drawn anew reads.
+  async function save(page) {
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await read;
+    await expect(bar(page)).toHaveCount(0);
+  }
+
+  async function add(page, text) {
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add rule' });
+    await dialog.getByRole('combobox', { name: 'Kind' }).selectOption('ai');
+    await dialog.getByRole('textbox', { name: 'Value' }).fill(text);
+    await dialog.getByRole('button', { name: 'Save rule' }).click();
+    await save(page);
+    return rows(page).last();
+  }
+
+  test("a rule that can't work is opened after its save and its suggestion is a change to save, while a fixed rule is never sent", async ({ page, standin }) => {
+    await store(page, standin, [SCHOOL]);
+    const checks = checksOf(page);
+    await open(page, 'collections', 'Collections');
+    const row = await add(page, SCANNED);
+    await expect(row.getByRole('button', { name: 'Can’t work' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).toHaveClass(/has-bad/);
+    await expect(rows(page).first().locator('.adv-line')).toHaveCount(0);
+
+    await row.getByRole('button', { name: 'Use this rule' }).click();
+    await expect(row).toContainText('Documents dated in the last seven days');
+    await expect(row).not.toHaveClass(/has-bad/);
+    await expect(row.getByRole('button', { name: 'Edit rule' })).toBeFocused();
+    await row.getByRole('button', { name: 'Edit rule' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit rule' });
+    await expect(dialog.getByRole('textbox', { name: 'Value' })).toHaveValue('Documents dated in the last seven days');
+    await page.keyboard.press('Escape');
+    await save(page);
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    expect(checks).toEqual([SCANNED]);
+  });
+
+  test('a rule only moved keeps what was made of it and is not checked again', async ({ page, standin }) => {
+    const checks = checksOf(page);
+    await open(page, 'collections', 'Collections');
+    await add(page, 'Payslips and letters from an employer');
+    await expect(rows(page).last().getByText('This rule looks good')).toBeVisible();
+    await standin.control('/ai', { mode: 'error500' });
+    await add(page, SCANNED);
+    await expect(rows(page).last().getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    await standin.control('/ai', { mode: 'ok' });
+    const asked = checks.length;
+
+    await rows(page).last().getByRole('button', { name: 'Move up' }).click();
+    await save(page);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('This rule looks good')).toHaveCount(0);
+    expect(checks).toHaveLength(asked);
+  });
+
+  test('somebody who may not change every rule sees them without advice', async ({ page, standin }) => {
+    await store(page, standin, [{ kind: 'ai', value: SCANNED }]);
+    await page.route('**/api/me', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), all_collections: false } });
+    });
+    const asked = [];
+    page.on('request', (r) => { if (r.url().includes('/api/rule-advice')) asked.push(r.url()); });
+    await open(page, 'collections', 'Collections');
+    await expect(rows(page).first()).toContainText(SCANNED);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.adv-line')).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+});

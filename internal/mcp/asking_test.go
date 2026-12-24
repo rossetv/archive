@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +49,7 @@ func TestBulkSetWithoutAValueIsRefusedAndAnEmptyValueClears(t *testing.T) {
 	f := newFixture(t)
 	sender := exec(t, f, `INSERT INTO senders (name) VALUES ('Water Co')`)
 	exec(t, f, `UPDATE documents SET sender_id = ? WHERE id = ?`, sender, f.SamDoc)
-	for _, op := range []string{"set_sender", "set_type", "set_person"} {
+	for _, op := range []string{"set_sender", "set_type"} {
 		if text := refused(t, f, f.Sam, "bulk_edit", m{"ids": []int64{f.SamDoc}, "op": op}); !strings.Contains(text, "value {}") {
 			t.Errorf("%s does not say how to clear: %q", op, text)
 		}
@@ -105,9 +106,11 @@ func TestMeaningResultsShowWhatMatchedAndWho(t *testing.T) {
 	page := strings.Repeat("Dear resident of the house. ", 30) + "Your boiler was serviced."
 	exec(t, f, `UPDATE pages SET text = ? WHERE document_id = ? AND page = 2`, page, f.SamDoc)
 	person := exec(t, f, `INSERT INTO people (name) VALUES ('Robin')`)
-	exec(t, f, `UPDATE documents SET person_id = ? WHERE id = ?`, person, f.SamDoc)
+	exec(t, f, `INSERT INTO document_people (person_id, document_id) VALUES (?, ?)`, person, f.SamDoc)
+	second := exec(t, f, `INSERT INTO people (name) VALUES ('Sam Example')`)
+	exec(t, f, `INSERT INTO document_people (person_id, document_id) VALUES (?, ?)`, second, f.SamDoc)
 	out := ok[meaningOut](t, f.session(t, f.Sam), "search_documents", m{"query": "when was the boiler serviced", "mode": "meaning"})
-	if d := out.Documents[0]; !strings.Contains(d.Snippet, "boiler was serviced") || !fenced.MatchString(d.Snippet) || d.Person != "Robin" {
+	if d := out.Documents[0]; !strings.Contains(d.Snippet, "boiler was serviced") || !fenced.MatchString(d.Snippet) || !slices.Equal(d.People, []string{"Robin", "Sam Example"}) {
 		t.Fatalf("%+v", d)
 	}
 }

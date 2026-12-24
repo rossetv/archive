@@ -1,7 +1,7 @@
 // What is asked about a field in doubt and the answers it offers, for the review and the document's own page.
 import { h } from '../dom.js';
 import { sameName } from '../common.js';
-import { current, LABEL, shown } from './step.js';
+import { current, LABEL, namesIn, shown } from './step.js';
 
 export const ASK = {
   type: 'What kind of paper is it?', date: 'What date should it be filed under?', sender: 'Who is it from?',
@@ -20,7 +20,10 @@ export function choices({ doc, known }, q) {
   const now = current(doc, q.field);
   const all = [];
   const add = (value) => { if (value && !all.some((v) => sameName(v, value))) all.push(value); };
-  [now, ...q.others.map((c) => c.value)].forEach(add);
+  add(now);
+  // Several people are offered together first, then each alone.
+  if (q.field === 'person' && namesIn(now).length > 1) namesIn(now).forEach(add);
+  q.others.forEach((c) => add(c.value));
   for (const name of known[q.field] || []) if (all.length < MOST) add(name);
   return all;
 }

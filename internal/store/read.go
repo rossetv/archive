@@ -49,7 +49,13 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	if err := rs.Err(); err != nil {
 		return nil, err
 	}
-	return rows, s.fillTags(ctx, rows)
+	if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
+		return nil, err
+	}
+	if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // List returns one page of the live documents p may see that match f. limit
@@ -560,17 +566,17 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "date" && len(n) == 1 && n[0] == noDateMark {
 		return "Marked as having no date"
 	}
-	if field == "tags" {
+	if l, ok := ListFields[field]; ok {
 		var parts []string
 		if added := without(n, o); len(added) > 0 {
-			parts = append(parts, "Added "+tagNames(added))
+			parts = append(parts, "Added "+l.named(added, "to"))
 		}
 		if removed := without(o, n); len(removed) > 0 {
 			verb := "Removed "
 			if len(parts) > 0 {
 				verb = "removed "
 			}
-			parts = append(parts, verb+tagNames(removed))
+			parts = append(parts, verb+l.named(removed, "from"))
 		}
 		return strings.Join(parts, ", ")
 	}
@@ -603,13 +609,18 @@ func without(names, drop []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
 }
 
-// tagNames is "tag a", or "tags a, b and c".
-func tagNames(names []string) string {
+// named is "tag a", or "tags a, b and c"; for people "a to people", or "a, b
+// and c to people", with link for the "to".
+func (l ListField) named(names []string, link string) string {
 	last := len(names) - 1
-	if last == 0 {
-		return "tag " + names[0]
+	all, what := names[last], l.One
+	if last > 0 {
+		all, what = strings.Join(names[:last], ", ")+" and "+all, l.Many
 	}
-	return "tags " + strings.Join(names[:last], ", ") + " and " + names[last]
+	if l.One == "" {
+		return all + " " + link + " " + l.Many
+	}
+	return what + " " + all
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

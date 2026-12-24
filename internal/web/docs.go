@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth/passkey"
@@ -106,9 +107,16 @@ func docsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			Error(w, http.StatusRequestEntityTooLarge, "request too large")
+		} else if strings.HasSuffix(err.Error(), `unknown field "person"`) {
+			Error(w, http.StatusBadRequest, "person is no longer accepted: send people, add_people or remove_people")
 		} else {
 			Error(w, http.StatusBadRequest, "invalid request body")
 		}
+		return false
+	}
+	// Setting the whole set drops people: the page has to say which ones it showed.
+	if p, ok := v.(*api.PatchRequest); ok && p.People != nil && (p.Seen == nil || p.Seen.People == nil) {
+		Error(w, http.StatusBadRequest, "send seen.people with people")
 		return false
 	}
 	return true

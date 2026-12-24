@@ -18,6 +18,8 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
 
+A document can name several people. Add or remove them on the document, or for a selection in the Library. Filtering by a person finds every document that names them.
+
 Or open the document: its questions are with its details (on a phone, under the title, one at a time), and where Archive knows where it read an answer, a frame on the page shows it.
 
 <picture>
@@ -25,7 +27,15 @@ Or open the document: its questions are with its details (on a phone, under the 
   <img alt="Review shows the page with the sender marked, asks who it is from and offers the answers as buttons" src="images/review-light.webp">
 </picture>
 
-To change how documents are filed, edit the plain-language rules in **Settings, Classification rules**.
+## Rules
+
+To change how documents are filed, edit the plain-language rules in **Settings, Classification rules**. To say which collection they go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so a rule may speak of past or future dates.
+
+When you save a plain-language rule, the AI checks whether filing can follow it. **Can't work** (red) or **Could be better** (amber) opens to the reason and, where it can, a suggested rule: press **Use this rule** and save, or **Keep mine**. Fixed collection rules, such as "email from this address", are not checked.
+
+The check never blocks a save. It uses your own AI key and the model you chose for filing, and also runs on unchecked rules when you first open their page, and again after an update that changes what filing can do. It is an AI's judgement and can be wrong.
+
+A new install's People rule lets a document name several people. An existing list is not changed: to get the new wording, choose it under **Put back a default**, then remove your old People rule, which otherwise wins.
 
 ## Find
 

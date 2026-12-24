@@ -22,6 +22,10 @@ func (d *Docs) bulkDo(w http.ResponseWriter, r *http.Request) {
 	if !docsDecode(w, r, &req) {
 		return
 	}
+	if req.Op == "set_person" {
+		Error(w, http.StatusBadRequest, "set_person is no longer accepted: use add_people or remove_people")
+		return
+	}
 	p := docsPrincipal(r)
 	var out api.BulkResponse
 	var err error

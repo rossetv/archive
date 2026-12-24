@@ -80,10 +80,11 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 @media (pointer: coarse) { :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(.edit, .v) { min-height: var(--size-touch); } }
 :is(.docframe.one > .doc-side, .doc-sheet) > :is([data-key='tags'], [data-key='note']),
 .doc-sheet .panel-body > :is([data-key='tags'], [data-key='note']) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; margin-top: calc(var(--space-20) * -1); }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='people'] { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key] > .section-h { margin: 0; padding: var(--space-8) 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); letter-spacing: 0; color: var(--colour-text-tertiary); }
 :is(.docframe.one > .doc-side, .doc-sheet) .past > .section-h { padding: 0; }
-:is(.docframe.one > .doc-side, .doc-sheet) [data-key='tags'] .tags-edit { padding: var(--space-4) 0; }
-:is(.docframe.one > .doc-side, .doc-sheet) [data-key='tags'] > .unsaved, :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > .unsaved { grid-column: 2; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people']) .tags-edit { padding: var(--space-4) 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], [data-key='note']) > .unsaved { grid-column: 2; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > p.t2 { padding: var(--space-8) 0; overflow-wrap: anywhere; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }

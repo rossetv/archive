@@ -52,7 +52,7 @@ func TestEditRecordsHistoryAndMarksPersonFields(t *testing.T) {
 		Date:    str("2026-02-03"),
 		Sender:  &api.SetRef{Name: "Brand New Ltd"},
 		Type:    &api.SetRef{Name: "Invoice"},
-		Person:  &api.SetRef{Name: "Sam"},
+		People:  &[]api.SetRef{{Name: "Sam"}},
 		Note:    str("check it"),
 		AddTags: []api.SetRef{{Name: "urgent"}},
 		// tag 20 (house) is removed, bills (21) stays

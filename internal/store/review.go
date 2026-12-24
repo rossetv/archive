@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -88,7 +89,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		}
 	}
 	current := map[string]string{"title": r.Title, "date": r.Date}
-	for field, ref := range map[string]*api.Ref{"sender": r.Sender, "type": r.Type, "person": r.Person} {
+	for field, ref := range map[string]*api.Ref{"sender": r.Sender, "type": r.Type} {
 		if ref != nil {
 			current[field] = ref.Name
 		}
@@ -98,8 +99,22 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		if v := current[field]; v != "" {
 			doubt.Guess = &api.Candidate{Value: v, Printed: d.Printed}
 		}
+		if field == "person" {
+			doubt.People = []api.Candidate{}
+			for _, x := range r.People {
+				doubt.People = append(doubt.People, api.Candidate{Value: x.Name})
+			}
+			// Of several, the doubt's printed text does not say whose it is.
+			if len(r.People) == 1 {
+				doubt.People[0].Printed = d.Printed
+			}
+		}
 		for _, o := range d.Others {
-			if !strings.EqualFold(o.Value, current[field]) {
+			i := slices.IndexFunc(doubt.People, func(c api.Candidate) bool { return strings.EqualFold(c.Value, o.Value) })
+			switch {
+			case i >= 0:
+				doubt.People[i].Printed = cmp.Or(doubt.People[i].Printed, o.Printed)
+			case !strings.EqualFold(o.Value, current[field]):
 				doubt.Others = append(doubt.Others, api.Candidate{Value: o.Value, Printed: o.Printed})
 			}
 		}
@@ -136,13 +151,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 func (s *Store) locate(ctx context.Context, id int64, out *api.ReviewResponse) error {
 	var all []*api.Candidate
 	for i := range out.Doubts {
-		d := &out.Doubts[i]
-		if d.Guess != nil {
-			all = append(all, d.Guess)
-		}
-		for j := range d.Others {
-			all = append(all, &d.Others[j])
-		}
+		all = append(all, out.Doubts[i].Candidates()...)
 	}
 	if len(all) == 0 {
 		return nil

@@ -118,7 +118,7 @@ func (f *fakeAI) handler(w http.ResponseWriter, r *http.Request) {
 func defaultFiling() map[string]any {
 	return map[string]any{
 		"title": "Electricity bill", "date": "2026-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
 		"confidence": "high", "reason": "",
 	}
 }

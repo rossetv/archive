@@ -16,14 +16,14 @@ func TestClaudesUndoOfAPersonsEditCanBePutBackFieldByField(t *testing.T) {
 	claude := boss
 	claude.ViaClaude = true
 	first := api.PatchRequest{Title: str("One"), Note: str("first"), Date: str("2020-01-02"), Sender: &api.SetRef{Name: "Sender A"},
-		Type: &api.SetRef{Name: "Type A"}, Person: &api.SetRef{Name: "Person A"}, AddTags: []api.SetRef{{Name: "tag a"}}}
+		Type: &api.SetRef{Name: "Type A"}, AddPeople: []api.SetRef{{Name: "Person A"}}, AddTags: []api.SetRef{{Name: "tag a"}}}
 	then := api.PatchRequest{Title: str("Two"), Note: str("second"), Date: str("2021-03-04"), Sender: &api.SetRef{},
-		Type: &api.SetRef{Name: "Type B"}, Person: &api.SetRef{Name: "Person B"}, AddTags: []api.SetRef{{Name: "tag b"}}}
+		Type: &api.SetRef{Name: "Type B"}, AddPeople: []api.SetRef{{Name: "Person B"}}, AddTags: []api.SetRef{{Name: "tag b"}}}
 	fields := func() string {
 		t.Helper()
 		var out string
 		if err := s.db.R.QueryRow(`SELECT concat_ws('|', title, note, doc_date, coalesce((SELECT name FROM senders WHERE id = sender_id), '-'),
-			(SELECT name FROM types WHERE id = type_id), (SELECT name FROM people WHERE id = person_id),
+			(SELECT name FROM types WHERE id = type_id), (SELECT group_concat(name) FROM people JOIN document_people ON person_id = id WHERE document_id = 1),
 			(SELECT group_concat(name) FROM (SELECT name FROM tags JOIN document_tags ON tag_id = id WHERE document_id = 1 ORDER BY name)))
 			FROM documents WHERE id = 1`).Scan(&out); err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
 		"date":       {api.PatchRequest{Date: str("2020-01-02")}, api.PatchRequest{Date: str("2021-01-02")}},
 		"sender":     {api.PatchRequest{Sender: name("Mine")}, api.PatchRequest{Sender: name("Later")}},
 		"type":       {api.PatchRequest{Type: name("Mine")}, api.PatchRequest{Type: name("Later")}},
-		"person":     {api.PatchRequest{Person: name("Mine")}, api.PatchRequest{Person: name("Later")}},
+		"person":     {api.PatchRequest{People: &[]api.SetRef{{Name: "Mine"}}}, api.PatchRequest{People: &[]api.SetRef{{Name: "Later"}}}},
 		"collection": {api.PatchRequest{Collection: &two}, api.PatchRequest{Collection: &one}},
 		"tags":       {api.PatchRequest{AddTags: []api.SetRef{{Name: "mine"}}}, api.PatchRequest{AddTags: []api.SetRef{{Name: "later"}}}},
 	} {
@@ -92,7 +92,8 @@ func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
 			state := func() string {
 				t.Helper()
 				var out string
-				if err := s.db.R.QueryRow(`SELECT concat_ws('|', set_by_person, title, note, doc_date, sender_id, type_id, person_id, collection_id,
+				if err := s.db.R.QueryRow(`SELECT concat_ws('|', set_by_person, title, note, doc_date, sender_id, type_id, collection_id,
+					(SELECT group_concat(person_id) FROM document_people WHERE document_id = 1),
 					(SELECT group_concat(tag_id) FROM document_tags WHERE document_id = 1)) FROM documents WHERE id = 1`).Scan(&out); err != nil {
 					t.Fatal(err)
 				}

@@ -138,7 +138,11 @@ func (p paper) filing() map[string]any {
 	if p.LowReason != "" {
 		conf = "low"
 	}
-	return map[string]any{"title": p.Title, "date": p.Date, "sender": p.Sender, "type": p.Kind, "tags": p.Tags, "person": p.Person,
+	people := []string{} // null is no answer
+	if p.Person != "" {
+		people = append(people, p.Person)
+	}
+	return map[string]any{"title": p.Title, "date": p.Date, "sender": p.Sender, "type": p.Kind, "tags": p.Tags, "people": people,
 		"note": "", "matched_collection_rules": []int64{}, "confidence": conf, "reason": p.LowReason}
 }
 

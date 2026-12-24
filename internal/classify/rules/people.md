@@ -1,2 +1,2 @@
 # People
-The person is the individual the document is mainly about or issued to, such as the policy holder, the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.
+The people are those the document is mainly about or issued to, such as the policy holder, the patient or the employee. Name several only when the document is about each of them, such as two owners named on a contract, not everybody it mentions, such as a doctor, an agent or someone who only signs it. Reuse an existing person when the name matches. Name nobody for documents about a household or a company, or when no one is named.

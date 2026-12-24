@@ -108,7 +108,7 @@ func TestClaudesActivityReadsAsSentences(t *testing.T) {
 	}
 	out := e.ok(t, 200, "GET", "/api/connector", "")
 	for _, want := range []string{
-		"Changed the title of ", "Changed the person on ", "Changed the tags of ",
+		"Changed the title of ", "Changed the people of ", "Changed the tags of ",
 		"to the Trash", "to be read again", "to be filed again", "as looking right",
 	} {
 		if !strings.Contains(out, want) {

@@ -66,7 +66,7 @@ func TestOnlyACorrectionOfADoubtSettlesIt(t *testing.T) {
 		patch  api.PatchRequest
 	}{
 		"a note":                  {"", api.PatchRequest{Note: str("seen")}},
-		"a person":                {"", api.PatchRequest{Person: &api.SetRef{Name: "Robin"}}},
+		"a person":                {"", api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}}},
 		"reading failed instead":  {"UPDATE documents SET reason = 'Some pages could not be read' WHERE id = 1", api.PatchRequest{Title: str("x")}},
 		"being read again failed": {"UPDATE documents SET status = 'processing' WHERE id = 1; UPDATE documents SET status = 'needs_look' WHERE id = 1", api.PatchRequest{Title: str("x")}},
 	} {

@@ -41,14 +41,16 @@ type PageText struct {
 
 // Meta is what a document is found by besides its text. Date is YYYY-MM-DD.
 type Meta struct {
-	Title, Sender      string
-	Tags               []string
-	Notes              string
-	Type, Person, Date string
+	Title, Sender string
+	Tags          []string
+	Notes         string
+	Type          string
+	People        []string
+	Date          string
 }
 
 // IndexMeta writes (or replaces) the page-0 row of a document that has no
-// type, person or date yet.
+// type, people or date yet.
 func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender string, tags []string, notes string) error {
 	return IndexDetails(ctx, tx, docID, Meta{Title: title, Sender: sender, Tags: tags, Notes: notes})
 }
@@ -67,7 +69,7 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		return err
 	}
 	// One field a line: words are only ever joined within a line.
-	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person, name, subject}, "\n")), m.Type, m.Person, name, subject}
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, strings.Join(m.People, "\n"), name, subject}, "\n")), m.Type, strings.Join(m.People, " "), name, subject}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		// The last four are the date typed in numbers, joined.
 		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))

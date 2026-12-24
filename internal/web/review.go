@@ -31,11 +31,8 @@ func (d *Docs) review(w http.ResponseWriter, r *http.Request) {
 func (d *Docs) boxes(ctx context.Context, id int64, doubts []api.Doubt) error {
 	var found []*api.Candidate
 	for i := range doubts {
-		if g := doubts[i].Guess; g != nil && g.Page > 0 {
-			found = append(found, g)
-		}
-		for j := range doubts[i].Others {
-			if c := &doubts[i].Others[j]; c.Page > 0 {
+		for _, c := range doubts[i].Candidates() {
+			if c.Page > 0 {
 				found = append(found, c)
 			}
 		}

@@ -31,7 +31,7 @@ func fakeAIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	answer, _ := json.Marshal(map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
 		"confidence": "high", "reason": "",
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

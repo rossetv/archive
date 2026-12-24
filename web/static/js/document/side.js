@@ -1,4 +1,4 @@
-// Title, details, tags, note and history.
+// Title, details, people, tags, note and history.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, fmtSize, when, viaText, thisCentury, sameName, spelled } from '../common.js';
@@ -7,7 +7,7 @@ import { place, walk } from './bar.js';
 import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
-import { st, url, can, patch, save, value, discard, pill, canEdit } from './state.js';
+import { st, url, can, patch, save, value, discard, pill, canEdit, SETS, SET_KEY } from './state.js';
 import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
 import { DOUBT } from '../review/pile.js';
 
@@ -20,7 +20,7 @@ const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
 // A second click of a double click lands on whatever has moved up under the pointer since the first.
 const single = (fn) => (e) => { if (e.detail < 2) fn(e); };
 
-const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', person: 'Person', collection: 'Collection' };
+const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', collection: 'Collection' };
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
 // What was pressed may go with what it did, leaving the keyboard on nothing: next is what it is given then.
@@ -45,11 +45,12 @@ export function unsaved(key, what = 'Not saved') {
     draw();
     return saved;
   };
+  const kind = SET_KEY.exec(key)?.[2];
   const box = () => find(`[data-key="${key}"] .edit, .doc-head [data-field="${key}"], [data-key="note"] [data-field="${key}"]`)
-    || (/^(un)?tag:/.test(key) ? addTagButton() : find(`[data-field="${key}"]`));
+    || (kind ? addButton(kind) : find(`[data-field="${key}"]`));
   const said = d.send ? what : `${what}: ${d.failed}`;
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
-    h('span', null, !d.doubt ? said : /^(un)?tag:/.test(key) ? `“${d.value}”: ${DOUBT}` : DOUBT),
+    h('span', null, !d.doubt ? said : kind ? `“${d.value}”: ${DOUBT}` : DOUBT),
     d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
     // A click takes the focus first, and a box sends what it holds when it is left.
     h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(() => discard(key), box) }, 'Discard'));
@@ -344,49 +345,61 @@ export function details(inSheet) {
   // Where the date is asked for above, what is wrong with it is said there; the sheet hides that, so says it again.
   const asked = d.status === 'needs' && d.fix === 'date' && canEdit() && !d.in_trash;
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
-    drow('date'), (inSheet || !asked) && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), drow('person'), unsaved('person'),
+    drow('date'), (inSheet || !asked) && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), valueSet('person'),
     drow('collection'), unsaved('collection'),
     d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.')));
 }
 
-const addTagButton = () => find('.tags-edit .chip.outline');
+// What the details say of each set of values, and where it keeps that one is being added.
+const SET = {
+  tag: { title: 'Tags', add: 'Add tag', adding: 'addingTag' },
+  person: { title: 'People', add: 'Add person', adding: 'addingPerson' },
+};
 
-function tagPicker() {
+const addButton = (kind) => find(`[data-key="${SETS[kind].list}"] .tags-edit .chip.outline`);
+
+function setPicker(kind) {
+  const { list, add } = SETS[kind];
   const stop = () => {
-    st.addingTag = false;
+    st[SET[kind].adding] = false;
     draw();
   };
-  const picker = namePicker('tag', '', 'New tag', {
+  const picker = namePicker(kind, '', `New ${kind}`, {
     pick: (name, ref) => {
-      const dup = st.doc.tags.some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
+      const dup = st.doc[list].some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
       if (!name || dup) { stop(); return; }
-      st.addingTag = false;
-      keepPlace(() => patch({ add_tags: [ref] }, 'tag:' + name.toLowerCase(), name), addTagButton);
+      st[SET[kind].adding] = false;
+      keepPlace(() => patch({ [add]: [ref] }, `${kind}:${name.toLowerCase()}`, name), () => addButton(kind));
     },
-    cancel: () => { stop(); addTagButton()?.focus(); },
-    entered: () => { draw(); addTagButton()?.focus(); },
+    cancel: () => { stop(); addButton(kind)?.focus(); },
+    entered: () => { draw(); addButton(kind)?.focus(); },
   });
   return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }
 
-export function tags() {
-  const d = st.doc;
+// Tags or people: each with a button that removes it, and one that adds another.
+function valueSet(kind) {
+  const { list, remove: removal } = SETS[kind];
+  const { title, add: addLabel, adding } = SET[kind];
+  const values = st.doc[list];
   const edit = canEdit();
-  const remove = (t, i) => keepPlace(() => patch({ remove_tags: [t.id] }, 'untag:' + t.id, t.name),
-    () => (st.sheet?.panel ?? st.root).querySelectorAll('.tags-edit .x')[i] || addTagButton());
-  const chips = d.tags.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove tag ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
+  const remove = (t, i) => keepPlace(() => patch({ [removal]: [t.id] }, `un${kind}:${t.id}`, t.name),
+    () => (st.sheet?.panel ?? st.root).querySelectorAll(`[data-key="${list}"] .tags-edit .x`)[i] || addButton(kind));
+  const chips = values.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${kind} ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
   let add = null;
-  if (edit && st.addingTag) add = tagPicker();
+  if (edit && st[adding]) add = setPicker(kind);
   else if (edit) {
-    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st.addingTag = true; draw(); find('.tag-add input').focus(); }) }, icon('plus', 's'), 'Add tag');
+    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st[adding] = true; draw(); find(`[data-key="${list}"] .tag-add input`).focus(); }) }, icon('plus', 's'), addLabel);
   }
-  // Each tag on its way has a draft of its own, so that one never takes another's place.
-  const failed = Object.entries(st.drafts).filter(([k]) => /^(un)?tag:/.test(k))
+  // Each value on its way has a draft of its own, so that one never takes another's place.
+  const failed = Object.entries(st.drafts).filter(([k]) => SET_KEY.exec(k)?.[2] === kind)
     .map(([k, draft]) => unsaved(k, `“${draft.value}” not ${k.startsWith('un') ? 'removed' : 'saved'}`));
-  return h('section', { 'data-key': 'tags' }, h('h2', { class: 'section-h' }, 'Tags'),
-    h('div', { class: 'tags-edit' }, chips, add, !edit && !d.tags.length && h('span', { class: 't3' }, 'No tags')), failed);
+  return h('section', { 'data-key': list }, h('h2', { class: 'section-h' }, title),
+    h('div', { class: 'tags-edit' }, chips, add, !edit && !values.length && h('span', { class: 't3' }, `No ${list}`)), failed);
 }
+
+export const tags = () => valueSet('tag');
 
 export function note() {
   const d = st.doc;
@@ -522,7 +535,7 @@ export function actions() {
 // The main values in one line, which opens all the details. Questions stand under it; a save that failed would be out
 // of sight in the sheet, so it is said here.
 export function summary(open) {
-  const values = ['date', 'sender', 'type', 'person'].map(shown).filter(Boolean);
+  const values = [...['date', 'sender', 'type'].map(shown), st.doc.people.map((p) => p.name).join(', ')].filter(Boolean);
   // A title that could not be saved says so under the title itself.
   const failed = Object.entries(st.drafts).some(([key, draft]) => key !== 'title' && draft.failed);
   return h('button', { type: 'button', class: 'summary', 'data-key': 'summary', 'aria-haspopup': 'dialog', onclick: open },

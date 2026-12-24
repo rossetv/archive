@@ -294,6 +294,93 @@ test('a second tag starts empty while the first is still being saved', async ({ 
   release();
 });
 
+const named = async (page, id) => (await saved(page, id)).people.map((p) => p.name);
+// The people the document names are set, so that a test knows who is there.
+const namePeople = async (page, standin, id, ...names) => {
+  const data = { people: names.map((name) => ({ name })), seen: { people: await named(page, id) } };
+  const res = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+  expect(res.ok(), await res.text()).toBe(true);
+};
+
+test('a second person is added beside the first and stays, and is not named twice', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  // Another document names Sam, who is offered here.
+  await namePeople(page, standin, (await addDocument(page, standin)).id, 'Sam Example');
+  await namePeople(page, standin, id, 'Alex Example');
+  await page.reload();
+  const panel = await openDetails(page);
+  const add = panel.getByRole('button', { name: 'Add person' });
+  const box = page.getByRole('combobox', { name: 'New person' });
+  await add.click();
+  await box.fill('Sam');
+  await expect(page.locator('datalist#values-person option[value="Sam Example"]')).toBeAttached();
+  await box.fill('Sam Example');
+  await box.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Remove person Sam Example' })).toBeVisible();
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
+
+  const sent = changes(page);
+  await add.click();
+  await box.fill('sam example');
+  await box.press('Enter');
+  await expect(add).toBeVisible();
+  await handedOver(page);
+  expect(sent).toEqual([]);
+
+  await page.reload();
+  await openDetails(page);
+  await expect(page.getByRole('button', { name: /^Remove person / })).toHaveCount(2);
+  expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
+});
+
+test('the question about leaving calls people being added and removed "people"', async ({ page, standin }) => {
+  await page.clock.install();
+  const { id } = await open(page, standin);
+  await namePeople(page, standin, id, 'Sam Example');
+  await page.reload();
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Remove person Sam Example' }).click();
+  await panel.getByRole('button', { name: 'Add person' }).click();
+  const box = page.getByRole('combobox', { name: 'New person' });
+  await box.fill('Robin Sample');
+  await box.press('Enter');
+  await closeDetails(page);
+  await page.locator('.along a[href="#/library"]').click();
+  await page.clock.runFor(5000);
+  await expect(leaveQuestion(page)).toContainText('Your changes to the people are still being saved.');
+  release();
+});
+
+test('a person removed comes back with Undo, and the others stay', async ({ page, standin }) => {
+  const { id } = await open(page, standin);
+  await namePeople(page, standin, id, 'Alex Example', 'Sam Example');
+  await page.reload();
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Remove person Sam Example' }).click();
+  await expect.poll(() => named(page, id)).toEqual(['Alex Example']);
+  await panel.getByRole('button', { name: 'History' }).click();
+  await panel.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
+  await expect(panel.getByRole('button', { name: 'Remove person Sam Example' })).toBeVisible();
+  expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
+});
+
+test('a removal that was not saved is not said back as something typed once the document is gone', async ({ page, standin, expectError }) => {
+  const { id } = await open(page, standin);
+  await namePeople(page, standin, id, 'Alex Example');
+  await page.reload();
+  const panel = await openDetails(page);
+  const remove = panel.getByRole('button', { name: 'Remove person Alex Example' });
+  await expect(remove).toBeVisible();
+  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'No such document' } }));
+  // The removal is refused, and so is the reading that follows.
+  expectError(404, `/api/documents/${id}`);
+  expectError(404, `/api/documents/${id}`);
+  await remove.click();
+  await expect(page.getByRole('heading', { name: 'This document isn’t here' })).toBeVisible();
+  await expect(page.getByText('What you typed')).toHaveCount(0);
+});
+
 test('a date and a tag left half way by a link are saved, not dropped', async ({ page, standin }) => {
   // A phone's calendar opens by itself and would take the keys.
   await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });
@@ -622,7 +709,7 @@ const refuseChanges = (page, id) => page.route(`**/api/documents/${id}`, (route)
 // Long enough for a box the keyboard has left to have handed its value over.
 const handedOver = (page) => page.waitForTimeout(400);
 
-for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender', 'Sender', 'Someone new'], ['type', 'Type', 'Some kind'], ['person', 'Person', 'Robin Example']]) {
+for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender', 'Sender', 'Someone new'], ['type', 'Type', 'Some kind']]) {
   test(`discarding a ${field} that was not saved, with its box open again, sends nothing`, async ({ page, standin, expectError, hasTouch }) => {
     // A phone's calendar opens by itself and would take the keys.
     await page.addInitScript(() => { delete HTMLInputElement.prototype.showPicker; });

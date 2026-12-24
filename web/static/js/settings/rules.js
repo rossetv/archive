@@ -5,11 +5,18 @@ import { loadStyles } from '../shell.js';
 import { openMenu } from '../menu.js';
 import { say, sgroup, head, savebar, addCleanup, reload } from './ui.js';
 import { reorder } from './reorder.js';
+import { keptPlace, follow } from './saved.js';
+import { advice, noteSaved } from './advice.js';
 
 // A short name and a colon at the start, such as "Money: When a title …".
 const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
+// The words a save made new, for the page drawn after it.
+let fresh = [];
 
 export async function rules(c, ctx) {
+  const y = keptPlace();
+  const saved = y === null ? [] : fresh;
+  fresh = [];
   const [r] = await Promise.all([api.get('/api/rules'), loadStyles('settings/rules')]);
   const list = r.rules.map((x) => ({ ...x }));
   const was = new Map(r.rules.map((x) => [x.id, x.text]));
@@ -17,7 +24,17 @@ export async function rules(c, ctx) {
   // A rule nobody touched goes back exactly as it came.
   const sent = () => list.filter((x) => x.text.trim()).map(({ id, text }) => ({ id, text: was.get(id) === text ? text : text.trim() }));
   const before = JSON.stringify(sent());
-  const bar = savebar(ctx, () => api.put('/api/rules', { version: r.version, rules: sent() }), () => reload(ctx), sent);
+  const advised = advice('filing');
+  addCleanup(advised.stop);
+  const bar = savebar(ctx, async () => {
+    const rules = sent();
+    await api.put('/api/rules', { version: r.version, rules });
+    // A save that lands after the page was left is not news at the next visit.
+    if (!c.isConnected) return;
+    noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
+    const old = new Set(r.rules.map((x) => x.text.trim()));
+    fresh = rules.map((x) => x.text.trim()).filter((t) => !old.has(t));
+  }, () => reload(ctx), sent);
   // The bar shows itself at any mark, and an empty rule is no change yet.
   const mark = () => { if (document.querySelector('.savebar:not(.leaving)') || JSON.stringify(sent()) !== before) bar.mark(); };
   // As tall as its words, so that none are cut off on a narrow screen.
@@ -96,6 +113,7 @@ export async function rules(c, ctx) {
       draw();
       rowAt(i).querySelector('.rule-say').focus();
     };
+    let line;
     const words = isOpen
       ? h('textarea', {
         class: 'field', rows: '1', maxlength: r.max_length, 'aria-label': `Rule ${n}`,
@@ -108,6 +126,7 @@ export async function rules(c, ctx) {
         },
         oninput: (e) => {
           rule.text = e.target.value.replace(/\s*\n\s*/g, ' ');
+          line.words(rule.text);
           e.target.closest('.rule').dataset.row = rule.text.trim();
           fit(e.target);
           c.querySelector('.put-back').hidden = !missing().length;
@@ -122,13 +141,21 @@ export async function rules(c, ctx) {
       disabled: to < 0 || to >= list.length, onclick: () => move(i, to, way),
     }, icon(`chevron-${way}`, 's'));
     // data-row is what finds this row again once a save has drawn the page anew.
-    return h('div', { class: ['rule', isOpen && 'open'], 'data-row': rule.text.trim() },
+    const el = h('div', { class: ['rule', isOpen && 'open'], 'data-row': rule.text.trim() },
       h('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }, icon('grip', 's')),
       h('span', { class: 'num' }, n),
       h('div', { class: 'body' }, words),
       h('div', { class: 'acts' },
         h('div', { class: 'updown' }, arrow('up', i - 1), arrow('down', i + 1)),
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete rule ${n}`, onclick: () => remove(i) }, icon('trash', 's'))));
+    line = advised.attach(el, rule.text, (rewrite) => {
+      rule.text = rewrite;
+      open = null;
+      draw();
+      rowAt(i).querySelector('.rule-say').focus();
+      mark();
+    });
+    return el;
   };
 
   const draw = () => {
@@ -139,11 +166,13 @@ export async function rules(c, ctx) {
         h('button', { type: 'button', class: 'btn ghost small put-back', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: !missing().length, disabled: full, onclick: (e) => offer(e.currentTarget) }, icon('undo', 's'), 'Put back a default'),
         h('button', { type: 'button', class: 'btn small add-rule', disabled: full, onclick: () => { const rule = { text: '' }; list.push(rule); edit(rule); } }, icon('plus', 's'), 'Add rule')));
     group.classList.add('rules-list');
-    c.replaceChildren(head('Classification rules', 'What the AI is told when it files a document. Rules apply to new documents and to “File again with AI”.'),
+    c.replaceChildren(head('Classification rules', 'What the AI is told when it files a document. When you save a rule, the AI also checks that it can work.'),
       group,
       h('p', { class: 'hint after' }, 'To apply changed rules to older documents, select them in the Library and choose Read again → File again with AI.'));
     fitAll();
     if (list.length) reorder(group.querySelector('.card'), { onMove: (from, to) => { shift(from, to); mark(); } });
   };
   draw();
+  const loaded = advised.load();
+  if (y !== null) addCleanup(follow(y, loaded, () => [...c.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
 }

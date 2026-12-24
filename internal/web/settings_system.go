@@ -514,7 +514,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 // claudeWords is the sentence around a title for each history field that is not
 // simply one of the document's details.
 var claudeWords = map[string][2]string{
-	"person":     {"Changed the person on ", ""},
+	"person":     {"Changed the people of ", ""},
 	"trash":      {"Moved ", " to the Trash"},
 	"restored":   {"Took ", " out of the Trash"},
 	"reread":     {"Asked for ", " to be read again"},

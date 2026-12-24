@@ -232,16 +232,16 @@ test('the bar keeps its names and sends an action once while it works', async ({
 test.describe('against the server itself', () => {
   test.use({ ownStandin: true });
 
-  test('a sender, type or person can be taken off many documents at once, and Undo gives them back', async ({ page, hasTouch }) => {
+  test('a sender or type can be taken off many documents at once, and Undo gives them back', async ({ page, hasTouch }) => {
     await page.unroute('**/api/bulk');
     const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
-    const two = (await read()).filter((d) => d.sender && d.type && d.person).slice(0, 2);
+    const two = (await read()).filter((d) => d.sender && d.type).slice(0, 2);
     expect(two).toHaveLength(2);
     const held = async (kind) => (await read()).filter((d) => two.some((t) => t.id === d.id)).map((d) => d[kind]?.name ?? null);
     await open(page);
     await selectFirst(page, hasTouch);
     for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
-    for (const [kind, label] of [['sender', 'Sender'], ['type', 'Type'], ['person', 'Person']]) {
+    for (const [kind, label] of [['sender', 'Sender'], ['type', 'Type']]) {
       const before = await held(kind);
       await bar(page).getByRole('button', { name: 'Details' }).click();
       await page.getByRole('menuitem', { name: `${label}…` }).click();
@@ -250,6 +250,50 @@ test.describe('against the server itself', () => {
       await page.locator('.toast', { hasText: `${label} cleared for 2 documents` }).getByRole('button', { name: 'Undo' }).click();
       await expect.poll(() => held(kind)).toEqual(before);
     }
+  });
+
+  test('a person is added to and taken off several documents, keeping anyone else they name', async ({ page, hasTouch, standin }) => {
+    await page.unroute('**/api/bulk');
+    const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
+    const two = (await read()).slice(0, 2);
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    // One of the two already names somebody; the other names nobody.
+    for (const [d, people] of [[two[0], [{ name: 'Alex Example' }]], [two[1], []]]) {
+      expect((await page.request.patch(`/api/documents/${d.id}`, { headers, data: { people, seen: { people: d.people.map((p) => p.name) } } })).status()).toBe(200);
+    }
+    const names = async () => {
+      const all = await read();
+      return two.map((t) => all.find((d) => d.id === t.id).people.map((p) => p.name).sort().join(', '));
+    };
+    await open(page);
+    await selectFirst(page, hasTouch);
+    for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+    const people = async (item) => {
+      await bar(page).getByRole('button', { name: 'Details' }).click();
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    const undo = (said) => page.locator('.toast', { hasText: said }).getByRole('button', { name: 'Undo' }).click();
+    const dialog = page.getByRole('dialog');
+
+    await people('Add person…');
+    await dialog.getByRole('searchbox').fill('Sam Example');
+    await dialog.getByRole('button', { name: 'New person “Sam Example”' }).click();
+    await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);
+
+    // Either of the chosen people, and a document naming both comes once.
+    const { values } = await (await page.request.get('/api/values/person')).json();
+    const ids = ['Alex Example', 'Sam Example'].map((n) => values.find((v) => v.name === n).id);
+    const found = async (...chosen) => (await (await page.request.get(`/api/documents?limit=60${chosen.map((id) => `&person=${id}`).join('')}`)).json()).documents.map((d) => d.id).sort();
+    const both = two.map((d) => d.id).sort();
+    expect(await found(ids[0])).toEqual([two[0].id]);
+    expect(await found(ids[1])).toEqual(both);
+    expect(await found(...ids)).toEqual(both);
+
+    await people('Remove person…');
+    await dialog.getByRole('button', { name: /^Sam Example/ }).click();
+    await expect.poll(names).toEqual(['Alex Example', '']);
+    await undo('Person “Sam Example” removed from 2 documents');
+    await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);
   });
 });
 

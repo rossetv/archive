@@ -5,6 +5,7 @@ import { busy, CHANGED } from '../api.js';
 import { leave as animateOut } from '../sheet.js';
 import { toast } from '../toast.js';
 import { waiting } from '../router.js';
+import { keepPlace } from './saved.js';
 
 /* ---------- small helpers ---------- */
 
@@ -444,6 +445,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
           // A question still open is moot, and its answer draws the next page.
           if (asked) visit.leave();
           else if (!left) {
+            keepPlace();
             reload(ctx);
             hold(back);
           }

@@ -201,3 +201,23 @@ func TestChangesOfAPersonMadeBeforeTheUpgradeAreUndone(t *testing.T) {
 	counted(t, undo(t, s, admin, "merged"), 1, 0, 0)
 	wantPeople(t, d, "1: 2:Alex 3:Alex 4:Alex 5:Kim,Robin 6:Lee 7:Kim 8:Lee")
 }
+
+func TestAChangeMadeBeforeTheUpgradeTakesOffAPersonRenamedSince(t *testing.T) {
+	d, err := db.Open(ctx, before067(t,
+		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1)`,
+		`INSERT INTO collections (id, name) VALUES (1, 'Home')`,
+		`INSERT INTO people (id, name) VALUES (1, 'Pat'), (2, 'Kim Smith')`,
+		`INSERT INTO documents (id, collection_id, owner_id, title, person_id, sha256, source, created_at, updated_at) VALUES
+			(1, 1, 1, 'Bill', 2, printf('%064d', 1), 'upload', 1, 1), (2, 1, 1, 'Bill', NULL, printf('%064d', 2), 'upload', 1, 1)`,
+		`INSERT INTO history (id, document_id, at, user_id, field, old, new) VALUES
+			(1, 1, 1, 1, 'person', '{"id":1,"name":"Pat"}', '{"id":2,"name":"Kim"}')`,
+		`INSERT INTO value_changes (batch, at, user_id, via_claude, kind, action, old_id, old_name, new_id, new_name, documents) VALUES
+			('renamed', 1, 1, 0, 'person', 'rename', 2, 'Kim', 2, 'Kim Smith', 1)`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	change(t, d, 2, api.PatchRequest{AddPeople: []api.SetRef{{Name: "Kim"}}})
+	revert(t, d, 1)
+	wantPeople(t, d, "1:Pat 2:Kim")
+}

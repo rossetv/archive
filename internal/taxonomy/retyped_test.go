@@ -1,6 +1,7 @@
 package taxonomy_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -171,16 +172,172 @@ func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
 	}
 }
 
-// Undoing a list change leaves no entry for what it puts back, so a document can
-// come to hold another value under the number of one an edit added to it.
+// numbered is the number of the value so named.
+func numbered(t *testing.T, d *db.DB, k listKind, name string) int64 {
+	t.Helper()
+	var id int64
+	if err := d.R.QueryRow("SELECT id FROM "+k.table+" WHERE name = ?", name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// The document gets back a deleted value under the number that the one typed
+// after it had, and that one under another.
 func TestUndoingAnAdditionLeavesAnotherNameUnderItsNumber(t *testing.T) {
 	for _, k := range listKinds {
+		for _, renamed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s renamed %v", k.kind, renamed), func(t *testing.T) {
+				s, d := setupList(t, k, "Bob", "Dan")
+				give(t, d, k, 1, 2)
+				dan := remove(t, s, k.kind, 2)
+				added := change(t, d, 1, k.add("Cat"))
+				if id := numbered(t, d, k, "Cat"); id != 2 {
+					t.Fatalf("Cat is number %d", id)
+				}
+				cat := remove(t, s, k.kind, 2)
+				undo(t, s, admin, dan)
+				undo(t, s, admin, cat)
+				wantNames(t, d, k, 1, "Cat,Dan")
+				if renamed {
+					rename(t, s, k.kind, numbered(t, d, k, "Cat"), "Kit")
+				}
+				revert(t, d, added)
+				wantNames(t, d, k, 1, "Dan")
+			})
+		}
+	}
+}
+
+// The added value was merged away while off the document, so nothing there is it.
+func TestUndoingAnAdditionLeavesAnotherValueWhenTheAddedOneIsGone(t *testing.T) {
+	for _, k := range listKinds {
 		t.Run(k.kind, func(t *testing.T) {
-			_, d := setupList(t, k, "Bob")
+			s, d := setupList(t, k, "Bob", "Dan")
+			give(t, d, k, 1, 2)
+			dan := remove(t, s, k.kind, 2)
 			added := change(t, d, 1, k.add("Cat"))
-			run(t, d, "UPDATE "+k.table+" SET name = 'Dan' WHERE name = 'Cat'; INSERT INTO "+k.table+" (name) VALUES ('Cat')")
+			taken := change(t, d, 1, k.drop(numbered(t, d, k, "Cat")))
+			merge(t, s, k.kind, 2, 1)
+			undo(t, s, admin, dan)
+			revert(t, d, taken)
 			revert(t, d, added)
-			wantNames(t, d, k, 1, "Dan")
+			var left bool
+			if err := d.R.QueryRow("SELECT EXISTS (SELECT 1 FROM "+k.join+" WHERE document_id = 1 AND "+k.column+" = ?)",
+				numbered(t, d, k, "Dan")).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if !left {
+				t.Error("the document lost Dan")
+			}
 		})
+	}
+}
+
+func TestUndoingAnAdditionLeavesAValueGivenItsOldName(t *testing.T) {
+	for _, k := range listKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			s, d := setupList(t, k, "Kit")
+			give(t, d, k, 1, 1)
+			added := change(t, d, 1, k.add("Cat"))
+			rename(t, s, k.kind, 2, "Zed")
+			rename(t, s, k.kind, 1, "Cat")
+			revert(t, d, added)
+			wantNames(t, d, k, 1, "Cat")
+		})
+	}
+}
+
+func TestUndoingAnAdditionTakesOffAValueSpeltAnotherWaySince(t *testing.T) {
+	for _, k := range listKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			s, d := setupList(t, k, "Pat")
+			give(t, d, k, 1, 1)
+			added := change(t, d, 1, k.add("O’Brien"))
+			rename(t, s, k.kind, 2, "O'Brien")
+			revert(t, d, added)
+			wantNames(t, d, k, 1, "Pat")
+		})
+	}
+}
+
+// Renames were not always recorded.
+func TestUndoingAnAdditionTakesOffAValueWhoseRenameIsNotOnRecord(t *testing.T) {
+	for _, k := range listKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			_, d := setupList(t, k, "Pat")
+			give(t, d, k, 1, 1)
+			added := change(t, d, 1, k.add("Kim"))
+			run(t, d, "UPDATE "+k.table+" SET name = 'Kim Smith' WHERE id = 2")
+			change(t, d, 2, k.add("Kim"))
+			revert(t, d, added)
+			wantNames(t, d, k, 1, "Pat")
+		})
+	}
+}
+
+func TestANameTypedAgainAndThenRenamedGoesWithTheTyping(t *testing.T) {
+	for _, k := range listKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			s, d := setupList(t, k, "Bob", "Kim")
+			give(t, d, k, 1, 1, 2)
+			deleted := remove(t, s, k.kind, 2)
+			typed := change(t, d, 1, k.add("Kim"))
+			rename(t, s, k.kind, numbered(t, d, k, "Kim"), "Zed")
+			undo(t, s, admin, deleted)
+			wantNames(t, d, k, 1, "Bob,Kim,Zed")
+			revert(t, d, typed)
+			wantNames(t, d, k, 1, "Bob,Kim")
+		})
+	}
+}
+
+func TestUndoingAChangeTakesOffARenamedValueThoughAnotherHasItsOldName(t *testing.T) {
+	for name, c := range map[string]struct {
+		before, since func(t *testing.T, s *taxonomy.Service, d *db.DB, k listKind)
+	}{
+		"renamed": {since: func(t *testing.T, s *taxonomy.Service, _ *db.DB, k listKind) {
+			rename(t, s, k.kind, 2, "Kim Smith")
+		}},
+		"renamed twice": {since: func(t *testing.T, s *taxonomy.Service, _ *db.DB, k listKind) {
+			rename(t, s, k.kind, 2, "Kim Smith")
+			rename(t, s, k.kind, 2, "Kim Sample")
+		}},
+		"renamed, merged and the merge undone": {since: func(t *testing.T, s *taxonomy.Service, _ *db.DB, k listKind) {
+			rename(t, s, k.kind, 2, "Kim Smith")
+			undo(t, s, admin, merge(t, s, k.kind, 2, 1))
+		}},
+		"an earlier rename undone": {
+			before: func(t *testing.T, s *taxonomy.Service, d *db.DB, k listKind) {
+				run(t, d, "UPDATE "+k.table+" SET name = 'Kimberley' WHERE id = 2")
+				rename(t, s, k.kind, 2, "Kim")
+			},
+			since: func(t *testing.T, s *taxonomy.Service, _ *db.DB, _ listKind) {
+				undo(t, s, admin, last(t, s))
+			},
+		},
+		"renamed, deleted and made again under another number": {since: func(t *testing.T, s *taxonomy.Service, d *db.DB, k listKind) {
+			rename(t, s, k.kind, 2, "Kim Smith")
+			batch := remove(t, s, k.kind, 2)
+			change(t, d, 4, k.add("Dan"))
+			undo(t, s, admin, batch)
+		}},
+	} {
+		for _, k := range listKinds {
+			t.Run(k.kind+" "+name, func(t *testing.T) {
+				s, d := setupList(t, k, "Pat", "Kim")
+				give(t, d, k, 1, 1)
+				if c.before != nil {
+					c.before(t, s, d, k)
+				}
+				swap, drop := k.add("Kim"), k.drop(1)
+				swap.RemoveTags, swap.RemovePeople = drop.RemoveTags, drop.RemovePeople
+				changed := change(t, d, 1, swap)
+				c.since(t, s, d, k)
+				change(t, d, 2, k.add("Kim"))
+				revert(t, d, changed)
+				wantNames(t, d, k, 1, "Pat")
+			})
+		}
 	}
 }

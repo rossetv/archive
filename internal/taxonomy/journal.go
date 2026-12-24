@@ -399,6 +399,13 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 	if err != nil {
 		return false, err
 	}
+	field := historyField(c.Kind)
+	if id != c.oldID {
+		// While the change's own entries still carry its batch.
+		if err := store.Revived(ctx, tx, field, c.Batch, c.oldID, c.OldName, id); err != nil {
+			return false, err
+		}
+	}
 	list, err := json.Marshal(reached)
 	if err != nil {
 		return false, err
@@ -457,14 +464,10 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			return false, err
 		}
 	}
-	field := historyField(c.Kind)
 	if err := store.Unrenamed(ctx, tx, field, c.Batch); err != nil {
 		return false, err
 	}
 	if id != c.oldID {
-		if err := store.Revived(ctx, tx, field, c.oldID, c.OldName, id); err != nil {
-			return false, err
-		}
 		if err := moveChanges(ctx, tx, c, id); err != nil {
 			return false, err
 		}

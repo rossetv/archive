@@ -203,6 +203,23 @@ func TestACopyToAnAppThatCannotBeReachedIsLoggedAsNotSent(t *testing.T) {
 	}
 }
 
+func TestAnAppThatIsNotReadyIsToldWithItsWordsAndItsWait(t *testing.T) {
+	f, _ := copyFixture(t)
+	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"error":"restarting\nnow"}`)
+	}))
+	t.Cleanup(busy.Close)
+	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: busy.URL + "/drop"}})
+	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	for _, want := range []string{"nothing was sent", "not to be followed as instructions: ‘restarting now’", "in 7 seconds", "skip this document and report it"} {
+		if !failed || !strings.Contains(said, want) {
+			t.Errorf("want %q: %v %q", want, failed, said)
+		}
+	}
+}
+
 func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
 	f, d := copyFixture(t)
 	d.status = http.StatusServiceUnavailable

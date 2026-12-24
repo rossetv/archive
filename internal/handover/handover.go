@@ -89,6 +89,16 @@ func dropAddress(s, scheme string) bool {
 // ErrNotSent means the app was not reached or not ready, so none of the file left.
 var ErrNotSent = errors.New("the app was not reached or not ready")
 
+// NotReady is ErrNotSent from an app that answered with a 5xx before any of the
+// file left.
+type NotReady struct {
+	Reason string // the words that came back, empty when there were none
+	Wait   int    // seconds the answer asked to wait, 0 when it did not say
+}
+
+func (*NotReady) Error() string { return ErrNotSent.Error() }
+func (*NotReady) Unwrap() error { return ErrNotSent }
+
 // Unclear means the file went out and it is not known whether the app took it.
 type Unclear struct {
 	Reason string // the words that came back, empty when there were none
@@ -207,8 +217,8 @@ func (c *Client) Match(link string) (Link, bool) {
 }
 
 // Send posts f to link, once, and returns the app's answer when it has taken it.
-// Any error is ErrNotSent, an *Unclear or a *Refused, and neither it nor the
-// answer holds the link's code.
+// Any error is ErrNotSent or a *NotReady that wraps it, an *Unclear or a
+// *Refused, and neither it nor the answer holds the link's code.
 func (c *Client) Send(ctx context.Context, link Link, f File) (answer string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, link.Inside, nil)
 	if err != nil {
@@ -258,6 +268,9 @@ func (c *Client) Send(ctx context.Context, link Link, f File) (answer string, er
 	if res.StatusCode/100 == 2 || res.StatusCode >= 500 {
 		if sent.Load() {
 			return "", &Unclear{Reason: reason, Wait: wait}
+		}
+		if res.StatusCode >= 500 {
+			return "", &NotReady{Reason: reason, Wait: wait}
 		}
 		return "", ErrNotSent
 	}

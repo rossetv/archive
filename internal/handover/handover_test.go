@@ -114,9 +114,10 @@ func TestSendTellsRefusedFromUnclearFromNotSent(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}, &Unclear{}},
 		"5xx, file unread": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = io.WriteString(w, `{"error":"busy"}`)
-		}, ErrNotSent},
+			_, _ = io.WriteString(w, `{"error":"busy, `+code+`"}`)
+		}, &NotReady{Reason: "busy, [code]", Wait: 7}},
 		"hangs up unread": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, ErrNotSent},
 	} {
 		c, link := receiver(t, tc.h)

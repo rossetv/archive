@@ -11,8 +11,16 @@ const TONE = { broken: 'bad', improve: 'warn' };
 const CHECKING = 'Checking this rule…';
 const GOOD = 'This rule looks good';
 const KEPT = 'You kept this rule as it is';
-const NO_AI = 'Saved, but not checked: no AI is set up.';
-const UNANSWERED = 'Saved, but not checked: the AI didn’t answer.';
+const UNCHECKED = 'Not checked yet';
+const PROVIDERS = 'Settings, AI providers';
+// Why a rule was not checked: the words, or those on either side of the link to where it is put right.
+const NO_AI = ['Saved, but not checked: no AI is set up. Set one up in ', '.'];
+const UNANSWERED = ['Saved, but not checked: the AI didn’t answer.'];
+const FAILURES = {
+  busy: ['Saved, but not checked: Archive is busy.'],
+  key: ['Saved, but not checked: the AI key can’t be used. Replace it in ', '.'],
+  billing: ['Saved, but not checked: the AI account is out of credit. Add credit, then press Test in ', '.'],
+};
 // Failures the next check would meet too.
 const FAULTS = ['key', 'billing', 'unreachable'];
 const AT_ONCE = 3;
@@ -20,6 +28,10 @@ const BUSY_TRIES = 3;
 const BUSY_WAIT = 2000;
 // Longer than the server gives a check.
 const CHECK_LIMIT = 90_000;
+
+const providers = () => h('a', { href: '#/settings/ai' }, PROVIDERS);
+const linked = ([words, end]) => [words, end && [providers(), end]];
+const spoken = ([words, end]) => (end ? `${words}${PROVIDERS}${end}` : words);
 
 // Both outlive a visit: a save draws the page anew, and a check may still be running then.
 const flights = new Map();
@@ -29,7 +41,11 @@ let ids = 0;
 // Told as a save succeeds, so that the page drawn next checks the rules whose words are new.
 export function noteSaved(list, before, after) {
   const old = new Set(before.map((t) => t.trim()));
-  justSaved.set(list, new Set(after.map((t) => t.trim()).filter((t) => t && !old.has(t))));
+  const now = new Set(after.map((t) => t.trim()).filter(Boolean));
+  const fresh = [...now].filter((t) => !old.has(t));
+  // One still waiting for its verdict was just saved all the same.
+  const waiting = [...justSaved.get(list) || []].filter(([t]) => now.has(t));
+  justSaved.set(list, new Map([...waiting, ...fresh.map((t) => [t, { solo: fresh.length === 1 }])]));
 }
 
 async function post(list, text) {
@@ -61,9 +77,9 @@ export function advice(list) {
   const keyOf = (text) => JSON.stringify([list, stamp, text]);
   // An AI is set up, and was last heard to refuse or has a key that cannot be used.
   let down = false;
+  // What it was heard to refuse with, for a rule whose own check did not say.
+  let fault;
   let open = null;
-  // The one rule just saved, whose advice opens by itself.
-  let solo = null;
   let halted = false;
   let stopped = false;
 
@@ -71,13 +87,21 @@ export function advice(list) {
     const e = entries.get(text);
     if (!e) return { kind: '' };
     const { a } = e;
-    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && (ready || down) };
+    if (TONE[a.verdict]) {
+      // A warning still due is redone unasked, unless the AI refuses. A press keeps its button while it runs.
+      const retry = (ready || down) && (a.failed || (a.due && (down || halted) && (e.wanted || !e.checking)));
+      return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry, none: !ready && !down && (a.failed || a.due) };
+    }
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
+    // Its old verdict asks nothing of anybody, even when redoing it failed.
+    if (a.verdict === 'works') return { kind: '' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
-    if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '' };
-    if (!ready) return { kind: e.wanted || a.failed ? 'noai' : '' };
-    return { kind: a.failed ? 'failed' : '' };
+    if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '', a };
+    if (!ready) return { kind: e.wanted ? 'noai' : 'unchecked' };
+    if (a.failed) return { kind: 'failed', a };
+    if (e.wanted && queue.includes(text)) return { kind: 'checking' };
+    return { kind: a.verdict ? '' : 'unchecked' };
   };
 
   const paintAll = () => slots.forEach((slot) => { if (slot.el.isConnected) paint(slot); else slots.delete(slot); });
@@ -102,16 +126,22 @@ export function advice(list) {
 
   const retry = (text) => {
     entries.get(text).wanted = true;
+    // One pressed while it waits its turn is checked now, and not again when the turn comes.
+    const turn = queue.indexOf(text);
+    if (turn >= 0) queue.splice(turn, 1);
     return run(text);
   };
 
-  const nodes = (slot, { kind, a, open: isOpen, retry: again }) => {
+  const failure = (a) => FAILURES[a.fault || fault] || UNANSWERED;
+
+  const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
     if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
-    if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
+    if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
+    if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(NO_AI)))];
     if (kind === 'failed') {
-      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${UNANSWERED} `,
+      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(failure(a)), ' ',
         h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
     if (!kind) return [];
@@ -124,10 +154,11 @@ export function advice(list) {
       h('div', { class: 'adv', id, hidden: !isOpen },
         h('p', null, a.reason),
         a.rewrite && [h('div', { class: 'adv-k' }, 'Suggested rule'), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+        none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
           a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, 'Use this rule'),
           !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
-          // The verdict in view is an old one, whose redoing failed.
+          // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
     ];
   };
@@ -146,28 +177,57 @@ export function advice(list) {
     if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
   }
 
+  // A rule saved on its own opens its first verdict by itself, unless other advice is open.
+  const unfold = (text, e) => {
+    if (!e.solo || !TONE[e.a.verdict]) return;
+    e.solo = false;
+    if (!e.a.kept && open === null) open = text;
+  };
+  // A rule stops being just saved once a page still in view has said what became of it.
+  const settle = (text) => { if (!stopped) justSaved.get(list)?.delete(text); };
+
   // Starts no more checks. A rule just saved says that it was not checked; the others stay quiet.
   const halt = () => {
     halted = true;
     for (const text of queue.splice(0)) {
       const e = entries.get(text);
-      if (e?.wanted) e.a = { ...e.a, failed: true };
+      if (e?.wanted) {
+        e.a = { ...e.a, failed: true };
+        settle(text);
+      }
     }
+  };
+
+  // The one name a rule has on both pages is its number. One edited away meanwhile has none.
+  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num').textContent;
+  // Only what was saved or tried again is announced, not what a page checks as it opens.
+  const tell = (text, words) => {
+    if (!entries.get(text)?.wanted) return;
+    const n = numberOf(text);
+    say(`${n ? `Rule ${n}` : 'Your rule'}: ${words}`);
   };
 
   async function run(text) {
     const e = entries.get(text);
     if (!e || e.checking) return;
     e.checking = true;
+    // A check costs money: coming back to this one must not send it by itself again.
+    const saved = justSaved.get(list)?.get(text);
+    if (saved) saved.sent = true;
     paintAll();
-    say(CHECKING);
+    if (e.wanted) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
     const { a, status } = await ask(keyOf(text), list, text);
     e.checking = false;
     if (a) {
       e.a = a;
       e.good = e.wanted && a.verdict === 'works' && !a.failed;
-      if (FAULTS.includes(a.fault)) halt();
-      else if (down && !a.failed) resume();
+      if (FAULTS.includes(a.fault)) {
+        ({ fault } = a);
+        halt();
+      } else if (!a.failed) {
+        fault = undefined;
+        if (down) resume();
+      }
     } else if (status === 409) {
       ready = false;
       down = false;
@@ -177,18 +237,19 @@ export function advice(list) {
     } else if (status !== 429) {
       e.a = { ...e.a, failed: true };
       halt();
+    } else if (e.wanted) {
+      // Other rules may still get through.
+      e.a = { ...e.a, failed: true, fault: 'busy' };
     }
     if (stopped) return;
+    settle(text);
     const v = e.a.verdict;
-    if (text === solo && TONE[v] && !e.a.kept) {
-      open = text;
-      solo = null;
-    }
+    unfold(text, e);
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) say(ready || down ? UNANSWERED : NO_AI);
-    else if (TONE[v] && !e.a.kept) say(`${LABEL[v]}. ${e.a.reason}`);
-    else if (e.good) say(GOOD);
+    if (e.a.failed) { if (v !== 'works') tell(text, spoken(ready || down ? failure(e.a) : NO_AI)); }
+    else if (TONE[v] && !e.a.kept) tell(text, `${LABEL[v]}. ${e.a.reason}`);
+    else if (e.good) tell(text, GOOD);
   }
 
   // The AI answers again: the rules still due are checked as on opening the page.
@@ -221,25 +282,27 @@ export function advice(list) {
       return { words(now) { slot.text = now.trim(); paint(slot); } };
     },
     async load() {
-      const fresh = justSaved.get(list) || new Set();
-      justSaved.delete(list);
+      const fresh = justSaved.get(list) || new Map();
       let body;
       // Without advice the rules work as they did: a refusal or a failure says nothing.
       try { body = await api.get(`/api/rule-advice?list=${list}`); } catch { return; }
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;
+      ({ fault } = body);
       stamp = JSON.stringify(body.advice.map((a) => a.text));
-      if (fresh.size === 1) [solo] = fresh;
       const due = [];
       for (const a of body.advice) {
         const text = a.text.trim();
         if (entries.has(text)) continue;
-        const wanted = fresh.has(text);
-        const check = ready && (a.due || (wanted && (a.failed || !a.verdict)));
-        entries.set(text, { a, wanted, good: wanted && !check && a.verdict === 'works' });
+        const saved = fresh.get(text);
+        const wanted = Boolean(saved);
+        const check = ready && (a.due || (wanted && !saved.sent && (a.failed || !a.verdict)));
+        const e = { a, wanted, solo: saved?.solo, good: wanted && !check && a.verdict === 'works' };
+        entries.set(text, e);
         if (!check) {
-          if (text === solo && TONE[a.verdict] && !a.kept) open = text;
+          unfold(text, e);
+          settle(text);
         } else if (wanted) queue.push(text);
         else due.push(text);
       }

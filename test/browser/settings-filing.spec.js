@@ -628,6 +628,33 @@ test.describe("the AI's advice on collection rules", () => {
     expect(checks).toEqual([SCANNED]);
   });
 
+  test('a rule added or edited by keyboard keeps the keyboard through the save', async ({ page }) => {
+    await open(page, 'collections', 'Collections');
+    const press = (where, name) => where.getByRole('button', { name }).press('Enter');
+    const value = (dialog) => dialog.getByRole('textbox', { name: 'Value' });
+    const keptThroughSave = async () => {
+      const edit = rows(page).last().getByRole('button', { name: 'Edit rule' });
+      await expect(edit).toBeFocused();
+      const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+      await press(bar(page), 'Save');
+      await read;
+      await expect(bar(page)).toHaveCount(0);
+      await expect(edit).toBeFocused();
+    };
+    await press(page, 'Add rule');
+    let dialog = page.getByRole('dialog', { name: 'Add rule' });
+    await dialog.getByRole('combobox', { name: 'Kind' }).selectOption('ai');
+    await value(dialog).fill(SCANNED);
+    await press(dialog, 'Save rule');
+    await keptThroughSave();
+
+    await press(rows(page).last(), 'Edit rule');
+    dialog = page.getByRole('dialog', { name: 'Edit rule' });
+    await value(dialog).fill('Payslips and letters from an employer');
+    await press(dialog, 'Save rule');
+    await keptThroughSave();
+  });
+
   test('a rule only moved keeps what was made of it and is not checked again', async ({ page, standin }) => {
     const checks = checksOf(page);
     await open(page, 'collections', 'Collections');

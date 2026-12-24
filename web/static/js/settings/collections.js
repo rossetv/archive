@@ -117,6 +117,16 @@ export async function collections(c, ctx) {
     bar.clear(next);
   };
 
+  // The save bar comes back to where the keyboard was when it came, which the dialog's buttons are not.
+  const saveRule = (i) => {
+    draw();
+    queueMicrotask(() => {
+      focusRule(i, 'Edit rule');
+      touchRules();
+      bar.clear(document.activeElement);
+    });
+  };
+
   const editRule = (rule, onsave) => dialogFor(ctx, rule, rows.map((x) => [x.id, nameOf(x.id)]), people, accepted, onsave);
 
   const draw = () => {
@@ -147,7 +157,7 @@ export async function collections(c, ctx) {
         h('div', { class: 'acts' },
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; touchRules(); draw(); focusRule(i - 1, 'Move up', 'Move down'); } }, icon('chevron-up', 's')),
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Move down', disabled: i === rules.length - 1, onclick: () => { [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]]; touchRules(); draw(); focusRule(i + 1, 'Move down', 'Move up'); } }, icon('chevron-down', 's')),
-          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; touchRules(); draw(); }) }, icon('edit', 's')),
+          h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Edit rule', onclick: () => editRule(rules[i], (r2) => { rules[i] = r2; saveRule(i); }) }, icon('edit', 's')),
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Delete rule', onclick: () => { rules.splice(i, 1); touchRules(); draw(); focusRule(Math.min(i, rules.length - 1), 'Delete rule'); } }, icon('trash', 's'))));
       if (r.kind === 'ai') {
         advised.attach(row, r.value, (rewrite) => {
@@ -163,7 +173,7 @@ export async function collections(c, ctx) {
       h('div', { class: 'body t2' }, 'Otherwise → ', select(rows.filter((r) => r.id > 0).map((r) => [r.id, r.name]), defaultId, { 'aria-label': 'Default collection', onchange: (e) => { defaultId = Number(e.target.value); touchCols(); } })));
     c.append(sgroup('Rules', 'Checked from the top; the first that matches decides.',
       [...ruleRows, otherwise],
-      h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); touchRules(); draw(); }) }, icon('plus', 's'), 'Add rule')),
+      h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); saveRule(rules.length - 1); }) }, icon('plus', 's'), 'Add rule')),
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,16 +28,16 @@ const (
 
 // plainRules reads the plain-language rules of list. The other collection rules
 // hold addresses and names, which never go to a provider.
-func (s *settingsAPI) plainRules(ctx context.Context, list rulecheck.List) ([]string, error) {
+func plainRules(ctx context.Context, q querier, list rulecheck.List) ([]string, error) {
 	if list == rulecheck.Filing {
-		rules, err := storedRules(ctx, s.DB.R)
+		rules, err := storedRules(ctx, q)
 		out := make([]string, len(rules))
 		for i, r := range rules {
 			out[i] = r.Text
 		}
 		return out, err
 	}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT value FROM collection_rules WHERE kind = ? ORDER BY position, id`, collections.AI)
+	rows, err := q.QueryContext(ctx, `SELECT value FROM collection_rules WHERE kind = ? ORDER BY position, id`, collections.AI)
 	if err != nil {
 		return nil, err
 	}
@@ -52,15 +53,22 @@ func (s *settingsAPI) plainRules(ctx context.Context, list rulecheck.List) ([]st
 	return out, rows.Err()
 }
 
-// pruneAdvice forgets the advice on rules a save has removed. The save stands
-// whether or not this works.
-func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List) {
+var errStillStored = errors.New("web: the rule is still stored")
+
+// pruneAdvice forgets the advice on rules that are no longer stored. What led to
+// it stands whether or not this works. It forgets nothing while a rule of
+// unless, given trimmed, is stored: a suggestion an earlier check of it made may
+// still be on screen.
+func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List, unless ...string) {
 	ctx = context.WithoutCancel(ctx)
-	rules, err := s.plainRules(ctx, list)
-	if err == nil {
-		err = rulecheck.Prune(ctx, s.DB, list, rules)
-	}
-	if err != nil {
+	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) {
+		rules, err := plainRules(ctx, tx, list)
+		if slices.ContainsFunc(rules, func(rule string) bool { return slices.Contains(unless, strings.TrimSpace(rule)) }) {
+			return nil, errStillStored
+		}
+		return rules, err
+	})
+	if err != nil && !errors.Is(err, errStillStored) {
 		slog.Error("web: prune rule advice", "list", list, "err", err)
 	}
 }
@@ -112,7 +120,7 @@ func (s *ruleAdvice) named(w http.ResponseWriter, r *http.Request) (list ruleche
 	if !mayAdvise(w, r, list) {
 		return "", nil, 0, false
 	}
-	rules, err := s.plainRules(r.Context(), list)
+	rules, err := plainRules(r.Context(), s.DB.R, list)
 	if err != nil {
 		settingsFail(w, err)
 		return "", nil, 0, false
@@ -137,7 +145,7 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	rules, err := s.plainRules(ctx, list)
+	rules, err := plainRules(ctx, s.DB.R, list)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -147,12 +155,12 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	ready, notWorking, err := s.aiState(ctx)
+	ready, fault, err := s.aiState(ctx)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	out := api.RuleAdviceResponse{Ready: ready, NotWorking: notWorking, Advice: []api.RuleAdvice{}}
+	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}}
 	for _, a := range advice {
 		out.Advice = append(out.Advice, adviceBody(a))
 	}
@@ -183,26 +191,32 @@ func unusableKey(err error) bool {
 	return errors.Is(err, secrets.ErrNeedsReentry) || errors.Is(err, secrets.ErrHostMismatch)
 }
 
-// aiState says whether rules can be checked unasked, or whether the AI that is
-// set up does not work. It asks the provider nothing.
-func (s *settingsAPI) aiState(ctx context.Context) (ready, notWorking bool, err error) {
+// aiState says whether rules can be checked unasked, and why the AI that is set
+// up does not work, if it does not. It asks the provider nothing.
+func (s *settingsAPI) aiState(ctx context.Context) (ready bool, fault string, err error) {
 	c, choice, err := s.filingAI(ctx)
 	if unusableKey(err) {
-		return false, true, nil
+		return false, health.FaultKey, nil
 	}
 	if err != nil || c == nil {
-		return false, false, err
+		return false, "", err
 	}
-	notWorking = s.refusing(providers[choice.Provider].part)
-	return !notWorking, notWorking, nil
+	fault = s.refusing(providers[choice.Provider].part)
+	return fault == "", fault, nil
 }
 
-// refusing reports whether part was last heard to refuse every call: its key,
-// or its account out of credit.
-func (s *settingsAPI) refusing(part string) bool {
-	return s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
-		return st.Part == part && !st.OK && (st.Fault == health.FaultKey || st.Fault == health.FaultBilling)
-	})
+// refusing is why part was last heard to refuse every call: its key, or its
+// account out of credit. It is "" when it was not.
+func (s *settingsAPI) refusing(part string) string {
+	if s.Health == nil {
+		return ""
+	}
+	for _, st := range s.Health.Snapshot() {
+		if st.Part == part && !st.OK && (st.Fault == health.FaultKey || st.Fault == health.FaultBilling) {
+			return st.Fault
+		}
+	}
+	return ""
 }
 
 func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
@@ -248,6 +262,12 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		case <-f.done:
 		case <-ctx.Done():
 			return
+		}
+		// A failure that came from asking answers this request too: asking again
+		// would pay twice. A request that never left was no try.
+		var e *ai.Error
+		if f.advice.Asked && f.advice.Failed && (!errors.As(f.err, &e) || !e.Unsent) {
+			break
 		}
 	}
 	if running {
@@ -307,7 +327,12 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 	if f.advice.Failed && f.err != nil {
 		slog.Warn("web: check a rule", "list", key.list, "err", f.err)
 	}
-	s.note(ctx, providers[choice.Provider], f.err)
+	// A verdict already stored says nothing of the provider today.
+	if f.advice.Asked {
+		// The rule may have been removed while the AI was thinking.
+		s.pruneAdvice(ctx, key.list, key.text)
+		s.note(ctx, providers[choice.Provider], f.err)
+	}
 }
 
 // note records what a check heard of the provider where that changes whether it
@@ -318,7 +343,7 @@ func (s *ruleAdvice) note(ctx context.Context, p provider, err error) {
 	switch {
 	case errors.As(err, &e) && (e.Fault == health.FaultKey || e.Fault == health.FaultBilling):
 		s.heard(ctx, p, err)
-	case err == nil && s.refusing(p.part):
+	case err == nil && s.refusing(p.part) != "":
 		s.proved(p.part)
 		s.heard(ctx, p, nil)
 		s.restartStopped(ctx, p)

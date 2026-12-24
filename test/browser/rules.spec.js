@@ -529,6 +529,29 @@ test.describe("the AI's advice", () => {
     await expect(line(row, 'Can’t work')).toBeVisible();
   });
 
+  test('a check that fails after the page was left is not sent again on the way back', async ({ page, standin }) => {
+    const checks = checksOf(page);
+    await open(page);
+    await ai(standin, 'hang');
+    const row = await add(page, REMIND);
+    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await ai(standin, 'error500');
+    await (await answered).finished();
+
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await page.evaluate((to) => { location.hash = to; }, PATH.slice(1));
+    await read;
+    await expect(rows(page).last().getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    expect(checks).toEqual([REMIND]);
+    await ai(standin, 'ok');
+    await rows(page).last().getByRole('button', { name: 'Try again' }).click();
+    await expect(line(rows(page).last(), 'Can’t work')).toBeVisible();
+    expect(checks).toEqual([REMIND, REMIND]);
+  });
+
   test('with a refused key the rule says so and nothing is asked until Try again, which recovers', async ({ page, standin }) => {
     const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
     await ai(standin, 'badkey');
@@ -539,12 +562,16 @@ test.describe("the AI's advice", () => {
     const checks = checksOf(page);
     await open(page);
     let row = await add(page, REMIND);
-    await expect(row.getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    const refused = 'Saved, but not checked: the AI key can’t be used. Replace it in Settings, AI providers.';
+    await expect(row.getByText(refused)).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
 
     const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
     await page.reload();
     await read;
     row = rows(page).last();
+    // The list names the fault too.
+    await expect(row.getByText(refused)).toBeVisible();
     await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByText('no AI is set up')).toHaveCount(0);
     expect(checks).toEqual([]);
@@ -664,5 +691,235 @@ test.describe("the AI's advice", () => {
     await field(page, n).fill(REMIND);
     await expect(line(row, 'Can’t work')).toBeVisible();
     await expect(row).toHaveClass(/has-bad/);
+  });
+
+  test('Try again by key draws no ring round the line that waits, and the keyboard stays with the rule', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'error500');
+    const row = await add(page, REMIND);
+    await ai(standin, 'hang');
+    await row.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    const waiting = row.locator('.body > [tabindex="-1"]');
+    await expect(waiting).toBeFocused();
+    await expect(waiting).toHaveCSS('outline-style', 'none');
+  });
+
+  test('a finished line that holds the keyboard after Try again shows it', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'error500');
+    const row = await add(page, 'Garden: Tag garden club papers.');
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await ai(standin, 'ok');
+    await row.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    const finished = row.locator('.body > [tabindex="-1"]');
+    await expect(finished).toBeFocused();
+    await expect(finished).not.toHaveCSS('outline-style', 'none');
+  });
+
+  test('Try again on a rule still waiting its turn sends its check only once', async ({ page }) => {
+    const older = (await texts(page)).slice(0, 3);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    // The three older rules are being checked, and the one saved failed before its turn came.
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const advice = body.advice.map((a) => {
+        if (a.text === REMIND) return { text: REMIND, verdict: '', failed: true };
+        return older.includes(a.text) ? { text: a.text, verdict: '', due: true } : a;
+      });
+      await route.fulfill({ response: res, json: { ...body, advice } });
+    });
+    await page.route('**/api/rule-advice/check', async (route) => {
+      const { text } = route.request().postDataJSON();
+      if (text !== REMIND) await held;
+      await route.fulfill({ json: { text, verdict: 'works' } });
+    });
+    const checks = checksOf(page);
+    await open(page);
+    const row = await add(page, REMIND);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    release();
+    await expect(page.locator('.adv-line .spinner')).toHaveCount(0);
+    expect(checks.filter((t) => t === REMIND)).toHaveLength(1);
+  });
+
+  test('a rule with no verdict says Not checked yet, and one just saved waits for its turn', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    const more = ['one', 'two', 'three', 'four', 'five'].map((n) => ({ text: `Garden: Tag garden club papers as ${n}.` }));
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, ...more] } })).ok()).toBe(true);
+    await ai(standin, 'hang');
+    await open(page);
+    const at = (i) => rows(page).nth(rules.length + i);
+    for (const i of [0, 1, 2]) await expect(at(i).getByText('Checking this rule…')).toBeVisible();
+    for (const i of [3, 4]) await expect(at(i).getByText('Not checked yet')).toBeVisible();
+    // A shipped rule comes with its verdict.
+    await expect(rows(page).first().locator('.adv-line')).toHaveCount(0);
+    // Three checks still run, so this one is queued.
+    const added = await add(page, REMIND);
+    await expect(added.getByText('Checking this rule…')).toBeVisible();
+    await ai(standin, 'ok');
+    await expect(line(added, 'Can’t work')).toBeVisible();
+  });
+
+  test('a check that never reached the AI is asked once more when the AI answers again, and no more', async ({ page }) => {
+    const three = (await texts(page)).slice(0, 3);
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+      json: { ready: false, not_working: true, advice: three.map((text) => ({ text, verdict: '', due: true })) },
+    }));
+    await page.route('**/api/rule-advice/check', (route) => {
+      const { text } = route.request().postDataJSON();
+      route.fulfill({ json: text === three[0] ? { text, verdict: '', due: true, failed: true } : { text, verdict: 'works' } });
+    });
+    const checks = checksOf(page);
+    await open(page);
+    const retry = (i) => rows(page).nth(i).getByRole('button', { name: 'Try again' });
+    await retry(0).click();
+    await expect(retry(0)).toBeVisible();
+    // Its answer brings the others that are due, this one among them.
+    await retry(1).click();
+    await expect.poll(() => checks.filter((t) => t === three[0]).length).toBe(2);
+    await expect(retry(0)).toBeVisible();
+    expect(checks.filter((t) => t === three[0])).toHaveLength(2);
+    expect(checks).toHaveLength(4);
+  });
+
+  test('a rule whose check stays busy says so and offers Try again', async ({ page, expectError }) => {
+    await page.clock.install();
+    let tries = 0;
+    await page.route('**/api/rule-advice/check', (route) => {
+      tries += 1;
+      return tries > 4 ? route.continue() : route.fulfill({ status: 429, json: { busy: true } });
+    });
+    for (let i = 0; i < 4; i += 1) expectError(429, '/api/rule-advice/check');
+    await open(page);
+    const row = await add(page, REMIND);
+    const busy = row.getByText('Saved, but not checked: Archive is busy.');
+    // Each try waits before the next.
+    await expect.poll(async () => { await page.clock.runFor(2000); return busy.count(); }).toBe(1);
+    expect(tries).toBe(4);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(line(row, 'Can’t work')).toBeVisible();
+  });
+
+  test('a rule that worked stays quiet when its recheck fails', async ({ page }) => {
+    const [before, due] = await texts(page);
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+      json: { ready: true, advice: [{ text: before, verdict: 'works', failed: true }, { text: due, verdict: 'works', due: true }] },
+    }));
+    await page.route('**/api/rule-advice/check', (route) => route.fulfill({ json: { text: due, verdict: 'works', due: true, failed: true } }));
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await open(page);
+    await (await answered).finished();
+    await expect(page.locator('.adv-line')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'not checked' })).toHaveCount(0);
+  });
+
+  test('a stale warning offers Try again while the AI refuses, and says why not when none is set', async ({ page }) => {
+    const four = (await texts(page)).slice(0, 4);
+    const stale = { text: four[3], verdict: 'improve', reason: 'An old reason.', due: true };
+    let list;
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: list }));
+    await page.route('**/api/rule-advice/check', (route) => {
+      const { text } = route.request().postDataJSON();
+      route.fulfill({ json: { text, verdict: '', due: true, failed: true, fault: 'key' } });
+    });
+    const row = rows(page).nth(3);
+    const retry = row.getByRole('button', { name: 'Try again' });
+    const reopen = async (answer) => {
+      list = answer;
+      await page.goto('about:blank');
+      await open(page);
+      await line(row, 'Could be better').click();
+    };
+    await reopen({ ready: false, not_working: true, advice: [stale] });
+    await expect(retry).toBeVisible();
+    // Refused during this visit, with this rule still waiting its turn.
+    await reopen({ ready: true, advice: [...four.slice(0, 3).map((text) => ({ text, verdict: '', due: true })), stale] });
+    await expect(retry).toBeVisible();
+    await reopen({ ready: false, not_working: false, advice: [stale] });
+    await expect(row.getByText('Not checked again: no AI is set up.')).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
+    await expect(retry).toHaveCount(0);
+  });
+
+  test('with no AI set up, only a rule just saved says it was not checked', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Garden: Tag garden club papers.' }] } })).ok()).toBe(true);
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), ready: false } });
+    });
+    await open(page);
+    const older = rows(page).nth(rules.length);
+    await expect(older.getByText('Not checked yet')).toBeVisible();
+    const added = await add(page, REMIND);
+    await expect(added.getByText('Saved, but not checked: no AI is set up.', { exact: false })).toBeVisible();
+    await expect(older.getByText('Not checked yet')).toBeVisible();
+
+    await page.reload();
+    await expect(rows(page).last().getByText('Not checked yet')).toBeVisible();
+    await expect(page.getByText('no AI is set up')).toHaveCount(0);
+  });
+
+  test('a second save during a check keeps both rules just saved', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'hang');
+    const first = await add(page, 'Garden: Tag garden club papers.');
+    await expect(first.getByText('Checking this rule…')).toBeVisible();
+    const second = await add(page, 'Boat: Tag boat papers.');
+    await ai(standin, 'ok');
+    for (const row of [first, second]) await expect(row.getByText('This rule looks good')).toBeVisible();
+  });
+
+  test('a verdict that lands late opens nothing over advice already open', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Identifier: Add the policy number as an identifier.' }] } })).ok()).toBe(true);
+    await open(page);
+    const warned = line(rows(page).nth(rules.length), 'Could be better');
+    await expect(warned).toBeVisible();
+    await ai(standin, 'hang');
+    const row = await add(page, REMIND);
+    await warned.click();
+    await ai(standin, 'ok');
+    await expect(line(row, 'Can’t work')).toHaveAttribute('aria-expanded', 'false');
+    await expect(warned).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('opening a page announces nothing, and a rule just saved is announced by its number', async ({ page, standin }) => {
+    await page.addInitScript(() => {
+      window.said = [];
+      new MutationObserver((changes) => changes.forEach((c) => {
+        if (c.target.getAttribute?.('role') === 'status') c.addedNodes.forEach((n) => window.said.push(n.textContent));
+      })).observe(document, { childList: true, subtree: true });
+    });
+    const said = () => page.evaluate(() => window.said.join('\n'));
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Identifier: Add the policy number as an identifier.' }] } })).ok()).toBe(true);
+    await open(page);
+    await expect(line(rows(page).last(), 'Could be better')).toBeVisible();
+    expect(await said()).toBe('');
+
+    const n = rules.length + 2;
+    await add(page, REMIND);
+    await expect.poll(said).toContain(`Rule ${n}: Can’t work.`);
+    expect(await said()).toContain(`Checking rule ${n}…`);
+  });
+
+  test('an account out of credit is named, with where to test it again', async ({ page }) => {
+    await page.route('**/api/rule-advice/check', (route) => route.fulfill({
+      json: { text: REMIND, verdict: '', due: true, failed: true, fault: 'billing' },
+    }));
+    await open(page);
+    const row = await add(page, REMIND);
+    await expect(row.getByText('Saved, but not checked: the AI account is out of credit. Add credit, then press Test in Settings, AI providers.')).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
   });
 });

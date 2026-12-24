@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -13,11 +14,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/rulecheck"
 )
 
 const (
@@ -34,6 +37,7 @@ type adviceEnv struct {
 	down    bool
 	refuse  int  // the status every call is answered with, when not 0
 	clash   bool // the verdict is about another rule
+	rewrite string
 	release chan struct{}
 	entered chan struct{}
 	stop    context.CancelFunc
@@ -41,7 +45,7 @@ type adviceEnv struct {
 
 func newAdviceEnv(t *testing.T) *adviceEnv {
 	t.Helper()
-	e := &adviceEnv{settingsEnv: newSettingsEnv(t), entered: make(chan struct{}, 16)}
+	e := &adviceEnv{settingsEnv: newSettingsEnv(t), entered: make(chan struct{}, 16), rewrite: "Bills: Note the due date."}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
 			_, _ = w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
@@ -50,7 +54,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 		body, _ := io.ReadAll(r.Body)
 		e.mu.Lock()
 		e.sent = append(e.sent, string(body))
-		down, refuse, clash, release := e.down, e.refuse, e.clash, e.release
+		down, refuse, clash, release, rewrite := e.down, e.refuse, e.clash, e.release, e.rewrite
 		e.mu.Unlock()
 		e.entered <- struct{}{}
 		if release != nil {
@@ -70,7 +74,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
 			return
 		}
-		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":"Bills: Note the due date.","note":"","about_another":` + strconv.FormatBool(clash) + `}`)
+		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":` + strconv.Quote(rewrite) + `,"note":"","about_another":` + strconv.FormatBool(clash) + `}`)
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -284,6 +288,75 @@ func TestRuleAdviceSharesOneCallBetweenTwoChecks(t *testing.T) {
 	}
 }
 
+func TestRuleAdviceWaiterTakesTheFailureItWaitedFor(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.down = true
+	release := e.hold()
+	defer release()
+	answers := make(chan string, 2)
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	serve := func(r *http.Request) {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		answers <- rec.Body.String()
+	}
+	go serve(req())
+	<-e.entered
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	joined := make(chan struct{})
+	second := req()
+	go serve(second.WithContext(joining{second.Context(), &sync.Once{}, joined}))
+	<-joined
+	release()
+	first, other := <-answers, <-answers
+	if first != other || !strings.Contains(first, `"failed":true`) || e.calls() != 1 {
+		t.Errorf("calls %d, answers %s and %s", e.calls(), first, other)
+	}
+	// Try again, pressed once the check has ended.
+	if e.check(t, "filing", reminderRule); e.calls() != 2 {
+		t.Errorf("calls = %d, want 2", e.calls())
+	}
+}
+
+func TestRuleAdviceWaiterAsksWhenTheCheckItWaitedForNeverLeft(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	newAI := e.deps.NewAI
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	building, joined := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	// The first check builds a client that cannot connect, and not before the second waits for it.
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client {
+		first := false
+		once.Do(func() { first = true })
+		if !first {
+			return newAI(p, k)
+		}
+		close(building)
+		<-joined
+		return ai.New(p, k, ai.WithBaseURL(gone.URL))
+	}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	var wg sync.WaitGroup
+	first := req()
+	wg.Go(func() { e.h.ServeHTTP(httptest.NewRecorder(), first) })
+	<-building
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	second, rec := req(), httptest.NewRecorder()
+	wg.Go(func() { e.h.ServeHTTP(rec, second.WithContext(joining{second.Context(), &sync.Once{}, joined})) })
+	wg.Wait()
+	if e.calls() != 1 || !strings.Contains(rec.Body.String(), `"verdict":"broken"`) {
+		t.Errorf("calls %d, answer %s", e.calls(), rec.Body.String())
+	}
+}
+
 func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) {
 	e := newAdviceEnv(t)
 	e.useAI(t)
@@ -393,13 +466,13 @@ func TestRuleAdviceTellsNoAIFromOneThatDoesNotWork(t *testing.T) {
 	}
 	e.useAI(t)
 	e.health.SetFailed(health.AIAnthropic, "", "no connection", "no connection")
-	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking {
+	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking || a.Fault != "" {
 		t.Errorf("an outage: %+v", a)
 	}
 	if _, err := e.f.DB.W.Exec(`UPDATE secrets SET host = 'elsewhere.example'`); err != nil {
 		t.Fatal(err)
 	}
-	if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+	if a := e.advice(t, "filing"); a.Ready || !a.NotWorking || a.Fault != "key" {
 		t.Errorf("a key that cannot be used: %+v", a)
 	}
 	if a := e.check(t, "filing", reminderRule); !a.Failed || a.Fault != "key" {
@@ -422,7 +495,7 @@ func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
 			if a := e.check(t, "filing", reminderRule); a.Fault != fault {
 				t.Fatalf("check = %+v", a)
 			}
-			if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+			if a := e.advice(t, "filing"); a.Ready || !a.NotWorking || a.Fault != fault {
 				t.Errorf("after a refusal: %+v", a)
 			}
 			if e.calls() != 1 {
@@ -439,6 +512,40 @@ func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
 				t.Errorf("calls %d, restarts %d", e.calls(), restarted)
 			}
 		})
+	}
+}
+
+func TestRuleAdviceStoredVerdictProvesNothing(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	restarted := 0
+	e.deps.Restart = func(context.Context, ai.Provider) { restarted++ }
+	newAI := e.deps.NewAI
+	var meanwhile func()
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client {
+		if meanwhile != nil {
+			meanwhile()
+		}
+		return newAI(p, k)
+	}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	e.refuse = http.StatusPaymentRequired
+	e.check(t, "filing", reminderRule)
+	// A verdict lands after the handler has found none and before the check reads again.
+	meanwhile = func() {
+		words := sha256.Sum256([]byte("The other rule."))
+		if _, err := e.f.DB.W.Exec(`INSERT INTO rule_advice (list, words, verdict, abilities, tried, at) VALUES ('filing', ?, 'works', ?, ?, 0)`,
+			words[:], rulecheck.Abilities, rulecheck.Abilities); err != nil {
+			t.Error(err)
+		}
+	}
+	if a := e.check(t, "filing", "The other rule."); a.Verdict != "works" || e.calls() != 1 {
+		t.Fatalf("%+v, calls %d", a, e.calls())
+	}
+	meanwhile = nil
+	if a := e.advice(t, "filing"); !a.NotWorking || restarted != 0 {
+		t.Errorf("not working %v, restarts %d", a.NotWorking, restarted)
 	}
 }
 
@@ -479,6 +586,80 @@ func TestRuleAdviceCheckEndsWhenTheServerStops(t *testing.T) {
 	}
 	if a := e.advice(t, "filing").Advice[0]; !a.Due || a.Failed {
 		t.Errorf("not left due: %+v", a)
+	}
+}
+
+func TestRuleAdviceOfARuleRemovedDuringItsCheckIsForgotten(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.do(e.f.Alex, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
+	}()
+	<-e.entered
+	e.putRules(t, 200)
+	release()
+	<-done
+	var n int
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("rows left %d, %v", n, err)
+	}
+}
+
+func TestRuleAdviceRecheckKeepsTheSuggestionAlreadyShown(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	shown := e.check(t, "filing", reminderRule).Rewrite
+	if _, err := e.f.DB.W.Exec(`UPDATE rule_advice SET abilities = 0, tried = 0`); err != nil {
+		t.Fatal(err)
+	}
+	e.rewrite = "Bills: Record when payment is due."
+	e.check(t, "filing", reminderRule)
+	e.putRules(t, 200, newRules(shown)...)
+	if a := e.advice(t, "filing").Advice[0]; a.Verdict != string(rulecheck.Works) {
+		t.Errorf("the suggestion taken is not vouched for: %+v", a)
+	}
+}
+
+func TestPruneAdviceReadsTheRulesAsItPrunes(t *testing.T) {
+	e := newAdviceEnv(t)
+	ctx := context.Background()
+	s := &settingsAPI{e.deps}
+	holding, release := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	// Another save holds the only writer, then stores a rule and its verdict.
+	wg.Go(func() {
+		if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {
+			close(holding)
+			<-release
+			if _, err := tx.Exec(`UPDATE classification_rules SET text = 'A new rule.'`); err != nil {
+				return err
+			}
+			words := sha256.Sum256([]byte("A new rule."))
+			_, err := tx.Exec(`INSERT INTO rule_advice (list, words, verdict, at) VALUES ('filing', ?, 'works', 0)`, words[:])
+			return err
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	<-holding
+	waited := e.f.DB.W.Stats().WaitCount
+	wg.Go(func() { s.pruneAdvice(ctx, rulecheck.Filing) })
+	for deadline := time.Now().Add(5 * time.Second); e.f.DB.W.Stats().WaitCount == waited; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(release)
+			wg.Wait()
+			t.Fatal("the pruning never queued for the writer")
+		}
+	}
+	close(release)
+	wg.Wait()
+	var n int
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("rows %d, %v", n, err)
 	}
 }
 

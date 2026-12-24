@@ -34,6 +34,10 @@ func (c *Client) anthropicStructured(ctx context.Context, model string, system, 
 	if broken && mayAskAgain(ctx) {
 		var again Usage
 		raw, again, _, err = c.anthropicCall(ctx, model, system, content, schema)
+		var e *Error
+		if errors.As(err, &e) {
+			e.Unsent = false // the first ask arrived
+		}
 		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
 	}
 	return raw, u, err

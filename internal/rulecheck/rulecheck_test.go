@@ -3,6 +3,7 @@ package rulecheck
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,7 +32,7 @@ type provider struct {
 	during func()
 }
 
-func (p *provider) client(t *testing.T) *ai.Client {
+func (p *provider) client(t *testing.T, opts ...ai.Option) *ai.Client {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -48,7 +49,7 @@ func (p *provider) client(t *testing.T) *ai.Client {
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(s.Close)
-	return ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	return ai.New(ai.Anthropic, "test-key-not-real", append(opts, ai.WithBaseURL(s.URL))...)
 }
 
 func open(t *testing.T) *db.DB {
@@ -127,12 +128,36 @@ func TestASuggestionNeverReplacesACheckOfItsOwnWords(t *testing.T) {
 	}
 }
 
+func TestASuggestionThatIsAnotherRuleIsNotVouched(t *testing.T) {
+	d, p := open(t), &provider{answer: broken()}
+	check(t, d, p.client(t), []string{reminder[0], " " + suggested})
+	if a := one(t, d, suggested); a.Verdict != "" || !a.Due {
+		t.Errorf("a rule never judged: %+v", a)
+	}
+}
+
+func TestAFailedCheckOfTheWordsDoesNotBlockVouching(t *testing.T) {
+	d, p := open(t), &provider{down: true}
+	c := p.client(t)
+	if _, err := Check(context.Background(), d, c, "m", Filing, []string{suggested}, 0); err == nil {
+		t.Fatal("no failure")
+	}
+	p.down, p.answer = false, broken()
+	check(t, d, c, reminder)
+	if a := one(t, d, suggested); a.Verdict != Works || a.Due || a.Failed {
+		t.Errorf("suggestion = %+v", a)
+	}
+}
+
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
-	for i := range classify.Defaults() {
-		a, err := Check(context.Background(), d, nil, "m", Filing, classify.Defaults(), i)
+	// A library seeded before the People rule was reworded still holds this.
+	rules := append(classify.Defaults(), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
+		"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.")
+	for i := range rules {
+		a, err := Check(context.Background(), d, nil, "m", Filing, rules, i)
 		if err != nil || a.Verdict != Works || a.Due {
-			t.Errorf("default %d: %+v, %v", i, a, err)
+			t.Errorf("shipped %d: %+v, %v", i, a, err)
 		}
 	}
 }
@@ -158,6 +183,20 @@ func TestAFailedCheckIsNotDueAgainAndCanBeAskedFor(t *testing.T) {
 	p.down, p.answer = false, broken()
 	if a := check(t, d, c, reminder); a.Failed || a.Verdict != Broken {
 		t.Errorf("tried again: %+v", a)
+	}
+}
+
+func TestAnUnsentCheckStaysDue(t *testing.T) {
+	d := open(t)
+	s := httptest.NewServer(http.NotFoundHandler())
+	s.Close() // nothing listens, so no connection is made
+	c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	a, err := Check(context.Background(), d, c, "m", Filing, reminder, 0)
+	if err == nil || !a.Failed || !a.Due {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	if a := one(t, d, reminder[0]); !a.Due || a.Failed {
+		t.Errorf("not left untried: %+v", a)
 	}
 }
 
@@ -264,6 +303,21 @@ func TestKeepMineSaidDuringARecheckStands(t *testing.T) {
 	}
 }
 
+func TestKeepMineDoesNotCoverAWorseVerdict(t *testing.T) {
+	d, p := open(t), &provider{answer: Judgement{Verdict: Improve, Reason: "Vague.", AboutAnother: true}}
+	c := p.client(t)
+	check(t, d, c, []string{reminder[0], "The other rule."})
+	p.answer = broken()
+	p.during = func() {
+		if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+			t.Errorf("keep = %v, %v", kept, err)
+		}
+	}
+	if a := check(t, d, c, []string{reminder[0], "The other rule, edited."}); a.Kept || a.Verdict != Broken {
+		t.Errorf("%+v", a)
+	}
+}
+
 func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	d := open(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -274,6 +328,37 @@ func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	}
 	if a := one(t, d, reminder[0]); !a.Due {
 		t.Errorf("no longer due: %+v", a)
+	}
+}
+
+// thenCancel cancels once an answer has been read to its end.
+type thenCancel struct{ cancel context.CancelFunc }
+
+func (c thenCancel) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		resp.Body = cancelBody{resp.Body, c.cancel}
+	}
+	return resp, err
+}
+
+type cancelBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func TestAnAnswerThatArrivedIsKeptThoughCancelled(t *testing.T) {
+	d, p := open(t), &provider{answer: broken()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := p.client(t, ai.WithHTTPClient(&http.Client{Transport: thenCancel{cancel}}))
+	if a, err := Check(ctx, d, c, "m", Filing, reminder, 0); err != nil || a.Verdict != Broken {
+		t.Errorf("%+v, %v", a, err)
 	}
 }
 
@@ -304,7 +389,8 @@ func TestPruneKeepsCurrentRulesAndTheirSuggestions(t *testing.T) {
 	if _, err := Check(context.Background(), d, c, "m", Collection, []string{"Passports"}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := Prune(context.Background(), d, Filing, reminder); err != nil {
+	current := func(*sql.Tx) ([]string, error) { return reminder, nil }
+	if err := Prune(context.Background(), d, Filing, current); err != nil {
 		t.Fatal(err)
 	}
 	var filing, collection int

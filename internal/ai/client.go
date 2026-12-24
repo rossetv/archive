@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strconv"
 	"strings"
@@ -74,7 +75,9 @@ type Error struct {
 	RetryAfter time.Duration // set for Temporary when the provider said how long
 	// NoModel says the model itself was refused, so no request to it can work.
 	NoModel bool
-	asked   string
+	// Unsent says no connection was made, so nothing reached the provider.
+	Unsent bool
+	asked  string
 	// overCap says the request was refused for the answer length it allowed.
 	overCap bool
 }
@@ -208,10 +211,15 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	} else {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
+	connected := false
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(),
+		&httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected = true }}))
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		// The url error never carries headers, so the key cannot leak here.
-		return nil, c.unreachable(err)
+		e := c.unreachable(err)
+		e.Unsent = !connected
+		return nil, e
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))

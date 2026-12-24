@@ -28,6 +28,7 @@ type Advice struct {
 	Due  bool // to be checked without being asked for
 	// Failed means the last attempt brought no verdict. An older one stays.
 	Failed bool
+	Asked  bool // Check heard from the provider, or tried to
 }
 
 type row struct {
@@ -64,9 +65,16 @@ func advice(text string, r row, found bool, in []byte) Advice {
 	return a
 }
 
-// shipped reports whether text is one of the rules Archive ships with, which
-// work without asking.
-func shipped(text string) bool { return slices.Contains(classify.Defaults(), text) }
+// oldPeopleRule is the People rule as it first shipped, which libraries still
+// hold. It is not among the defaults, which are offered to be added.
+const oldPeopleRule = "People: The person is the individual the document is mainly about or issued to, such as the policy holder, " +
+	"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named."
+
+// shipped reports whether text is one of the rules Archive ships or shipped
+// with, which work without asking.
+func shipped(text string) bool {
+	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text)
+}
 
 // stored is the advice on text in the list that hashes to in.
 func stored(ctx context.Context, d *db.DB, list List, text string, in []byte) (Advice, error) {
@@ -102,7 +110,8 @@ func ForRules(ctx context.Context, d *db.DB, list List, rules []string) ([]Advic
 // Check returns the advice on rules[i], asking the AI unless it already has a
 // verdict for today's abilities. A nil client answers ErrNotReady where one is
 // needed, and the rule stays due. When the call fails, the advice says so and
-// comes with the provider's error. See Judge for rules.
+// comes with the provider's error; a call that never connected leaves the rule
+// due as well. See Judge for rules.
 func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List, rules []string, i int) (Advice, error) {
 	text, in := strings.TrimSpace(rules[i]), listHash(rules)
 	a, err := stored(ctx, d, list, text, in)
@@ -114,19 +123,25 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	}
 	j, asked := Judge(ctx, c, model, list, rules, i)
 	// Stopped from outside, the attempt says nothing of the provider.
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if asked != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return a, ctx.Err()
 	}
 	// An attempt that ran out of time must still be recorded.
 	ctx = context.WithoutCancel(ctx)
-	if err := record(ctx, d, list, text, in, j, asked == nil); err != nil {
-		return a, err
+	// A request that never left was no try: the rule stays as due as it was.
+	var e *ai.Error
+	if !errors.As(asked, &e) || !e.Unsent {
+		if err := record(ctx, d, list, rules, text, in, j, asked == nil); err != nil {
+			return a, err
+		}
 	}
 	a, err = stored(ctx, d, list, text, in)
+	a.Asked = true
+	a.Failed = a.Failed || asked != nil
 	return a, errors.Join(asked, err)
 }
 
-func record(ctx context.Context, d *db.DB, list List, text string, in []byte, j Judgement, judged bool) error {
+func record(ctx context.Context, d *db.DB, list List, rules []string, text string, in []byte, j Judgement, judged bool) error {
 	now := time.Now().Unix()
 	var judgedIn []byte
 	if j.AboutAnother {
@@ -143,20 +158,26 @@ func record(ctx context.Context, d *db.DB, list List, text string, in []byte, j 
 			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, reason = excluded.reason,
 				rewrite = excluded.rewrite, note = excluded.note,
 				-- A kept rule is not asked about again for its list, so a keep found
-				-- with the same abilities was said while this check ran.
-				kept = CASE WHEN excluded.verdict = 'works' OR rule_advice.abilities < excluded.abilities THEN 0 ELSE rule_advice.kept END,
+				-- with the same abilities was said while this check ran. Said of a warning,
+				-- it does not cover finding that the rule cannot work.
+				kept = CASE WHEN excluded.verdict = 'works' OR rule_advice.abilities < excluded.abilities
+					OR (excluded.verdict = 'broken' AND rule_advice.verdict = 'improve') THEN 0 ELSE rule_advice.kept END,
 				abilities = excluded.abilities, tried = excluded.tried, judged_in = excluded.judged_in,
 				tried_in = excluded.tried_in, at = excluded.at`,
 			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {
 			return err
 		}
-		if j.Rewrite == "" {
+		// Words that are already a rule of the list get a verdict of their own.
+		if j.Rewrite == "" || slices.ContainsFunc(rules, func(rule string) bool { return strings.TrimSpace(rule) == j.Rewrite }) {
 			return nil
 		}
 		// The check that wrote a suggestion vouches for it, so taking it costs no
 		// other; a check of those words themselves counts for more.
 		_, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, abilities, tried, at)
-			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (list, words) DO NOTHING`,
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, abilities = excluded.abilities,
+				tried = excluded.tried, tried_in = NULL, at = excluded.at
+			WHERE rule_advice.verdict = ''`,
 			list, words(j.Rewrite), Works, Abilities, Abilities, now)
 		return err
 	})
@@ -179,13 +200,18 @@ func Keep(ctx context.Context, d *db.DB, list List, text string) (bool, error) {
 }
 
 // Prune forgets what belongs to neither a rule of the list nor the suggestion
-// for one. rules are all the current plain-language rules of the list.
-func Prune(ctx context.Context, d *db.DB, list List, rules []string) error {
-	current := map[string]bool{}
-	for _, text := range rules {
-		current[string(words(text))] = true
-	}
+// for one. stored reads all the current plain-language rules of the list, inside
+// the transaction so that no save comes between; it must use only tx.
+func Prune(ctx context.Context, d *db.DB, list List, stored func(tx *sql.Tx) ([]string, error)) error {
 	return d.Write(ctx, func(tx *sql.Tx) error {
+		rules, err := stored(tx)
+		if err != nil {
+			return err
+		}
+		current := map[string]bool{}
+		for _, text := range rules {
+			current[string(words(text))] = true
+		}
 		res, err := tx.QueryContext(ctx, `SELECT words, rewrite FROM rule_advice WHERE list = ?`, list)
 		if err != nil {
 			return err

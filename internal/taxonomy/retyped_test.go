@@ -1,0 +1,121 @@
+package taxonomy_test
+
+import (
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
+)
+
+// listKind is a list field as the tests below drive it.
+type listKind struct {
+	kind, table, join, column string
+	add                       func(name string) api.PatchRequest
+	drop                      func(id int64) api.PatchRequest
+}
+
+var listKinds = []listKind{
+	{taxonomy.Tag, "tags", "document_tags", "tag_id",
+		func(name string) api.PatchRequest { return api.PatchRequest{AddTags: []api.SetRef{{Name: name}}} },
+		func(id int64) api.PatchRequest { return api.PatchRequest{RemoveTags: []int64{id}} }},
+	{taxonomy.Person, "people", "document_people", "person_id",
+		func(name string) api.PatchRequest { return api.PatchRequest{AddPeople: []api.SetRef{{Name: name}}} },
+		func(id int64) api.PatchRequest { return api.PatchRequest{RemovePeople: []int64{id}} }},
+}
+
+// setupList is setup with the values named, numbered from 1, and none on a document.
+func setupList(t *testing.T, k listKind, names ...string) (*taxonomy.Service, *db.DB) {
+	t.Helper()
+	s, d := setup(t)
+	run(t, d, "DELETE FROM document_tags; DELETE FROM "+k.table)
+	for i, name := range names {
+		if _, err := d.W.Exec("INSERT INTO "+k.table+" (id, name) VALUES (?, ?)", i+1, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, d
+}
+
+func give(t *testing.T, d *db.DB, k listKind, doc int, ids ...int) {
+	t.Helper()
+	for _, id := range ids {
+		if _, err := d.W.Exec("INSERT INTO "+k.join+" (document_id, "+k.column+") VALUES (?, ?)", doc, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// change edits a document and returns the id of the history entry it made.
+func change(t *testing.T, d *db.DB, doc int64, r api.PatchRequest) int64 {
+	t.Helper()
+	if _, err := store.New(d).Edit(ctx, editor, doc, r); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := d.R.QueryRow(`SELECT MAX(id) FROM history WHERE document_id = ?`, doc).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func revert(t *testing.T, d *db.DB, id int64) {
+	t.Helper()
+	if _, err := store.New(d).Undo(ctx, editor, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantNames(t *testing.T, d *db.DB, k listKind, doc int, want string) {
+	t.Helper()
+	var got string
+	if err := d.R.QueryRow("SELECT COALESCE(group_concat(name, ',' ORDER BY name), '') FROM "+k.join+" j JOIN "+k.table+
+		" v ON v.id = j."+k.column+" WHERE j.document_id = ?", doc).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("document %d holds %q, want %q", doc, got, want)
+	}
+}
+
+var removals = map[string]func(s *taxonomy.Service, kind string, id, into int64) error{
+	"delete": func(s *taxonomy.Service, kind string, id, _ int64) error { return s.Delete(ctx, admin, kind, id) },
+	"merge": func(s *taxonomy.Service, kind string, id, into int64) error {
+		return s.Merge(ctx, admin, kind, id, into)
+	},
+}
+
+func TestANameTypedAgainSurvivesUndoingBothTheRemovalAndTheTyping(t *testing.T) {
+	for _, k := range listKinds {
+		for how, remove := range removals {
+			for _, takenOffBetween := range []bool{false, true} {
+				name := k.kind + " " + how
+				if takenOffBetween {
+					name += ", typed, taken off and typed again"
+				}
+				t.Run(name, func(t *testing.T) {
+					s, d := setupList(t, k, "Bob", "Cat", "Dan")
+					give(t, d, k, 1, 1, 2)
+					if err := remove(s, k.kind, 2, 3); err != nil {
+						t.Fatal(err)
+					}
+					batch := last(t, s)
+					typed := []int64{change(t, d, 1, k.add("Cat"))}
+					if takenOffBetween {
+						var cat int64
+						if err := d.R.QueryRow("SELECT id FROM " + k.table + " WHERE name = 'Cat'").Scan(&cat); err != nil {
+							t.Fatal(err)
+						}
+						typed = append(typed, change(t, d, 1, k.drop(cat)))
+					}
+					undo(t, s, admin, batch)
+					for i := len(typed) - 1; i >= 0; i-- {
+						revert(t, d, typed[i])
+					}
+					wantNames(t, d, k, 1, "Bob,Cat")
+				})
+			}
+		}
+	}
+}

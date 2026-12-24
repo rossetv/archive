@@ -199,7 +199,8 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 // left alone, since an undo in Settings can have put a value there meanwhile
 // without an entry of its own.
 func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.NullString, error) {
-	var was, became []nameRef
+	var was []nameRef
+	var became []notedRef
 	if json.Unmarshal([]byte(old.String), &was) != nil {
 		return old, nil
 	}
@@ -216,7 +217,7 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 		return old, err
 	}
 	for _, t := range became {
-		if slices.ContainsFunc(was, func(o nameRef) bool { return o.ID == t.ID }) {
+		if t.Kept || slices.ContainsFunc(was, func(o nameRef) bool { return o.ID == t.ID }) {
 			continue
 		}
 		// By id, which a rename keeps, else by name, for a value made again.
@@ -229,7 +230,7 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 		}
 	}
 	for _, t := range was {
-		if t.ByList || !settings && !slices.ContainsFunc(became, func(n nameRef) bool { return n.ID == t.ID }) {
+		if t.ByList || !settings && !slices.ContainsFunc(became, func(n notedRef) bool { return n.ID == t.ID }) {
 			list = append(list, t)
 		}
 	}
@@ -557,6 +558,59 @@ type notedRef struct {
 	Now     *notedRef `json:"now,omitempty"`
 	ByList  bool      `json:"by_list,omitempty"`
 	Batch   string    `json:"batch,omitempty"`
+	// Only on the new side: undoing the entry leaves the value on the document.
+	Kept bool `json:"kept,omitempty"`
+}
+
+// Kept is for a removal undone on docs. A value typed again since has to
+// outlast the undo of that typing too, so on each document the first standing
+// edit to give the name again is noted.
+func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name string) error {
+	ids, err := json.Marshal(docs)
+	if err != nil {
+		return err
+	}
+	rs, err := tx.QueryContext(ctx, `SELECT l.document_id, l.id, l.old, l.new FROM history h
+		JOIN history l ON l.document_id = h.document_id AND l.field = h.field AND l.id > h.id AND l.undone_at IS NULL
+		WHERE h.batch = ? AND h.document_id IN (SELECT value FROM json_each(?)) ORDER BY l.id`, batch, string(ids))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rs.Close() }()
+	named := func(v notedRef) bool { return db.SameName(v.Name, name) }
+	done := map[int64]bool{}
+	var changed [][2]any
+	for rs.Next() {
+		var doc, id int64
+		var old, new sql.NullString
+		if err := rs.Scan(&doc, &id, &old, &new); err != nil {
+			return err
+		}
+		var was, became []notedRef
+		// An unreadable entry cannot be undone anyway.
+		if done[doc] || json.Unmarshal([]byte(old.String), &was) != nil || json.Unmarshal([]byte(new.String), &became) != nil {
+			continue
+		}
+		i := slices.IndexFunc(became, named)
+		if i < 0 || slices.ContainsFunc(was, named) {
+			continue
+		}
+		done[doc], became[i].Kept = true, true
+		out, err := json.Marshal(became)
+		if err != nil {
+			return err
+		}
+		changed = append(changed, [2]any{id, string(out)})
+	}
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil || len(changed) == 0 {
+		return err
+	}
+	rows, err := json.Marshal(changed)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE history SET new = j.value ->> 1 FROM json_each(?) j WHERE history.id = j.value ->> 0`, string(rows))
+	return err
 }
 
 // Renamed notes on the history entries of field that the value one id and name

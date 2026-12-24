@@ -445,6 +445,11 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			return false, err
 		}
 	}
+	if k.col == "" {
+		if err := store.Kept(ctx, tx, c.Batch, reached, c.OldName); err != nil {
+			return false, err
+		}
+	}
 	field := historyField(c.Kind)
 	if err := store.Unrenamed(ctx, tx, field, c.Batch); err != nil {
 		return false, err

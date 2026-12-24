@@ -233,8 +233,8 @@ test.describe('answering', () => {
       if (route.request().method() === 'PATCH') await new Promise((resolve) => { releases.push(resolve); });
       await route.fallback();
     });
-    await page.getByRole('button', { name: /^Person:/ }).click();
-    const person = page.getByRole('combobox', { name: 'Person' });
+    await page.getByRole('button', { name: 'Add person' }).click();
+    const person = page.getByRole('combobox', { name: 'New person' });
     await person.fill('Robin Sample');
     await person.press('Enter');
     const note = page.getByRole('textbox', { name: 'Note' });
@@ -339,18 +339,59 @@ test.describe('answering', () => {
     });
   }
 
+  test('a save in the details takes a picked person along', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route(`**/api/documents/${samples.certificate}/review`, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const who = { field: 'person', why: 'It may be about someone else', guess: null, people: [], others: [{ value: 'Sam Example' }] };
+      await route.fulfill({ response, json: { ...json, doubts: [who, ...json.doubts] } });
+    });
+    await page.goto(`/#/doc/${samples.certificate}`);
+    await expect(button(page, 'Sam Example')).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(page, 'Sam Example').click();
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+    expect((await read(page, samples.certificate)).people.map((p) => p.name)).toEqual(['Sam Example']);
+  });
+
+  test('a person added in the details is not replaced by the one picked before', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route(`**/api/documents/${samples.certificate}/review`, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const who = { field: 'person', why: 'It may be about someone else', guess: null, people: [], others: [{ value: 'Sam Example' }] };
+      await route.fulfill({ response, json: { ...json, doubts: [who, ...json.doubts] } });
+    });
+    await page.goto(`/#/doc/${samples.certificate}`);
+    await expect(button(page, 'Sam Example')).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(page, 'Sam Example').click();
+    await page.getByRole('button', { name: 'Add person' }).click();
+    const box = page.getByRole('combobox', { name: 'New person' });
+    await box.fill('Robin Sample');
+    await box.press('Enter');
+    await expect(page.getByRole('button', { name: 'Remove person Robin Sample' })).toBeVisible();
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page)).toHaveCount(0);
+    expect((await read(page, samples.certificate)).people.map((p) => p.name)).toContain('Robin Sample');
+  });
+
   test('keeping it as it is waits for a save of the details before it, and takes the picked answer along', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);
     const release = await holdSave(page, samples.certificate);
     await button(page, SECOND).click();
     await page.waitForTimeout(400);
-    await page.getByRole('button', { name: /^Person:/ }).click();
-    await page.getByRole('combobox', { name: 'Person' }).fill('Robin Sample');
+    await page.getByRole('button', { name: 'Add person' }).click();
+    await page.getByRole('combobox', { name: 'New person' }).fill('Robin Sample');
     await button(page, 'Keep it as it is').click();
     release();
     await expect(card(page)).toHaveCount(0);
-    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', person: { name: 'Robin Sample' }, sender: { name: SECOND }, date: '2026-11-03' });
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', people: expect.arrayContaining([expect.objectContaining({ name: 'Robin Sample' })]), sender: { name: SECOND }, date: '2026-11-03' });
   });
 
   test('keeping it as it is files the answer still in its box, over the one picked before', async ({ page, samples }) => {

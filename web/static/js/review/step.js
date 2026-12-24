@@ -35,10 +35,18 @@ export async function read(id) {
 
 // The names in use, most used first, for the doubts that come with no other answer and have few values to choose from.
 async function usual(doubts) {
-  const bare = doubts.filter((q) => (q.field === 'type' || q.field === 'person') && !q.others.length);
+  const bare = doubts.filter((q) => (q.field === 'type' || q.field === 'person') && !q.others.length && !(q.people?.length > 1));
   // Without them the answer can still be typed.
   const names = await Promise.all(bare.map((q) => api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => [])));
   return Object.fromEntries(bare.map((q, i) => [q.field, names[i]]));
+}
+
+// Who a document names is one value like any other: the names, a line each, which no name can hold.
+export const namesIn = (value) => (value ? value.split('\n') : []);
+
+// What was seen, as the server takes it.
+export function wire({ person, ...seen }) {
+  return person === undefined ? seen : { ...seen, people: namesIn(person) };
 }
 
 // The value a document has now, in the shape an answer takes.
@@ -46,6 +54,7 @@ export function current(doc, field) {
   if (field === 'title') return doc.title || null;
   if (field === 'date') return doc.date || null;
   if (field === 'collection') return doc.collection.id;
+  if (field === 'person') return doc.people.map((p) => p.name).join('\n') || null;
   return doc[field]?.name || null;
 }
 
@@ -57,6 +66,11 @@ export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc
 
 export function shown(field, value) {
   if (field === 'date') return value ? longDate(value) : 'No date';
+  if (field === 'person' && value) {
+    const names = namesIn(value);
+    const last = names.pop();
+    return names.length ? `${names.join(', ')} and ${last}` : last;
+  }
   if (value) return value;
   return field === 'title' ? 'Untitled' : `No ${field}`;
 }
@@ -80,6 +94,7 @@ export function changes(doc, picks) {
     if (value === current(doc, field) && !(field === 'collection' && (doc.waiting || doc.fix === 'collection'))) continue;
     if (field === 'title' || field === 'collection') body[field] = value;
     else if (field === 'date') body.date = value || '';
+    else if (field === 'person') body.people = namesIn(value).map((name) => ({ name }));
     else body[field] = { name: value || '' };
   }
   return body;
@@ -142,7 +157,7 @@ export async function file(id, picks, seen, lost, filed) {
   const names = [onScreen(before), ...(lost?.tries || [])];
   const strict = await twins(picks, names, lost?.strict);
   try {
-    return result(await api.patch(url(id), { ...body, seen, confirm: before.status === 'needs' }));
+    return result(await api.patch(url(id), { ...body, seen: wire(seen), confirm: before.status === 'needs' }));
   } catch (e) {
     if (!e.unanswered) throw e;
     const now = await api.get(url(id)).catch(() => null);

@@ -1499,3 +1499,48 @@ test.describe('a small phone with long answers', () => {
     expect(await covered()).toEqual([]);
   });
 });
+
+// A waiting document that names these two, with a question about who it is about.
+async function askWho(page, standin) {
+  const [id] = await waiting(page, standin, 1);
+  await name(page, standin, id, 'Alex Example', 'Sam Example');
+  const who = (...names) => names.map((value) => ({ value }));
+  await doubts(page, id, [{ field: 'person', why: 'Two owners sign it', guess: null, people: who('Alex Example', 'Sam Example').map((c, i) => ({ ...c, page: 1, box: { x: 0.1, y: 0.1 + i / 10, w: 0.3, h: 0.03 } })), others: who('Tamsin Verrin') }]);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Two owners sign it');
+  await read_it(page);
+  return id;
+}
+const name = async (page, standin, id, ...names) => {
+  const data = { people: names.map((n) => ({ name: n })), seen: { people: await named(page, id) } };
+  const saved = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+  expect(saved.ok(), await saved.text()).toBe(true);
+};
+const named = async (page, id) => (await read(page, id)).people.map((p) => p.name).sort();
+
+test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
+  const id = await askWho(page, standin);
+  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(keep(page)).toHaveText('Alex Example and Sam Example');
+  await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
+  await keep(page).click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
+});
+
+test('one of several people chosen is left alone on the document', async ({ page, standin }) => {
+  const id = await askWho(page, standin);
+  await button(bar(page), 'Sam Example').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await named(page, id)).toEqual(['Sam Example']);
+});
+
+test('a person added meanwhile is not dropped by the answer on show', async ({ page, standin, expectError }) => {
+  const id = await askWho(page, standin);
+  expectError(409, `/api/documents/${id}`);
+  await name(page, standin, id, 'Alex Example', 'Sam Example', 'Robin Sample');
+  await keep(page).click();
+  await expect(toast(page)).toContainText('was changed meanwhile, so nothing was saved');
+  await expect(keep(page)).toHaveText('Alex Example, Robin Sample and Sam Example');
+  expect(await named(page, id)).toEqual(['Alex Example', 'Robin Sample', 'Sam Example']);
+});

@@ -8,7 +8,7 @@ import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
 import { answerButtons, ASK } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
-import { changes, current, onScreen, read, shown } from '../review/step.js';
+import { changes, current, onScreen, read, shown, wire } from '../review/step.js';
 import { setQuestions } from './marks.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
@@ -140,7 +140,8 @@ export function landed(ask, doc, was, open = ask.open) {
     const since = ask.open.has(field) && !open.has(field);
     if (answers(ask)[field] === was[field]) drop(ask, field);
     if (since) ask.open.add(field);
-    ask.data.doc = { ...ask.data.doc, [field]: doc[field] };
+    const at = field === 'person' ? 'people' : field;
+    ask.data.doc = { ...ask.data.doc, [at]: doc[at] };
   }
   ask.filed = doc.status !== 'needs';
 }
@@ -173,12 +174,14 @@ const half = (mine) => [...mine.root.querySelectorAll('.callout .answers input')
 export function withPicks(mine, body, key, typed) {
   const { ask, doc } = mine;
   if (!ask?.data) return body;
-  const { [key]: own, ...rest } = answers(ask);
+  // Someone added or removed there answers who it is about.
+  const set = body.add_people || body.remove_people ? 'person' : key;
+  const { [set]: own, ...rest } = answers(ask);
   // Still being typed: its box stays open for the rest of it.
   delete rest[mine.root.querySelector('.callout .answers input:focus')?.dataset.field.replace('answer-', '')];
   const fields = files(doc, key, typed) ? Object.keys(rest) : [];
   if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
-  ask.sent = { key, after: mine.writes + 1, was: { [key]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
+  ask.sent = { key, after: mine.writes + 1, was: { [set]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
   if (!fields.length) return body;
   return { ...changes(doc, rest), ...body, seen: known(ask, fields), confirm: true };
 }
@@ -186,7 +189,7 @@ export function withPicks(mine, body, key, typed) {
 // What the person knows these fields to say.
 export function known(ask, fields) {
   const all = onScreen(ask.data.doc);
-  return Object.fromEntries(fields.map((field) => [field, all[field]]));
+  return wire(Object.fromEntries(fields.map((field) => [field, all[field]])));
 }
 
 const typed = (ask) => [...ask.open].some((field) => ask.typed[field]);
@@ -314,7 +317,7 @@ function typedAnswer(field) {
 }
 
 // Where an answer is printed, as far as is known.
-const printed = (q) => [q.guess, ...q.others ?? []].filter(Boolean);
+const printed = (q) => [q.guess, ...q.people ?? [], ...q.others ?? []].filter(Boolean);
 
 // To the words an answer is printed in, from the text too.
 function goTo({ page, box }, at) {

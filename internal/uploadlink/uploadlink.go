@@ -139,14 +139,15 @@ const liveLink = `used_at IS NULL AND expires_at > ? AND tries < ?`
 
 // What a refused upload is told; each says what to do next.
 const (
-	deadLink  = "this upload link is unknown, used or expired; ask for a new link"
+	askAnew   = web.AskAnew
+	deadLink  = web.DeadLink
 	tooLarge  = "file is too large"
 	wrongKind = "only PDF, JPEG, PNG and HEIC files are accepted"
 	slow      = "the upload took too long"
 	failed    = "something went wrong"
 	diskFull  = "Archive's disk is nearly full"
 	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
-	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
+	lostColl  = "the link's collection no longer exists or is not yours; " + askAnew
 
 	stopping  = "Archive is stopping"
 	brokenOff = "the file did not arrive whole"
@@ -165,7 +166,7 @@ func say(problem, again string, spent bool) string {
 		return problem
 	}
 	if spent {
-		again = "ask for a new link"
+		again = askAnew
 	}
 	return problem + "; " + again
 }

@@ -390,7 +390,7 @@ func TestRefusalsSayWhatToDoNext(t *testing.T) {
 		t.Errorf("too large: %q", got.Error)
 	}
 	e.s.MaxBytes = 0
-	if rec := e.post(unknown, pdf("a")); !strings.Contains(rec.Body.String(), "new link") {
+	if rec := e.post(unknown, pdf("a")); !strings.Contains(rec.Body.String(), "ask once for a new link; if that fails too, skip this file and report it") {
 		t.Errorf("unknown: %s", rec.Body)
 	}
 }
@@ -759,7 +759,7 @@ func TestALinkThatCannotBeFreedAsksForANewOne(t *testing.T) {
 	e.exec(t, `CREATE TRIGGER held BEFORE UPDATE OF used_at ON upload_links WHEN new.used_at IS NULL
 		BEGIN SELECT RAISE(ABORT, 'no'); END`)
 	rec := e.post(e.link(t), strings.NewReader("hello"))
-	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask for a new link") {
+	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask once for a new link") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }

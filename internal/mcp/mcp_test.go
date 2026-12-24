@@ -521,6 +521,8 @@ func TestUploadLinkNamesTheDropAddress(t *testing.T) {
 	for _, want := range []string{
 		`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: ` + token + `' --data-binary @FILE 'https://archive.example.com/drop'`,
 		"without that header, is refused",
+		"filed only when the answer is Archive's own JSON with a document_id",
+		"such as a redirect or a web page, came from something in front of Archive: try once more at most, then skip this file and report it",
 	} {
 		if !strings.Contains(out.Instructions, want) {
 			t.Errorf("the instructions lack %q: %s", want, out.Instructions)

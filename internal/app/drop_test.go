@@ -159,7 +159,7 @@ func TestADropWithoutOneKnownTokenIsRefusedUnreadAndWithoutTheWriter(t *testing.
 			if want == "" {
 				want = rec.Body.String()
 			}
-			if rec.Code != http.StatusNotFound || rec.Body.String() != want || !strings.Contains(want, "ask for a new link") {
+			if rec.Code != http.StatusNotFound || rec.Body.String() != want || !strings.Contains(want, "ask once for a new link") {
 				t.Errorf("%s = %d %s", c.name, rec.Code, rec.Body)
 			}
 			if h := rec.Header(); h.Get("Cache-Control") != "no-store" || h.Get("Referrer-Policy") != "no-referrer" {
@@ -184,18 +184,30 @@ func TestADropWithoutOneKnownTokenIsRefusedUnreadAndWithoutTheWriter(t *testing.
 	}
 }
 
-func TestNothingBelowDropTakesAFileOrIsRead(t *testing.T) {
+func TestACodeInThePathGetsTheDeadLinksAnswerUnreadAndUnlogged(t *testing.T) {
+	log, old := &lines{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
 	f := newFixture(t)
 	token := f.link(t)
-	for _, method := range []string{"POST", "PUT", "GET"} {
-		for _, path := range []string{"/drop/" + token, "/drop/" + token + "?filename=a.pdf", "/drop/", "/drop/a/b"} {
-			for _, tokens := range [][]string{nil, {token}} {
-				rec := f.drop(method, path, unread{t}, tokens...)
-				if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" || strings.Contains(rec.Body.String(), token) {
-					t.Errorf("%s %s with %d codes = %d %s", method, path, len(tokens), rec.Code, rec.Body)
+	for _, path := range []string{"/drop/" + token, "/drop/" + token + "?filename=a.pdf", "/drop%23" + token, "/drop/%23" + token,
+		"/%64rop%23" + token, "//drop%23" + token, "/drop/", "/drop/a/b"} {
+		for _, tokens := range [][]string{nil, {token}} {
+			rec := f.drop(http.MethodPost, path, unread{t}, tokens...)
+			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "ask once for a new link") ||
+				strings.Contains(rec.Body.String(), token) || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("POST %s with %d codes = %d %s", path, len(tokens), rec.Code, rec.Body)
+			}
+			for _, method := range []string{http.MethodGet, http.MethodPut} {
+				if rec := f.drop(method, path, unread{t}, tokens...); rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" {
+					t.Errorf("%s %s = %d %s", method, path, rec.Code, rec.Body)
 				}
 			}
 		}
+	}
+	if n := f.securityKinds(t, seclog.UploadRefused); n != 0 || strings.Contains(log.String(), token) {
+		t.Errorf("%d entries in the security log, and the program's log:\n%s", n, log)
 	}
 	if c := f.byHeader(token, "at last"); c != http.StatusOK {
 		t.Fatalf("the link afterwards = %d", c)

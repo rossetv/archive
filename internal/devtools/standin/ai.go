@@ -161,7 +161,9 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 	var pics []string
 	images(parsed, &pics)
 	var answer any
-	if len(pics) > 0 {
+	if check, ok := checkRule(content); ok {
+		answer = check
+	} else if len(pics) > 0 {
 		pages := []map[string]any{}
 		for i, p := range pics {
 			jpg, _ := base64.StdEncoding.DecodeString(p)
@@ -200,6 +202,63 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
 		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+}
+
+type ruleVerdict struct {
+	Verdict string `json:"verdict"`
+	Reason  string `json:"reason"`
+	Rewrite string `json:"rewrite"`
+	Note    string `json:"note"`
+}
+
+var (
+	remindRe    = regexp.MustCompile(`(?i)remind|e-?mail me|notify`)
+	deleteRe    = regexp.MustCompile(`(?i)delete|duplicate`)
+	addedRe     = regexp.MustCompile(`(?i)scanned|last week`)
+	importantRe = regexp.MustCompile(`(?i)important|stuff`)
+)
+
+// checkRule answers a request to judge a rule, by the words the rule holds.
+func checkRule(content []byte) (ruleVerdict, bool) {
+	var turns []struct{ Content []struct{ Text string } }
+	_ = json.Unmarshal(content, &turns)
+	var q struct {
+		Rule *string `json:"rule_to_check"`
+		List string  `json:"list"`
+	}
+	for _, turn := range turns {
+		for _, part := range turn.Content {
+			if json.Unmarshal([]byte(part.Text), &q) == nil && q.Rule != nil {
+				return judgeRule(*q.Rule, q.List == "collection"), true
+			}
+		}
+	}
+	return ruleVerdict{}, false
+}
+
+func judgeRule(rule string, collection bool) ruleVerdict {
+	low := strings.ToLower(rule)
+	switch {
+	case remindRe.MatchString(rule):
+		v := ruleVerdict{Verdict: "broken", Reason: "Archive can’t send reminders. A rule can only fill in a document’s details: its title, date, sender, type, people, tags and note."}
+		if !collection {
+			v.Rewrite = "Bills: When a bill shows a due date, write it in the note, such as “Due 14 March 2026”."
+			v.Note = "You could then search for “due”."
+		}
+		return v
+	case deleteRe.MatchString(rule):
+		return ruleVerdict{Verdict: "broken", Reason: "Archive can’t delete or compare documents while it files one. Each document is read on its own."}
+	case collection && addedRe.MatchString(rule):
+		return ruleVerdict{Verdict: "broken", Reason: "The AI doesn’t see when a document was added, only what is printed on it.", Rewrite: "Documents dated in the last seven days"}
+	case strings.Contains(low, "identifier") && !strings.Contains(low, "note"):
+		return ruleVerdict{Verdict: "improve", Reason: "It doesn’t say where identifiers go, so they may end up in titles, which rule 5 asks to keep free of numbers.",
+			Rewrite: "Identifiers: Put the main identifiers in the note, never in the title or tags, each with a label, such as “Reg 12-D-3456, Policy 998877”. Copy them exactly as printed.",
+			Note:    "Notes are searchable, so you will find a document by any of them."}
+	case importantRe.MatchString(rule):
+		return ruleVerdict{Verdict: "improve", Reason: "“Important” means something different for every document, so the AI has to guess. Say which papers you mean.",
+			Rewrite: "Passports, birth and marriage certificates, wills, and property deeds"}
+	}
+	return ruleVerdict{Verdict: "works"}
 }
 
 var openAIModels = [][2]string{{"gpt-5.5"}, {"gpt-5.5-pro"}, {"gpt-5"}, {"gpt-5-mini"}, {"gpt-4.1"}, {"gpt-4o-mini"}, {"o4-mini"},

@@ -137,3 +137,23 @@ func TestADoubtOffersOneSpellingOfAName(t *testing.T) {
 		t.Errorf("others = %+v", others)
 	}
 }
+
+func TestReviewFindsANameThePagePrintsWithAnotherApostrophe(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, `UPDATE documents SET doubt = 1, doubts = '[{"field":"title","why":"w","others":[
+		{"value":"Kim O''Dell"},{"value":"Sam O’Brien"},{"value":"Alex`+"\u0d4d"+` D''Example"}]}]' WHERE id = 9`)
+	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES
+		(9, 1, 'Ann’s note to KIM  O’DELL, paid', 'layer'), (9, 2, 'From Sam O''Brien.', 'layer'),
+		(9, 3, 'By Alex`+"\u0d4d\u200d"+` D’Example', 'layer')`)
+	r, err := s.Review(context.Background(), alex, 9)
+	if err != nil || len(r.Doubts) != 2 {
+		t.Fatalf("review = %+v, %v", r, err)
+	}
+	// The mark on the page is searched for in the page's own spelling.
+	want := []string{"KIM O’DELL", "Sam O'Brien", "Alex\u0d4d\u200d D’Example"}
+	for i, c := range r.Doubts[1].Others {
+		if c.Page != i+1 || c.Printed != want[i] {
+			t.Errorf("%q: page %d, printed %q, want page %d, %q", c.Value, c.Page, c.Printed, i+1, want[i])
+		}
+	}
+}

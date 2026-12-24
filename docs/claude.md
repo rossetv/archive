@@ -26,6 +26,14 @@ Claude sends files from a sandbox that reaches only the hosts you allow. In Clau
 
 Each link takes one file and has to be used within about 15 minutes. An upload must finish within 10 minutes, and a link allows 5 tries. Archive takes 8 uploads by link at once (when busy, the same link works again shortly) and each person can have 50 unused links. **Settings, Security log** shows links made and used, and uploads refused.
 
+## Copy to another app
+
+If the server [lists other apps](running.md#copy-to-another-app), Claude can copy a document's file straight to one of them without seeing it: you ask, Claude gets a one-time link from that app, and Archive sends the file there. You need the right to download the document. The file goes as it is, under the name it came in with (a HEIC photo may arrive as a JPEG).
+
+Archive asks nothing. An app that would send the file on to a person asks you itself.
+
+In Claude's app you may set **Copy a document to another app** to always allow for copies between your own apps. A link is checked against the listed apps, not against whose account made it, so do that only if you would let every account on those apps have your documents. **Settings, Security log** shows each copy.
+
 ## Changes
 
 In Claude's app you are asked first:

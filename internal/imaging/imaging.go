@@ -295,6 +295,16 @@ func ToJPEG(ctx context.Context, heavy Heavy, path string, kind Kind) (data []by
 	return a.image(), a.Width, a.Height, err
 }
 
+// FitJPEG is the photo upright and without metadata, as a JPEG whose long side
+// is at most side and which has at most most bytes; 0 means MaxPictureBytes.
+func FitJPEG(ctx context.Context, heavy Heavy, path string, kind Kind, side, most int) ([]byte, error) {
+	if most <= 0 || most > MaxPictureBytes {
+		most = MaxPictureBytes
+	}
+	a, err := run(ctx, heavy, path, kind, job(fmt.Sprintf("%s%d,%d", jobFit, side, most)))
+	return a.image(), err
+}
+
 // ViewSize is the size a page of w by h is shown at: large for a zoomed page,
 // and by width, to be scrolled, when it is too tall for its long side.
 func ViewSize(w, h float64, large bool) (int, int) {
@@ -410,6 +420,12 @@ func render(f *os.File, kind Kind, j job) (a answer, err error) {
 		data, err = encode(scaleRows(src, w, h, 0, h))
 		a.images = [][]byte{data}
 		return a, err
+	case strings.HasPrefix(string(j), jobFit):
+		var side, most int
+		if _, err := fmt.Sscanf(string(j), jobFit+"%d,%d", &side, &most); err != nil {
+			return a, err
+		}
+		data, err = fit(src, side, most)
 	case j == jobThumb:
 		w := min(b.Dx(), limits.ThumbWidth)
 		h := max(1, int(int64(b.Dy())*int64(w)/int64(b.Dx())))
@@ -493,6 +509,18 @@ func encode(img image.Image) ([]byte, error) {
 		return nil, fmt.Errorf("imaging: encode: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// fit encodes src with a long side of at most side, smaller again until it has at
+// most most bytes.
+func fit(src image.Image, side, most int) ([]byte, error) {
+	for side = min(side, max(src.Bounds().Dx(), src.Bounds().Dy())); side > 0; side = side * 3 / 4 {
+		data, err := encode(scale(src, side))
+		if err != nil || len(data) <= most {
+			return data, err
+		}
+	}
+	return nil, fmt.Errorf("%w for %d bytes", ErrTooLarge, most)
 }
 
 // scale box-averages src down so its long side is at most maxSide, flattening

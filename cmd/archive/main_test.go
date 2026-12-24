@@ -487,3 +487,15 @@ func TestALostFilesFolderIsNotMadeAgain(t *testing.T) {
 		})
 	}
 }
+
+func TestServeRefusesAMalformedHandoverSetting(t *testing.T) {
+	t.Setenv("ARCHIVE_HANDOVER", "https://budget.example.com/drop#")
+	var out, errb bytes.Buffer
+	// Cancelled, so that a start that goes ahead ends at once.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	code := run(ctx, []string{"serve", "--data", t.TempDir(), "--addr", "127.0.0.1:0"}, &out, &errb)
+	if code != 1 || !strings.Contains(errb.String(), "ARCHIVE_HANDOVER") {
+		t.Fatalf("code=%d err=%q", code, errb.String())
+	}
+}

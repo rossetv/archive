@@ -28,6 +28,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/handover"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/ingest"
@@ -66,6 +67,8 @@ type Config struct {
 	// DropReadDeadline is the time a body without a sign-in has to arrive; zero,
 	// as outside tests, means limits.DropReadDeadline.
 	DropReadDeadline time.Duration
+	// Handover lists the apps Claude may have documents copied to.
+	Handover []handover.Target
 }
 
 const (
@@ -234,7 +237,12 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited, DropReadDeadline: cfg.DropReadDeadline}, reg)
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
-	mcpHandler := mcp.New(mcp.Deps{Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
+	var hand *handover.Client
+	if len(cfg.Handover) > 0 {
+		hand = handover.New(cfg.Handover)
+	}
+	mcpHandler := mcp.New(mcp.Deps{Handover: hand, Files: a.Files, Heavy: a.Heavy,
+		Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
 		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)

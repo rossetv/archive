@@ -39,6 +39,7 @@ const (
 	FirstAdmin       = "first_admin_created"
 	UploadLinkUsed   = "upload_link_used"
 	UploadRefused    = "upload_refused"
+	DocumentCopied   = "document_copied"
 )
 
 // Entry is one row of the log.

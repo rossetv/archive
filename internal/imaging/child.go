@@ -34,6 +34,9 @@ const (
 // jobWidth, followed by the width, is for the screen at that width.
 const jobWidth = "width="
 
+// jobFit, followed by the longest side and the most bytes, is for another app.
+const jobFit = "fit="
+
 type answer struct {
 	Width, Height int // of an image that comes alone, or of the photo for jobSize
 	Kind          int // the place in kinds of the error's kind, from 1

@@ -70,7 +70,7 @@ export async function signin(c, ctx) {
   const gatewayGroup = () => {
     const result = h('span', { role: 'status' });
     const audience = (i, label, hint) => srow(label, text(s.gateway.audiences[i] || '', label, (v) => { s.gateway.audiences[i] = v; mark(); }, { class: 'field compact mono' }), hint);
-    return sgroup('Gateway', 'Cloudflare Access. Archive also needs a Bypass application for /drop/*.', [
+    return sgroup('Gateway', 'Cloudflare Access. Archive also needs a Bypass application for /drop.', [
       srow('Team domain', text(s.gateway.team_name, 'Team domain', (v) => { s.gateway.team_name = v; mark(); }, { placeholder: 'yourteam.cloudflareaccess.com' }),
         'In Cloudflare Zero Trust, under Settings. The team name alone or a pasted address works too.'),
       audience(0, 'Web app AUD tag', 'Zero Trust, under Access, Applications: open your application and copy its AUD tag.'),

@@ -263,7 +263,7 @@ func (a *App) mountPublic(reg *web.Registry) {
 		method, pattern string
 		h               http.Handler
 	}{
-		{"POST", "/drop/{token}", a.Uploads.Handler()},
+		{"POST", "/drop", a.Uploads.Handler()},
 		{"GET", "/.well-known/oauth-protected-resource", oauthH},
 		{"GET", "/.well-known/oauth-protected-resource/mcp", oauthH},
 		{"GET", "/.well-known/oauth-authorization-server", oauthH},

@@ -88,25 +88,35 @@ func New(d Deps, reg *Registry) http.Handler {
 	return ReadWithin(d.DropReadDeadline, s.protect(dropDoor(d, compress(s.mux))))
 }
 
-// UnderDrop says whether a request is for /drop or anything below it, in any
-// spelling. A router in front of New must send these to it untouched.
+// AskAnew ends the use of an upload link, and DeadLink answers for one that
+// takes no file.
+const (
+	AskAnew  = "ask once for a new link; if that fails too, skip this file and report it"
+	DeadLink = "this upload link is unknown, used or expired; " + AskAnew
+)
+
+// UnderDrop says whether a request is for /drop, anything below it or a whole
+// link sent as an address, its # escaped, in any spelling. A router in front of
+// New must send these to it untouched.
 func UnderDrop(u *url.URL) bool {
 	for _, p := range []string{u.Path, path.Clean(u.Path)} {
-		if p == "/drop" || strings.HasPrefix(p, "/drop/") {
+		if p == "/drop" || strings.HasPrefix(p, "/drop/") || strings.HasPrefix(p, "/drop#") {
 			return true
 		}
 	}
 	return false
 }
 
-// dropDoor lets only POST /drop/{token} through to next, and keeps everything
-// else under /drop from reaching the shell or being redirected to it.
+// dropDoor lets only POST /drop through to next, and keeps everything below it
+// from reaching the shell or being redirected to it.
 func dropDoor(d Deps, next http.Handler) http.Handler {
 	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The escaped path is what the mux matches.
-		token, ok := strings.CutPrefix(r.URL.EscapedPath(), "/drop/")
 		switch {
-		case !ok || token == "" || token == "." || token == ".." || strings.Contains(token, "/"):
+		case r.URL.EscapedPath() != "/drop" && r.Method == http.MethodPost:
+			// Most likely a link's code put in the address.
+			Error(w, http.StatusNotFound, DeadLink)
+		case r.URL.EscapedPath() != "/drop":
 			Error(w, http.StatusNotFound, "not found")
 		case r.Method != http.MethodPost:
 			w.Header().Set("Allow", http.MethodPost)
@@ -125,6 +135,7 @@ func dropDoor(d Deps, next http.Handler) http.Handler {
 		}
 		// The link is the whole of the permission: a cookie sent along must not sign anyone in.
 		r.Header.Del("Cookie")
+		w.Header().Set("Cache-Control", "no-store")
 		// The upload handler gives itself longer once a link is claimed.
 		route.ServeHTTP(w, r)
 	})

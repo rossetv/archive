@@ -70,13 +70,22 @@ func setup(t *testing.T) *env {
 		},
 		Now: clock,
 	}
-	e.mux.Handle("POST /drop/{token}", e.s.Handler())
+	e.mux.Handle("POST /drop", e.s.Handler())
 	return e
+}
+
+// unknown has a token's form and names no link.
+var unknown = strings.Repeat("A", 43)
+
+func request(ctx context.Context, token string, body io.Reader) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop", body)
+	r.Header.Set(TokenHeader, token)
+	return r
 }
 
 func (e *env) post(token string, body io.Reader) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	e.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/drop/"+token, body))
+	e.mux.ServeHTTP(rec, request(context.Background(), token, body))
 	return rec
 }
 
@@ -167,7 +176,7 @@ func TestUsedLinkIsRefused(t *testing.T) {
 func TestExpiredAndUnknownLinksAreRefused(t *testing.T) {
 	e := setup(t)
 	token := e.link(t)
-	if c := e.post("not-a-token", pdf("a")).Code; c != 404 {
+	if c := e.post(unknown, pdf("a")).Code; c != 404 {
 		t.Fatalf("wrong token: %d", c)
 	}
 	e.now.Add(int64((16 * time.Minute).Seconds()))
@@ -201,7 +210,7 @@ func TestOversizeStreamIsStoppedAndLinkSurvives(t *testing.T) {
 	e := setup(t)
 	e.s.MaxBytes = 1 << 16
 	token := e.link(t)
-	req := httptest.NewRequest(http.MethodPost, "/drop/"+token, &endless{})
+	req := request(context.Background(), token, &endless{})
 	req.ContentLength = -1
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)
@@ -260,7 +269,9 @@ func TestOnlyPostIsAccepted(t *testing.T) {
 	token := e.link(t)
 	h := e.s.Handler()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/drop/"+token, nil))
+	req := request(context.Background(), token, nil)
+	req.Method = http.MethodGet
+	h.ServeHTTP(rec, req)
 	if rec.Code != 405 {
 		t.Fatalf("code=%d", rec.Code)
 	}
@@ -379,7 +390,7 @@ func TestRefusalsSayWhatToDoNext(t *testing.T) {
 		t.Errorf("too large: %q", got.Error)
 	}
 	e.s.MaxBytes = 0
-	if rec := e.post("unknown", pdf("a")); !strings.Contains(rec.Body.String(), "new link") {
+	if rec := e.post(unknown, pdf("a")); !strings.Contains(rec.Body.String(), "ask once for a new link; if that fails too, skip this file and report it") {
 		t.Errorf("unknown: %s", rec.Body)
 	}
 }
@@ -450,7 +461,7 @@ func TestAClaimedLinkGetsTheUploadDeadline(t *testing.T) {
 	e := setup(t)
 	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
 	before := time.Now()
-	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), pdf("a")))
+	e.mux.ServeHTTP(w, request(context.Background(), e.link(t), pdf("a")))
 	if w.at.Before(before.Add(limits.UploadDeadline)) || w.at.After(time.Now().Add(limits.UploadDeadline)) {
 		t.Fatalf("deadline %v", w.at)
 	}
@@ -458,7 +469,7 @@ func TestAClaimedLinkGetsTheUploadDeadline(t *testing.T) {
 
 func TestAnAccountSwitchedOffDuringAnUploadFilesNothing(t *testing.T) {
 	e := setup(t)
-	unknown := e.post("unknown", pdf("a"))
+	dead := e.post(unknown, pdf("a"))
 	for _, gone := range []error{auth.ErrDisabled, auth.ErrNotFound} {
 		calls := 0
 		allow := e.s.PrincipalFor
@@ -470,7 +481,7 @@ func TestAnAccountSwitchedOffDuringAnUploadFilesNothing(t *testing.T) {
 		}
 		rec := e.post(e.link(t), pdf("a"))
 		e.s.PrincipalFor = allow
-		if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() || !maps.EqualFunc(rec.Header(), unknown.Header(), slices.Equal) {
+		if rec.Code != dead.Code || rec.Body.String() != dead.Body.String() || !maps.EqualFunc(rec.Header(), dead.Header(), slices.Equal) {
 			t.Errorf("%v: code=%d header=%v body=%s", gone, rec.Code, rec.Header(), rec.Body)
 		}
 	}
@@ -552,7 +563,7 @@ func TestOnlySoManyUploadsRunAtOnce(t *testing.T) {
 		t.Error("one too many was taken in")
 		defer func() { <-over }()
 	}
-	if c := e.post("unknown", pdf("a")).Code; c != 404 {
+	if c := e.post(unknown, pdf("a")).Code; c != 404 {
 		t.Errorf("unknown link while busy: %d", c)
 	}
 	close(finish)
@@ -574,7 +585,7 @@ func TestAnUnknownLinkIsAnsweredWhileTheDatabaseIsBeingWritten(t *testing.T) {
 		})
 	}()
 	<-held
-	go func() { done <- e.post("unknown", pdf("a")).Code }()
+	go func() { done <- e.post(unknown, pdf("a")).Code }()
 	select {
 	case c := <-done:
 		close(finish)
@@ -617,8 +628,8 @@ func TestTheSecurityLogRecordsUploadsAndRefusals(t *testing.T) {
 	e.post(token, strings.NewReader("private words"))
 	e.upload(t, "private-name.pdf", pdf("a"))
 	e.post(token, pdf("a"))
-	e.post("unknown", pdf("a"))
-	e.post("unknown", pdf("a"))
+	e.post(unknown, pdf("a"))
+	e.post(unknown, pdf("a"))
 	want := []string{
 		`upload_refused 1 {"reason":"not a PDF, JPEG, PNG or HEIC file"}`,
 		`upload_link_used 1 {"document_id":1,"duplicate":false}`,
@@ -647,13 +658,13 @@ func (o *onEOF) Read(p []byte) (int, error) {
 
 func TestAnUploadWhoseLinkIsRemovedWhileItIsSentFilesNothing(t *testing.T) {
 	e := setup(t)
-	unknown := e.post("unknown", pdf("a"))
+	dead := e.post(unknown, pdf("a"))
 	rec := e.post(e.link(t), &onEOF{r: pdf("a"), fn: func() {
 		if _, err := e.d.W.Exec(`DELETE FROM upload_links`); err != nil {
 			t.Error(err)
 		}
 	}})
-	if rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() || !maps.EqualFunc(rec.Header(), unknown.Header(), slices.Equal) {
+	if rec.Code != dead.Code || rec.Body.String() != dead.Body.String() || !maps.EqualFunc(rec.Header(), dead.Header(), slices.Equal) {
 		t.Errorf("code=%d header=%v body=%s", rec.Code, rec.Header(), rec.Body)
 	}
 	if n := e.documents(t); n != 0 {
@@ -748,7 +759,7 @@ func TestALinkThatCannotBeFreedAsksForANewOne(t *testing.T) {
 	e.exec(t, `CREATE TRIGGER held BEFORE UPDATE OF used_at ON upload_links WHEN new.used_at IS NULL
 		BEGIN SELECT RAISE(ABORT, 'no'); END`)
 	rec := e.post(e.link(t), strings.NewReader("hello"))
-	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask for a new link") {
+	if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "ask once for a new link") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
@@ -756,7 +767,7 @@ func TestALinkThatCannotBeFreedAsksForANewOne(t *testing.T) {
 func TestARefusalDoesNotLeaveTheLongDeadlineForTheRestOfTheBody(t *testing.T) {
 	e := setup(t)
 	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
-	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), strings.NewReader("just text")))
+	e.mux.ServeHTTP(w, request(context.Background(), e.link(t), strings.NewReader("just text")))
 	if w.Code != 415 || w.at.After(time.Now().Add(limits.DropReadDeadline)) {
 		t.Fatalf("code=%d deadline %v away", w.Code, time.Until(w.at))
 	}
@@ -824,7 +835,7 @@ func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	}
 	_, _ = io.Copy(part, pdf("a"))
 	_ = form.Close()
-	req := httptest.NewRequest(http.MethodPost, "/drop/"+e.link(t), &body)
+	req := request(context.Background(), e.link(t), &body)
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)

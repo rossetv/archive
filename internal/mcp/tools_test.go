@@ -430,7 +430,7 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 		t.Errorf("named: %s", named.Instructions)
 	}
 	bare := ok[uploadOut](t, cs, "create_upload_link", m{})
-	if !strings.Contains(bare.Instructions, bare.URL+"?filename=") {
+	if !strings.Contains(bare.Instructions, "'https://archive.example.com/drop?filename=NAME.EXT'") {
 		t.Errorf("unnamed link's command sends no name: %s", bare.Instructions)
 	}
 }

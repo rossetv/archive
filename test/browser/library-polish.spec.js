@@ -303,7 +303,13 @@ test('dropping the last hidden ticks leaves the focus on a row', async ({ page }
   await open(page);
   const bar = await choose(page);
   await page.locator(`#results .entry:not([data-id="${doc.id}"])`).first().click();
-  await (await searchBox(page)).fill(doc.title);
+  // A phone's selection bar has no room for Search: its count offers it.
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  if (!await box.isVisible()) {
+    await bar.getByRole('button', { name: '1 selected' }).click();
+    await page.getByRole('menuitem', { name: 'Search' }).click();
+  }
+  await box.fill(doc.title);
   // A phone's search box stands where the selection's bar was until the keyboard leaves it.
   await page.locator('#q').blur();
   await expect(bar.getByText('1 hidden by filters')).toBeVisible();

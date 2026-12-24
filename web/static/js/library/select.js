@@ -71,7 +71,7 @@ function build() {
     parts.count,
     h('button', { type: 'button', class: 'tool find-low', onclick: focusSearch }, icon('search', 's'), h('span', { class: 'lbl' }, 'Search')),
     h('span', { class: 'sep' }),
-    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
+    tool('', 'tag', 'Tag', (e) => listMenu(e, 'tag')), tool('', 'users', 'People', (e) => listMenu(e, 'person')), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
@@ -307,19 +307,26 @@ export function markMore(el) {
   check();
 }
 
-function tagMenu(e) {
-  const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
-  const addTag = (id, name) => bulk({ op: 'add_tag', value: { id } }, (n) => `Tag “${name}” added to ${docs(n)}`);
-  const newTag = (name) => bulk({ op: 'add_tag', value: { name } }, (n) => `Tag “${name}” added to ${docs(n)}`);
-  const removeTag = (id, name) => bulk({ op: 'remove_tag', value: { id } }, (n) => `Tag “${name}” removed from ${docs(n)}`);
+// What a document can name several of: the same menu adds one to the ticked documents or takes it off them.
+const LISTS = {
+  tag: { label: 'Tag', icon: 'tag', add: 'add_tag', remove: 'remove_tag' },
+  person: { label: 'Person', icon: 'user', add: 'add_people', remove: 'remove_people' },
+};
+
+function listMenu(e, kind) {
+  const of = LISTS[kind];
+  const values = [...list(kind)].sort((a, b) => b.count - a.count).slice(0, 8);
+  const add = (id, name) => bulk({ op: of.add, value: { id } }, (n) => `${of.label} “${name}” added to ${docs(n)}`);
+  const create = (name) => bulk({ op: of.add, value: { name } }, (n) => `${of.label} “${name}” added to ${docs(n)}`);
+  const remove = (id, name) => bulk({ op: of.remove, value: { id } }, (n) => `${of.label} “${name}” removed from ${docs(n)}`);
   const n = sendable().length;
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
-    { title: `Add a tag to ${docs(n)}` },
-    { label: 'Find or add a tag…', icon: 'search', fn: () => finder('tag', `Add a tag to ${docs(n)}`, addTag, newTag) },
-    ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => addTag(Number(t.value), t.name) })),
+    { title: `Add a ${kind} to ${docs(n)}` },
+    { label: `Find or add a ${kind}…`, icon: 'search', fn: () => finder(kind, `Add a ${kind} to ${docs(n)}`, add, create) },
+    ...values.map((v) => ({ label: v.name, icon: of.icon, fn: () => add(Number(v.value), v.name) })),
     { sep: true },
-    { label: 'Remove a tag…', icon: 'close', fn: () => finder('tag', `Remove a tag from ${docs(n)}`, removeTag) },
+    { label: `Remove a ${kind}…`, icon: 'close', fn: () => finder(kind, `Remove a ${kind} from ${docs(n)}`, remove) },
   ], marker);
   markMore(marker.parentElement);
 }
@@ -346,7 +353,7 @@ function finder(kind, heading, choose, create, none) {
     if (mine !== latest) return;
     const fresh = create && typed && !values.some((v) => sameName(v.name, typed));
     put(results, none && !typed && hit('close', `No ${kind}`, null, none),
-      values.map((v) => hit(kind === 'tag' ? 'tag' : 'check', v.name, v.count, () => choose(v.id, v.name))),
+      values.map((v) => hit(LISTS[kind]?.icon || 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
     markMore(results);
@@ -360,7 +367,7 @@ function finder(kind, heading, choose, create, none) {
 
 function setMenu(e) {
   const n = sendable().length;
-  const items = [['type', 'Type'], ['sender', 'Sender'], ['person', 'Person']].map(([kind, label]) => ({ label: label + '…', fn: () => {
+  const items = [['type', 'Type'], ['sender', 'Sender']].map(([kind, label]) => ({ label: label + '…', fn: () => {
     const set = (value, name) => bulk({ op: `set_${kind}`, value }, (c) => `${label} set to “${name}” for ${docs(c)}`);
     const clear = () => bulk({ op: `set_${kind}`, value: {} }, (c) => `${label} cleared for ${docs(c)}`);
     finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);

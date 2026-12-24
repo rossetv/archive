@@ -28,7 +28,7 @@
   #barhost .bar.in-list .tool .lbl { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #barhost .bar.selection { min-height: var(--size-bar-phone); padding-inline: var(--space-16) var(--space-4); max-width: calc(100% - var(--space-24)); bottom: calc(var(--safe-bottom) + var(--space-10)); }
   /* The narrowest phones need the inset for the last button. */
-  @media (width < 360px) {
+  @media (width < 400px) {
     #barhost .bar.selection { gap: 0; padding-inline: var(--space-8); }
     #barhost .bar.selection .tool { min-width: 40px; padding-inline: 0; }
   }
@@ -38,6 +38,10 @@
   #barhost .bar.selection > .tool:first-of-type { flex: 1 1 0; flex-direction: row; gap: var(--space-4); min-width: min-content; line-height: 1.2; }
   #barhost .bar.selection .tool .lbl { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: var(--font-size-micro); line-height: 1.2; }
   #barhost .bar.selection .sep { display: none; }
+  /* Too narrow for the words under seven buttons: the icons alone, each keeping its name. */
+  @media (width < 360px) {
+    #barhost .bar.selection .tool .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
   :where(body:has(#barhost .bar.selection:not(.leaving))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-12)); }
   :where(body:has(#barhost .selection:not(.leaving) .sel-note:not([hidden]))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-bar-phone) + var(--space-12) + var(--size-touch)); }
 }
@@ -68,7 +72,7 @@
 /* Too low, or too narrow, for two bars: the search bar steps aside while choosing, and the selection's takes its place. */
 @media (width >= 700px) and (height >= 500px) { #barhost .bar .find-low { display: none; } }
 /* The narrowest have no room for its button. */
-@media (width < 380px) and (height >= 500px) { #barhost .bar .find-low { display: none; } }
+@media (width < 440px) and (height >= 500px) { #barhost .bar .find-low { display: none; } }
 @media (width < 700px), (height < 500px) {
   #barhost:has(.bar.selection:not(.leaving)) .bar.in-list:not(.selection, .finding) { visibility: hidden; }
   #barhost:has(.finding) .bar.selection { visibility: hidden; }

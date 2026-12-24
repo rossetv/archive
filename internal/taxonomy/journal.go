@@ -316,8 +316,8 @@ func named(ctx context.Context, tx *sql.Tx, k kindInfo, name string) (int64, err
 }
 
 func historyField(kind string) string {
-	if kind == Tag {
-		return "tags"
+	if field := kinds[kind].list.Field; field != "" {
+		return field
 	}
 	return kind
 }
@@ -419,17 +419,17 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			const gave = ` FROM history h WHERE h.batch = ? AND h.document_id IN (SELECT value FROM json_each(?))
 				AND NOT EXISTS (SELECT 1 FROM json_each(h.old) j WHERE j.value ->> 'name' = ? COLLATE NOCASE AND j.value ->> 'by_list' IS NULL)`
 			const later = ` FROM history l JOIN value_changes v ON v.batch = l.batch
-				WHERE v.kind = 'tag' AND v.action = 'merge' AND v.new_id = ? AND v.id > ? AND l.undone_at IS NULL`
+				WHERE v.kind = ? AND v.action = 'merge' AND v.new_id = ? AND v.id > ? AND l.undone_at IS NULL`
 			// The next such merge saw a tag this one put there, so its record must no longer say the document had it.
 			steps = append(steps, step{`UPDATE history SET old = (SELECT json_group_array(json(j.value)) FROM json_each(history.old) j
 				WHERE NOT (j.value ->> 'name' = ? COLLATE NOCASE AND j.value ->> 'by_list' IS NULL))
 				WHERE id IN (SELECT MIN(l.id)` + later + ` AND l.document_id IN (SELECT h.document_id` + gave + `) GROUP BY l.document_id)`,
-				[]any{c.NewName, into, c.id, c.Batch, ids, c.NewName}})
-			steps = append(steps, step{`DELETE FROM document_tags WHERE tag_id = ? AND document_id IN (SELECT h.document_id` + gave +
+				[]any{c.NewName, c.Kind, into, c.id, c.Batch, ids, c.NewName}})
+			steps = append(steps, step{"DELETE FROM " + k.list.Join + " WHERE " + k.list.Column + " = ? AND document_id IN (SELECT h.document_id" + gave + //nolint:gosec // names come from a fixed map
 				` AND NOT EXISTS (SELECT 1` + later + ` AND l.document_id = h.document_id))`,
-				[]any{into, c.Batch, ids, c.NewName, into, c.id}})
+				[]any{into, c.Batch, ids, c.NewName, c.Kind, into, c.id}})
 		}
-		steps = append(steps, step{`INSERT OR IGNORE INTO document_tags (document_id, tag_id) SELECT value, ? FROM json_each(?)`, []any{id, ids}})
+		steps = append(steps, step{"INSERT OR IGNORE INTO " + k.list.Join + " (document_id, " + k.list.Column + ") SELECT value, ? FROM json_each(?)", []any{id, ids}}) //nolint:gosec // names come from a fixed map
 	}
 	others, err := json.Marshal(skipped)
 	if err != nil {
@@ -472,7 +472,7 @@ func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Princip
 	holds, args := "1", []any{}
 	switch {
 	case k.col == "" && c.Action == ActionMerge:
-		holds, args = "EXISTS (SELECT 1 FROM document_tags t WHERE t.document_id = d.id AND t.tag_id = ?)", []any{into}
+		holds, args = "EXISTS (SELECT 1 FROM "+k.list.Join+" j WHERE j.document_id = d.id AND j."+k.list.Column+" = ?)", []any{into}
 	case k.col != "" && c.Action == ActionDelete:
 		holds = "d." + k.col + " IS NULL"
 	case k.col != "":

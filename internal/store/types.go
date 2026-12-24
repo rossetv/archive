@@ -162,8 +162,8 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	return out, nil
 }
 
-// fillTags sets the tags of rows, sorted by name, from one query.
-func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
+// fillList sets the values of a list field on rows, sorted by name, from one query.
+func (s *Store) fillList(ctx context.Context, rows []docRow, l ListField, into func(*docRow) *[]api.Ref) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -173,9 +173,9 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 		byID[rows[i].ID] = &rows[i]
 		args = append(args, rows[i].ID)
 	}
-	//nolint:gosec // only placeholders are spliced in
-	q := `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name COLLATE ` + db.Natural + `, t.id`
+	//nolint:gosec // names come from a fixed map; only placeholders are spliced in
+	q := "SELECT j.document_id, v.id, v.name FROM " + l.Join + " j JOIN " + l.Table + " v ON v.id = j." + l.Column +
+		" WHERE j.document_id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ") ORDER BY v.name COLLATE " + db.Natural + ", v.id"
 	rs, err := s.db.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -183,11 +183,12 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 	defer func() { _ = rs.Close() }()
 	for rs.Next() {
 		var id int64
-		var t api.Ref
-		if err := rs.Scan(&id, &t.ID, &t.Name); err != nil {
+		var v api.Ref
+		if err := rs.Scan(&id, &v.ID, &v.Name); err != nil {
 			return err
 		}
-		byID[id].Tags = append(byID[id].Tags, t)
+		out := into(byID[id])
+		*out = append(*out, v)
 	}
 	return rs.Err()
 }

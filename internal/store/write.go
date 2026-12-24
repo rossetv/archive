@@ -45,7 +45,7 @@ func (r nameRef) json() any {
 	return string(b)
 }
 
-func tagsJSON(l []nameRef) any {
+func listJSON(l []nameRef) any {
 	if l == nil {
 		l = []nameRef{}
 	}
@@ -74,6 +74,19 @@ var specs = map[string]spec{
 	"person":     {"person_id", classify.FieldPerson, "people"},
 	"note":       {"note", classify.FieldNote, ""},
 	"collection": {"collection_id", classify.FieldCollection, "collections"},
+}
+
+// ListField is a history field of which a document holds several values, kept
+// in a join table of document_id and Column.
+type ListField struct {
+	Field, Table, Join, Column string
+	Bit                        classify.Field
+	One, Many                  string // what history calls its values
+}
+
+// ListFields are the list fields by history field.
+var ListFields = map[string]ListField{
+	"tags": {"tags", "tags", "document_tags", "tag_id", classify.FieldTags, "tag", "tags"},
 }
 
 // specsByTable maps a taxonomy table to the documents column that holds it.
@@ -154,11 +167,13 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 // usageOf is a SELECT of the documents that use one value of table, or "" for a
 // table whose values are not listed by use.
 func usageOf(table string) string {
-	switch table {
-	case "tags":
-		return "SELECT dt.document_id AS did FROM document_tags dt WHERE dt.tag_id = ?"
-	case "senders", "types", "people":
-		return "SELECT d.id AS did FROM documents d WHERE d." + specsByTable[table] + " = ?" //nolint:gosec // columns come from a fixed map
+	for _, l := range ListFields {
+		if l.Table == table {
+			return "SELECT j.document_id AS did FROM " + l.Join + " j WHERE j." + l.Column + " = ?" //nolint:gosec // names come from a fixed map
+		}
+	}
+	if col := specsByTable[table]; col != "" {
+		return "SELECT d.id AS did FROM documents d WHERE d." + col + " = ?" //nolint:gosec // columns come from a fixed map
 	}
 	return ""
 }
@@ -245,10 +260,15 @@ func (e *editor) refFor(table string, id sql.NullInt64) (nameRef, error) {
 	return out, err
 }
 
-func (e *editor) tags(id int64) ([]nameRef, error) {
-	//nolint:gosec // a fixed collation name
-	rs, err := e.tx.QueryContext(e.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id)
+// list is the values a document has in a list field, in the order a reader sees.
+func (e *editor) list(l ListField, doc int64) ([]nameRef, error) {
+	return readList(e.ctx, e.tx, l, doc)
+}
+
+func readList(ctx context.Context, q querier, l ListField, doc int64) ([]nameRef, error) {
+	//nolint:gosec // names come from a fixed map, and the collation is a constant
+	rs, err := q.QueryContext(ctx, "SELECT v.id, v.name FROM "+l.Join+" j JOIN "+l.Table+" v ON v.id = j."+l.Column+
+		" WHERE j.document_id = ? ORDER BY v.name COLLATE "+db.Natural+", v.id", doc)
 	if err != nil {
 		return nil, err
 	}
@@ -267,8 +287,8 @@ func (e *editor) tags(id int64) ([]nameRef, error) {
 // markOf is the bit of a history field in the set_by_person mask, 0 for one
 // that has none.
 func markOf(field string) classify.Field {
-	if field == "tags" {
-		return classify.FieldTags
+	if l, ok := ListFields[field]; ok {
+		return l.Bit
 	}
 	return specs[field].bit
 }
@@ -334,16 +354,16 @@ func (e *editor) setColumn(d *docState, field string, val any) error {
 	return nil
 }
 
-func (e *editor) setTags(d *docState, list []nameRef) error {
-	if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM document_tags WHERE document_id = ?", d.id); err != nil {
+func (e *editor) setList(d *docState, l ListField, list []nameRef) error {
+	if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM "+l.Join+" WHERE document_id = ?", d.id); err != nil { //nolint:gosec // names come from a fixed map
 		return err
 	}
-	for _, t := range list {
-		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)", d.id, t.ID); err != nil {
+	for _, v := range list {
+		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+l.Join+" (document_id, "+l.Column+") VALUES (?, ?)", d.id, v.ID); err != nil { //nolint:gosec // names come from a fixed map
 			return err
 		}
 	}
-	d.bits |= classify.FieldTags
+	d.bits |= l.Bit
 	return nil
 }
 
@@ -375,22 +395,13 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Person, &m.Date); err != nil {
 		return err
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, id) //nolint:gosec // a fixed collation name
+	tags, err := readList(ctx, tx, ListFields["tags"], id)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rs.Close() }()
-	for rs.Next() {
-		var n string
-		if err := rs.Scan(&n); err != nil {
-			return err
-		}
-		m.Tags = append(m.Tags, n)
+	for _, t := range tags {
+		m.Tags = append(m.Tags, t.Name)
 	}
-	if err := rs.Err(); err != nil {
-		return err
-	}
-	_ = rs.Close()
 	return search.IndexDetails(ctx, tx, id, m)
 }
 
@@ -577,31 +588,39 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	}
-	if len(r.AddTags) > 0 || len(r.RemoveTags) > 0 {
-		before, err := e.tags(id)
+	for _, c := range []struct {
+		field  string
+		add    []api.SetRef
+		remove []int64
+	}{{"tags", r.AddTags, r.RemoveTags}} {
+		if len(c.add) == 0 && len(c.remove) == 0 {
+			continue
+		}
+		l := ListFields[c.field]
+		before, err := e.list(l, id)
 		if err != nil {
 			return false, err
 		}
-		after := slices.DeleteFunc(slices.Clone(before), func(t nameRef) bool { return slices.Contains(r.RemoveTags, t.ID) })
-		for _, in := range r.AddTags {
-			t, err := e.resolve("tags", in)
+		after := slices.DeleteFunc(slices.Clone(before), func(v nameRef) bool { return slices.Contains(c.remove, v.ID) })
+		for _, in := range c.add {
+			v, err := e.resolve(l.Table, in)
 			if err != nil {
 				return false, err
 			}
-			if !slices.ContainsFunc(after, func(x nameRef) bool { return x.ID == t.ID }) {
-				after = append(after, t)
+			if !slices.ContainsFunc(after, func(x nameRef) bool { return x.ID == v.ID }) {
+				after = append(after, v)
 			}
 		}
 		if len(after) != len(before) || !slices.EqualFunc(after, before, func(a, b nameRef) bool { return a.ID == b.ID }) {
 			changed = true
-			if err := e.setTags(d, after); err != nil {
+			if err := e.setList(d, l, after); err != nil {
 				return false, err
 			}
 			// Read back, so that the entry lists them in the order a reader sees.
-			if after, err = e.tags(id); err != nil {
+			if after, err = e.list(l, id); err != nil {
 				return false, err
 			}
-			if err := e.log(id, "tags", tagsJSON(before), tagsJSON(after)); err != nil {
+			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
 				return false, err
 			}
 		}

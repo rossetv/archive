@@ -34,7 +34,7 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 		id := v.ID
 		if id == 0 {
 			var err error
-			id, err = db.Named(e.ctx, e.tx, "tags", v.Name, 0)
+			id, err = db.Named(e.ctx, e.tx, ListFields["tags"].Table, v.Name, 0)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return r, err
 			}

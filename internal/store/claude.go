@@ -194,11 +194,12 @@ func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
 	if _, err := e.undoRow(hid); err != nil {
 		return 0, err
 	}
+	_, list := ListFields[field]
 	switch _, known := specs[field]; {
 	case field == fieldTrash:
 		e.recorded = true
 		return doc, e.log(doc, fieldRestored, nil, nil)
-	case !known && field != "tags":
+	case !known && !list:
 		return doc, nil // an acceptance: the document waits for a look again
 	}
 	is, err := e.held(doc, field)
@@ -212,10 +213,11 @@ func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
 // held is what the document has in a field, as a history entry records it.
 func (e *editor) held(doc int64, field string) (any, error) {
 	sp, known := specs[field]
+	l, isList := ListFields[field]
 	switch {
-	case field == "tags":
-		list, err := e.tags(doc)
-		return tagsJSON(list), err
+	case isList:
+		list, err := e.list(l, doc)
+		return listJSON(list), err
 	case !known:
 		return nil, nil
 	case sp.table == "":

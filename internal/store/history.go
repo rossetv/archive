@@ -80,8 +80,9 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 		perm = authz.Restore
 	}
 	_, known := specs[h.field]
+	_, list := ListFields[h.field]
 	// A confirmation kept without what the document was waiting for stays.
-	if !trash && !known && h.field != "tags" && (h.field != "confirmed" || !h.old.Valid) {
+	if !trash && !known && !list && (h.field != "confirmed" || !h.old.Valid) {
 		return invalid("this entry cannot be undone")
 	}
 	if !p.Has(perm) {
@@ -174,11 +175,11 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	old := log.entries[i].old
-	switch field {
-	case "confirmed":
+	switch l, list := ListFields[field]; {
+	case field == "confirmed":
 		err = e.unconfirm(d, old.String)
-	case "tags":
-		if old, err = e.ownTags(doc, old, log.entries[i].new); err == nil {
+	case list:
+		if old, err = e.ownList(l, doc, old, log.entries[i].new); err == nil {
 			err = e.revert(d, hid, field, old)
 		}
 	default:
@@ -193,10 +194,10 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	return doc, nil
 }
 
-// ownTags is the tag list to restore from an entry. A change to the list took one
-// tag off and may have given another, so only those are swapped on what the
+// ownList is the list to restore from an entry. A change in Settings took one
+// value off and may have given another, so only those are swapped on what the
 // document carries now.
-func (e *editor) ownTags(doc int64, old, new sql.NullString) (sql.NullString, error) {
+func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.NullString, error) {
 	var was, became []nameRef
 	if json.Unmarshal([]byte(old.String), &was) != nil || !slices.ContainsFunc(was, func(t nameRef) bool { return t.ByList }) {
 		return old, nil
@@ -204,7 +205,7 @@ func (e *editor) ownTags(doc int64, old, new sql.NullString) (sql.NullString, er
 	if err := json.Unmarshal([]byte(new.String), &became); err != nil {
 		return old, invalid("bad history entry")
 	}
-	list, err := e.tags(doc)
+	list, err := e.list(l, doc)
 	if err != nil {
 		return old, err
 	}
@@ -323,8 +324,11 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		return err
 	}
 	if !doubt.Valid {
-		col := specs[field].col
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+col+" IS NULL AND "+reopenable, //nolint:gosec // columns come from a fixed map
+		missing := specs[field].col + " IS NULL"
+		if l, ok := ListFields[field]; ok {
+			missing = "NOT EXISTS (SELECT 1 FROM " + l.Join + " WHERE document_id = documents.id)"
+		}
+		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+missing+" AND "+reopenable, //nolint:gosec // names come from fixed maps
 			field, "The "+field+" is missing", doc)
 		return err
 	}
@@ -372,21 +376,21 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 
 // restore puts the old value of a history entry back.
 func (e *editor) restore(d *docState, field string, old sql.NullString) error {
-	switch field {
-	case fieldTrash:
+	switch l, isList := ListFields[field]; {
+	case field == fieldTrash:
 		return e.untrash(d.id)
-	case "tags":
+	case isList:
 		var list []nameRef
 		if err := json.Unmarshal([]byte(old.String), &list); err != nil {
 			return invalid("bad history entry")
 		}
-		list, err := e.followTags(d.id, list)
+		list, err := e.followList(l, d.id, list)
 		if err != nil {
 			return err
 		}
 		out := make([]nameRef, 0, len(list))
 		for _, t := range list {
-			r, err := e.again("tags", t)
+			r, err := e.again(l.Table, t)
 			if err != nil {
 				return err
 			}
@@ -394,10 +398,10 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				out = append(out, r)
 			}
 		}
-		if err := e.setTags(d, out); err != nil {
+		if err := e.setList(d, l, out); err != nil {
 			return err
 		}
-	case "title", "note":
+	case field == "title" || field == "note":
 		var v string
 		if err := json.Unmarshal([]byte(old.String), &v); err != nil {
 			return invalid("bad history entry")
@@ -405,7 +409,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 		if err := e.setColumn(d, field, v); err != nil {
 			return err
 		}
-	case "date":
+	case field == "date":
 		if err := e.restoreDate(d, old); err != nil {
 			return err
 		}
@@ -517,17 +521,17 @@ func (e *editor) follow(table string, t nameRef) (nameRef, error) {
 	return *t.Now, nil
 }
 
-// followTags follows each tag of a recorded list, unless that would leave the
-// document with the tags it already has.
-func (e *editor) followTags(doc int64, list []nameRef) ([]nameRef, error) {
-	cur, err := e.tags(doc)
+// followList follows each value of a recorded list, unless that would leave the
+// document with the values it already has.
+func (e *editor) followList(l ListField, doc int64, list []nameRef) ([]nameRef, error) {
+	cur, err := e.list(l, doc)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]nameRef, len(list))
 	ids := map[int64]bool{}
 	for i, t := range list {
-		if out[i], err = e.follow("tags", t); err != nil {
+		if out[i], err = e.follow(l.Table, t); err != nil {
 			return nil, err
 		}
 		ids[out[i].ID] = true
@@ -622,7 +626,7 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, field, key string, change func
 		var v any
 		var list []notedRef
 		var one notedRef
-		if field == "tags" {
+		if _, ok := ListFields[field]; ok {
 			if err := json.Unmarshal([]byte(old), &list); err != nil {
 				continue // an unreadable entry cannot be undone anyway
 			}

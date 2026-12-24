@@ -77,15 +77,16 @@ type Service struct {
 
 type kindInfo struct {
 	table string
-	col   string // documents column; empty for tags
+	col   string // documents column; empty for a list field
 	bit   classify.Field
+	list  store.ListField
 }
 
 var kinds = map[string]kindInfo{
-	Sender: {"senders", "sender_id", classify.FieldSender},
-	Type:   {"types", "type_id", classify.FieldType},
-	Person: {"people", "person_id", classify.FieldPerson},
-	Tag:    {"tags", "", classify.FieldTags},
+	Sender: {"senders", "sender_id", classify.FieldSender, store.ListField{}},
+	Type:   {"types", "type_id", classify.FieldType, store.ListField{}},
+	Person: {"people", "person_id", classify.FieldPerson, store.ListField{}},
+	Tag:    {"tags", "", classify.FieldTags, store.ListFields["tags"]},
 }
 
 func lookup(kind string) (kindInfo, error) {
@@ -118,7 +119,7 @@ func asWritten(ctx context.Context, tx *sql.Tx, k kindInfo, name string, except 
 // document when alias scope is empty, or the scope condition given.
 func usage(k kindInfo, scope string) string {
 	if k.col == "" {
-		return "SELECT dt.tag_id AS vid, d.id AS did FROM document_tags dt JOIN documents d ON d.id = dt.document_id WHERE " + scope
+		return "SELECT j." + k.list.Column + " AS vid, d.id AS did FROM " + k.list.Join + " j JOIN documents d ON d.id = j.document_id WHERE " + scope
 	}
 	return "SELECT d." + k.col + " AS vid, d.id AS did FROM documents d WHERE d." + k.col + " IS NOT NULL AND " + scope
 }
@@ -577,11 +578,11 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 	}
 	if k.col == "" {
 		if into != 0 {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_tags (document_id, tag_id) SELECT document_id, ? FROM document_tags WHERE tag_id = ?`, into, from); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO "+k.list.Join+" (document_id, "+k.list.Column+") SELECT document_id, ? FROM "+k.list.Join+" WHERE "+k.list.Column+" = ?", into, from); err != nil { //nolint:gosec // names come from a fixed map
 				return "", nil, err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM document_tags WHERE tag_id = ?`, from); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+k.list.Join+" WHERE "+k.list.Column+" = ?", from); err != nil { //nolint:gosec // names come from a fixed map
 			return "", nil, err
 		}
 	} else {
@@ -619,30 +620,30 @@ func logRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string,
 			at, user, p.ViaClaude, kind, from.byList(), to, batch, int64(k.bit), from.id)
 		return err
 	}
-	docs, lists, err := tagLists(ctx, tx, from.id)
+	docs, lists, err := listsWith(ctx, tx, k.list, from.id)
 	if err != nil {
 		return err
 	}
 	entries := make([][3]any, len(docs))
 	for i, doc := range docs {
 		after := []ref{}
-		for _, t := range lists[doc] {
-			if t.id != from.id {
-				after = append(after, t)
+		for _, v := range lists[doc] {
+			if v.id != from.id {
+				after = append(after, v)
 			}
 		}
-		if into.id != 0 && !hasTag(lists[doc], into.id) {
+		if into.id != 0 && !hasRef(lists[doc], into.id) {
 			after = append(after, into)
 		}
-		entries[i] = [3]any{doc, strings.Replace(tagsJSON(lists[doc]), from.json(), from.byList(), 1), tagsJSON(after)}
+		entries[i] = [3]any{doc, strings.Replace(listJSON(lists[doc]), from.json(), from.byList(), 1), listJSON(after)}
 	}
 	rows, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, insert+`SELECT value ->> 0, ?, ?, ?, 'tags', value ->> 1, value ->> 2, ?,
+	_, err = tx.ExecContext(ctx, insert+`SELECT value ->> 0, ?, ?, ?, ?, value ->> 1, value ->> 2, ?,
 		(SELECT CASE WHEN set_by_person & ? <> 0 THEN 1 END FROM documents WHERE id = value ->> 0) FROM json_each(?)`,
-		at, user, p.ViaClaude, batch, int64(k.bit), string(rows))
+		at, user, p.ViaClaude, k.list.Field, batch, int64(k.bit), string(rows))
 	return err
 }
 
@@ -682,11 +683,11 @@ func (r ref) byList() string {
 	return strings.TrimSuffix(r.json(), "}") + `,"by_list":true}`
 }
 
-// tagLists returns the documents carrying the tag and the tags of each.
-func tagLists(ctx context.Context, tx *sql.Tx, tag int64) ([]int64, map[int64][]ref, error) {
-	//nolint:gosec // the collation is a constant
-	rows, err := tx.QueryContext(ctx, `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id IN (SELECT document_id FROM document_tags WHERE tag_id = ?) ORDER BY dt.document_id, t.name COLLATE `+db.Natural, tag)
+// listsWith returns the documents carrying the value and the list of each.
+func listsWith(ctx context.Context, tx *sql.Tx, l store.ListField, value int64) ([]int64, map[int64][]ref, error) {
+	//nolint:gosec // names come from a fixed map, and the collation is a constant
+	rows, err := tx.QueryContext(ctx, "SELECT j.document_id, v.id, v.name FROM "+l.Join+" j JOIN "+l.Table+" v ON v.id = j."+l.Column+
+		" WHERE j.document_id IN (SELECT document_id FROM "+l.Join+" WHERE "+l.Column+" = ?) ORDER BY j.document_id, v.name COLLATE "+db.Natural, value)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -707,7 +708,7 @@ func tagLists(ctx context.Context, tx *sql.Tx, tag int64) ([]int64, map[int64][]
 	return docs, lists, rows.Err()
 }
 
-func hasTag(l []ref, id int64) bool {
+func hasRef(l []ref, id int64) bool {
 	for _, r := range l {
 		if r.id == id {
 			return true
@@ -716,7 +717,7 @@ func hasTag(l []ref, id int64) bool {
 	return false
 }
 
-func tagsJSON(l []ref) string {
+func listJSON(l []ref) string {
 	parts := make([]string, len(l))
 	for i, r := range l {
 		parts[i] = r.json()

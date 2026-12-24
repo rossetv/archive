@@ -49,7 +49,7 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	if err := rs.Err(); err != nil {
 		return nil, err
 	}
-	return rows, s.fillTags(ctx, rows)
+	return rows, s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags })
 }
 
 // List returns one page of the live documents p may see that match f. limit
@@ -560,17 +560,17 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "date" && len(n) == 1 && n[0] == noDateMark {
 		return "Marked as having no date"
 	}
-	if field == "tags" {
+	if l, ok := ListFields[field]; ok {
 		var parts []string
 		if added := without(n, o); len(added) > 0 {
-			parts = append(parts, "Added "+tagNames(added))
+			parts = append(parts, "Added "+l.named(added))
 		}
 		if removed := without(o, n); len(removed) > 0 {
 			verb := "Removed "
 			if len(parts) > 0 {
 				verb = "removed "
 			}
-			parts = append(parts, verb+tagNames(removed))
+			parts = append(parts, verb+l.named(removed))
 		}
 		return strings.Join(parts, ", ")
 	}
@@ -603,13 +603,13 @@ func without(names, drop []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
 }
 
-// tagNames is "tag a", or "tags a, b and c".
-func tagNames(names []string) string {
+// named is "tag a", or "tags a, b and c".
+func (l ListField) named(names []string) string {
 	last := len(names) - 1
 	if last == 0 {
-		return "tag " + names[0]
+		return l.One + " " + names[0]
 	}
-	return "tags " + strings.Join(names[:last], ", ") + " and " + names[last]
+	return l.Many + " " + strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

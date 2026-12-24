@@ -16,9 +16,9 @@ func TestClaudesUndoOfAPersonsEditCanBePutBackFieldByField(t *testing.T) {
 	claude := boss
 	claude.ViaClaude = true
 	first := api.PatchRequest{Title: str("One"), Note: str("first"), Date: str("2020-01-02"), Sender: &api.SetRef{Name: "Sender A"},
-		Type: &api.SetRef{Name: "Type A"}, Person: &api.SetRef{Name: "Person A"}, AddTags: []api.SetRef{{Name: "tag a"}}}
+		Type: &api.SetRef{Name: "Type A"}, AddPeople: []api.SetRef{{Name: "Person A"}}, AddTags: []api.SetRef{{Name: "tag a"}}}
 	then := api.PatchRequest{Title: str("Two"), Note: str("second"), Date: str("2021-03-04"), Sender: &api.SetRef{},
-		Type: &api.SetRef{Name: "Type B"}, Person: &api.SetRef{Name: "Person B"}, AddTags: []api.SetRef{{Name: "tag b"}}}
+		Type: &api.SetRef{Name: "Type B"}, AddPeople: []api.SetRef{{Name: "Person B"}}, AddTags: []api.SetRef{{Name: "tag b"}}}
 	fields := func() string {
 		t.Helper()
 		var out string
@@ -78,7 +78,7 @@ func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
 		"date":       {api.PatchRequest{Date: str("2020-01-02")}, api.PatchRequest{Date: str("2021-01-02")}},
 		"sender":     {api.PatchRequest{Sender: name("Mine")}, api.PatchRequest{Sender: name("Later")}},
 		"type":       {api.PatchRequest{Type: name("Mine")}, api.PatchRequest{Type: name("Later")}},
-		"person":     {api.PatchRequest{Person: name("Mine")}, api.PatchRequest{Person: name("Later")}},
+		"person":     {api.PatchRequest{People: &[]api.SetRef{{Name: "Mine"}}}, api.PatchRequest{People: &[]api.SetRef{{Name: "Later"}}}},
 		"collection": {api.PatchRequest{Collection: &two}, api.PatchRequest{Collection: &one}},
 		"tags":       {api.PatchRequest{AddTags: []api.SetRef{{Name: "mine"}}}, api.PatchRequest{AddTags: []api.SetRef{{Name: "later"}}}},
 	} {

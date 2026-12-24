@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 // namesOf is the people a document names, in order.
@@ -26,16 +29,17 @@ func withPeople(t *testing.T) *Store {
 func TestReplacingOrClearingSeveralPeopleIsRecordedAndUndoneAsAWhole(t *testing.T) {
 	ctx := context.Background()
 	for says, c := range map[string]struct {
-		to    api.SetRef
+		to    []api.SetRef
 		after string
 	}{
-		"Added Robin to people, removed Alex and Sam from people": {api.SetRef{Name: "Robin"}, "Robin"},
-		"Removed Sam from people":                                 {api.SetRef{ID: 1}, "Alex"},
-		"Removed Alex and Sam from people":                        {api.SetRef{}, ""},
+		"Added Robin to people, removed Alex and Sam from people": {[]api.SetRef{{Name: "Robin"}}, "Robin"},
+		"Removed Sam from people":                                 {[]api.SetRef{{ID: 1}}, "Alex"},
+		"Removed Alex and Sam from people":                        {[]api.SetRef{}, ""},
+		"Added Robin to people":                                   {[]api.SetRef{{ID: 1}, {ID: 2}, {Name: "Robin"}}, "Alex, Robin, Sam"},
 	} {
 		t.Run(says, func(t *testing.T) {
 			s := withPeople(t)
-			doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{Person: &c.to})
+			doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{People: &c.to})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,18 +73,68 @@ func TestABulkChangeOfPeopleIsUndoneOnEachDocument(t *testing.T) {
 
 func TestAnAnswerIsRefusedWhenSomeoneWasAddedSinceItWasShown(t *testing.T) {
 	s := withPeople(t)
-	exec(t, s, `DELETE FROM document_people WHERE document_id = 1 AND person_id = 2`)
-	answer := api.PatchRequest{Person: &api.SetRef{Name: "Robin"}, Seen: &api.Seen{Person: str("Alex")}}
-	exec(t, s, `INSERT INTO document_people VALUES (1, 2)`)
+	answer := api.PatchRequest{People: &[]api.SetRef{{Name: "Robin"}}, Seen: &api.Seen{People: &[]string{"Sam", "Alex"}}}
+	exec(t, s, `INSERT INTO document_people VALUES (1, 3)`)
 	if _, err := s.Edit(context.Background(), boss, 1, answer); !errors.Is(err, ErrChanged) {
 		t.Errorf("err = %v, want ErrChanged", err)
 	}
-	if got := namesOf(t, s, 1); got != "Alex, Sam" {
+	if got := namesOf(t, s, 1); got != "Alex, Robin, Sam" {
 		t.Errorf("it names %q", got)
 	}
-	exec(t, s, `DELETE FROM document_people WHERE document_id = 1 AND person_id = 2`)
+	// The order the page saw them in does not matter.
+	exec(t, s, `DELETE FROM document_people WHERE document_id = 1 AND person_id = 3`)
 	if _, err := s.Edit(context.Background(), boss, 1, answer); err != nil {
 		t.Errorf("with nothing changed: %v", err)
+	}
+}
+
+func TestAddingAndRemovingPeopleLeavesTheOthersAndCannotAlsoSetThemAll(t *testing.T) {
+	ctx := context.Background()
+	s := withPeople(t)
+	doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}, RemovePeople: []int64{1}})
+	if err != nil || namesOf(t, s, 1) != "Robin, Sam" || len(doc.People) != 2 {
+		t.Fatalf("%q %+v %v", namesOf(t, s, 1), doc.People, err)
+	}
+	all := []api.SetRef{{ID: 1}}
+	for says, r := range map[string]api.PatchRequest{
+		"with add":    {People: &all, AddPeople: all},
+		"with remove": {People: &all, RemovePeople: []int64{2}},
+	} {
+		if _, err := s.Edit(ctx, boss, 1, r); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", says, err)
+		}
+	}
+	out, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "remove_people", Value: &api.SetRef{Name: "sam"}}, 0)
+	if err != nil || out.Count != 2 || namesOf(t, s, 1) != "Robin" {
+		t.Errorf("%+v %v %q", out, err, namesOf(t, s, 1))
+	}
+	out, err = s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "add_people", Value: &api.SetRef{Name: "Alex"}}, 0)
+	if err != nil || out.Count != 3 || namesOf(t, s, 1) != "Alex, Robin" {
+		t.Errorf("%+v %v %q", out, err, namesOf(t, s, 1))
+	}
+}
+
+// The doubt is as it was stored when a document named one person.
+func TestAStoredDoubtAboutOnePersonIsAskedAboutEveryoneNamedAndAnswered(t *testing.T) {
+	ctx := context.Background()
+	s := withPeople(t)
+	exec(t, s, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'unsure', doubts =
+		'[{"field":"person","why":"two names","printed":"A. Example","others":[{"value":"sam","printed":"S. Example"},{"value":"Robin"}]}]' WHERE id = 1`)
+	exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 1")
+	r, err := s.Review(ctx, boss, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(r.Doubts)
+	if want := `[{"field":"person","why":"two names","guess":null,"people":[{"value":"Alex"},{"value":"Sam"}],"others":[{"value":"Robin"}]}]`; string(got) != want {
+		t.Fatalf("doubts = %s", got)
+	}
+	// Answering with everyone already there is still a person saying who it is about.
+	if _, err := s.Edit(ctx, boss, 1, api.PatchRequest{People: &[]api.SetRef{{Name: "Alex"}, {Name: "Sam"}}, Confirm: true, Seen: &api.Seen{People: &[]string{"Alex", "Sam"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := one[string](t, s, "SELECT status || '/' || (set_by_person & "+strconv.Itoa(int(classify.FieldPerson))+" <> 0) FROM documents WHERE id = 1"); got != "ready/1" {
+		t.Errorf("after the answer: %s", got)
 	}
 }
 

@@ -77,7 +77,6 @@ var stepNames = []string{"arrived", "text", "classifying", "filing"}
 
 type docRow struct {
 	api.DocumentRow
-	people    []api.Ref
 	note      string
 	mime      string
 	trashedAt sql.NullInt64
@@ -124,7 +123,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	out.Sender, out.Type = ref(sID, sName), ref(tID, tName)
 	out.Photo = strings.HasPrefix(out.mime, "image/")
 	out.AddedAt = stamp(created)
-	out.Tags = []api.Ref{}
+	out.Tags, out.People = []api.Ref{}, []api.Ref{}
 	switch status {
 	case "needs_look":
 		out.Status, out.Reason, out.Fix = statusNeeds, reason, step

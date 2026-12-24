@@ -1,4 +1,5 @@
 {"cause": "doubt", "can_retry": true, "reason": "Two different dates appear on it", "doubts": [
   {"field": "date", "why": "Two different dates appear on it", "guess": {"value": "2025-06-12", "page": 1, "box": {"x": 0.12, "y": 0.31, "w": 0.2, "h": 0.02}}, "others": [{"value": "2025-06-03"}]},
+  {"field": "person", "why": "Two names appear on it", "guess": null, "people": [{"value": "Alex", "page": 1}, {"value": "Sam"}], "others": [{"value": "Household"}]},
   {"field": "read", "why": "Page 2 could not be read", "guess": null, "others": [], "page": 2}
 ]}

@@ -472,8 +472,8 @@ func (t *tools) meaning(ctx context.Context, f query.Filter, in searchIn) (any, 
 		if d.Type != nil {
 			row.Type = d.Type.Name
 		}
-		if d.Person != nil {
-			row.Person = d.Person.Name
+		if len(d.People) > 0 {
+			row.Person = d.People[0].Name
 		}
 		if pt, err := t.Store.PageText(ctx, t.p, d.ID, row.Page); err == nil {
 			row.Snippet = mark.wrap(around(pt.Text, words))
@@ -810,7 +810,7 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 		return nil, err
 	}
 	d, batch, err := t.Store.EditAsOne(ctx, t.p, in.ID, api.PatchRequest{
-		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, Person: in.Person,
+		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, People: replacing(in.Person),
 		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags,
 	})
 	if err != nil {
@@ -824,6 +824,18 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 		out.Batch = batch
 	}
 	return out, nil
+}
+
+// replacing is the whole set of people that the one person of an edit stands
+// for: nil to leave them, empty to clear them.
+func replacing(p *api.SetRef) *[]api.SetRef {
+	switch {
+	case p == nil:
+		return nil
+	case p.ID == 0 && strings.TrimSpace(p.Name) == "":
+		return &[]api.SetRef{}
+	}
+	return &[]api.SetRef{*p}
 }
 
 // lastEntry is the history id a change's own entries come after.

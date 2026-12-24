@@ -52,14 +52,8 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
 		return nil, err
 	}
-	if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.people }); err != nil {
+	if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
 		return nil, err
-	}
-	// The API's one person is the first of them.
-	for i := range rows {
-		if len(rows[i].people) > 0 {
-			rows[i].Person = &rows[i].people[0]
-		}
 	}
 	return rows, nil
 }

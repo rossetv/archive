@@ -590,12 +590,19 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	}
+	people := r.AddPeople
+	if r.People != nil {
+		if len(r.AddPeople) > 0 || len(r.RemovePeople) > 0 {
+			return false, invalid("send people, or add_people and remove_people, not both")
+		}
+		people = *r.People
+	}
 	for _, c := range []struct {
 		field  string
 		whole  bool // add replaces what is there
 		add    []api.SetRef
 		remove []int64
-	}{{"person", r.Person != nil, onePerson(r.Person), nil}, {"tags", false, r.AddTags, r.RemoveTags}} {
+	}{{"person", r.People != nil, people, r.RemovePeople}, {"tags", false, r.AddTags, r.RemoveTags}} {
 		if !c.whole && len(c.add) == 0 && len(c.remove) == 0 {
 			continue
 		}
@@ -626,6 +633,13 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
 				return false, err
 			}
+		}
+	}
+	// Answering with the set already there is still a person saying who it is.
+	if l := ListFields["person"]; r.Confirm && r.People != nil && d.bits&l.Bit == 0 {
+		d.bits |= l.Bit
+		if !changed {
+			return false, e.finish(d)
 		}
 	}
 	if !changed {
@@ -659,14 +673,6 @@ func sameValues(a, b []nameRef) bool {
 	return len(a) == len(b) && !slices.ContainsFunc(a, func(x nameRef) bool {
 		return !slices.ContainsFunc(b, func(y nameRef) bool { return y.ID == x.ID })
 	})
-}
-
-// onePerson is the whole set of people that the API's one person stands for.
-func onePerson(p *api.SetRef) []api.SetRef {
-	if p == nil || p.ID == 0 && strings.TrimSpace(p.Name) == "" {
-		return nil
-	}
-	return []api.SetRef{*p}
 }
 
 func (e *editor) markReady(id int64) error {
@@ -774,17 +780,20 @@ func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 			now[was] = ref.Name
 		}
 	}
-	if seen.Person != nil {
+	if seen.People != nil {
 		people, err := e.list(ListFields["person"], id)
 		if err != nil {
 			return err
 		}
-		// All of them, as the answer would replace them all.
 		names := make([]string, len(people))
 		for i, v := range people {
 			names[i] = v.Name
 		}
-		now[seen.Person] = strings.Join(names, "\n")
+		// All of them, as the answer would replace them all.
+		slices.Sort(names)
+		if !slices.Equal(names, slices.Compact(slices.Sorted(slices.Values(*seen.People)))) {
+			return ErrChanged
+		}
 	}
 	for was, is := range now {
 		if was != nil && *was != is {

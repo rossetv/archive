@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth/passkey"
@@ -106,6 +107,8 @@ func docsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			Error(w, http.StatusRequestEntityTooLarge, "request too large")
+		} else if strings.HasSuffix(err.Error(), `unknown field "person"`) {
+			Error(w, http.StatusBadRequest, "person is no longer accepted: send people, add_people or remove_people")
 		} else {
 			Error(w, http.StatusBadRequest, "invalid request body")
 		}

@@ -167,6 +167,9 @@ type docsEnv struct {
 	Dir    string
 	Robin  int64
 	robinC *http.Cookie
+	// viewerID and viewerC are set by a test that asks for one.
+	viewerID int64
+	viewerC  *http.Cookie
 }
 
 func newDocsEnv(t *testing.T) *docsEnv {
@@ -205,6 +208,10 @@ func (e *docsEnv) call(user int64, method, path string, body io.Reader, hdr ...s
 	if user == e.Robin {
 		r.Header.Del("Cookie")
 		r.AddCookie(e.robinC)
+	}
+	if e.viewerC != nil && user == e.viewerID {
+		r.Header.Del("Cookie")
+		r.AddCookie(e.viewerC)
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
 		r.Header.Set(hdr[i], hdr[i+1])

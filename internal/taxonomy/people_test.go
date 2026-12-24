@@ -88,7 +88,7 @@ func TestAPersonPutBackInSettingsStaysBesideThoseChosenSince(t *testing.T) {
 	s, d := setupPeople(t)
 	st := store.New(d)
 	batch := remove(t, s, taxonomy.Person, 1)
-	doc, err := st.Edit(ctx, editor, 1, api.PatchRequest{Person: &api.SetRef{ID: 3}})
+	doc, err := st.Edit(ctx, editor, 1, api.PatchRequest{People: &[]api.SetRef{{ID: 3}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 package api
 
 // BulkRequest is the body of POST /api/bulk (web cap 500 ids). Op is one of
-// add_tag, remove_tag (Value), set_type, set_sender, set_person (Value),
+// add_tag, remove_tag, add_people, remove_people, set_type, set_sender (Value),
 // set_collection (Value.ID), rerun (What "text" or "classify"), trash. Needs
 // the perm of the operation (edit, or trash); ids outside the caller's scope
 // are skipped and not counted.

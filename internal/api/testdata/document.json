@@ -1,6 +1,6 @@
 {
   "id": 1842, "title": "Home insurance renewal 2027", "date": "2026-12-12",
-  "sender": {"id": 10, "name": "Harbour Insurance"}, "type": {"id": 5, "name": "Policy"}, "person": {"id": 2, "name": "Alex"},
+  "sender": {"id": 10, "name": "Harbour Insurance"}, "type": {"id": 5, "name": "Policy"}, "people": [{"id": 2, "name": "Alex"}],
   "collection": {"id": 1, "name": "Household"},
   "tags": [{"id": 20, "name": "house"}, {"id": 21, "name": "insurance"}, {"id": 23, "name": "2026"}],
   "pages": 4, "status": "ready", "photo": false, "file": "renewal.pdf", "size_bytes": 421888,

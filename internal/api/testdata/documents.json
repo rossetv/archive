@@ -2,8 +2,8 @@
   "documents": [
     {
       "id": 1842, "title": "Home insurance renewal 2027", "date": "2026-12-12",
-      "sender": {"id": 10, "name": "Harbour Insurance"}, "type": {"id": 5, "name": "Policy"}, "person": {"id": 2, "name": "Alex"},
-      "collection": {"id": 1, "name": "Household"},
+      "sender": {"id": 10, "name": "Harbour Insurance"}, "type": {"id": 5, "name": "Policy"}, "people": [{"id": 2, "name": "Alex"}],
+      "people": [], "collection": {"id": 1, "name": "Household"},
       "tags": [{"id": 20, "name": "house"}, {"id": 21, "name": "insurance"}],
       "pages": 4, "status": "ready", "photo": false, "file": "renewal.pdf", "size_bytes": 421888,
       "via": {"how": "email", "from": "alex@example.com", "subject": "Fwd: Your renewal documents"},
@@ -11,14 +11,14 @@
       "match": {"text": "Your home insurance renews on 1 January 2027", "ranges": [[5, 19]], "page": 2}
     },
     {
-      "id": 1903, "collection": {"id": 3, "name": "Sam private"}, "tags": [], "pages": 1, "status": "processing", "step": 1,
+      "id": 1903, "people": [], "collection": {"id": 3, "name": "Sam private"}, "tags": [], "pages": 1, "status": "processing", "step": 1,
       "photo": true, "file": "IMG_4471.HEIC", "size_bytes": 2878464,
       "via": {"how": "claude", "for": "Sam"}, "added_at": "2026-12-21T10:29:00Z"
     },
     {
       "id": 1777, "title": "Health plan annual statement",
-      "sender": {"id": 14, "name": "City Health Plan"}, "type": {"id": 4, "name": "Statement"}, "person": {"id": 2, "name": "Alex"},
-      "collection": {"id": 2, "name": "Alex private"}, "tags": [{"id": 30, "name": "health"}],
+      "sender": {"id": 14, "name": "City Health Plan"}, "type": {"id": 4, "name": "Statement"}, "people": [{"id": 2, "name": "Alex"}],
+      "people": [], "collection": {"id": 2, "name": "Alex private"}, "tags": [{"id": 30, "name": "health"}],
       "pages": 3, "status": "needs", "reason": "Couldn't read the date", "fix": "date",
       "photo": false, "file": "cityhealth-2026.pdf", "size_bytes": 262144,
       "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-20T16:40:00Z"

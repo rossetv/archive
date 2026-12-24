@@ -73,18 +73,21 @@ type MatchesResponse struct {
 
 // PatchRequest is the body of PATCH /api/documents/{id} (perm edit). Absent
 // fields are kept. Date "" clears the date. A SetRef with both fields empty
-// clears the sender, type or person; a name not seen before creates it.
-// Collection must be one the caller can see.
+// clears the sender or type; a name not seen before creates it. People is the
+// whole set the document names, [] for nobody, and comes without add_people and
+// remove_people. Collection must be one the caller can see.
 type PatchRequest struct {
-	Title      *string  `json:"title,omitempty"`
-	Date       *string  `json:"date,omitempty"`
-	Sender     *SetRef  `json:"sender,omitempty"`
-	Type       *SetRef  `json:"type,omitempty"`
-	Person     *SetRef  `json:"person,omitempty"`
-	Collection *int64   `json:"collection,omitempty"`
-	Note       *string  `json:"note,omitempty"`
-	AddTags    []SetRef `json:"add_tags,omitempty"`
-	RemoveTags []int64  `json:"remove_tags,omitempty"`
+	Title        *string   `json:"title,omitempty"`
+	Date         *string   `json:"date,omitempty"`
+	Sender       *SetRef   `json:"sender,omitempty"`
+	Type         *SetRef   `json:"type,omitempty"`
+	People       *[]SetRef `json:"people,omitempty"`
+	AddPeople    []SetRef  `json:"add_people,omitempty"`
+	RemovePeople []int64   `json:"remove_people,omitempty"`
+	Collection   *int64    `json:"collection,omitempty"`
+	Note         *string   `json:"note,omitempty"`
+	AddTags      []SetRef  `json:"add_tags,omitempty"`
+	RemoveTags   []int64   `json:"remove_tags,omitempty"`
 	// Confirm also settles a document that needs a look, when the change leaves
 	// nothing else to ask; all of it is saved or none.
 	Confirm bool `json:"confirm,omitempty"`
@@ -95,14 +98,15 @@ type PatchRequest struct {
 }
 
 // Seen holds values as a person saw them; absent fields are not compared, and
-// "" means none. Sender, type and person are names.
+// "" means none. Sender, type and people are names; the order of people does not
+// matter.
 type Seen struct {
-	Title      *string `json:"title,omitempty"`
-	Date       *string `json:"date,omitempty"`
-	Sender     *string `json:"sender,omitempty"`
-	Type       *string `json:"type,omitempty"`
-	Person     *string `json:"person,omitempty"`
-	Collection *int64  `json:"collection,omitempty"`
+	Title      *string   `json:"title,omitempty"`
+	Date       *string   `json:"date,omitempty"`
+	Sender     *string   `json:"sender,omitempty"`
+	Type       *string   `json:"type,omitempty"`
+	People     *[]string `json:"people,omitempty"`
+	Collection *int64    `json:"collection,omitempty"`
 }
 
 // RerunRequest is the body of POST /api/documents/{id}/rerun (perm edit).
@@ -128,12 +132,30 @@ type ReviewResponse struct {
 // "person", or "read" for a page that could not be read, which Page names.
 // Guess is the value the document has now, null when it has none; a date is
 // YYYY-MM-DD and the others are names. Others are what else it could be.
+// For "person" (who the document is about) guess is null and People holds
+// everyone it names now, to offer together and then each; others are then
+// people it does not name.
 type Doubt struct {
 	Field  string      `json:"field"`
 	Why    string      `json:"why"`
 	Guess  *Candidate  `json:"guess"`
+	People []Candidate `json:"people,omitzero"`
 	Others []Candidate `json:"others"`
 	Page   int         `json:"page,omitempty"`
+}
+
+// Candidates are all the values the doubt holds, to be changed in place.
+func (d *Doubt) Candidates() []*Candidate {
+	var all []*Candidate
+	if d.Guess != nil {
+		all = append(all, d.Guess)
+	}
+	for _, list := range [][]Candidate{d.People, d.Others} {
+		for i := range list {
+			all = append(all, &list[i])
+		}
+	}
+	return all
 }
 
 // Candidate is a value a field could take. Page is the page it is printed on

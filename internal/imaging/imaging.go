@@ -171,11 +171,12 @@ func (h *Slot) Release() {
 	}
 }
 
-// Thumbnails' tries and those of looking at a photo are counted apart, so that
-// they do not use up those of the reading.
+// Thumbnails' tries, those of looking at a photo and those of copying it are
+// counted apart, so that none uses up those of the reading or rests another.
 const (
 	thumbKey = "\x00thumb"
 	lookKey  = "\x00look"
+	fitKey   = "\x00fit"
 )
 
 // resting reports whether the work under key is refused now.
@@ -212,6 +213,7 @@ func (h *Slot) Forget(path string) {
 	delete(h.slow, path)
 	delete(h.slow, path+thumbKey)
 	delete(h.slow, path+lookKey)
+	delete(h.slow, path+fitKey)
 }
 
 // Rest is how work that ran out of time is refused for a while.

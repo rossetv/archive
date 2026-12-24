@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/sandbox"
@@ -185,10 +186,12 @@ func run(ctx context.Context, heavy Heavy, path string, kind Kind, j job) (answe
 		return ask(ctx, f, kind, j)
 	}
 	key := path
-	switch j {
-	case jobRead:
-	case jobThumb:
+	switch {
+	case j == jobRead:
+	case j == jobThumb:
 		key += thumbKey
+	case strings.HasPrefix(string(j), jobFit):
+		key += fitKey
 	default:
 		key += lookKey
 	}

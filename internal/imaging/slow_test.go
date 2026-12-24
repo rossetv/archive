@@ -49,21 +49,23 @@ func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T
 		}
 	}
 	view := func() error { _, err := ViewJPEG(ctx, heavy, photo, JPEG, false); return err }
-	// Looking rests the photo but never gives it up, and uses up none of the
-	// reading's tries.
+	fit := func() error { _, err := FitJPEG(ctx, heavy, photo, JPEG, 32, 0); return err }
+	// Looking and copying rest the photo but never give it up, not for each
+	// other, and use up none of the reading's tries.
 	once("thumbnail", thumbnail(), 1)
-	once("view", view(), 2)
+	once("copy", fit(), 2)
+	once("view", view(), 3)
 	endRests()
-	once("second thumbnail", thumbnail(), 3)
-	once("second view", view(), 4)
-	once("reading", read(), 5)
-	once("reading while it rests", read(), 5)
+	once("second thumbnail", thumbnail(), 4)
+	once("second view", view(), 5)
+	once("reading", read(), 6)
+	once("reading while it rests", read(), 6)
 	endRests()
 	if err := read(); !errors.Is(err, ErrGivenUp) {
 		t.Errorf("second reading: %v", err)
 	}
 	heavy.Forget(photo)
-	once("after forgetting", read(), 7)
+	once("after forgetting", read(), 8)
 }
 
 func TestAHEICsSizeIsReadInAProcessThatCanBeEnded(t *testing.T) {

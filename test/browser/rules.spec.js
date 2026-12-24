@@ -696,4 +696,26 @@ test.describe("the AI's advice", () => {
     await ai(standin, 'ok');
     await expect(line(added, 'Can’t work')).toBeVisible();
   });
+
+  test('a check that never reached the AI is asked once more when the AI answers again, and no more', async ({ page }) => {
+    const three = (await texts(page)).slice(0, 3);
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+      json: { ready: false, not_working: true, advice: three.map((text) => ({ text, verdict: '', due: true })) },
+    }));
+    await page.route('**/api/rule-advice/check', (route) => {
+      const { text } = route.request().postDataJSON();
+      route.fulfill({ json: text === three[0] ? { text, verdict: '', due: true, failed: true } : { text, verdict: 'works' } });
+    });
+    const checks = checksOf(page);
+    await open(page);
+    const retry = (i) => rows(page).nth(i).getByRole('button', { name: 'Try again' });
+    await retry(0).click();
+    await expect(retry(0)).toBeVisible();
+    // Its answer brings the others that are due, this one among them.
+    await retry(1).click();
+    await expect.poll(() => checks.filter((t) => t === three[0]).length).toBe(2);
+    await expect(retry(0)).toBeVisible();
+    expect(checks.filter((t) => t === three[0])).toHaveLength(2);
+    expect(checks).toHaveLength(4);
+  });
 });

@@ -216,7 +216,8 @@ function unfinished(d) {
     // Someone else's doing: nothing is written over it unless the person says so.
     ask.filed = true;
     renew(mine, ask, { ...ask.data, doc: d });
-    ask.failed = CHANGED;
+    if (Object.keys(answers(ask)).length) ask.failed = CHANGED;
+    else if (!ask.open.size) return false;
   } else if (!ask.failed && !ask.open.size) {
     queueMicrotask(() => { if (st === mine && mine.ask === ask && !mine.confirming) send(ask); });
   }

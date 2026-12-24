@@ -554,6 +554,27 @@ test.describe('answering', () => {
     });
   }
 
+  test('an answer dropped on a document someone else has filed leaves no card behind', async ({ page, standin, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const id = samples.certificate;
+    await someoneElseAt(page, standin, id, ['Alex Example', 'Sam Example']);
+    await page.route(`**/api/documents/${id}/review`, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const who = { field: 'person', why: 'Two owners sign it', guess: null, people: [{ value: 'Alex Example' }, { value: 'Sam Example' }], others: [] };
+      await route.fulfill({ response, json: { ...json, doubts: [who, ...json.doubts] } });
+    });
+    await page.goto(`/#/doc/${id}`);
+    await expect(button(page, 'Alex Example and Sam Example')).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(page, 'Alex Example and Sam Example').click();
+    await someoneElseAt(page, standin, id, ['Robin Sample']);
+    await someoneElse(page, id, { confirm: true });
+    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+    await expect(toast(page)).toContainText('Your answer was “Alex Example and Sam Example”.');
+    await expect(card(page)).toHaveCount(0);
+  });
+
   test('an answer picked on a document someone else has filed waits to be saved or discarded', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

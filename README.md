@@ -39,6 +39,6 @@ Setup makes you the admin, then asks how people sign in and for an Anthropic or 
 
 ## What leaves your server
 
-Scanned pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it.
+Scanned pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it. A document's file goes to another app only if you [list that app](docs/running.md#copy-to-another-app) and Claude is asked to copy it there.
 
 Licence: [GPL-3.0](LICENSE).

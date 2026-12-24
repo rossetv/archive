@@ -146,6 +146,13 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 		if n := num("document_id"); n > 0 {
 			return fmt.Sprintf("document %d", n)
 		}
+	case seclog.DocumentCopied:
+		to := str("app") + ", " + str("result")
+		// Which document is for those who see them all.
+		if !seesAll {
+			return "to " + to
+		}
+		return fmt.Sprintf("document %d to %s", num("document_id"), to)
 	case seclog.UploadRefused:
 		why, ok := refusedWords[str("reason")]
 		if !ok {

@@ -158,7 +158,7 @@ function find({ el, name, row, at }) {
   const same = row && [...page.querySelectorAll(ROWS)].find((r) => rowOf(r) === row);
   if (same) {
     const mine = controls(same);
-    if (mine.length) return mine.find((x) => nameOf(x) === name) || mine[0];
+    if (mine.length) return mine.find((x) => nameOf(x) === name) || mine.find((x) => !x.matches('.check')) || mine[0];
   }
   return near(all.filter((x) => nameOf(x) === name)) || all[Math.min(at, all.length - 1)];
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
@@ -169,4 +170,93 @@ func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": id, "name": valueName(vs, id)})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// errValuesGone refuses a change to several values when one of them is missing.
+var errValuesGone = settingsConflict("some of these have gone since the page was opened, so nothing was changed. Reload the page and select again")
+
+// severalIDs checks who asks to change several values, and returns the ids, each once.
+func severalIDs(r *http.Request, ids []int64) (authz.Principal, []int64, error) {
+	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		return p, nil, sightRefusal(p, errPartialSight)
+	}
+	if len(ids) == 0 {
+		return p, nil, settingsBad("choose at least one")
+	}
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	return p, slices.Compact(ids), nil
+}
+
+func (s *settingsAPI) impactAll(w http.ResponseWriter, r *http.Request) {
+	var req api.ValuesRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	p, ids, err := severalIDs(r, req.IDs)
+	var im taxonomy.Impact
+	if err == nil {
+		im, err = s.Taxonomy.ImpactAll(r.Context(), p, r.PathValue("kind"), ids)
+	}
+	if err != nil {
+		severalFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, api.ImpactResponse{Documents: im.Documents, InTrash: im.InTrash, Samples: im.Samples})
+}
+
+func (s *settingsAPI) mergeAll(w http.ResponseWriter, r *http.Request) {
+	var req api.MergeValuesRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	p, ids, err := severalIDs(r, req.IDs)
+	if err == nil && (req.IntoID <= 0 || slices.Contains(ids, req.IntoID)) {
+		err = settingsBad("choose a different value to merge into")
+	}
+	var names []string
+	if err == nil {
+		names, err = s.Taxonomy.MergeAll(r.Context(), p, r.PathValue("kind"), ids, req.IntoID)
+	}
+	if err != nil {
+		severalFail(w, err)
+		return
+	}
+	into, err := s.valueByID(r, req.IntoID)
+	for i, name := range names {
+		s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "merge", "id": ids[i], "name": name, "into": into.Name})
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, into)
+}
+
+func (s *settingsAPI) deleteAll(w http.ResponseWriter, r *http.Request) {
+	var req api.ValuesRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	p, ids, err := severalIDs(r, req.IDs)
+	var names []string
+	if err == nil {
+		names, err = s.Taxonomy.DeleteAll(r.Context(), p, r.PathValue("kind"), ids)
+	}
+	if err != nil {
+		severalFail(w, err)
+		return
+	}
+	for i, name := range names {
+		s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": ids[i], "name": name})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func severalFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		err = errValuesGone
+	}
+	settingsFail(w, err)
 }

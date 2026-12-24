@@ -300,21 +300,47 @@ func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id
 	if !p.Admin() {
 		return Impact{}, ErrForbidden
 	}
-	im := Impact{ID: id, Samples: []string{}}
-	err = s.DB.R.QueryRowContext(ctx, "SELECT name FROM "+k.table+" WHERE id = ?", id).Scan(&im.Name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Impact{}, store.ErrNotFound
-	}
+	name, err := valueName(ctx, s.DB.R, k, id)
 	if err != nil {
 		return Impact{}, err
 	}
-	if err := checkReach(ctx, s.DB.R, p, k, id); err != nil {
+	im, err := s.impact(ctx, p, k, []int64{id})
+	im.ID, im.Name = id, name
+	return im, err
+}
+
+// ImpactAll is Impact for several values at once, each document counted once.
+func (s *Service) ImpactAll(ctx context.Context, p authz.Principal, kind string, ids []int64) (Impact, error) {
+	k, err := lookup(kind)
+	if err != nil {
 		return Impact{}, err
 	}
+	if !p.Admin() {
+		return Impact{}, ErrForbidden
+	}
+	for _, id := range ids {
+		if _, err := valueName(ctx, s.DB.R, k, id); err != nil {
+			return Impact{}, err
+		}
+	}
+	return s.impact(ctx, p, k, ids)
+}
+
+func (s *Service) impact(ctx context.Context, p authz.Principal, k kindInfo, ids []int64) (Impact, error) {
+	for _, id := range ids {
+		if err := checkReach(ctx, s.DB.R, p, k, id); err != nil {
+			return Impact{}, err
+		}
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return Impact{}, err
+	}
+	im := Impact{Samples: []string{}}
 	scope, args := authz.Visible(p, "d", authz.Live)
-	args = append(args, id)
+	args = append(args, string(list))
 	rows, err := s.DB.R.QueryContext(ctx,
-		"SELECT d.title, d.filename FROM documents d WHERE d.id IN (SELECT did FROM ("+usage(k, scope)+") WHERE vid = ?) ORDER BY d.updated_at DESC, d.id DESC", args...) //nolint:gosec // table names come from a fixed map
+		"SELECT d.title, d.filename FROM documents d WHERE d.id IN (SELECT did FROM ("+usage(k, scope)+") WHERE vid IN (SELECT value FROM json_each(?))) ORDER BY d.updated_at DESC, d.id DESC", args...) //nolint:gosec // table names come from a fixed map
 	if err != nil {
 		return Impact{}, err
 	}
@@ -339,7 +365,7 @@ func (s *Service) Impact(ctx context.Context, p authz.Principal, kind string, id
 		return im, nil
 	}
 	trash, targs := authz.Visible(p, "d", authz.InTrash)
-	err = s.DB.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, trash)+") WHERE vid = ?", append(targs, id)...).Scan(&im.InTrash) //nolint:gosec // table names come from a fixed map
+	err = s.DB.R.QueryRowContext(ctx, "SELECT COUNT(DISTINCT did) FROM ("+usage(k, trash)+") WHERE vid IN (SELECT value FROM json_each(?))", append(targs, string(list))...).Scan(&im.InTrash) //nolint:gosec // table names come from a fixed map
 	return im, err
 }
 
@@ -390,7 +416,11 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 				}
 			}
 			newID, merged = other, true
-			return s.merge(ctx, tx, p, kind, k, id, other, true)
+			_, docs, err := s.merge(ctx, tx, p, kind, k, id, other, true)
+			if err != nil {
+				return err
+			}
+			return s.reindex(ctx, tx, docs)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
@@ -412,10 +442,7 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if err := s.record(ctx, tx, p, c, id, id); err != nil {
 			return err
 		}
-		if s.Reindex == nil || len(docs) == 0 {
-			return nil
-		}
-		return s.Reindex(ctx, tx, docs)
+		return s.reindex(ctx, tx, docs)
 	})
 	if err != nil {
 		return 0, false, err
@@ -425,33 +452,69 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 
 // Merge moves every document of from to into and removes from.
 func (s *Service) Merge(ctx context.Context, p authz.Principal, kind string, from, into int64) error {
-	k, err := lookup(kind)
-	if err != nil {
-		return err
+	_, err := s.MergeAll(ctx, p, kind, []int64{from}, into)
+	return err
+}
+
+// MergeAll is Merge for several values, all of them or none. Each is recorded
+// as a change of its own. It returns their names, in the order of from.
+func (s *Service) MergeAll(ctx context.Context, p authz.Principal, kind string, from []int64, into int64) ([]string, error) {
+	if slices.Contains(from, into) {
+		return nil, fmt.Errorf("taxonomy: cannot merge a value into itself")
 	}
-	if !p.Admin() {
-		return ErrForbidden
-	}
-	if from == into {
-		return fmt.Errorf("taxonomy: cannot merge a value into itself")
-	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, from, into, false) })
+	return s.removeAll(ctx, p, kind, from, into)
 }
 
 // Delete removes a value; documents lose it (a tag is taken off, a sender,
 // type or person is cleared).
 func (s *Service) Delete(ctx context.Context, p authz.Principal, kind string, id int64) error {
-	k, err := lookup(kind)
-	if err != nil {
-		return err
-	}
-	if !p.Admin() {
-		return ErrForbidden
-	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.merge(ctx, tx, p, kind, k, id, 0, false) })
+	_, err := s.DeleteAll(ctx, p, kind, []int64{id})
+	return err
 }
 
-func valueName(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (string, error) {
+// DeleteAll is Delete for several values, all of them or none. Each is recorded
+// as a change of its own. It returns their names, in the order of ids.
+func (s *Service) DeleteAll(ctx context.Context, p authz.Principal, kind string, ids []int64) ([]string, error) {
+	return s.removeAll(ctx, p, kind, ids, 0)
+}
+
+func (s *Service) removeAll(ctx context.Context, p authz.Principal, kind string, ids []int64, into int64) ([]string, error) {
+	k, err := lookup(kind)
+	if err != nil {
+		return nil, err
+	}
+	if !p.Admin() {
+		return nil, ErrForbidden
+	}
+	names := make([]string, len(ids))
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var touched []int64
+		for i, id := range ids {
+			name, docs, err := s.merge(ctx, tx, p, kind, k, id, into, false)
+			if err != nil {
+				return err
+			}
+			names[i] = name
+			touched = append(touched, docs...)
+		}
+		// Once per document, however many of its values went.
+		slices.Sort(touched)
+		return s.reindex(ctx, tx, slices.Compact(touched))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+func (s *Service) reindex(ctx context.Context, tx *sql.Tx, docs []int64) error {
+	if s.Reindex == nil || len(docs) == 0 {
+		return nil
+	}
+	return s.Reindex(ctx, tx, docs)
+}
+
+func valueName(ctx context.Context, tx rowQuerier, k kindInfo, id int64) (string, error) {
 	var name string
 	err := tx.QueryRowContext(ctx, "SELECT name FROM "+k.table+" WHERE id = ?", id).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -467,58 +530,59 @@ func renameInHistory(ctx context.Context, tx *sql.Tx, kind, batch string, old, n
 }
 
 // merge moves documents from value from to value into (0 means delete: the
-// documents just lose it), records history on every affected document, drops
-// from, and refreshes the search index. It refuses a source, or a target not
-// yet allowed by the caller, that checkReach refuses.
-func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string, k kindInfo, from, into int64, allowed bool) error {
+// documents just lose it), records history on every affected document and drops
+// from. It returns from's name and those documents, whose search index the
+// caller refreshes. It refuses a source, or a target not yet allowed by the
+// caller, that checkReach refuses.
+func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind string, k kindInfo, from, into int64, allowed bool) (string, []int64, error) {
 	fromName, err := valueName(ctx, tx, k, from)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	var intoName string
 	if into != 0 {
 		if intoName, err = valueName(ctx, tx, k, into); err != nil {
-			return err
+			return "", nil, err
 		}
 	}
 	if err := checkReach(ctx, tx, p, k, from); err != nil {
-		return err
+		return "", nil, err
 	}
 	if into != 0 && !allowed {
 		if err := checkReach(ctx, tx, p, k, into); err != nil {
-			return err
+			return "", nil, err
 		}
 	}
 	docs, err := affected(ctx, tx, k, from)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	batch := store.NewBatch()
 	// Before this merge's own entries, which must keep the old value to undo it.
 	if into != 0 {
 		if err := renameInHistory(ctx, tx, kind, batch, ref{from, fromName}, ref{into, intoName}); err != nil {
-			return err
+			return "", nil, err
 		}
 	}
 	now := s.now()
 	if err := logRemoval(ctx, tx, p, kind, k, batch, now.Unix(), ref{from, fromName}, ref{into, intoName}); err != nil {
-		return err
+		return "", nil, err
 	}
 	c := Change{Batch: batch, Kind: kind, Action: ActionDelete, OldName: fromName, Documents: len(docs)}
 	if into != 0 {
 		c.Action, c.NewName = ActionMerge, intoName
 	}
 	if err := s.record(ctx, tx, p, c, from, into); err != nil {
-		return err
+		return "", nil, err
 	}
 	if k.col == "" {
 		if into != 0 {
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_tags (document_id, tag_id) SELECT document_id, ? FROM document_tags WHERE tag_id = ?`, into, from); err != nil {
-				return err
+				return "", nil, err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM document_tags WHERE tag_id = ?`, from); err != nil {
-			return err
+			return "", nil, err
 		}
 	} else {
 		var target any
@@ -526,19 +590,16 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, kind
 			target = into
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE documents SET "+k.col+" = ? WHERE "+k.col+" = ?", target, from); err != nil { //nolint:gosec // table names come from a fixed map
-			return err
+			return "", nil, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id IN (SELECT document_id FROM history WHERE batch = ?)`, now.Unix(), batch); err != nil {
-		return err
+		return "", nil, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE id = ?", from); err != nil { //nolint:gosec // table names come from a fixed map
-		return err
+		return "", nil, err
 	}
-	if s.Reindex != nil && len(docs) > 0 {
-		return s.Reindex(ctx, tx, docs)
-	}
-	return nil
+	return fromName, docs, nil
 }
 
 // logRemoval writes the history entry of every document that from is taken off

@@ -96,6 +96,8 @@ var golden = map[string]func() any{
 	"taxonomy_impact.json":          func() any { return new(ImpactResponse) },
 	"taxonomy_rename_request.json":  func() any { return new(RenameRequest) },
 	"taxonomy_merge_request.json":   func() any { return new(MergeRequest) },
+	"taxonomy_several.json":         func() any { return new(ValuesRequest) },
+	"taxonomy_merge_several.json":   func() any { return new(MergeValuesRequest) },
 	"value.json":                    func() any { return new(Value) },
 	"connector.json":                func() any { return new(ConnectorResponse) },
 	"my_claude.json":                func() any { return new(MyClaudeResponse) },

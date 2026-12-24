@@ -445,6 +445,20 @@ type MergeRequest struct {
 	IntoID int64 `json:"into_id"`
 }
 
+// ValuesRequest is the body of POST /api/taxonomy/{kind}/impact, which answers
+// ImpactResponse for the values together, with no id or name, and of POST
+// /api/taxonomy/{kind}/delete, which answers 204 and deletes all or none.
+type ValuesRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+// MergeValuesRequest is the body of POST /api/taxonomy/{kind}/merge: the values
+// are folded into IntoID, all or none. It answers Value (the survivor).
+type MergeValuesRequest struct {
+	IDs    []int64 `json:"ids"`
+	IntoID int64   `json:"into_id"`
+}
+
 // ConnectorClient is a connected Claude. User is who it acts as.
 type ConnectorClient struct {
 	ID         int64  `json:"id"`

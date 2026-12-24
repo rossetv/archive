@@ -119,6 +119,9 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("POST", "/api/taxonomy/{kind}/{id}/rename", ms, s.rename)
 		r.Handle("POST", "/api/taxonomy/{kind}/{id}/merge", ms, s.merge)
 		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}", ms, s.deleteValue)
+		r.Handle("POST", "/api/taxonomy/{kind}/impact", ms, s.impactAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/merge", ms, s.mergeAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/delete", ms, s.deleteAll)
 
 		r.Handle("GET", "/api/settings/proxies", ms, s.getProxies)
 		r.Handle("PUT", "/api/settings/proxies", ms, s.putProxies)

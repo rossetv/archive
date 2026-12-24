@@ -14,3 +14,6 @@
 .impact { overflow-wrap: anywhere; }
 .pick input { accent-color: var(--colour-accent); }
 .tax .empty { padding-inline: var(--space-16); }
+.tax .tick { width: 1px; padding-right: 0; line-height: 0; }
+.tax-bar .msg { font-variant-numeric: tabular-nums; }
+.names { margin: 0; font-size: var(--font-size-callout); overflow-wrap: anywhere; }

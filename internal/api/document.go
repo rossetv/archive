@@ -75,7 +75,9 @@ type MatchesResponse struct {
 // fields are kept. Date "" clears the date. A SetRef with both fields empty
 // clears the sender or type; a name not seen before creates it. People is the
 // whole set the document names, [] for nobody, and comes without add_people and
-// remove_people. Collection must be one the caller can see.
+// remove_people. It needs seen.people, [] where nobody was shown, else it is a
+// 400, so that nobody is dropped unseen. Collection must be one the caller can
+// see.
 type PatchRequest struct {
 	Title        *string   `json:"title,omitempty"`
 	Date         *string   `json:"date,omitempty"`

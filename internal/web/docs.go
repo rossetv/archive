@@ -114,6 +114,11 @@ func docsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 		}
 		return false
 	}
+	// Setting the whole set drops people: the page has to say which ones it showed.
+	if p, ok := v.(*api.PatchRequest); ok && p.People != nil && (p.Seen == nil || p.Seen.People == nil) {
+		Error(w, http.StatusBadRequest, "send seen.people with people")
+		return false
+	}
 	return true
 }
 

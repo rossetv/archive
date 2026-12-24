@@ -76,12 +76,33 @@ func TestPeopleAreKeptFromThoseWhoMayNotChangeOrSeeThem(t *testing.T) {
 		{viewer, "PATCH", docPath(e.AlexDoc, ""), `{"people":[]}`, 403},
 		{viewer, "POST", "/api/bulk", `{"ids":[` + id + `],"op":"add_people","value":{"name":"Sam Example"}}`, 403},
 		{e.Sam, "PATCH", docPath(e.AlexDoc, ""), `{"people":[],"seen":{"people":[]}}`, 404},
-		{e.Sam, "PATCH", docPath(e.AlexDoc, ""), `{"people":[]}`, 404},
 		{e.Sam, "GET", docPath(e.AlexDoc, "/review"), "", 404},
 	} {
 		if code, body := e.send(c.user, c.method, c.path, c.body); code != c.want || strings.Contains(body, "Alex Example") {
 			t.Errorf("%d %s %s: %d %s", c.user, c.method, c.body, code, body)
 		}
+	}
+	if got := e.named(t); got != "Alex Example" {
+		t.Errorf("it names %q", got)
+	}
+}
+
+func TestTheWholeSetOfPeopleIsRefusedWithoutThoseShown(t *testing.T) {
+	e := newDocsEnv(t)
+	path := docPath(e.AlexDoc, "")
+	e.send(e.Alex, "PATCH", path, `{"add_people":[{"name":"Alex Example"}]}`)
+	for _, body := range []string{
+		`{"people":[]}`,
+		`{"title":"x","people":[{"name":"Kim Example"}],"seen":{"title":null}}`,
+		`{"people":[],"seen":{"people":null}}`,
+	} {
+		if code, got := e.send(e.Alex, "PATCH", path, body); code != http.StatusBadRequest || !strings.Contains(got, "send seen.people with people") {
+			t.Errorf("%s: %d %s", body, code, got)
+		}
+	}
+	// Saying nobody was shown is a statement, and no longer true of this one.
+	if code, got := e.send(e.Alex, "PATCH", path, `{"people":[],"seen":{"people":[]}}`); code != http.StatusConflict {
+		t.Errorf("shown nobody: %d %s", code, got)
 	}
 	if got := e.named(t); got != "Alex Example" {
 		t.Errorf("it names %q", got)

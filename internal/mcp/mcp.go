@@ -19,7 +19,10 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/handover"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
@@ -69,11 +72,19 @@ type Deps struct {
 	Now func() time.Time
 	// ClientIP names the caller's address for the security log; nil leaves it blank.
 	ClientIP func(*http.Request) string
+	// Handover copies documents to other apps; nil is no tool for it. Files and
+	// Heavy are what it reads and converts them with.
+	Handover *handover.Client
+	Files    *files.Store
+	Heavy    imaging.Heavy
 }
 
 type (
 	principalKey struct{}
 	clientIPKey  struct{}
+	// callerKey holds the HTTP request's context: a tool's own does not end when
+	// the caller goes.
+	callerKey struct{}
 )
 
 func clientIPFrom(ctx context.Context) string {
@@ -96,6 +107,7 @@ func New(d Deps) http.Handler {
 		}
 		p.ViaClaude = true
 		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		ctx = context.WithValue(ctx, callerKey{}, r.Context())
 		if d.ClientIP != nil {
 			ctx = context.WithValue(ctx, clientIPKey{}, d.ClientIP(r))
 		}

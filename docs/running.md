@@ -58,9 +58,22 @@ Everything else is set in the web app.
 | `ARCHIVE_DATA` | `/data` | data folder |
 | `ARCHIVE_ADDR` | `:8080` | listen address |
 | `ARCHIVE_KEY` | `/data/archive.key` | [key file](backup.md#the-key-file) |
+| `ARCHIVE_HANDOVER` | none | [apps Claude may copy documents to](#copy-to-another-app) |
 | `HTTPS_PROXY`, `NO_PROXY` | none | outgoing proxy for the AI and the mailbox |
 
 For mail, the outgoing proxy must allow `CONNECT` to port 993 (143 for STARTTLS). If it does not, name the mail server in `NO_PROXY`.
+
+## Copy to another app
+
+`ARCHIVE_HANDOVER` lists the apps Claude may [copy documents to](claude.md#copy-to-another-app), separated by commas. Each entry is the start of the app's links, `=`, and the address Archive sends the file to:
+
+```
+ARCHIVE_HANDOVER=https://budget.example.com/drop#=http://budget:8080/drop;jpeg=3200x3145728,https://mail.example.com/drop#=http://mail:8080/drop
+```
+
+- Archive sends to the second address directly, never through the proxy, with the public hostname as `Host`.
+- `;jpeg=4096` sends a HEIC photo to that app as a JPEG of at most 4096 pixels a side. `;jpeg=3200x3145728` also keeps it within that many bytes. A photo of more than 25 megapixels is not converted.
+- With a malformed entry Archive does not start.
 
 ## Scripts
 

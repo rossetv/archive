@@ -577,6 +577,7 @@ var logKinds = map[string][2]string{
 	seclog.PasswordChanged:  {"signin", "Changed a password"},
 	seclog.SessionEnded:     {"signin", "Signed out"},
 	seclog.FirstAdmin:       {"users", "Created the first admin"},
+	seclog.DocumentCopied:   {"claude", "Copied a document to another app"},
 }
 
 const logPageMax = 100

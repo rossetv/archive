@@ -25,6 +25,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/handover"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/sandbox"
 )
@@ -110,6 +111,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func serve(ctx context.Context, c config, stdout io.Writer) error {
+	targets, err := handover.Parse(os.Getenv("ARCHIVE_HANDOVER"))
+	if err != nil {
+		return fmt.Errorf("ARCHIVE_HANDOVER: %w", err)
+	}
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(memoryLimit(cgroupMemoryLimit()))
 	}
@@ -122,7 +127,7 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	for _, missing := range sandbox.Status() {
 		slog.Warn(missing)
 	}
-	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr}
+	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Handover: targets}
 	a, err := app.New(ctx, cfg)
 	if err != nil {
 		return err

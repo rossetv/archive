@@ -113,6 +113,7 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(t, s, "merge_values", "Merge two list values", fmt.Sprintf("Move every document of one value (from_id), or of up to %d (from_ids), to another and remove the first. Give all that go into the same value in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.mergeValues)
 	add(t, s, "delete_value", "Delete a list value", fmt.Sprintf("Delete a sender, type, tag or person (id), or up to %d of one kind (ids); documents lose it. Give them all in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.deleteValue)
 	add(t, s, "create_upload_link", "Get an upload link", fmt.Sprintf("Get a one-time link (valid about 15 minutes, one file: PDF, JPEG, PNG or HEIC, up to %d MB) to send a file to Archive from your code sandbox. Always give filename. Returns the link and the command to run; filing goes on after the upload, so follow it with get_documents until the status is no longer processing.", t.maxUpload()>>20), additive, t.uploadLink)
+	t.addCopy(s)
 	add(t, s, "get_health", "Check Archive's health", "Read the status of Archive's parts (email inbox, Anthropic AI, OpenAI AI). Administrators also get the reason a part is failing.", readOnly, t.health)
 	return s
 }

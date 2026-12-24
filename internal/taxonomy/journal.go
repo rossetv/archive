@@ -433,7 +433,7 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 				WHERE id IN (SELECT MIN(l.id)` + later + ` AND l.document_id IN (SELECT h.document_id` + gave + `) GROUP BY l.document_id)`,
 				[]any{c.NewName, c.Kind, into, c.id, c.Batch, ids, c.NewName}})
 			// The target goes with the merge, so nothing later is to keep it.
-			steps = append(steps, step{`UPDATE history SET new = (SELECT json_group_array(json(IIF(j.value ->> 'name' = ? COLLATE NOCASE,
+			steps = append(steps, step{`UPDATE history SET new = (SELECT json_group_array(json(IIF(j.value ->> 'name' = ? COLLATE ` + db.SameNames + `,
 				json_remove(j.value, '$.kept'), j.value))) FROM json_each(history.new) j)
 				WHERE undone_at IS NULL AND instr(new, '"kept":true') > 0 AND id IN (SELECT n.id FROM history n
 				JOIN (SELECT h.id, h.document_id, h.field` + gave + ` AND NOT EXISTS (SELECT 1` + later + ` AND l.document_id = h.document_id)) g

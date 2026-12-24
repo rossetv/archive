@@ -147,29 +147,28 @@ func TestUndoingAnAdditionTakesOffThatNameThoughItsNumberWasReused(t *testing.T)
 	}
 }
 
-// The name the merge gave goes with the merge, typed again since or not.
+// The name the merge gave goes with the merge, typed again since or not, and in
+// whatever capitals.
 func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
-	for _, k := range listKinds {
-		t.Run(k.kind, func(t *testing.T) {
-			s, d := setupList(t, k, "Cat", "Dan")
-			give(t, d, k, 1, 2)
-			if err := s.Merge(ctx, admin, k.kind, 2, 1); err != nil {
-				t.Fatal(err)
-			}
-			merged := last(t, s)
-			deleted := remove(t, s, k.kind, 1)
-			typed := change(t, d, 1, k.add("Cat"))
-			var cat int64
-			if err := d.R.QueryRow("SELECT id FROM " + k.table + " WHERE name = 'Cat'").Scan(&cat); err != nil {
-				t.Fatal(err)
-			}
-			dropped := change(t, d, 1, k.drop(cat))
-			undo(t, s, admin, deleted)
-			undo(t, s, admin, merged)
-			revert(t, d, dropped)
-			revert(t, d, typed)
-			wantNames(t, d, k, 1, "Dan")
-		})
+	for target, typedAs := range map[string]string{"Cat": "Cat", "École": "école"} {
+		for _, k := range listKinds {
+			t.Run(k.kind+" "+typedAs, func(t *testing.T) {
+				s, d := setupList(t, k, target, "Dan")
+				give(t, d, k, 1, 2)
+				if err := s.Merge(ctx, admin, k.kind, 2, 1); err != nil {
+					t.Fatal(err)
+				}
+				merged := last(t, s)
+				deleted := remove(t, s, k.kind, 1)
+				typed := change(t, d, 1, k.add(typedAs))
+				dropped := change(t, d, 1, k.drop(numbered(t, d, k, typedAs)))
+				undo(t, s, admin, deleted)
+				undo(t, s, admin, merged)
+				revert(t, d, dropped)
+				revert(t, d, typed)
+				wantNames(t, d, k, 1, "Dan")
+			})
+		}
 	}
 }
 

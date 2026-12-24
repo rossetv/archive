@@ -425,6 +425,13 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 				WHERE NOT (j.value ->> 'name' = ? COLLATE NOCASE AND j.value ->> 'by_list' IS NULL))
 				WHERE id IN (SELECT MIN(l.id)` + later + ` AND l.document_id IN (SELECT h.document_id` + gave + `) GROUP BY l.document_id)`,
 				[]any{c.NewName, c.Kind, into, c.id, c.Batch, ids, c.NewName}})
+			// The target goes with the merge, so nothing later is to keep it.
+			steps = append(steps, step{`UPDATE history SET new = (SELECT json_group_array(json(IIF(j.value ->> 'name' = ? COLLATE NOCASE,
+				json_remove(j.value, '$.kept'), j.value))) FROM json_each(history.new) j)
+				WHERE undone_at IS NULL AND instr(new, '"kept":true') > 0 AND id IN (SELECT n.id FROM history n
+				JOIN (SELECT h.id, h.document_id, h.field` + gave + ` AND NOT EXISTS (SELECT 1` + later + ` AND l.document_id = h.document_id)) g
+				ON n.document_id = g.document_id AND n.field = g.field AND n.id > g.id)`,
+				[]any{c.NewName, c.Batch, ids, c.NewName, c.Kind, into, c.id}})
 			steps = append(steps, step{"DELETE FROM " + k.list.Join + " WHERE " + k.list.Column + " = ? AND document_id IN (SELECT h.document_id" + gave + //nolint:gosec // names come from a fixed map
 				` AND NOT EXISTS (SELECT 1` + later + ` AND l.document_id = h.document_id))`,
 				[]any{into, c.Batch, ids, c.NewName, c.Kind, into, c.id}})

@@ -98,7 +98,7 @@ export function advice(list) {
     if (a.verdict === 'works') return { kind: '' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
     if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '', a };
-    if (!ready) return { kind: e.wanted || a.failed || !a.verdict ? 'noai' : '' };
+    if (!ready) return { kind: e.wanted ? 'noai' : 'unchecked' };
     if (a.failed) return { kind: 'failed', a };
     if (e.wanted && queue.includes(text)) return { kind: 'checking' };
     return { kind: a.verdict ? '' : 'unchecked' };

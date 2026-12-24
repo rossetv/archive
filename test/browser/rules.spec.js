@@ -805,6 +805,26 @@ test.describe("the AI's advice", () => {
     await expect(retry).toHaveCount(0);
   });
 
+  test('with no AI set up, only a rule just saved says it was not checked', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: 'Garden: Tag garden club papers.' }] } })).ok()).toBe(true);
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), ready: false } });
+    });
+    await open(page);
+    const older = rows(page).nth(rules.length);
+    await expect(older.getByText('Not checked yet')).toBeVisible();
+    const added = await add(page, REMIND);
+    await expect(added.getByText('Saved, but not checked: no AI is set up.', { exact: false })).toBeVisible();
+    await expect(older.getByText('Not checked yet')).toBeVisible();
+
+    await page.reload();
+    await expect(rows(page).last().getByText('Not checked yet')).toBeVisible();
+    await expect(page.getByText('no AI is set up')).toHaveCount(0);
+  });
+
   test('a second save during a check keeps both rules just saved', async ({ page, standin }) => {
     await open(page);
     await ai(standin, 'hang');

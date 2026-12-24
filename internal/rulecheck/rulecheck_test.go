@@ -186,6 +186,20 @@ func TestAFailedCheckIsNotDueAgainAndCanBeAskedFor(t *testing.T) {
 	}
 }
 
+func TestAnUnsentCheckStaysDue(t *testing.T) {
+	d := open(t)
+	s := httptest.NewServer(http.NotFoundHandler())
+	s.Close() // nothing listens, so no connection is made
+	c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	a, err := Check(context.Background(), d, c, "m", Filing, reminder, 0)
+	if err == nil || !a.Failed || !a.Due {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	if a := one(t, d, reminder[0]); !a.Due || a.Failed {
+		t.Errorf("not left untried: %+v", a)
+	}
+}
+
 func TestAnOldVerdictStaysUntilANewOneArrives(t *testing.T) {
 	d, p := open(t), &provider{answer: broken()}
 	c := p.client(t)

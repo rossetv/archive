@@ -2,7 +2,11 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -75,5 +79,35 @@ func TestARefusedTrialRequestIsTheModelsFault(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || !strings.Contains(e.Summary, "choose another model") || !strings.HasSuffix(e.Message, "images are not supported") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestOnlyARequestThatNeverConnectedIsUnsent(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	// Takes the request, then hangs up without an answer.
+	hangsUp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	t.Cleanup(hangsUp.Close)
+	// Answers once with output to ask for again, and cannot be reached after.
+	var once *httptest.Server
+	once = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = once.Listener.Close()
+		w.Header().Set("Connection", "close")
+		_, _ = io.WriteString(w, `{"stop_reason":"schema_enforcement_failed"}`)
+	}))
+	t.Cleanup(once.Close)
+	for name, tc := range map[string]struct {
+		url    string
+		unsent bool
+	}{
+		"nothing listens":             {gone.URL, true},
+		"hung up on":                  {hangsUp.URL, false},
+		"the second ask of an answer": {once.URL, false},
+	} {
+		_, _, err := New(Anthropic, fakeKey, WithBaseURL(tc.url)).Classify(context.Background(), "m", "s", "", "u", json.RawMessage(`{}`))
+		var e *Error
+		if !errors.As(err, &e) || e.Unsent != tc.unsent {
+			t.Errorf("%s: %#v", name, err)
+		}
 	}
 }

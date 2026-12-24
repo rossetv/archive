@@ -110,7 +110,8 @@ func ForRules(ctx context.Context, d *db.DB, list List, rules []string) ([]Advic
 // Check returns the advice on rules[i], asking the AI unless it already has a
 // verdict for today's abilities. A nil client answers ErrNotReady where one is
 // needed, and the rule stays due. When the call fails, the advice says so and
-// comes with the provider's error. See Judge for rules.
+// comes with the provider's error; a call that never connected leaves the rule
+// due as well. See Judge for rules.
 func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List, rules []string, i int) (Advice, error) {
 	text, in := strings.TrimSpace(rules[i]), listHash(rules)
 	a, err := stored(ctx, d, list, text, in)
@@ -127,11 +128,16 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	}
 	// An attempt that ran out of time must still be recorded.
 	ctx = context.WithoutCancel(ctx)
-	if err := record(ctx, d, list, rules, text, in, j, asked == nil); err != nil {
-		return a, err
+	// A request that never left was no try: the rule stays as due as it was.
+	var e *ai.Error
+	if !errors.As(asked, &e) || !e.Unsent {
+		if err := record(ctx, d, list, rules, text, in, j, asked == nil); err != nil {
+			return a, err
+		}
 	}
 	a, err = stored(ctx, d, list, text, in)
 	a.Asked = true
+	a.Failed = a.Failed || asked != nil
 	return a, errors.Join(asked, err)
 }
 

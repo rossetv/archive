@@ -549,6 +549,23 @@ test.describe("the AI's advice", () => {
     expect(checks).toEqual([REMIND]);
   });
 
+  test('an old verdict whose redoing failed stays in view and can be tried again', async ({ page }) => {
+    const [text] = await texts(page);
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+      json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }] },
+    }));
+    const checks = checksOf(page);
+    await open(page);
+    const row = rows(page).first();
+    await line(row, 'Can’t work').click();
+    await expect(row.getByText('An old reason.')).toBeVisible();
+    expect(checks).toEqual([]);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    await expect(row).not.toHaveClass(/has-bad/);
+    expect(checks).toEqual([text]);
+  });
+
   test('an answer that arrives after the rule was edited shows only when its words are back', async ({ page, standin }) => {
     await open(page);
     await ai(standin, 'hang');

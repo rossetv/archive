@@ -66,7 +66,7 @@ export function advice(list) {
     const e = entries.get(text);
     if (!e) return { kind: '' };
     const { a } = e;
-    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a };
+    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && ready };
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
     if (!ready) return { kind: e.wanted || a.failed ? 'noai' : '' };
@@ -93,14 +93,19 @@ export function advice(list) {
     paintAll();
   };
 
-  const nodes = (slot, { kind, a, open: isOpen }) => {
+  const retry = (text) => {
+    entries.get(text).wanted = true;
+    return run(text);
+  };
+
+  const nodes = (slot, { kind, a, open: isOpen, retry: again }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
     if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
     if (kind === 'failed') {
       return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${UNANSWERED} `,
-        h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => { entries.get(text).wanted = true; run(text); } }, 'Try again')))];
+        h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
     if (!kind) return [];
     const line = (cls, ...inner) => h('button', {
@@ -114,7 +119,9 @@ export function advice(list) {
         a.rewrite && [h('div', { class: 'adv-k' }, 'Suggested rule'), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
         h('div', { class: 'adv-acts' },
           a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, 'Use this rule'),
-          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'))),
+          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
+          // The verdict in view is an old one, whose redoing failed.
+          again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
     ];
   };
 

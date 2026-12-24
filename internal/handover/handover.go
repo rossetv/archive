@@ -237,6 +237,9 @@ func (c *Client) Send(ctx context.Context, link Link, f File) (answer string, er
 	// The app can refuse the link before the file goes out; a refusal in the
 	// middle of the file could be lost with the connection.
 	req.Header.Set("Expect", "100-continue")
+	// Without it the whole file follows an early refusal that does not say
+	// "Connection: close".
+	req.Close = true
 	res, err := c.transport.RoundTrip(req)
 	if err != nil {
 		// The transport's error may repeat what the app wrote, so it is dropped.

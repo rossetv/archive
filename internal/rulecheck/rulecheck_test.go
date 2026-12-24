@@ -309,7 +309,7 @@ func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 	instructions, rules := classify.StaticPrompt([]string{"a rule"})
 	document := classify.DocumentPrompt(classify.Input{
-		Filename: "scan.pdf", Pages: []classify.Page{{Number: 1, Text: "text"}},
+		Filename: "scan.pdf", Pages: []classify.Page{{Number: 1, Text: "text"}}, Now: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC),
 		Taxonomy:   classify.Taxonomy{People: []classify.Name{{Name: "Alex Example", Uses: 1}}},
 		Candidates: []collections.Candidate{{RuleID: 1, Text: "bills"}},
 	})
@@ -319,7 +319,7 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		instructions, rules, document, string(classify.Schema),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 99ddaef17edffc65a08773ff5b4f326a19b9ce734d83e789db09e272b137f2ab"
+	const pinned = "1 85bfb7990ce86742f9986626e04deadcdc410f7f36f7e463342a1fef47aa4879"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

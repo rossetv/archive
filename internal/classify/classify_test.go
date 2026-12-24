@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -84,6 +85,7 @@ type sent struct {
 		Matches string `json:"matches"`
 	} `json:"collections"`
 	File  string `json:"file_name"`
+	Today string `json:"today"`
 	Pages []struct {
 		Page int    `json:"page"`
 		Text string `json:"text"`
@@ -367,5 +369,16 @@ func TestAnAnswerThatNamesNobodyLeavesPeopleUnsetAndAnOldShapeFails(t *testing.T
 		if r.Fields&FieldPerson != 0 || r.People != nil {
 			t.Errorf("%s: %+v", name, r)
 		}
+	}
+}
+
+func TestTheModelIsToldTodaysDate(t *testing.T) {
+	// Late enough that the day differs from the one in UTC.
+	now := time.Date(2026, 3, 9, 0, 30, 0, 0, time.FixedZone("east", 3600))
+	if got := decode(t, DocumentPrompt(Input{Pages: []Page{{1, "x"}}, Now: now})); got.Today != "2026-03-09" {
+		t.Errorf("today = %q", got.Today)
+	}
+	if system, _ := StaticPrompt(nil); !strings.Contains(system, `"today"`) {
+		t.Errorf("system = %q", system)
 	}
 }

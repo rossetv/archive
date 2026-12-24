@@ -776,11 +776,17 @@ const peopleOfQuery = `SELECT group_concat(name) FROM (SELECT name FROM document
 
 func TestADocumentIsFiledUnderEveryoneTheModelNames(t *testing.T) {
 	e := newEnv(t, 1)
+	e.p.Now = func() time.Time { return time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC) }
 	e.fake.set("people", []string{"Alex Example", "Sam Example"})
 	id := e.upload(t, "bill.pdf", pdfOf(billText))
 	e.status(t, id, "ready")
 	if got := e.str(t, peopleOfQuery, id); got != "Alex Example,Sam Example" {
 		t.Errorf("people = %q", got)
+	}
+	e.fake.mu.Lock()
+	defer e.fake.mu.Unlock()
+	if len(e.fake.classifyInputs) == 0 || !strings.Contains(e.fake.classifyInputs[0], `\"today\":\"2026-03-09\"`) {
+		t.Errorf("sent %q", e.fake.classifyInputs)
 	}
 }
 

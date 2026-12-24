@@ -103,7 +103,7 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 // also returns the collection rules the candidates came from, which the answer
 // must be resolved against: a rule saved while the model worked has no id in it.
 func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.Input, set collections.Set, err error) {
-	in = classify.Input{Filename: d.filename, SetByPerson: d.bits}
+	in = classify.Input{Filename: d.filename, SetByPerson: d.bits, Now: p.Now()}
 	// Only the pages the prompt shows.
 	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
 		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)

@@ -31,7 +31,7 @@ export async function render(root, params, ctx) {
   // Where the reader stood when they left this entry of the history, or reloaded it.
   const left = history.state?.spot;
   const spot = left?.id === params.id && left.page === page ? left : null;
-  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
+  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, addingPerson: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;
   // Where the reader was is in the address: the browser is not to move them as well.
   ownScroll(true);
@@ -168,7 +168,7 @@ function missing(problem) {
   endPages();
   // What was typed and not saved goes with the page, so the person's own words are said back.
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
-  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !key.startsWith('untag:')).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
+  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !/^un(tag|person):/.test(key)).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
   // Nothing is left to save to, so closing the sheet must not hand a box over.
   fields(st, ':is(input, textarea)').forEach((el) => { el.dataset.done = 'true'; });

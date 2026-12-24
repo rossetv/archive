@@ -276,7 +276,7 @@ test.describe('a value corrected by someone else', () => {
     await page.goto(`/#/doc/${id}`);
     const { callout, button } = parts(page);
     await expect(button).toBeVisible();
-    const corrected = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { person: { name: 'Jordan Poole' } } });
+    const corrected = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { people: [{ name: 'Jordan Poole' }], seen: { people: (await (await page.request.get(`/api/documents/${id}`)).json()).people.map((p) => p.name) } } });
     expect(corrected.ok(), await corrected.text()).toBe(true);
     const before = await (await page.request.get(`/api/documents/${id}`)).json();
     // The correction must not have settled it, or there is nothing left to confirm.

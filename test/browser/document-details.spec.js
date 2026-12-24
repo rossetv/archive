@@ -42,7 +42,7 @@ test('beside the paper the details stand in order, and each can be reached', asy
   const panel = side(page);
   await expect(panel.locator('.callout')).toBeVisible();
   const order = ['.along', '.doc-title', '.callout', '.drow[data-key="date"]', '.drow[data-key="sender"]', '.drow[data-key="type"]',
-    '.drow[data-key="person"]', '.drow[data-key="collection"]', '.tags-edit', '[data-key="note"] textarea', '.acts-row', '.history-h'];
+    '[data-key="people"]', '.drow[data-key="collection"]', '[data-key="tags"]', '[data-key="note"] textarea', '.acts-row', '.history-h'];
   const tops = await panel.evaluate((el, order) => order.map((s) => el.querySelector(s).getBoundingClientRect().top), order);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
   for (const s of order) {
@@ -69,7 +69,7 @@ test('above the paper stand the title and one line, which opens every other deta
 
   await summary(page).click();
   const box = sheet(page);
-  for (const name of [/^Date/, /^Sender/, /^Type/, /^Person/, /^Collection/, 'Add tag', 'More actions', 'Move to Trash', 'History']) {
+  for (const name of [/^Date/, /^Sender/, /^Type/, 'Add person', /^Collection/, 'Add tag', 'More actions', 'Move to Trash', 'History']) {
     await expect(box.getByRole('button', { name })).toHaveCount(1);
   }
   await expect(box.getByRole('link', { name: 'Download' })).toBeVisible();
@@ -94,11 +94,14 @@ test.describe('changing', () => {
     await box.getByRole('button', { name: /^Date/ }).click();
     await box.getByLabel('Date').fill('2026-03-02');
     await box.getByLabel('Date').press('Enter');
-    for (const [label, value] of [['Sender', 'Lark Mutual'], ['Type', 'Policy'], ['Person', 'Robin']]) {
+    for (const [label, value] of [['Sender', 'Lark Mutual'], ['Type', 'Policy']]) {
       await box.getByRole('button', { name: new RegExp(`^${label}`) }).click();
       await box.getByRole('combobox', { name: label }).fill(value);
       await box.getByRole('combobox', { name: label }).press('Enter');
     }
+    await box.getByRole('button', { name: 'Add person' }).click();
+    await box.getByRole('combobox', { name: 'New person' }).fill('Robin');
+    await box.getByRole('combobox', { name: 'New person' }).press('Enter');
     await box.getByRole('button', { name: /^Collection/ }).click();
     const collection = box.getByRole('combobox', { name: 'Collection' });
     const to = await collection.locator('option:not([selected]):not([disabled])').first().textContent();
@@ -111,9 +114,9 @@ test.describe('changing', () => {
 
     await expect.poll(async () => {
       const d = await read(page, samples.bill);
-      return [d.date, d.sender?.name, d.type?.name, d.person?.name, d.collection.name, d.tags.some((t) => t.name === 'quarterly'), d.note];
-    }).toEqual(['2026-03-02', 'Lark Mutual', 'Policy', 'Robin', to, true, 'Paid by direct debit']);
-    await expect(summary(page)).toContainText('2 Mar 2026 · Lark Mutual · Policy · Robin');
+      return [d.date, d.sender?.name, d.type?.name, d.people.some((p) => p.name === 'Robin'), d.collection.name, d.tags.some((t) => t.name === 'quarterly'), d.note];
+    }).toEqual(['2026-03-02', 'Lark Mutual', 'Policy', true, to, true, 'Paid by direct debit']);
+    await expect(summary(page)).toContainText(/2 Mar 2026 · Lark Mutual · Policy · .*Robin/);
   });
 
   test('a save begun on the page is said in the sheet, and leaves nothing covered once it is done', async ({ page, samples }) => {
@@ -267,12 +270,13 @@ test.describe('someone who may only read', () => {
   for (const [where, size] of [['beside', WIDE], ['above', NARROW]]) {
     test(`reads everything ${where} the paper and is offered no change`, async ({ page }) => {
       const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
-      const { id } = documents.find((d) => d.status === 'ready' && d.sender);
-      const { actions } = await read(page, id);
+      const { id } = documents.find((d) => d.status === 'ready' && d.sender && d.people.length);
+      const { actions, people } = await read(page, id);
       await open(page, id, size);
       if (size === NARROW) await summary(page).click();
       const box = size === NARROW ? sheet(page) : side(page);
       await expect(box.locator('.drow[data-key="sender"]')).toBeVisible();
+      await expect(box.locator('[data-key="people"] .chip')).toHaveText(people.map((p) => p.name));
       await expect(box.getByRole('link', { name: 'Download' })).toHaveCount(actions.includes('download') ? 1 : 0);
       await box.getByRole('button', { name: 'History' }).click();
       await expect(box.getByText('Came in')).toBeVisible();

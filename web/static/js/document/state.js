@@ -41,12 +41,21 @@ export function discard(key) {
 // A save that is not answered in this time counts as failed, and lets the ones behind it go.
 const SAVE_TIMEOUT = 30_000;
 
+// The values a document holds any number of, under the names the server has for them. What is being added or removed
+// is kept under tag:name and untag:id, person:name and unperson:id.
+export const SETS = {
+  tag: { list: 'tags', add: 'add_tags', remove: 'remove_tags' },
+  person: { list: 'people', add: 'add_people', remove: 'remove_people' },
+};
+export const SET_KEY = /^(un)?(tag|person):(.*)/;
+
 // Whether the document holds what was typed for key. id is that of a stored name picked: two of those may
 // differ by an apostrophe alone, so only a name sent without one is matched as the server would match it.
 function holds(doc, key, typed, id) {
-  if (key.startsWith('untag:')) return !doc.tags.some((t) => String(t.id) === key.slice(6));
+  const [, un, kind, rest] = SET_KEY.exec(key) || [];
+  if (un) return !doc[SETS[kind].list].some((t) => String(t.id) === rest);
   const is = (ref) => (id ? ref?.id === id : sameName(ref?.name || '', typed));
-  if (key.startsWith('tag:')) return doc.tags.some(is);
+  if (kind) return doc[SETS[kind].list].some(is);
   if (key === 'collection') return String(doc.collection.id) === typed;
   if (['title', 'date', 'note'].includes(key)) return (doc[key] || '') === typed.trim();
   return is(doc[key]);
@@ -159,7 +168,8 @@ export function patch(body, key, typed) {
   const mine = st;
   const { api } = mine.ctx;
   const path = url();
-  const id = (key.startsWith('tag:') ? body.add_tags[0] : body[key])?.id;
+  const kind = SET_KEY.exec(key)?.[2];
+  const id = (kind ? body[SETS[kind].add] : [body[key]])?.[0]?.id;
   return save(key, typed, (opts) => api.patch(path, withPicks(mine, body, key, typed), opts), (doc) => holds(doc, key, typed, id));
 }
 

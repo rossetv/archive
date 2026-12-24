@@ -575,6 +575,37 @@ test.describe('answering', () => {
     await expect(card(page)).toHaveCount(0);
   });
 
+  // Put back in its box and filed, a name that has left the document would be made anew.
+  for (const [how, field, name] of [['a person taken off', 'person', 'Sam Example'], ['a sender renamed', 'sender', FIRST]]) {
+    test(`an answer naming ${how} meanwhile is dropped and said, and its question stays`, async ({ page, standin, samples }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const id = samples.certificate;
+      await someoneElseAt(page, standin, id, ['Alex Example', 'Sam Example']);
+      await page.route(`**/api/documents/${id}/review`, async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        const who = { field: 'person', why: 'It may be about one of them', guess: null, people: [], others: [{ value: 'Sam Example' }] };
+        await route.fulfill({ response, json: { ...json, doubts: [...json.doubts, who] } });
+      });
+      await open(page, id);
+      const sent = patches(page);
+      await button(page, name).click();
+      if (field === 'person') await someoneElseAt(page, standin, id, ['Alex Example']);
+      else {
+        const { sender } = await read(page, id);
+        const renamed = await page.request.post(`/api/taxonomy/sender/${sender.id}/rename`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { name: 'Toni Sample' } });
+        expect(renamed.ok(), await renamed.text()).toBe(true);
+      }
+      await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+      await expect(toast(page)).toContainText(`“${name}” is no longer on this document, so your answer was dropped.`);
+      await expect(card(page).getByRole('group')).toHaveCount(3);
+      await expect(card(page).locator('input')).toHaveCount(0);
+      await expect(card(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+      await expect(card(page).getByRole('alert')).toHaveCount(0);
+      expect(sent).toEqual([]);
+    });
+  }
+
   test('an answer picked on a document someone else has filed waits to be saved or discarded', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

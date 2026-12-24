@@ -71,7 +71,7 @@ function build() {
     parts.count,
     h('button', { type: 'button', class: 'tool find-low', onclick: focusSearch }, icon('search', 's'), h('span', { class: 'lbl' }, 'Search')),
     h('span', { class: 'sep' }),
-    tool('', 'tag', 'Tag', (e) => listMenu(e, 'tag')), tool('', 'users', 'People', (e) => listMenu(e, 'person')), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
+    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
@@ -307,26 +307,35 @@ export function markMore(el) {
   check();
 }
 
-// What a document can name several of: the same menu adds one to the ticked documents or takes it off them.
+// What a document can name several of: one is added to the ticked documents or taken off them in the same way.
 const LISTS = {
   tag: { label: 'Tag', icon: 'tag', add: 'add_tag', remove: 'remove_tag' },
   person: { label: 'Person', icon: 'user', add: 'add_people', remove: 'remove_people' },
 };
 
-function listMenu(e, kind) {
+function listActions(kind, n) {
   const of = LISTS[kind];
-  const values = [...list(kind)].sort((a, b) => b.count - a.count).slice(0, 8);
-  const add = (id, name) => bulk({ op: of.add, value: { id } }, (n) => `${of.label} “${name}” added to ${docs(n)}`);
-  const create = (name) => bulk({ op: of.add, value: { name } }, (n) => `${of.label} “${name}” added to ${docs(n)}`);
-  const remove = (id, name) => bulk({ op: of.remove, value: { id } }, (n) => `${of.label} “${name}” removed from ${docs(n)}`);
+  const add = (id, name) => bulk({ op: of.add, value: { id } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
+  const create = (name) => bulk({ op: of.add, value: { name } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
+  const remove = (id, name) => bulk({ op: of.remove, value: { id } }, (c) => `${of.label} “${name}” removed from ${docs(c)}`);
+  return {
+    add,
+    findAdd: () => finder(kind, `Add a ${kind} to ${docs(n)}`, add, create),
+    findRemove: () => finder(kind, `Remove a ${kind} from ${docs(n)}`, remove),
+  };
+}
+
+function tagMenu(e) {
+  const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
   const n = sendable().length;
+  const { add, findAdd, findRemove } = listActions('tag', n);
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
-    { title: `Add a ${kind} to ${docs(n)}` },
-    { label: `Find or add a ${kind}…`, icon: 'search', fn: () => finder(kind, `Add a ${kind} to ${docs(n)}`, add, create) },
-    ...values.map((v) => ({ label: v.name, icon: of.icon, fn: () => add(Number(v.value), v.name) })),
+    { title: `Add a tag to ${docs(n)}` },
+    { label: 'Find or add a tag…', icon: 'search', fn: findAdd },
+    ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => add(Number(t.value), t.name) })),
     { sep: true },
-    { label: `Remove a ${kind}…`, icon: 'close', fn: () => finder(kind, `Remove a ${kind} from ${docs(n)}`, remove) },
+    { label: 'Remove a tag…', icon: 'close', fn: findRemove },
   ], marker);
   markMore(marker.parentElement);
 }
@@ -372,6 +381,8 @@ function setMenu(e) {
     const clear = () => bulk({ op: `set_${kind}`, value: {} }, (c) => `${label} cleared for ${docs(c)}`);
     finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
   } }));
+  const person = listActions('person', n);
+  items.push({ label: 'Add person…', fn: person.findAdd }, { label: 'Remove person…', fn: person.findRemove });
   const cols = M.ctx.me().collections || [];
   if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });
   M.ctx.menu(e.currentTarget, items);

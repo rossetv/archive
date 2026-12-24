@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // The sign-in screen says "own" for direct mode and "sso" for Cloudflare.
@@ -488,7 +489,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	if !id.Principal.Has(authz.View) {
 		vis, args = "0", nil
 	}
-	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, '') FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
+	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, ''), h.old, h.new, h.was_set IS 1 FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
 	rows, err := s.DB.R.QueryContext(ctx, query, args...)
 	if err != nil {
 		settingsFail(w, err)
@@ -498,11 +499,17 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var at int64
 		var field, title, who string
-		if err := rows.Scan(&at, &field, &title, &who); err != nil {
+		var old, now sql.NullString
+		var chosen bool
+		if err := rows.Scan(&at, &field, &title, &who, &old, &now, &chosen); err != nil {
 			settingsFail(w, err)
 			return
 		}
-		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: claudeDid(field, title), For: who})
+		what := claudeDid(field, title)
+		if chosen && store.SamePeople(field, old, now) {
+			what = store.TookBackAnswer + " on " + title
+		}
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: what, For: who})
 	}
 	if err := rows.Err(); err != nil {
 		settingsFail(w, err)

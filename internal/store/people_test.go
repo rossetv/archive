@@ -1,10 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -153,5 +156,105 @@ func TestUndoingWhatSettledAMissingListFieldAsksAgainOnlyIfItIsEmpty(t *testing.
 		if got := one[string](t, s, "SELECT status || '/' || step FROM documents WHERE id = 1"); got != want {
 			t.Errorf("back to %s: %s, want %s", old, got, want)
 		}
+	}
+}
+
+func TestTakingBackTheAnswerWhoItIsAboutLetsTheAINamePeopleAgain(t *testing.T) {
+	ctx := context.Background()
+	bit := strconv.Itoa(int(classify.FieldPerson))
+	day, title, noDate := "1969-05-06", "Mine", ""
+	alex, sam := "Alex Example", "Sam Example"
+	for name, c := range map[string]struct {
+		has, answer []string
+		with        api.PatchRequest // answered together with it
+		step, said  string
+	}{
+		"everyone":            {[]string{alex, sam}, []string{alex, sam}, api.PatchRequest{}, "retry", "Said it is about Alex Example and Sam Example"},
+		"the only one":        {[]string{alex}, []string{alex}, api.PatchRequest{}, "retry", "Said it is about Alex Example"},
+		"one of two":          {[]string{alex, sam}, []string{alex}, api.PatchRequest{}, "retry", "Removed Sam Example from people"},
+		"nobody, as it was":   {nil, nil, api.PatchRequest{}, "retry", "Said it is about nobody"},
+		"nobody, of two":      {[]string{alex, sam}, nil, api.PatchRequest{}, "retry", "Removed Alex Example and Sam Example from people"},
+		"with a title":        {[]string{alex}, []string{alex}, api.PatchRequest{Title: &title}, "retry", "Said it is about Alex Example"},
+		"with a date":         {[]string{alex}, []string{alex}, api.PatchRequest{Date: &day}, "date", "Said it is about Alex Example"},
+		"with having no date": {[]string{alex}, []string{alex}, api.PatchRequest{Date: &noDate}, "date", "Said it is about Alex Example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			exec(t, s, `INSERT INTO people (id, name) VALUES (1, 'Alex Example'), (2, 'Sam Example')`)
+			exec(t, s, `UPDATE documents SET doc_date = NULL, set_by_person = 0, status = 'needs_look', step = '`+c.step+`', reason = 'unsure' WHERE id = 1`)
+			exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 1 AND step = 'retry'`)
+			for _, n := range c.has {
+				exec(t, s, `INSERT INTO document_people SELECT 1, id FROM people WHERE name = '`+n+`'`)
+			}
+			marks := func() string {
+				return one[string](t, s, "SELECT status || '/' || (set_by_person & "+bit+" <> 0) FROM documents WHERE id = 1")
+			}
+			doc, err := s.Get(ctx, boss, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := map[int64]bool{}
+			for _, h := range doc.History {
+				before[h.ID] = true
+			}
+			r := c.with
+			r.Confirm, r.People = true, &[]api.SetRef{}
+			for _, n := range c.answer {
+				*r.People = append(*r.People, api.SetRef{Name: n})
+			}
+			if doc, err = s.Edit(ctx, boss, 1, r); err != nil {
+				t.Fatal(err)
+			}
+			if got := marks(); got != "ready/1" {
+				t.Fatalf("answered: %s", got)
+			}
+			var said []string
+			// As the page's Undo does: every new entry, newest first.
+			slices.SortFunc(doc.History, func(a, b api.HistoryEntry) int { return cmp.Compare(b.ID, a.ID) })
+			for _, h := range doc.History {
+				if before[h.ID] {
+					continue
+				}
+				if h.Field == "person" {
+					said = append(said, h.What)
+				}
+				if _, err := s.Undo(ctx, boss, h.ID); err != nil {
+					t.Fatalf("%s: %v", h.What, err)
+				}
+			}
+			if got := marks(); got != "needs_look/0" {
+				t.Errorf("taken back: %s", got)
+			}
+			if want := strings.Join(c.has, ", "); namesOf(t, s, 1) != want {
+				t.Errorf("people %q, want %q", namesOf(t, s, 1), want)
+			}
+			if !slices.Equal(said, []string{c.said}) {
+				t.Errorf("history says %q, want %q", said, c.said)
+			}
+		})
+	}
+}
+
+func TestAChoiceOfPeopleMadeAfterAnAnswerOutlastsTakingTheAnswerBack(t *testing.T) {
+	ctx := context.Background()
+	s := withPeople(t)
+	exec(t, s, `UPDATE documents SET set_by_person = 0, status = 'needs_look', step = 'retry', reason = 'unsure', doubt = 1 WHERE id = 1`)
+	doc, err := s.Edit(ctx, boss, 1, api.PatchRequest{Confirm: true, People: &[]api.SetRef{{ID: 1}, {ID: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(doc.History, func(h api.HistoryEntry) bool { return h.Field == "person" })
+	if i < 0 {
+		t.Fatal("the answer has no entry of its own")
+	}
+	answer := doc.History[i].ID
+	if _, err := s.Edit(ctx, boss, 1, api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, boss, answer); !errors.Is(err, ErrInvalid) {
+		t.Errorf("undo of the answer: %v", err)
+	}
+	if got := one[int](t, s, "SELECT set_by_person & "+strconv.Itoa(int(classify.FieldPerson))+" FROM documents WHERE id = 1"); got == 0 {
+		t.Error("the later choice lost its mark")
 	}
 }

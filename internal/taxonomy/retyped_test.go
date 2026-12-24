@@ -3,6 +3,7 @@ package taxonomy_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/db"
@@ -146,29 +147,28 @@ func TestUndoingAnAdditionTakesOffThatNameThoughItsNumberWasReused(t *testing.T)
 	}
 }
 
-// The name the merge gave goes with the merge, typed again since or not.
+// The name the merge gave goes with the merge, typed again since or not, and in
+// whatever capitals.
 func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
-	for _, k := range listKinds {
-		t.Run(k.kind, func(t *testing.T) {
-			s, d := setupList(t, k, "Cat", "Dan")
-			give(t, d, k, 1, 2)
-			if err := s.Merge(ctx, admin, k.kind, 2, 1); err != nil {
-				t.Fatal(err)
-			}
-			merged := last(t, s)
-			deleted := remove(t, s, k.kind, 1)
-			typed := change(t, d, 1, k.add("Cat"))
-			var cat int64
-			if err := d.R.QueryRow("SELECT id FROM " + k.table + " WHERE name = 'Cat'").Scan(&cat); err != nil {
-				t.Fatal(err)
-			}
-			dropped := change(t, d, 1, k.drop(cat))
-			undo(t, s, admin, deleted)
-			undo(t, s, admin, merged)
-			revert(t, d, dropped)
-			revert(t, d, typed)
-			wantNames(t, d, k, 1, "Dan")
-		})
+	for target, typedAs := range map[string]string{"Cat": "Cat", "École": "école"} {
+		for _, k := range listKinds {
+			t.Run(k.kind+" "+typedAs, func(t *testing.T) {
+				s, d := setupList(t, k, target, "Dan")
+				give(t, d, k, 1, 2)
+				if err := s.Merge(ctx, admin, k.kind, 2, 1); err != nil {
+					t.Fatal(err)
+				}
+				merged := last(t, s)
+				deleted := remove(t, s, k.kind, 1)
+				typed := change(t, d, 1, k.add(typedAs))
+				dropped := change(t, d, 1, k.drop(numbered(t, d, k, typedAs)))
+				undo(t, s, admin, deleted)
+				undo(t, s, admin, merged)
+				revert(t, d, dropped)
+				revert(t, d, typed)
+				wantNames(t, d, k, 1, "Dan")
+			})
+		}
 	}
 }
 
@@ -339,5 +339,33 @@ func TestUndoingAChangeTakesOffARenamedValueThoughAnotherHasItsOldName(t *testin
 				wantNames(t, d, k, 1, "Pat")
 			})
 		}
+	}
+}
+
+// The undo holds the only write transaction, and many later entries give the same
+// value. Its queries cannot be counted from here, so this is a generous time
+// limit: asking once per entry takes many times longer.
+func TestUndoingADeletionAsksOncePerValueWhetherItWasRenamed(t *testing.T) {
+	const docs, entries, changes = 200, 10, 50000
+	k := listKinds[1]
+	s, d := setupList(t, k, "Cat", "Kit", "Dan")
+	run(t, d, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 10 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+		INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, created_at, updated_at)
+		SELECT i, 1, 1, 'd', printf('%%064d', i), 'upload', 1, 1 FROM n`, docs+9))
+	run(t, d, `INSERT INTO document_people SELECT id, 1 FROM documents WHERE id >= 10`)
+	deleted := remove(t, s, k.kind, 1)
+	// Each later entry gives Cat again as number 2, which is called Kit since.
+	run(t, d, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+		INSERT INTO history (document_id, at, user_id, field, old, new)
+		SELECT d.id, 2000, 1, 'person', '[]', '[{"id":2,"name":"Cat"}]' FROM n, documents d WHERE d.id >= 10`, entries))
+	run(t, d, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+		INSERT INTO value_changes (batch, at, user_id, via_claude, kind, action, old_id, old_name, new_id, new_name, documents)
+		SELECT 'c' || i, 2000, 1, 0, 'person', 'rename', 100 + i, 'a' || i, 100 + i, 'b' || i, 0 FROM n`, changes))
+	run(t, d, `INSERT INTO value_changes (batch, at, user_id, via_claude, kind, action, old_id, old_name, new_id, new_name, documents)
+		VALUES ('last', 2000, 1, 0, 'person', 'rename', 2, 'Cat', 2, 'Kit', 0)`)
+	start := time.Now()
+	undo(t, s, admin, deleted)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("undoing the deletion took %s", took)
 	}
 }

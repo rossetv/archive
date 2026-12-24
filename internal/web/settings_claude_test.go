@@ -293,3 +293,19 @@ func TestClaudeAnswersBehindAGatewayFollowTheContractShapes(t *testing.T) {
 		sameShape(t, golden, body)
 	}
 }
+
+func TestActivityInSettingsSaysClaudeTookBackAnAnswerAboutPeople(t *testing.T) {
+	e := newSettingsEnv(t)
+	// An answer taken back: the people as they were, and the mark of a person's choice gone.
+	if _, err := e.f.DB.W.Exec(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, was_set)
+		VALUES (?, 2, ?, 1, 'person', '[]', '[]', 1)`, e.f.AlexDoc, e.f.Alex); err != nil {
+		t.Fatal(err)
+	}
+	var got api.ConnectorResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/connector", "")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Activity) != 1 || got.Activity[0].What != "Took back the answer about people on "+alexTitle {
+		t.Errorf("listed %+v", got.Activity)
+	}
+}

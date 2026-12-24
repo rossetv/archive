@@ -31,12 +31,14 @@ type undone struct {
 	id, doc int64
 	field   string
 	old     sql.NullString
+	new     sql.NullString
+	chosen  bool // a person had chosen the field before the entry
 }
 
 // undoing is the moves of undoing a batch or one history entry. Of what Claude
 // did for this person, only what the undo brings where others read counts.
 func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves, err error) {
-	rows, err := t.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, h.field, h.old, COALESCE(h.user_id, 0), h.via_claude, COALESCE(NULLIF(u.name, ''), u.email, ''), h.via_claude = 1 AND h.user_id IS ?
+	rows, err := t.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, h.field, h.old, COALESCE(h.user_id, 0), h.via_claude, COALESCE(NULLIF(u.name, ''), u.email, ''), h.via_claude = 1 AND h.user_id IS ?, h.new, h.was_set IS 1
 		FROM history h LEFT JOIN users u ON u.id = h.user_id
 		WHERE (h.batch = ? OR h.id = ?) AND h.undone_at IS NULL ORDER BY h.id`,
 		t.p.UserID, sql.NullString{String: batch, Valid: batch != ""}, entry)
@@ -53,7 +55,7 @@ func (t *tools) undoing(ctx context.Context, batch string, entry int64) (m moves
 		var user int64
 		var via bool
 		var name string
-		if err := rows.Scan(&h.id, &h.doc, &h.field, &h.old, &user, &via, &name, &own); err != nil {
+		if err := rows.Scan(&h.id, &h.doc, &h.field, &h.old, &user, &via, &name, &own, &h.new, &h.chosen); err != nil {
 			return m, err
 		}
 		all, by = append(all, h), t.madeBy(user, via, name)
@@ -228,15 +230,27 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 				parts = append(parts, "it goes back to "+shown(v.Name))
 			}
 		default:
+			if one && store.SamePeople(h.field, h.old, h.new) {
+				// With the mark there before, the entry took an answer back.
+				parts = append(parts, "its people stay as they are, and the AI may "+pick(h.chosen, "not change them", "name them again"))
+				break
+			}
 			if !one {
 				fields = append(fields, detailName(h.field))
 				break
 			}
-			was, err := t.oldWords(ctx, h.field, h.old)
+			_, list := store.ListFields[h.field]
+			back := h.old
+			var err error
+			if list {
+				if back, err = t.Store.ListAfterUndo(ctx, t.p, h.id); err != nil {
+					return "", err
+				}
+			}
+			was, err := t.oldWords(ctx, h.field, back)
 			if err != nil {
 				return "", err
 			}
-			_, list := store.ListFields[h.field]
 			if was != "" {
 				parts = append(parts, "its "+detailName(h.field)+pick(list, " go", " goes")+" back to "+was)
 			} else {

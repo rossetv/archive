@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // OffersUndo reports whether a document's history would offer p the undo of any
@@ -55,4 +58,77 @@ func (s *Store) stillOpen(ctx context.Context, p authz.Principal, entries []int6
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// ListAfterUndo is the list the entry's document would have in the entry's field,
+// one of ListFields, were the entry undone now, as history records a list.
+func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int64) (out sql.NullString, err error) {
+	tx, err := s.db.R.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var doc int64
+	var field string
+	var old, new sql.NullString
+	if err := tx.QueryRowContext(ctx, "SELECT document_id, field, old, new FROM history WHERE id = ?", entry).Scan(&doc, &field, &old, &new); err != nil {
+		return out, err
+	}
+	e, l := s.newEditor(ctx, tx, p, ""), ListFields[field]
+	if old, err = e.ownList(l, doc, old, new); err != nil {
+		return out, err
+	}
+	var list []nameRef
+	if err := json.Unmarshal([]byte(old.String), &list); err != nil {
+		return old, nil //nolint:nilerr // shown as recorded: its undo is refused
+	}
+	if list, err = e.followList(l, doc, list); err != nil {
+		return out, err
+	}
+	if list, err = e.once(l.Table, list); err != nil {
+		return out, err
+	}
+	b, err := json.Marshal(list)
+	return sql.NullString{String: string(b), Valid: true}, err
+}
+
+// once is list as restore would give it, each value one time, found without
+// making the values that restore would have to make.
+func (e *editor) once(table string, list []nameRef) ([]nameRef, error) {
+	out := make([]nameRef, 0, len(list))
+	for _, t := range list {
+		r, err := e.standing(table, t)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(x nameRef) bool { return x.ID == r.ID && (r.ID != 0 || db.SameName(x.Name, r.Name)) }) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// standing is the value again would answer with, under id 0 where it would make one.
+func (e *editor) standing(table string, t nameRef) (nameRef, error) {
+	none := nameRef{Name: t.Name}
+	var name string
+	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
+	if err == nil && name == t.Name {
+		return nameRef{ID: t.ID, Name: name}, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return none, err
+	}
+	id, err := db.Named(e.ctx, e.tx, table, t.Name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return none, nil
+	}
+	if err != nil {
+		return none, err
+	}
+	r, err := e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
+	if err != nil || t.ByList && !db.SameName(r.Name, t.Name) {
+		return none, err
+	}
+	return r, nil
 }

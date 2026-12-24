@@ -47,7 +47,7 @@ docker rm archive
 
 Then run the [install command](../README.md#install) again. Your data stays in the volume. Have free disk space of twice the size of `archive.db`. To stay on one build, use a dated tag such as `ghcr.io/rossetv/archive:YYYY.MM.DD`.
 
-**Going back** needs a snapshot from before the update, and only the last three nights are kept, so copy that one elsewhere first. [Restore it](backup.md#restore), but start the older image instead of the current one. What was added since is lost.
+**Going back** needs a snapshot from before the update: an older version may not work with a database a newer one has changed. Only the last three nights are kept, so copy that one elsewhere first. [Restore it](backup.md#restore), but start the older image instead of the current one. What was added since is lost.
 
 ## Options
 

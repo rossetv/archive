@@ -31,7 +31,7 @@ Or open the document: its questions are with its details (on a phone, under the 
 
 To change how documents are filed, edit the plain-language rules in **Settings, Classification rules**. To say which collection they go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so a rule may speak of past or future dates.
 
-When you save a plain-language rule, the AI checks whether filing can follow it. **Can't work** (red) or **Could be better** (amber) opens to the reason and, where it can, a suggested rule: press **Use this rule** and save, or **Keep mine**. Fixed collection rules, such as "email from this address", are not checked.
+When you save a plain-language rule, the AI checks whether filing can follow it. **Can't work** (red) or **Could be better** (amber) opens to the reason and, where it can, a suggested rule: press **Use this rule** and save, or **Keep mine**. A rule the AI has yet to judge says **Not checked yet**. Fixed collection rules, such as "email from this address", are not checked.
 
 The check never blocks a save. It uses your own AI key and the model you chose for filing, and also runs on unchecked rules when you first open their page, and again after an update that changes what filing can do. It is an AI's judgement and can be wrong.
 

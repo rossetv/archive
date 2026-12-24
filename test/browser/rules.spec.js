@@ -677,4 +677,23 @@ test.describe("the AI's advice", () => {
     await expect(waiting).toBeFocused();
     await expect(waiting).toHaveCSS('outline-style', 'none');
   });
+
+  test('a rule with no verdict says Not checked yet, and one just saved waits for its turn', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    const more = ['one', 'two', 'three', 'four', 'five'].map((n) => ({ text: `Garden: Tag garden club papers as ${n}.` }));
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, ...more] } })).ok()).toBe(true);
+    await ai(standin, 'hang');
+    await open(page);
+    const at = (i) => rows(page).nth(rules.length + i);
+    for (const i of [0, 1, 2]) await expect(at(i).getByText('Checking this rule…')).toBeVisible();
+    for (const i of [3, 4]) await expect(at(i).getByText('Not checked yet')).toBeVisible();
+    // A shipped rule comes with its verdict.
+    await expect(rows(page).first().locator('.adv-line')).toHaveCount(0);
+    // Three checks still run, so this one is queued.
+    const added = await add(page, REMIND);
+    await expect(added.getByText('Checking this rule…')).toBeVisible();
+    await ai(standin, 'ok');
+    await expect(line(added, 'Can’t work')).toBeVisible();
+  });
 });

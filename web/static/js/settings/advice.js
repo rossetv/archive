@@ -11,6 +11,7 @@ const TONE = { broken: 'bad', improve: 'warn' };
 const CHECKING = 'Checking this rule…';
 const GOOD = 'This rule looks good';
 const KEPT = 'You kept this rule as it is';
+const UNCHECKED = 'Not checked yet';
 const NO_AI = 'Saved, but not checked: no AI is set up.';
 const UNANSWERED = 'Saved, but not checked: the AI didn’t answer.';
 // Failures the next check would meet too.
@@ -76,8 +77,10 @@ export function advice(list) {
     if (e.good) return { kind: 'good' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
     if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '' };
-    if (!ready) return { kind: e.wanted || a.failed ? 'noai' : '' };
-    return { kind: a.failed ? 'failed' : '' };
+    if (!ready) return { kind: e.wanted || a.failed || !a.verdict ? 'noai' : '' };
+    if (a.failed) return { kind: 'failed' };
+    if (e.wanted && queue.includes(text)) return { kind: 'checking' };
+    return { kind: a.verdict ? '' : 'unchecked' };
   };
 
   const paintAll = () => slots.forEach((slot) => { if (slot.el.isConnected) paint(slot); else slots.delete(slot); });
@@ -109,6 +112,7 @@ export function advice(list) {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
     if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
+    if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
     if (kind === 'failed') {
       return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${UNANSWERED} `,

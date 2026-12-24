@@ -435,13 +435,6 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 	}
 }
 
-func TestALinkOfTheOldKindCarriesItsCodeInTheAddress(t *testing.T) {
-	link, command := linkAndCommand("https://archive.example.com/", "CODE", "scan.pdf", false)
-	if link != "https://archive.example.com/drop/CODE" || !strings.HasSuffix(command, " --data-binary @FILE '"+link+"'") || strings.Contains(command, "X-Upload-Token") {
-		t.Fatalf("%s: %s", link, command)
-	}
-}
-
 func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 	f := newFixture(t)
 	all := f.Alex

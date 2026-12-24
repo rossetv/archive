@@ -91,41 +91,14 @@ func (f *fixture) byHeader(token, text string) int {
 	return f.drop(http.MethodPost, "/drop", bytes.NewReader(textPDF(text)), token).Code
 }
 
-func (f *fixture) byPath(token, text string) int {
-	return f.drop(http.MethodPost, "/drop/"+token, bytes.NewReader(textPDF(text))).Code
-}
-
-func TestALinkTakesOneFileWhicheverWayItComes(t *testing.T) {
-	f := newFixture(t)
-	ways := map[string]func(token, text string) int{"header": f.byHeader, "path": f.byPath}
-	for name, first := range ways {
-		token := f.link(t)
-		if c := first(token, "sent by "+name); c != http.StatusOK {
-			t.Fatalf("by %s = %d", name, c)
-		}
-		for again, second := range ways {
-			if c := second(token, "again by "+again); c != http.StatusNotFound {
-				t.Errorf("used by %s, then by %s = %d", name, again, c)
-			}
-		}
-	}
-	if got := f.ids(t, f.alex, ""); len(got) != len(ways) {
-		t.Fatalf("filed %v", got)
-	}
-}
-
-func TestALinkUsedBothWaysAtOnceTakesOneFile(t *testing.T) {
+func TestALinkSentToManyTimesAtOnceTakesOneFile(t *testing.T) {
 	f := newFixture(t)
 	token := f.link(t)
 	var wg sync.WaitGroup
 	var filed atomic.Int32
 	for i := range limits.MaxUploadsAtOnce {
-		send := f.byHeader
-		if i%2 == 1 {
-			send = f.byPath
-		}
 		wg.Go(func() {
-			switch c := send(token, "file "+strconv.Itoa(i)); c {
+			switch c := f.byHeader(token, "file "+strconv.Itoa(i)); c {
 			case http.StatusOK:
 				filed.Add(1)
 			case http.StatusNotFound:
@@ -137,23 +110,6 @@ func TestALinkUsedBothWaysAtOnceTakesOneFile(t *testing.T) {
 	wg.Wait()
 	if got := f.ids(t, f.alex, ""); filed.Load() != 1 || len(got) != 1 {
 		t.Fatalf("%d taken, filed %v", filed.Load(), got)
-	}
-}
-
-func TestTriesAreCountedAcrossBothWays(t *testing.T) {
-	f := newFixture(t)
-	token := f.link(t)
-	for i := range limits.UploadLinkTries {
-		path, header := "/drop", []string{token}
-		if i%2 == 1 {
-			path, header = "/drop/"+token, nil
-		}
-		if c := f.drop(http.MethodPost, path, strings.NewReader("just text"), header...).Code; c != http.StatusUnsupportedMediaType {
-			t.Fatalf("try %d = %d", i+1, c)
-		}
-	}
-	if h, p := f.byHeader(token, "late"), f.byPath(token, "late"); h != http.StatusNotFound || p != http.StatusNotFound {
-		t.Fatalf("after the last try: %d by header, %d by path", h, p)
 	}
 }
 
@@ -198,10 +154,6 @@ func TestADropWithoutOneKnownTokenIsRefusedUnreadAndWithoutTheWriter(t *testing.
 			{"padded", "/drop", []string{token + "="}},
 			{"not base64url", "/drop", []string{token[:len(token)-2] + "+/"}},
 			{"in the query", "/drop?token=" + token, nil},
-			{"in the path and the header", "/drop/" + token, []string{token}},
-			{"another in the path", "/drop/" + token, []string{other}},
-			{"an unknown one in the path", "/drop/" + unknown, []string{token}},
-			{"an empty header beside the path", "/drop/" + token, []string{""}},
 		} {
 			rec := f.drop(http.MethodPost, c.path, unread{t}, c.tokens...)
 			if want == "" {
@@ -228,6 +180,24 @@ func TestADropWithoutOneKnownTokenIsRefusedUnreadAndWithoutTheWriter(t *testing.
 		t.Fatalf("%d tries counted (%v)", tries, err)
 	}
 	if c := f.byHeader(token, "still good"); c != http.StatusOK {
+		t.Fatalf("the link afterwards = %d", c)
+	}
+}
+
+func TestNothingBelowDropTakesAFileOrIsRead(t *testing.T) {
+	f := newFixture(t)
+	token := f.link(t)
+	for _, method := range []string{"POST", "PUT", "GET"} {
+		for _, path := range []string{"/drop/" + token, "/drop/" + token + "?filename=a.pdf", "/drop/", "/drop/a/b"} {
+			for _, tokens := range [][]string{nil, {token}} {
+				rec := f.drop(method, path, unread{t}, tokens...)
+				if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" || strings.Contains(rec.Body.String(), token) {
+					t.Errorf("%s %s with %d codes = %d %s", method, path, len(tokens), rec.Code, rec.Body)
+				}
+			}
+		}
+	}
+	if c := f.byHeader(token, "at last"); c != http.StatusOK {
 		t.Fatalf("the link afterwards = %d", c)
 	}
 }
@@ -293,7 +263,7 @@ func (l *lines) String() string {
 	return l.b.String()
 }
 
-func TestNoLogHoldsATokenFromThePathOrTheHeader(t *testing.T) {
+func TestNoLogHoldsATokenFromTheHeaderOrAnAddress(t *testing.T) {
 	log, old := &lines{}, slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(old) })
@@ -302,9 +272,8 @@ func TestNoLogHoldsATokenFromThePathOrTheHeader(t *testing.T) {
 	used, broken := f.link(t), f.link(t)
 	all := func(token string) {
 		f.byHeader(token, "a file")
-		f.byPath(token, "a file")
 		f.drop(http.MethodPost, "/drop", strings.NewReader("just text"), token, token)
-		f.drop(http.MethodPost, "/drop/"+token, strings.NewReader("just text"), token)
+		f.drop(http.MethodPost, "/drop/"+token, strings.NewReader("just text"))
 		f.drop(http.MethodGet, "/drop", nil, token)
 	}
 	all(used)

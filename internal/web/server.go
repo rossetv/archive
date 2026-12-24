@@ -99,15 +99,13 @@ func UnderDrop(u *url.URL) bool {
 	return false
 }
 
-// dropDoor lets only POST /drop and POST /drop/{token} through to next, and keeps
-// everything else under /drop from reaching the shell or being redirected to it.
+// dropDoor lets only POST /drop through to next, and keeps everything below it
+// from reaching the shell or being redirected to it.
 func dropDoor(d Deps, next http.Handler) http.Handler {
 	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The escaped path is what the mux matches.
-		p := r.URL.EscapedPath()
-		token, ok := strings.CutPrefix(p, "/drop/")
 		switch {
-		case p != "/drop" && (!ok || token == "" || token == "." || token == ".." || strings.Contains(token, "/")):
+		case r.URL.EscapedPath() != "/drop":
 			Error(w, http.StatusNotFound, "not found")
 		case r.Method != http.MethodPost:
 			w.Header().Set("Allow", http.MethodPost)

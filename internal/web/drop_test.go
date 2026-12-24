@@ -14,13 +14,13 @@ import (
 const shortDrop = 200 * time.Millisecond
 
 // dropServer serves a stand-in upload handler that reads its body, after giving
-// itself more time when the address asks for it.
+// itself more time when the token asks for it.
 func dropServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	f := newSweepFixture(t)
 	reg := Routes(Areas{Library: func(r *Registry) {
-		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, r *http.Request) {
-			if r.PathValue("token") == "claimed" {
+		r.HandlePublic("POST", "/drop", func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Upload-Token") == "claimed" {
 				if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 					Error(w, http.StatusInternalServerError, err.Error())
 					return
@@ -71,7 +71,7 @@ func answer(t *testing.T, br *bufio.Reader) int {
 
 func TestADropBodyThatStopsArrivingIsGivenUp(t *testing.T) {
 	srv := dropServer(t)
-	for _, line := range []string{"POST /drop/tok", "PUT /drop/tok", "GET /drop/a/b", "POST /drop"} {
+	for _, line := range []string{"POST /drop", "PUT /drop", "POST /drop/tok"} {
 		t.Run(line, func(t *testing.T) {
 			t.Parallel()
 			c, br := dial(t, srv)
@@ -83,7 +83,7 @@ func TestADropBodyThatStopsArrivingIsGivenUp(t *testing.T) {
 
 func TestAnUploadThatGivesItselfMoreTimeMayArriveLate(t *testing.T) {
 	c, br := dial(t, dropServer(t))
-	send(t, c, "POST /drop/claimed HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nab")
+	send(t, c, "POST /drop HTTP/1.1\r\nHost: a\r\nX-Upload-Token: claimed\r\nContent-Length: 4\r\n\r\nab")
 	time.Sleep(2 * shortDrop)
 	send(t, c, "cd")
 	if got := answer(t, br); got != http.StatusOK {
@@ -93,7 +93,7 @@ func TestAnUploadThatGivesItselfMoreTimeMayArriveLate(t *testing.T) {
 
 func TestAConnectionServesTheNextRequestAfterADropDeadline(t *testing.T) {
 	c, br := dial(t, dropServer(t))
-	send(t, c, "POST /drop/tok HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab")
+	send(t, c, "POST /drop HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab")
 	if got := answer(t, br); got != http.StatusOK {
 		t.Fatalf("upload = %d", got)
 	}
@@ -104,19 +104,19 @@ func TestAConnectionServesTheNextRequestAfterADropDeadline(t *testing.T) {
 	}
 }
 
-func TestOnlyAPostToALinkAddressReachesTheUpload(t *testing.T) {
+func TestOnlyAPostToDropReachesTheUpload(t *testing.T) {
 	f := newSweepFixture(t)
 	h := newSweepServer(f, testRoutes())
 	for _, c := range []struct {
 		method, path string
 		want         int
 	}{
-		{"POST", "/drop/tok", 200},
-		{"GET", "/drop/tok", 405},
-		{"HEAD", "/drop/tok", 405},
-		{"OPTIONS", "/drop/tok", 405},
 		{"POST", "/drop", 200},
 		{"GET", "/drop", 405},
+		{"HEAD", "/drop", 405},
+		{"OPTIONS", "/drop", 405},
+		{"POST", "/drop/tok", 404},
+		{"GET", "/drop/tok", 404},
 		{"POST", "/drop/", 404},
 		{"GET", "/drop/a/b", 404},
 		{"POST", "//drop/tok", 404},
@@ -151,12 +151,12 @@ func TestOnlyAPostToALinkAddressReachesTheUpload(t *testing.T) {
 func TestAnUploadByLinkIgnoresTheCallersCookies(t *testing.T) {
 	f := newSweepFixture(t)
 	reg := Routes(Areas{Library: func(r *Registry) {
-		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, r *http.Request) {
+		r.HandlePublic("POST", "/drop", func(w http.ResponseWriter, r *http.Request) {
 			_, signedIn := IdentityFrom(r.Context())
 			JSON(w, http.StatusOK, map[string]bool{"signedIn": signedIn, "cookies": len(r.Cookies()) > 0})
 		})
 	}})
-	rec := serve(newSweepServer(f, reg), f.as(f.Alex, "POST", "/drop/tok", nil))
+	rec := serve(newSweepServer(f, reg), f.as(f.Alex, "POST", "/drop", nil))
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"cookies":false,"signedIn":false}` {
 		t.Fatalf("the upload saw %s", got)
 	}

@@ -4,8 +4,8 @@
 
 ## Set up
 
-1. In Cloudflare Zero Trust, create the three applications above, with your own hostname. Without the Bypass one, Claude cannot send files. Its path is `/drop`, which covers everything below it too; `/drop/*` leaves out `/drop` itself.
-2. Add a WAF rule that blocks `/drop` and everything under `/drop/`, except `POST /drop` and `POST /drop/<token>`, and a rate limiting rule for the same paths.
+1. In Cloudflare Zero Trust, create the three applications above, with your own hostname. Without the Bypass one, Claude cannot send files. Its path is `/drop`: `/drop/*` would leave out `/drop` itself.
+2. Add a WAF rule that blocks `/drop` and everything under it except `POST /drop`, and a rate limiting rule for that path.
 3. Open Archive through Access, as a user with every permission and every collection. Archive tests the new settings with your own sign-in and refuses them if they are wrong.
 4. In **Settings, Sign-in**, choose **A gateway in front of Archive**. Enter your team domain (`<team>.cloudflareaccess.com`) and the AUD tags of the Web app and MCP applications.
 5. On the same page, under **Trusted proxies**, enter the one address your tunnel or proxy connects from, and the header it sets (`CF-Connecting-IP` for a tunnel straight to Archive). Without this, every sender shares one limit, so one of them can use it up for all. [Running Archive](running.md) says which headers are safe to name.

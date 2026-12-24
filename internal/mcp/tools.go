@@ -1453,26 +1453,6 @@ type uploadOut struct {
 	Instructions string `json:"instructions"`
 }
 
-// codeInHeader picks the kind of link handed out: its code goes in a header, or
-// in the address. Archive takes both.
-const codeInHeader = true
-
-// linkAndCommand gives the link for token, and the command that sends FILE to it.
-func linkAndCommand(base, token, name string, inHeader bool) (link, command string) {
-	to := strings.TrimRight(base, "/") + "/drop"
-	header := ""
-	if inHeader {
-		link, header = to+"#"+token, "-H '"+uploadlink.TokenHeader+": "+token+"' "
-	} else {
-		to += "/" + token
-		link = to
-	}
-	if name == "" {
-		to += "?filename=NAME.EXT"
-	}
-	return link, `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST ` + header + "--data-binary @FILE '" + to + "'"
-}
-
 func (t *tools) uploadLink(ctx context.Context, in uploadIn) (any, error) {
 	if !t.p.Has(authz.Upload) {
 		return nil, store.ErrForbidden
@@ -1508,18 +1488,17 @@ func (t *tools) uploadLink(ctx context.Context, in uploadIn) (any, error) {
 	maxBytes := t.maxUpload()
 	t.audit(ctx, seclog.UploadLinkIssued, map[string]any{
 		"actor": "Claude", "expires_at": l.ExpiresAt.UTC().Format(time.RFC3339), "max_bytes": maxBytes})
-	u, command := linkAndCommand(base, l.Token, name, codeInHeader)
-	where, rename := "to the url", ""
-	if codeInHeader {
-		where = "to the url up to the #, with what follows the # in the " + uploadlink.TokenHeader + " header; the address alone, without that header, is refused"
-	}
+	drop := strings.TrimRight(base, "/") + "/drop"
+	target, rename := drop, ""
 	if name == "" {
-		rename = " Replace NAME.EXT with the file's name, URL-encoded."
+		target, rename = drop+"?filename=NAME.EXT", " Replace NAME.EXT with the file's name, URL-encoded."
 	}
 	return uploadOut{
-		URL:       u,
+		URL:       drop + "#" + l.Token,
 		ExpiresAt: l.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"),
-		Instructions: "In your code sandbox, send the file's bytes as the body of one POST " + where + ". For example: " + command + "." + rename +
+		Instructions: "In your code sandbox, send the file's bytes as the body of one POST to the url up to the #, with what follows the # in the " + uploadlink.TokenHeader + " header: " +
+			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H '` + uploadlink.TokenHeader + ": " + l.Token + "' --data-binary @FILE '" + target + "'." + rename +
+			" The address alone, without that header, is refused." +
 			" It prints the answer, then the status: 200 means Archive has the file." +
 			" The link works once, for one file, and expires at expires_at. " +
 			fmt.Sprintf("The upload must finish within %d minutes. If Archive answers that it is busy, send to the same link again shortly. ", int(limits.UploadDeadline.Minutes())) +

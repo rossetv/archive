@@ -1,9 +1,8 @@
-// Package uploadlink issues one-time upload links and serves POST /drop, with
-// the token in the X-Upload-Token header, and POST /drop/{token}.
+// Package uploadlink issues one-time upload links and serves POST /drop.
 //
-// The token is the only credential: the routes take no cookie and no bearer
-// token. Tokens are random, stored only as a SHA-256 hash, and never
-// logged.
+// The token in the X-Upload-Token header is the only credential: the route takes
+// no cookie and no bearer token. Tokens are random, stored only as a SHA-256
+// hash, and never logged.
 package uploadlink
 
 import (
@@ -253,7 +252,7 @@ func (s *Service) release(token string, ours bool) bool {
 	return err == nil
 }
 
-// Handler serves POST /drop and POST /drop/{token}. Mount it at both patterns.
+// Handler serves POST /drop. Mount it at that pattern.
 func (s *Service) Handler() http.Handler {
 	return http.HandlerFunc(s.serve)
 }
@@ -270,13 +269,9 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	reply(w, status, map[string]string{"error": msg})
 }
 
-// tokenFrom gives the request's token. A token in the header belongs to /drop
-// alone, so that no request can name two links.
+// tokenFrom gives the request's token, if it has exactly one of a token's form.
 func tokenFrom(r *http.Request) (string, bool) {
 	sent := r.Header.Values(TokenHeader)
-	if token := r.PathValue("token"); token != "" {
-		return token, len(sent) == 0
-	}
 	if len(sent) != 1 || len(sent[0]) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
 		return "", false
 	}

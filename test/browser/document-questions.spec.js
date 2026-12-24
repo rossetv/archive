@@ -308,6 +308,13 @@ test.describe('answering', () => {
     expect((await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: origin }, data })).ok()).toBe(true);
   };
 
+  // Names the people on a document from outside the page, which may not be open yet.
+  const someoneElseAt = async (page, standin, id, names) => {
+    const seen = { people: (await read(page, id)).people.map((p) => p.name) };
+    const saved = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { people: names.map((name) => ({ name })), seen } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  };
+
   const typeAnswer = async (page, at, value) => {
     const asked = card(page).locator(`[data-q="${at}"]`);
     await asked.getByRole('button', { name: 'Someone else…' }).click();
@@ -463,6 +470,40 @@ test.describe('answering', () => {
     await expect(card(page)).toHaveCount(0);
     expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: SECOND } });
   });
+
+  // The answer "Alex Example and Sam Example" is two names, which a box of one line would run into one.
+  for (const [how, change, now] of [
+    ['another person added', (ids) => ({ people: [...ids, 'Robin Sample'] }), 'Alex Example, Robin Sample and Sam Example'],
+    ['one of them renamed', null, 'Alex Example and Toni Sample'],
+  ]) {
+    test(`an answer naming several people, refused over ${how}, is told of and not put in a box`, async ({ page, standin, samples, expectError }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const id = samples.certificate;
+      await someoneElseAt(page, standin, id, ['Alex Example', 'Sam Example']);
+      await page.route(`**/api/documents/${id}/review`, async (route) => {
+        const response = await route.fetch();
+        const who = { field: 'person', why: 'Two owners sign it', guess: null, people: [{ value: 'Alex Example' }, { value: 'Sam Example' }], others: [] };
+        await route.fulfill({ response, json: { ...await response.json(), doubts: [who] } });
+      });
+      await page.goto(`/#/doc/${id}`);
+      await expect(button(page, 'Alex Example and Sam Example')).toBeVisible();
+      await page.waitForTimeout(400);
+      expectError(409, `/api/documents/${id}`);
+      const { people } = await read(page, id);
+      if (change) await someoneElseAt(page, standin, id, change(people.map((p) => p.name)).people);
+      else {
+        const sam = people.find((p) => p.name === 'Sam Example');
+        const renamed = await page.request.post(`/api/taxonomy/person/${sam.id}/rename`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { name: 'Toni Sample' } });
+        expect(renamed.ok(), await renamed.text()).toBe(true);
+      }
+      await button(page, 'Alex Example and Sam Example').click();
+      await expect(toast(page)).toContainText('Your answer was “Alex Example and Sam Example”.');
+      await expect(button(page, now)).toBeVisible();
+      await expect(card(page).locator('input')).toHaveCount(0);
+      await expect(card(page).getByRole('alert')).toHaveCount(0);
+      expect((await read(page, id)).status).toBe('needs');
+    });
+  }
 
   test('an answer refused over someone else’s change turns a phone to its question', async ({ page, samples, expectError }) => {
     await page.setViewportSize({ width: 390, height: 844 });

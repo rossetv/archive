@@ -194,15 +194,21 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	return doc, nil
 }
 
-// ownList is the list to restore from an entry. A change in Settings took one
-// value off and may have given another, so only those are swapped on what the
-// document carries now.
+// ownList is the list to restore from an entry: what the document carries now
+// without the values the entry gave it and with those it took off. The rest is
+// left alone, since an undo in Settings can have put a value there meanwhile
+// without an entry of its own.
 func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.NullString, error) {
 	var was, became []nameRef
-	if json.Unmarshal([]byte(old.String), &was) != nil || !slices.ContainsFunc(was, func(t nameRef) bool { return t.ByList }) {
+	if json.Unmarshal([]byte(old.String), &was) != nil {
 		return old, nil
 	}
+	// A change in Settings marks the value it took off.
+	settings := slices.ContainsFunc(was, func(t nameRef) bool { return t.ByList })
 	if err := json.Unmarshal([]byte(new.String), &became); err != nil {
+		if !settings {
+			return old, nil
+		}
 		return old, invalid("bad history entry")
 	}
 	list, err := e.list(l, doc)
@@ -223,7 +229,7 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 		}
 	}
 	for _, t := range was {
-		if t.ByList {
+		if t.ByList || !settings && !slices.ContainsFunc(became, func(n nameRef) bool { return n.ID == t.ID }) {
 			list = append(list, t)
 		}
 	}

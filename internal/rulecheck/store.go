@@ -164,7 +164,10 @@ func record(ctx context.Context, d *db.DB, list List, rules []string, text strin
 		// The check that wrote a suggestion vouches for it, so taking it costs no
 		// other; a check of those words themselves counts for more.
 		_, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, abilities, tried, at)
-			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (list, words) DO NOTHING`,
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, abilities = excluded.abilities,
+				tried = excluded.tried, tried_in = NULL, at = excluded.at
+			WHERE rule_advice.verdict = ''`,
 			list, words(j.Rewrite), Works, Abilities, Abilities, now)
 		return err
 	})

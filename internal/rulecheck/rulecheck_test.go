@@ -135,6 +135,19 @@ func TestASuggestionThatIsAnotherRuleIsNotVouched(t *testing.T) {
 	}
 }
 
+func TestAFailedCheckOfTheWordsDoesNotBlockVouching(t *testing.T) {
+	d, p := open(t), &provider{down: true}
+	c := p.client(t)
+	if _, err := Check(context.Background(), d, c, "m", Filing, []string{suggested}, 0); err == nil {
+		t.Fatal("no failure")
+	}
+	p.down, p.answer = false, broken()
+	check(t, d, c, reminder)
+	if a := one(t, d, suggested); a.Verdict != Works || a.Due || a.Failed {
+		t.Errorf("suggestion = %+v", a)
+	}
+}
+
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
 	// A library seeded before the People rule was reworded still holds this.

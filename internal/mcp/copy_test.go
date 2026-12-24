@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/files"
@@ -222,11 +226,47 @@ func TestAHEICThatCannotBeReadIsNotSent(t *testing.T) {
 
 func TestASecondCopyWaitsForTheFirst(t *testing.T) {
 	f, d := copyFixture(t)
-	release, _ := f.Deps.Handover.Claim(f.Sam.UserID)
-	defer release()
-	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
-	if !isErr || !strings.Contains(text, "still running") || len(d.bodies) != 0 {
-		t.Fatalf("%v %s", isErr, text)
+	release, err := f.Deps.Handover.Claim(context.Background(), f.Sam.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	done := make(chan string, 1)
+	go func() {
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "copy_document_to_app", Arguments: copyArgs(f.SamDoc, budgetLink)})
+		done <- fmt.Sprint(err == nil && !res.IsError)
+	}()
+	select {
+	case taken := <-done:
+		t.Fatalf("answered while another copy ran, taken %s", taken)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	if taken := <-done; taken != "true" || len(d.bodies) != 1 {
+		t.Fatalf("taken %s, sent %q", taken, d.bodies)
+	}
+}
+
+// Over HTTP, as Claude calls it: the server must see the caller go.
+func TestACopyWhoseCallIsCancelledWhileWaitingSendsNothing(t *testing.T) {
+	f, d := copyFixture(t)
+	release, err := f.Deps.Handover.Claim(context.Background(), f.Sam.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := dial(t, f.serve(t), "sam-token", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "copy_document_to_app", Arguments: copyArgs(f.SamDoc, budgetLink)}); err == nil {
+		t.Fatal("answered while another copy ran")
+	}
+	time.Sleep(100 * time.Millisecond) // the server hears of it on its own time
+	release()
+	time.Sleep(100 * time.Millisecond) // a copy still waiting would go out now
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.bodies) != 0 {
+		t.Fatalf("sent %q", d.bodies)
 	}
 }
 

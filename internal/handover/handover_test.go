@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 )
@@ -169,15 +170,95 @@ func TestMatchTakesOnlyAListedAppsLink(t *testing.T) {
 
 func TestOneCopyAtATimeForEachUser(t *testing.T) {
 	t.Parallel()
-	c := New(nil)
-	release, ok := c.Claim(1)
-	_, again := c.Claim(1)
-	_, other := c.Claim(2)
-	release()
-	_, after := c.Claim(1)
-	if !ok || again || !other || !after {
-		t.Fatal(ok, again, other, after)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c, ctx := New(nil), t.Context()
+		release, err := c.Claim(ctx, 1)
+		other, otherErr := c.Claim(ctx, 2)
+		if err != nil || otherErr != nil {
+			t.Fatal(err, otherErr)
+		}
+		other()
+		var running, took atomic.Int32
+		for range 3 {
+			go func() {
+				release, err := c.Claim(ctx, 1)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if running.Add(1) != 1 {
+					t.Error("two at once")
+				}
+				time.Sleep(time.Second)
+				running.Add(-1)
+				took.Add(1)
+				release()
+			}()
+		}
+		synctest.Wait()
+		if took.Load() != 0 || running.Load() != 0 {
+			t.Fatal("did not wait")
+		}
+		release()
+		time.Sleep(time.Minute)
+		if took.Load() != 3 {
+			t.Fatalf("%d of 3 had their turn", took.Load())
+		}
+	})
+}
+
+func TestTheWaitForATurnIsBounded(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c := New(nil)
+		release, err := c.Claim(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		ends := make(chan error, maxWaiting)
+		for i := range maxWaiting {
+			wait := t.Context()
+			if i == 0 {
+				wait = ctx
+			}
+			go func() {
+				_, err := c.Claim(wait, 1)
+				ends <- err
+			}()
+			synctest.Wait()
+		}
+		start := time.Now()
+		if _, err := c.Claim(t.Context(), 1); err != ErrBusy || time.Since(start) != 0 {
+			t.Errorf("one too many: %v after %v", err, time.Since(start))
+		}
+		cancel()
+		if err := <-ends; err != context.Canceled {
+			t.Errorf("cancelled: %v", err)
+		}
+		// Its place is free again.
+		go func() {
+			_, err := c.Claim(t.Context(), 1)
+			ends <- err
+		}()
+		synctest.Wait()
+		for range maxWaiting {
+			if err := <-ends; err != ErrBusy {
+				t.Errorf("waited out: %v", err)
+			}
+		}
+		if waited := time.Since(start); waited != queueWait {
+			t.Errorf("waited %v", waited)
+		}
+		release()
+		if release, err = c.Claim(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if len(c.turns) != 0 {
+			t.Errorf("%d users kept", len(c.turns))
+		}
+	})
 }
 
 func TestALongNameIsCutAndKeepsItsEnding(t *testing.T) {

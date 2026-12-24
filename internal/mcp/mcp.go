@@ -82,6 +82,9 @@ type Deps struct {
 type (
 	principalKey struct{}
 	clientIPKey  struct{}
+	// callerKey holds the HTTP request's context: a tool's own does not end when
+	// the caller goes.
+	callerKey struct{}
 )
 
 func clientIPFrom(ctx context.Context) string {
@@ -104,6 +107,7 @@ func New(d Deps) http.Handler {
 		}
 		p.ViaClaude = true
 		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		ctx = context.WithValue(ctx, callerKey{}, r.Context())
 		if d.ClientIP != nil {
 			ctx = context.WithValue(ctx, clientIPKey{}, d.ClientIP(r))
 		}

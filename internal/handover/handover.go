@@ -117,12 +117,28 @@ type File struct {
 type Client struct {
 	targets   []Target
 	transport *http.Transport // used without an http.Client, which would add redirects
-	busy      sync.Map        // the users a copy is running for
+
+	mu    sync.Mutex
+	turns map[int64]*turn // the users with a copy running
 }
+
+// turn is one user's copies: the one running and those waiting for it.
+type turn struct {
+	running chan struct{} // holds one; those waiting get it in the order they came
+	copies  int
+}
+
+const (
+	maxWaiting = 8 // copies of one user behind the running one
+	queueWait  = 90 * time.Second
+)
+
+// ErrBusy means the user has a copy running and this one got no turn.
+var ErrBusy = errors.New("another copy is running")
 
 // New returns a client for targets.
 func New(targets []Target) *Client {
-	return &Client{targets: targets, transport: &http.Transport{
+	return &Client{targets: targets, turns: map[int64]*turn{}, transport: &http.Transport{
 		Proxy:                  nil, // the file goes nowhere else
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
@@ -134,12 +150,40 @@ func New(targets []Target) *Client {
 // Targets returns the listed apps.
 func (c *Client) Targets() []Target { return c.targets }
 
-// Claim holds the one copy a user may have running, until release is called.
-func (c *Client) Claim(user int64) (release func(), ok bool) {
-	if _, taken := c.busy.LoadOrStore(user, true); taken {
-		return nil, false
+// Claim waits for the one copy a user may have running, and holds it until
+// release is called. The error is ErrBusy or ctx's.
+func (c *Client) Claim(ctx context.Context, user int64) (release func(), err error) {
+	c.mu.Lock()
+	t := c.turns[user]
+	if t == nil {
+		t = &turn{running: make(chan struct{}, 1)}
+		c.turns[user] = t
 	}
-	return func() { c.busy.Delete(user) }, true
+	if t.copies > maxWaiting {
+		c.mu.Unlock()
+		return nil, ErrBusy
+	}
+	t.copies++
+	c.mu.Unlock()
+	leave := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if t.copies--; t.copies == 0 {
+			delete(c.turns, user)
+		}
+	}
+	timer := time.NewTimer(queueWait)
+	defer timer.Stop()
+	select {
+	case t.running <- struct{}{}:
+		return func() { <-t.running; leave() }, nil
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = ErrBusy
+	}
+	leave()
+	return nil, err
 }
 
 var tokenRe = regexp.MustCompile(`^[A-Za-z0-9_-]{20,128}$`)

@@ -65,13 +65,6 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 	if !t.p.Has(authz.Download) {
 		return nil, store.ErrForbidden
 	}
-	doc, err := t.Store.Get(ctx, t.p, in.ID)
-	if err != nil {
-		return nil, err
-	}
-	if doc.InTrash {
-		return nil, t.inTrash(ctx, in.ID, store.ErrNotFound, restoreFirst)
-	}
 	link, ok := t.Handover.Match(in.Link)
 	if !ok {
 		var starts []string
@@ -80,11 +73,22 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		}
 		return nil, badInput("that is not a link to an app Archive may copy to: get one from that app's link tool and give it whole. It starts with " + strings.Join(starts, " or "))
 	}
-	release, ok := t.Handover.Claim(t.p.UserID)
-	if !ok {
-		return nil, badInput("another copy of yours is still running: wait for it to finish, then try again")
+	// Waited for before the document is read, which may change meanwhile.
+	release, err := t.claim(ctx)
+	if errors.Is(err, handover.ErrBusy) {
+		return nil, badInput("other copies of yours are still running, so this one was not started and nothing was sent: once they have finished, try it again")
+	}
+	if err != nil {
+		return nil, err
 	}
 	defer release()
+	doc, err := t.Store.Get(ctx, t.p, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if doc.InTrash {
+		return nil, t.inTrash(ctx, in.ID, store.ErrNotFound, restoreFirst)
+	}
 	ctx, cancel := context.WithTimeout(ctx, copyTime)
 	defer cancel()
 
@@ -154,6 +158,25 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		return nil, badInput(msg)
 	}
 	return nil, badInput(link.Host() + " could not be reached or was not ready, so nothing was sent. Try again later, with a new link if this one has run out")
+}
+
+// claim waits for this person's turn to copy, and gives it up when the caller
+// goes while waiting. What it starts runs to its end.
+func (t *tools) claim(ctx context.Context) (func(), error) {
+	caller, ok := ctx.Value(callerKey{}).(context.Context)
+	if !ok {
+		return t.Handover.Claim(ctx, t.p.UserID)
+	}
+	wait, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(caller, stop)()
+	release, err := t.Handover.Claim(wait, t.p.UserID)
+	// A turn may come in the same moment the caller goes.
+	if err == nil && caller.Err() != nil {
+		release()
+		return nil, caller.Err()
+	}
+	return release, err
 }
 
 // refusal says that an app did not take the file, its words, and what to do next.

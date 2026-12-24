@@ -194,13 +194,18 @@ func Keep(ctx context.Context, d *db.DB, list List, text string) (bool, error) {
 }
 
 // Prune forgets what belongs to neither a rule of the list nor the suggestion
-// for one. rules are all the current plain-language rules of the list.
-func Prune(ctx context.Context, d *db.DB, list List, rules []string) error {
-	current := map[string]bool{}
-	for _, text := range rules {
-		current[string(words(text))] = true
-	}
+// for one. stored reads all the current plain-language rules of the list, inside
+// the transaction so that no save comes between; it must use only tx.
+func Prune(ctx context.Context, d *db.DB, list List, stored func(tx *sql.Tx) ([]string, error)) error {
 	return d.Write(ctx, func(tx *sql.Tx) error {
+		rules, err := stored(tx)
+		if err != nil {
+			return err
+		}
+		current := map[string]bool{}
+		for _, text := range rules {
+			current[string(words(text))] = true
+		}
 		res, err := tx.QueryContext(ctx, `SELECT words, rewrite FROM rule_advice WHERE list = ?`, list)
 		if err != nil {
 			return err

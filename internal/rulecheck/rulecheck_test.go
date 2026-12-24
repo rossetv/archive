@@ -3,6 +3,7 @@ package rulecheck
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -374,7 +375,8 @@ func TestPruneKeepsCurrentRulesAndTheirSuggestions(t *testing.T) {
 	if _, err := Check(context.Background(), d, c, "m", Collection, []string{"Passports"}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := Prune(context.Background(), d, Filing, reminder); err != nil {
+	current := func(*sql.Tx) ([]string, error) { return reminder, nil }
+	if err := Prune(context.Background(), d, Filing, current); err != nil {
 		t.Fatal(err)
 	}
 	var filing, collection int

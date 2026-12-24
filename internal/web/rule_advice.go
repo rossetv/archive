@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -27,16 +28,16 @@ const (
 
 // plainRules reads the plain-language rules of list. The other collection rules
 // hold addresses and names, which never go to a provider.
-func (s *settingsAPI) plainRules(ctx context.Context, list rulecheck.List) ([]string, error) {
+func plainRules(ctx context.Context, q querier, list rulecheck.List) ([]string, error) {
 	if list == rulecheck.Filing {
-		rules, err := storedRules(ctx, s.DB.R)
+		rules, err := storedRules(ctx, q)
 		out := make([]string, len(rules))
 		for i, r := range rules {
 			out[i] = r.Text
 		}
 		return out, err
 	}
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT value FROM collection_rules WHERE kind = ? ORDER BY position, id`, collections.AI)
+	rows, err := q.QueryContext(ctx, `SELECT value FROM collection_rules WHERE kind = ? ORDER BY position, id`, collections.AI)
 	if err != nil {
 		return nil, err
 	}
@@ -56,10 +57,7 @@ func (s *settingsAPI) plainRules(ctx context.Context, list rulecheck.List) ([]st
 // whether or not this works.
 func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List) {
 	ctx = context.WithoutCancel(ctx)
-	rules, err := s.plainRules(ctx, list)
-	if err == nil {
-		err = rulecheck.Prune(ctx, s.DB, list, rules)
-	}
+	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) { return plainRules(ctx, tx, list) })
 	if err != nil {
 		slog.Error("web: prune rule advice", "list", list, "err", err)
 	}
@@ -112,7 +110,7 @@ func (s *ruleAdvice) named(w http.ResponseWriter, r *http.Request) (list ruleche
 	if !mayAdvise(w, r, list) {
 		return "", nil, 0, false
 	}
-	rules, err := s.plainRules(r.Context(), list)
+	rules, err := plainRules(r.Context(), s.DB.R, list)
 	if err != nil {
 		settingsFail(w, err)
 		return "", nil, 0, false
@@ -137,7 +135,7 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	rules, err := s.plainRules(ctx, list)
+	rules, err := plainRules(ctx, s.DB.R, list)
 	if err != nil {
 		settingsFail(w, err)
 		return

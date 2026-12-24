@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
@@ -515,6 +516,41 @@ func TestRuleAdviceCheckEndsWhenTheServerStops(t *testing.T) {
 	}
 	if a := e.advice(t, "filing").Advice[0]; !a.Due || a.Failed {
 		t.Errorf("not left due: %+v", a)
+	}
+}
+
+func TestPruneAdviceReadsTheRulesAsItPrunes(t *testing.T) {
+	e := newAdviceEnv(t)
+	ctx := context.Background()
+	s := &settingsAPI{e.deps}
+	holding, release := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	// Another save holds the only writer, then stores a rule and its verdict.
+	wg.Go(func() {
+		if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {
+			close(holding)
+			<-release
+			if _, err := tx.Exec(`UPDATE classification_rules SET text = 'A new rule.'`); err != nil {
+				return err
+			}
+			words := sha256.Sum256([]byte("A new rule."))
+			_, err := tx.Exec(`INSERT INTO rule_advice (list, words, verdict, at) VALUES ('filing', ?, 'works', 0)`, words[:])
+			return err
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	<-holding
+	waited := e.f.DB.W.Stats().WaitCount
+	wg.Go(func() { s.pruneAdvice(ctx, rulecheck.Filing) })
+	for e.f.DB.W.Stats().WaitCount == waited {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	var n int
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("rows %d, %v", n, err)
 	}
 }
 

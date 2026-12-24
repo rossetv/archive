@@ -28,6 +28,7 @@ type Advice struct {
 	Due  bool // to be checked without being asked for
 	// Failed means the last attempt brought no verdict. An older one stays.
 	Failed bool
+	Asked  bool // Check heard from the provider, or tried to
 }
 
 type row struct {
@@ -130,6 +131,7 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 		return a, err
 	}
 	a, err = stored(ctx, d, list, text, in)
+	a.Asked = true
 	return a, errors.Join(asked, err)
 }
 

@@ -313,7 +313,10 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 	if f.advice.Failed && f.err != nil {
 		slog.Warn("web: check a rule", "list", key.list, "err", f.err)
 	}
-	s.note(ctx, providers[choice.Provider], f.err)
+	// A verdict already stored says nothing of the provider today.
+	if f.advice.Asked {
+		s.note(ctx, providers[choice.Provider], f.err)
+	}
 }
 
 // note records what a check heard of the provider where that changes whether it

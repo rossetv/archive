@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/rulecheck"
 )
 
 const (
@@ -439,6 +441,40 @@ func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
 				t.Errorf("calls %d, restarts %d", e.calls(), restarted)
 			}
 		})
+	}
+}
+
+func TestRuleAdviceStoredVerdictProvesNothing(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	restarted := 0
+	e.deps.Restart = func(context.Context, ai.Provider) { restarted++ }
+	newAI := e.deps.NewAI
+	var meanwhile func()
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client {
+		if meanwhile != nil {
+			meanwhile()
+		}
+		return newAI(p, k)
+	}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	e.refuse = http.StatusPaymentRequired
+	e.check(t, "filing", reminderRule)
+	// A verdict lands after the handler has found none and before the check reads again.
+	meanwhile = func() {
+		words := sha256.Sum256([]byte("The other rule."))
+		if _, err := e.f.DB.W.Exec(`INSERT INTO rule_advice (list, words, verdict, abilities, tried, at) VALUES ('filing', ?, 'works', ?, ?, 0)`,
+			words[:], rulecheck.Abilities, rulecheck.Abilities); err != nil {
+			t.Error(err)
+		}
+	}
+	if a := e.check(t, "filing", "The other rule."); a.Verdict != "works" || e.calls() != 1 {
+		t.Fatalf("%+v, calls %d", a, e.calls())
+	}
+	meanwhile = nil
+	if a := e.advice(t, "filing"); !a.NotWorking || restarted != 0 {
+		t.Errorf("not working %v, restarts %d", a.NotWorking, restarted)
 	}
 }
 

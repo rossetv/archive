@@ -28,7 +28,12 @@ func TestAnUploadStillArrivingWhenArchiveStopsIsAnsweredAndItsLinkKept(t *testin
 		// The rest never comes.
 		stop()
 	}()
-	res, err := http.Post(srv.URL+"/drop/"+token, "application/pdf", body)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/drop", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(TokenHeader, token)
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +66,7 @@ func TestAFinishedUploadIsAnsweredInFullWhenItsRequestIsCutOff(t *testing.T) {
 		return inner(ctx, id)
 	}
 	rec := httptest.NewRecorder()
-	e.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop/"+token, pdf("a")))
+	e.mux.ServeHTTP(rec, request(ctx, token, pdf("a")))
 	for _, want := range []string{`"status":`, `"title":`, `"url":`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%d %s lacks %s", rec.Code, rec.Body, want)

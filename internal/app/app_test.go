@@ -268,9 +268,7 @@ func TestUploadLinkFilesOneDocumentForItsCreator(t *testing.T) {
 		t.Fatal(err)
 	}
 	drop := func(token string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		f.app.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/drop/"+token, bytes.NewReader(textPDF("Dropped statement"))))
-		return rec
+		return f.drop(http.MethodPost, "/drop", bytes.NewReader(textPDF("Dropped statement")), token)
 	}
 	if rec := drop(link.Token); rec.Code != http.StatusOK {
 		t.Fatalf("first drop = %d %s", rec.Code, rec.Body)

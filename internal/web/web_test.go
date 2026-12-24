@@ -54,7 +54,7 @@ func testRoutes() *Registry {
 		r.Handle("GET", "/api/admin", authz.ManageSettings, func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
 		r.Handle("GET", "/api/missing", 0, func(w http.ResponseWriter, _ *http.Request) { Fail(w, fmt.Errorf("x: %w", store.ErrNotFound)) })
 		r.HandlePublic("POST", "/api/open", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
-		r.HandlePublic("POST", "/drop/{token}", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
+		r.HandlePublic("POST", "/drop", func(w http.ResponseWriter, _ *http.Request) { JSON(w, 200, nil) })
 	}})
 }
 
@@ -136,7 +136,7 @@ func TestCSRFMatrix(t *testing.T) {
 func TestBearerRefusedOnAPIAndDrop(t *testing.T) {
 	f := newSweepFixture(t)
 	h := newSweepServer(f, testRoutes())
-	for _, c := range []struct{ method, path string }{{"GET", "/api/ping"}, {"POST", "/api/open"}, {"POST", "/drop/tok"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/api/ping"}, {"POST", "/api/open"}, {"POST", "/drop"}} {
 		r := f.as(f.Alex, c.method, c.path, nil)
 		r.Header.Set("Authorization", "Bearer abc")
 		if got := serve(h, r).Code; got != 401 {

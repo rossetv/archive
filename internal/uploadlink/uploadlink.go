@@ -1,8 +1,8 @@
-// Package uploadlink issues one-time upload links and serves POST /drop/{token}.
+// Package uploadlink issues one-time upload links and serves POST /drop.
 //
-// The token in the URL is the only credential: the route takes no cookie and
-// no bearer token. Tokens are random, stored only as a SHA-256 hash, and never
-// logged.
+// The token in the X-Upload-Token header is the only credential: the route takes
+// no cookie and no bearer token. Tokens are random, stored only as a SHA-256
+// hash, and never logged.
 package uploadlink
 
 import (
@@ -52,6 +52,9 @@ type Service struct {
 	running atomic.Int32 // uploads under way
 }
 
+// TokenHeader carries the token of a file sent to /drop.
+const TokenHeader = "X-Upload-Token" //nolint:gosec // a header's name
+
 // claimWait bounds the wait for the database's writer to take a link.
 const claimWait = time.Minute
 
@@ -78,6 +81,9 @@ type Link struct {
 	ExpiresAt time.Time
 }
 
+// tokenBytes is how many random bytes a token is made of.
+const tokenBytes = 32
+
 func hash(token string) []byte {
 	h := sha256.Sum256([]byte(token))
 	return h[:]
@@ -85,7 +91,7 @@ func hash(token string) []byte {
 
 // Create issues a link for userID that works once until limits.UploadLinkTTL passes.
 func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, error) {
-	raw := make([]byte, 32)
+	raw := make([]byte, tokenBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Link{}, err
 	}
@@ -133,14 +139,15 @@ const liveLink = `used_at IS NULL AND expires_at > ? AND tries < ?`
 
 // What a refused upload is told; each says what to do next.
 const (
-	deadLink  = "this upload link is unknown, used or expired; ask for a new link"
+	askAnew   = web.AskAnew
+	deadLink  = web.DeadLink
 	tooLarge  = "file is too large"
 	wrongKind = "only PDF, JPEG, PNG and HEIC files are accepted"
 	slow      = "the upload took too long"
 	failed    = "something went wrong"
 	diskFull  = "Archive's disk is nearly full"
 	noUpload  = "this link may not upload there; an administrator must give the account the Upload permission"
-	lostColl  = "the link's collection no longer exists or is not yours; ask for a new link"
+	lostColl  = "the link's collection no longer exists or is not yours; " + askAnew
 
 	stopping  = "Archive is stopping"
 	brokenOff = "the file did not arrive whole"
@@ -159,7 +166,7 @@ func say(problem, again string, spent bool) string {
 		return problem
 	}
 	if spent {
-		again = "ask for a new link"
+		again = askAnew
 	}
 	return problem + "; " + again
 }
@@ -246,7 +253,7 @@ func (s *Service) release(token string, ours bool) bool {
 	return err == nil
 }
 
-// Handler serves POST /drop/{token}. Mount it at that pattern.
+// Handler serves POST /drop. Mount it at that pattern.
 func (s *Service) Handler() http.Handler {
 	return http.HandlerFunc(s.serve)
 }
@@ -263,15 +270,26 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	reply(w, status, map[string]string{"error": msg})
 }
 
+// tokenFrom gives the request's token, if it has exactly one of a token's form.
+func tokenFrom(r *http.Request) (string, bool) {
+	sent := r.Header.Values(TokenHeader)
+	if len(sent) != 1 || len(sent[0]) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
+		return "", false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(sent[0])
+	return sent[0], err == nil
+}
+
 func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		fail(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
-	token := r.PathValue("token")
-	if token == "" {
-		token = strings.TrimPrefix(r.URL.Path, "/drop/")
+	token, ok := tokenFrom(r)
+	if !ok {
+		s.dead(w, r)
+		return
 	}
 	max := s.MaxBytes
 	if max <= 0 {

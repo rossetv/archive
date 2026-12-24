@@ -12,8 +12,8 @@ import (
 
 func TestClosingWritesTheCountsTheSecurityLogStillHolds(t *testing.T) {
 	f := newFixture(t)
-	f.ask(http.MethodPost, "/drop/unknown")
-	f.ask(http.MethodPost, "/drop/unknown")
+	f.ask(http.MethodPost, "/drop")
+	f.ask(http.MethodPost, "/drop")
 	if err := f.app.Close(); err != nil {
 		t.Fatal(err)
 	}

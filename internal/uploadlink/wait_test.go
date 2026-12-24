@@ -50,7 +50,7 @@ func TestADatabaseWaitThatRunsOutIsNotTheSendersHangUp(t *testing.T) {
 			time.AfterFunc(time.Minute, gone)
 		}}
 		rec := httptest.NewRecorder()
-		e.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/drop/"+token, body))
+		e.mux.ServeHTTP(rec, request(ctx, token, body))
 		var tries int
 		if err := e.d.R.QueryRow(`SELECT tries FROM upload_links`).Scan(&tries); err != nil {
 			t.Fatal(err)

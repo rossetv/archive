@@ -1542,7 +1542,8 @@ test('“No person” empties a named document and can be undone', async ({ page
   expect(await named(page, id)).toEqual([]);
   await button(toast(page), 'Undo').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('needs');
-  expect(await named(page, id)).toEqual(['Alex Example', 'Sam Example']);
+  // Undo takes back one change at a request, the status before the names.
+  await expect.poll(() => named(page, id)).toEqual(['Alex Example', 'Sam Example']);
 });
 
 test('ten long names leave Skip on screen on a small phone', async ({ page, standin }) => {

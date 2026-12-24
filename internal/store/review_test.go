@@ -121,3 +121,19 @@ func TestADocumentInTheTrashIsNotReviewed(t *testing.T) {
 		t.Errorf("review = %+v, %v", r, err)
 	}
 }
+
+func TestADoubtOffersOneSpellingOfAName(t *testing.T) {
+	s := withPeople(t)
+	exec(t, s, `UPDATE people SET name = 'O''Brien' WHERE name = 'Alex'`)
+	exec(t, s, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'unsure', doubts =
+		'[{"field":"person","why":"w","others":[{"value":"O’Brien"},{"value":"Kim O’Dell"},{"value":"kim o''dell","printed":"KIM O''DELL"}]}]' WHERE id = 1`)
+	exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 1`)
+	r, err := s.Review(context.Background(), boss, 1)
+	if err != nil || len(r.Doubts) != 1 {
+		t.Fatalf("review = %+v, %v", r, err)
+	}
+	others := r.Doubts[0].Others
+	if len(others) != 1 || others[0].Value != "Kim O’Dell" || others[0].Printed != "KIM O'DELL" {
+		t.Errorf("others = %+v", others)
+	}
+}

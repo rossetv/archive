@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // blockedByAI is ai_blocked for a document whose AI call could not be made or
@@ -110,11 +111,14 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 			}
 		}
 		for _, o := range d.Others {
-			i := slices.IndexFunc(doubt.People, func(c api.Candidate) bool { return strings.EqualFold(c.Value, o.Value) })
+			same := func(c api.Candidate) bool { return db.SameName(db.Straight(c.Value), db.Straight(o.Value)) }
+			i, j := slices.IndexFunc(doubt.People, same), slices.IndexFunc(doubt.Others, same)
 			switch {
 			case i >= 0:
 				doubt.People[i].Printed = cmp.Or(doubt.People[i].Printed, o.Printed)
-			case !strings.EqualFold(o.Value, current[field]):
+			case j >= 0:
+				doubt.Others[j].Printed = cmp.Or(doubt.Others[j].Printed, o.Printed)
+			case !same(api.Candidate{Value: current[field]}):
 				doubt.Others = append(doubt.Others, api.Candidate{Value: o.Value, Printed: o.Printed})
 			}
 		}

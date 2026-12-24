@@ -519,6 +519,26 @@ func TestRuleAdviceCheckEndsWhenTheServerStops(t *testing.T) {
 	}
 }
 
+func TestRuleAdviceOfARuleRemovedDuringItsCheckIsForgotten(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.do(e.f.Alex, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
+	}()
+	<-e.entered
+	e.putRules(t, 200)
+	release()
+	<-done
+	var n int
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("rows left %d, %v", n, err)
+	}
+}
+
 func TestPruneAdviceReadsTheRulesAsItPrunes(t *testing.T) {
 	e := newAdviceEnv(t)
 	ctx := context.Background()

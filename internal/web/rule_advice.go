@@ -53,8 +53,8 @@ func plainRules(ctx context.Context, q querier, list rulecheck.List) ([]string, 
 	return out, rows.Err()
 }
 
-// pruneAdvice forgets the advice on rules a save has removed. The save stands
-// whether or not this works.
+// pruneAdvice forgets the advice on rules that are no longer stored. What led to
+// it stands whether or not this works.
 func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List) {
 	ctx = context.WithoutCancel(ctx)
 	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) { return plainRules(ctx, tx, list) })
@@ -313,6 +313,8 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
+		// The rule may have been removed while the AI was thinking.
+		s.pruneAdvice(ctx, key.list)
 		s.note(ctx, providers[choice.Provider], f.err)
 	}
 }
